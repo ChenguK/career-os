@@ -1,13 +1,98 @@
 import type { Page } from "playwright";
 
-import type { ApprovedFieldPlanItem, FieldPreparationResult, FormIdentity, ObservedQuestion } from "../domain.js";
+import type { ApprovedFieldPlanItem, FieldPreparationResult, FormIdentity, FormObservation, ObservedQuestion } from "../domain.js";
 import type { AtsAdapter } from "./AtsAdapter.js";
+
+export const ASHBY_HYDRATION_TIMEOUT_MS = 10_000;
+export const ASHBY_FORM_OPEN_TIMEOUT_MS = 10_000;
+
+export type AshbyFailureCode = "ASHBY_FORM_ENTRY_NOT_FOUND" | "ASHBY_FORM_NOT_OPENED" |
+  "ASHBY_APPLICATION_ROOT_NOT_FOUND" | "ASHBY_STABLE_FIELD_ID_MISSING" |
+  "ASHBY_UNSUPPORTED_LAYOUT" | "ASHBY_OBSERVATION_PERSIST_FAILED";
+
+export class AshbyFormOpeningError extends Error {
+  readonly code: AshbyFailureCode;
+  readonly safeUserMessage: string;
+
+  constructor(code: AshbyFailureCode,
+    safeUserMessage = "The Ashby application form could not be opened.",
+    cause?: unknown) {
+    super(code, cause === undefined ? undefined : { cause });
+    this.name = "AshbyFormOpeningError";
+    this.code = code;
+    this.safeUserMessage = safeUserMessage;
+  }
+}
+
+const LEGACY_APPLICATION_ROOT = '[data-testid="application-form"], form[data-ashby-application-form], form';
+const PRODUCTION_APPLICATION_ROOT = 'div#form[role="tabpanel"] .ashby-application-form-container';
+const VALID_PRODUCTION_APPLICATION_ROOT = `${PRODUCTION_APPLICATION_ROOT}:has(#_systemfield_name):has(#_systemfield_email)`;
+const COLLECTION_FAILURE_MESSAGE = "The application form was opened, but CareerOS could not interpret one or more question layouts.";
+
+interface AshbyAdapterOptions {
+  hydrationTimeoutMs?: number;
+  formOpenTimeoutMs?: number;
+}
 
 export class AshbyAdapter implements AtsAdapter {
   readonly provider = "ASHBY";
+  private readonly hydrationTimeoutMs: number;
+  private readonly formOpenTimeoutMs: number;
+
+  constructor(options: AshbyAdapterOptions = {}) {
+    this.hydrationTimeoutMs = options.hydrationTimeoutMs ?? ASHBY_HYDRATION_TIMEOUT_MS;
+    this.formOpenTimeoutMs = options.formOpenTimeoutMs ?? ASHBY_FORM_OPEN_TIMEOUT_MS;
+  }
 
   canHandle(url: URL): boolean {
-    return url.protocol === "https:" && url.hostname === "jobs.ashbyhq.com";
+    return url.protocol === "https:" && url.hostname === "jobs.ashbyhq.com"
+      && url.username === "" && url.password === "";
+  }
+
+  async openApplicationForm(page: Page): Promise<void> {
+    if (!this.canHandle(new URL(page.url()))) {
+      throw new Error("Ashby application page is outside the supported boundary");
+    }
+    const legacyRoot = page.locator(LEGACY_APPLICATION_ROOT).first();
+    const productionRoot = page.locator(VALID_PRODUCTION_APPLICATION_ROOT).first();
+    const rootIsVisible = async () => await legacyRoot.isVisible().catch(() => false)
+      || await productionRoot.isVisible().catch(() => false);
+    if (await rootIsVisible()) return;
+
+    const button = page.getByRole("button", { name: "Apply for this Job", exact: true });
+    const link = page.getByRole("link", { name: "Apply for this Job", exact: true });
+    try {
+      await Promise.any([
+        legacyRoot.waitFor({ state: "visible", timeout: this.hydrationTimeoutMs }),
+        productionRoot.waitFor({ state: "visible", timeout: this.hydrationTimeoutMs }),
+        link.waitFor({ state: "visible", timeout: this.hydrationTimeoutMs }),
+        button.waitFor({ state: "visible", timeout: this.hydrationTimeoutMs }),
+      ]);
+    } catch {
+      throw new AshbyFormOpeningError("ASHBY_FORM_ENTRY_NOT_FOUND");
+    }
+
+    if (await rootIsVisible()) return;
+
+    // Prefer the link when both exact controls are present; activate only one.
+    if (await link.count() === 1 && await link.isVisible()) await link.click();
+    else if (await button.count() === 1 && await button.isVisible()) await button.click();
+    else throw new AshbyFormOpeningError("ASHBY_FORM_ENTRY_NOT_FOUND");
+
+    if (!this.canHandle(new URL(page.url()))) {
+      throw new Error("Ashby application form redirected outside the supported boundary");
+    }
+    try {
+      await Promise.any([
+        legacyRoot.waitFor({ state: "visible", timeout: this.formOpenTimeoutMs }),
+        productionRoot.waitFor({ state: "visible", timeout: this.formOpenTimeoutMs }),
+      ]);
+    } catch {
+      throw new AshbyFormOpeningError("ASHBY_FORM_NOT_OPENED");
+    }
+    if (!this.canHandle(new URL(page.url()))) {
+      throw new Error("Ashby application form redirected outside the supported boundary");
+    }
   }
 
   async inspectIdentity(page: Page): Promise<FormIdentity> {
@@ -17,20 +102,205 @@ export class AshbyAdapter implements AtsAdapter {
     }
     url.hash = "";
     const segments = url.pathname.split("/").filter(Boolean);
-    const requisitionId = segments.at(-1) ?? null;
+    const applicationRoute = segments.length === 3 && segments[2] === "application";
+    const postingRoute = segments.length === 2;
+    if (!postingRoute && !applicationRoute) {
+      throw new Error("Ashby adapter cannot identify this application route");
+    }
+    const [organization, requisitionId] = segments;
+    if (!organization || !requisitionId || requisitionId === "application") {
+      throw new Error("Ashby adapter cannot identify this application route");
+    }
     return {
       normalizedFormUrl: url.toString(),
       externalRequisitionId: requisitionId,
-      externalFormKey: segments.length >= 2
-        ? `ashby:${segments.slice(-2).join(":")}` : null,
+      externalFormKey: `ashby:${organization}:${requisitionId}`,
     };
   }
 
-  async collectQuestions(page: Page): Promise<ObservedQuestion[]> {
-    void page;
-    // Increment 18 establishes the adapter contract only. A later, explicitly
-    // authorized inspection increment will provide the DOM collector.
-    return [];
+  async collectObservation(page: Page): Promise<FormObservation> {
+    let result: { questions: ObservedQuestion[]; materialRequirements: FormObservation["materialRequirements"] };
+    try {
+      result = await page.evaluate(({ legacyRootSelector, productionRootSelector }) => {
+      type RawOption = { externalOptionId: string | null; value: string; label: string; displayOrder: number };
+      type RawQuestion = { externalQuestionId: string; questionText: string; answerType: string; required: boolean; pageKey: string; displayOrder: number; options: RawOption[] };
+      type RawMaterial = { externalFieldId: string; materialType: "RESUME" | "OTHER"; label: string; required: boolean; acceptTypes: string | null; displayOrder: number; pageKey: string };
+      // Root priority is explicit and independent of document order. All
+      // inspection remains scoped to this one resolved root.
+      const productionRoot = document.querySelector<HTMLElement>(productionRootSelector);
+      const validProductionRoot = productionRoot?.querySelector("#_systemfield_name")
+        && productionRoot.querySelector("#_systemfield_email") ? productionRoot : null;
+      const root = document.querySelector<HTMLElement>(legacyRootSelector)
+        ?? validProductionRoot;
+      if (!root) throw new Error("ASHBY_APPLICATION_ROOT_NOT_FOUND");
+      const labelFor = (control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement) => {
+        if (control.id) {
+          const label = root.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(control.id)}"]`);
+          if (label?.textContent?.trim()) return label.textContent.trim();
+        }
+        const labelledBy = control.getAttribute("aria-labelledby");
+        if (labelledBy) {
+          const label = root.querySelector<HTMLElement>(`#${CSS.escape(labelledBy)}`);
+          if (label?.textContent?.trim()) return label.textContent.trim();
+        }
+        const wrappingLabel = control.closest("label")?.textContent?.trim();
+        return control.getAttribute("aria-label")?.trim() || wrappingLabel || null;
+      };
+      const required = (control: HTMLElement, container?: HTMLElement | null) =>
+        control.hasAttribute("required") || control.getAttribute("aria-required") === "true"
+          || container?.dataset.required === "true"
+          || container?.getAttribute("aria-required") === "true";
+
+      const files = Array.from(root.querySelectorAll<HTMLInputElement>('input[type="file"]'));
+      const materialRequirements = files.map((file, displayOrder): RawMaterial | null => {
+        const externalFieldId = file.name || file.id;
+        if (!externalFieldId) return null; // Ignore anonymous upload-widget internals.
+        const label = labelFor(file);
+        if (!label) throw new Error("ASHBY_STABLE_FIELD_ID_MISSING");
+        return {
+          externalFieldId,
+          materialType: externalFieldId === "_systemfield_resume" ? "RESUME" : "OTHER",
+          label,
+          required: required(file, file.closest<HTMLElement>('[data-required], [aria-required="true"]')),
+          acceptTypes: file.getAttribute("accept"), displayOrder, pageKey: "application",
+        };
+      }).filter((material): material is RawMaterial => material !== null);
+
+      const controls = Array.from(root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
+        'input:not([type="hidden"]):not([type="submit"]):not([type="file"]), textarea, select',
+      )).filter(control => !control.disabled && control.name !== "g-recaptcha-response"
+        && !control.closest('[data-recaptcha], .g-recaptcha'));
+      const yesNoWidgets = Array.from(root.querySelectorAll<HTMLElement>(
+        ".ashby-application-form-field-entry",
+      )).map(entry => {
+        const checkboxes = Array.from(entry.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'));
+        if (checkboxes.length !== 1) return null;
+        const checkbox = checkboxes[0]!;
+        if (!checkbox.name || checkbox.id || checkbox.getAttribute("value") !== null) return null;
+        const buttons = Array.from(entry.querySelectorAll<HTMLButtonElement>("button"));
+        if (buttons.length !== 2 || buttons[0]?.textContent?.trim() !== "Yes"
+          || buttons[1]?.textContent?.trim() !== "No") return null;
+        const questionLabel = entry.querySelector<HTMLLabelElement>(":scope > label");
+        const questionText = questionLabel?.textContent?.trim();
+        if (!questionText) throw new Error("ASHBY_UNSUPPORTED_LAYOUT");
+        return { entry, checkbox, questionText, buttons };
+      }).filter((widget): widget is NonNullable<typeof widget> => widget !== null);
+      const yesNoControls = new Set(yesNoWidgets.map(widget => widget.checkbox));
+      const candidates = Array.from(root.querySelectorAll<HTMLElement>(
+        '[data-field-id], [data-question-id], .ashby-application-form-field, fieldset',
+      )).filter((candidate, index, all) =>
+        !all.some((other, otherIndex) => otherIndex !== index && other.contains(candidate)
+          && (other.hasAttribute("data-field-id") || other.hasAttribute("data-question-id"))));
+      const groups: Array<{ container: HTMLElement | null; controls: typeof controls }> = candidates
+        .map(container => ({ container, controls: controls.filter(control =>
+          !yesNoControls.has(control as HTMLInputElement) && container.contains(control)) }))
+        .filter(group => group.controls.length > 0);
+      const assigned = new Set(groups.flatMap(group => group.controls));
+      const nativeGroups = new Map<string, typeof controls>();
+      controls.filter(control => !assigned.has(control)
+        && !yesNoControls.has(control as HTMLInputElement)).forEach(control => {
+        const key = control.name || control.id;
+        if (!key) throw new Error("ASHBY_STABLE_FIELD_ID_MISSING");
+        nativeGroups.set(key, [...(nativeGroups.get(key) ?? []), control]);
+      });
+      nativeGroups.forEach(groupControls => groups.push({ container: null, controls: groupControls }));
+      groups.sort((left, right) => controls.indexOf(left.controls[0]!)
+        - controls.indexOf(right.controls[0]!));
+
+      const orderedQuestions = groups.map(({ container, controls: groupControls }) => {
+        const first = groupControls[0]!;
+        const externalQuestionId = container?.dataset.fieldId
+          ?? container?.dataset.questionId ?? (first.name || first.id);
+        if (!externalQuestionId) throw new Error("ASHBY_STABLE_FIELD_ID_MISSING");
+        const labelNode = container?.querySelector('legend, [data-testid="field-label"], label');
+        const questionText = labelNode?.textContent?.trim() || labelFor(first);
+        if (!questionText) throw new Error("ASHBY_UNSUPPORTED_LAYOUT");
+        const isRequired = groupControls.some(control => required(control, container));
+        const inputTypes = groupControls.filter((control): control is HTMLInputElement => control instanceof HTMLInputElement)
+          .map(control => control.type.toLowerCase());
+
+        let answerType: RawQuestion["answerType"] = "TEXT";
+        if (first instanceof HTMLSelectElement) answerType = first.multiple ? "MULTI_SELECT" : "SINGLE_SELECT";
+        else if (inputTypes.length > 0 && inputTypes.every(type => type === "radio")) answerType = "SINGLE_SELECT";
+        else if (inputTypes.length > 0 && inputTypes.every(type => type === "checkbox")) answerType = groupControls.length > 1 ? "MULTI_SELECT" : "BOOLEAN";
+        else if (inputTypes.includes("number")) answerType = "NUMBER";
+
+        let options: RawOption[] = [];
+        if (first instanceof HTMLSelectElement) {
+          options = Array.from(first.options).filter(option => option.value !== "").map((option, index) => ({
+            externalOptionId: option.dataset.optionId ?? (option.id || null),
+            value: option.value,
+            label: option.textContent?.trim() ?? option.value,
+            displayOrder: index,
+          }));
+        } else if (answerType === "SINGLE_SELECT" || answerType === "MULTI_SELECT") {
+          let hasLabelDerivedRadioValue = false;
+          options = groupControls.map((control, index) => {
+            const input = control as HTMLInputElement;
+            const label = input.id ? document.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(input.id)}"]`) : null;
+            const optionLabel = label?.textContent?.trim();
+            const explicitValue = input.getAttribute("value")?.trim();
+            const missingRadioValue = input.type.toLowerCase() === "radio" && !explicitValue;
+            if (missingRadioValue && !optionLabel) throw new Error("ASHBY_UNSUPPORTED_LAYOUT");
+            hasLabelDerivedRadioValue ||= missingRadioValue;
+            return {
+              externalOptionId: input.dataset.optionId ?? (input.id || null),
+              value: missingRadioValue ? optionLabel! : input.value,
+              label: optionLabel ?? input.value,
+              displayOrder: index,
+            };
+          });
+          const values = options.map(option => option.value);
+          if (hasLabelDerivedRadioValue && new Set(values).size !== values.length) {
+            throw new Error("ASHBY_UNSUPPORTED_LAYOUT");
+          }
+        }
+        return { control: first, question: { externalQuestionId, questionText,
+          answerType, required: isRequired, pageKey: "application", displayOrder: 0,
+          options } as RawQuestion };
+      });
+      yesNoWidgets.forEach(widget => orderedQuestions.push({
+        control: widget.checkbox,
+        question: {
+          externalQuestionId: widget.checkbox.name,
+          questionText: widget.questionText,
+          answerType: "BOOLEAN",
+          required: required(widget.checkbox, widget.entry),
+          pageKey: "application",
+          displayOrder: 0,
+          options: [
+            { externalOptionId: null, value: "Yes", label: "Yes", displayOrder: 0 },
+            { externalOptionId: null, value: "No", label: "No", displayOrder: 1 },
+          ],
+        },
+      }));
+      orderedQuestions.sort((left, right) => controls.indexOf(left.control)
+        - controls.indexOf(right.control));
+      const questions = orderedQuestions.map(({ question }, displayOrder) => ({
+        ...question, displayOrder,
+      }));
+      return { questions, materialRequirements };
+      }, { legacyRootSelector: LEGACY_APPLICATION_ROOT,
+        productionRootSelector: PRODUCTION_APPLICATION_ROOT }) as {
+          questions: ObservedQuestion[];
+          materialRequirements: FormObservation["materialRequirements"];
+        };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      const code = (["ASHBY_APPLICATION_ROOT_NOT_FOUND", "ASHBY_STABLE_FIELD_ID_MISSING",
+        "ASHBY_UNSUPPORTED_LAYOUT"] as AshbyFailureCode[]).find(value => message.includes(value));
+      const resolvedCode = code ?? "ASHBY_UNSUPPORTED_LAYOUT";
+      throw new AshbyFormOpeningError(resolvedCode,
+        resolvedCode === "ASHBY_APPLICATION_ROOT_NOT_FOUND"
+          ? "The Ashby application form could not be opened."
+          : COLLECTION_FAILURE_MESSAGE,
+        error);
+    }
+    if (!result.questions.length && !result.materialRequirements.length) {
+      throw new AshbyFormOpeningError("ASHBY_UNSUPPORTED_LAYOUT",
+        COLLECTION_FAILURE_MESSAGE);
+    }
+    return result;
   }
 
   async prepareFields(page: Page, fields: ApprovedFieldPlanItem[]): Promise<FieldPreparationResult[]> {

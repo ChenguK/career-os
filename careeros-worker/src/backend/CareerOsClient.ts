@@ -2,9 +2,13 @@ import type {
   ApplicationPreparation,
   FormIdentity,
   ObservedQuestion,
+  ObservedMaterialRequirement,
   ApprovedFieldPlan,
   FieldPreparationResult,
   ReviewScreenshotReference,
+  ApplicationLock,
+  ApplicationAutomation,
+  ObservationSnapshot,
 } from "../domain.js";
 
 export class CareerOsClient {
@@ -18,6 +22,14 @@ export class CareerOsClient {
     return this.call(`/api/applications/${applicationId}/preparation`);
   }
 
+  getLock(applicationId: number): Promise<ApplicationLock> {
+    return this.call(`/api/applications/${applicationId}/lock`);
+  }
+
+  getAutomation(applicationId: number): Promise<ApplicationAutomation> {
+    return this.call(`/api/applications/${applicationId}/automation`);
+  }
+
   markOpening(applicationId: number, sessionId: number) {
     return this.action(applicationId, sessionId, "opening");
   }
@@ -27,20 +39,21 @@ export class CareerOsClient {
   }
 
   recordObservations(applicationId: number, sessionId: number,
-    identity: FormIdentity, questions: ObservedQuestion[]) {
+    identity: FormIdentity, questions: ObservedQuestion[],
+    materialRequirements: ObservedMaterialRequirement[] = []): Promise<ObservationSnapshot> {
     return this.call(
       `/api/applications/${applicationId}/preparation/sessions/${sessionId}/observations`,
       { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ identity, questions }) },
-    );
+        body: JSON.stringify({ identity, questions, materialRequirements }) },
+    ) as Promise<ObservationSnapshot>;
   }
 
   markFailed(applicationId: number, sessionId: number,
-    safeUserMessage: string, retryable: boolean) {
+    safeUserMessage: string, retryable: boolean, failureCode: string | null = null) {
     return this.call(
       `/api/applications/${applicationId}/preparation/sessions/${sessionId}/failed`,
       { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ safeUserMessage, retryable }) },
+        body: JSON.stringify({ safeUserMessage, retryable, failureCode }) },
     );
   }
 

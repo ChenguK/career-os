@@ -1,45 +1,60 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { AtsAdapter } from "./adapters/AtsAdapter.js";
+import { AshbyFormOpeningError } from "./adapters/AshbyAdapter.js";
 import type { CareerOsClient } from "./backend/CareerOsClient.js";
 import { runApplication } from "./worker.js";
 
 describe("runApplication", () => {
-  it("detects one supported adapter without opening a browser", async () => {
+  it("inspects an initialized session and records observations before stopping", async () => {
     const formUrl = "https://jobs.ashbyhq.com/acme/job-1";
     const adapter: AtsAdapter = {
       provider: "ASHBY",
       canHandle: vi.fn().mockReturnValue(true),
-      inspectIdentity: vi.fn(), collectQuestions: vi.fn(),
+      openApplicationForm: vi.fn(),
+      inspectIdentity: vi.fn().mockResolvedValue({ normalizedFormUrl: formUrl,
+        externalRequisitionId: "job-1", externalFormKey: "ashby:acme:job-1" }),
+      collectObservation: vi.fn().mockResolvedValue({ questions: [{ externalQuestionId: "email",
+        questionText: "Email", answerType: "TEXT", required: true,
+        pageKey: "application", displayOrder: 0, options: [] }], materialRequirements: [] }),
       prepareFields: vi.fn(),
     };
+    const page = { goto: vi.fn(), url: () => formUrl };
+    const context = { route: vi.fn(), newPage: vi.fn().mockResolvedValue(page), close: vi.fn() };
+    const browser = { newContext: vi.fn().mockResolvedValue(context), close: vi.fn() };
     const client = {
       getPreparation: vi.fn().mockResolvedValue({
         capability: "INSPECTION",
         session: { id: 7, applicationId: 12, state: "INITIALIZED",
           normalizedFormUrl: formUrl },
       }),
+      getAutomation: vi.fn().mockResolvedValue({ state: "APPROVED_FOR_PREP",
+        submissionMode: "PREPARE_ONLY" }),
+      getLock: vi.fn().mockResolvedValue({ lockState: "NOT_SUBMITTED" }),
       markOpening: vi.fn(),
       markCollectingQuestions: vi.fn(),
       recordObservations: vi.fn(),
       markFailed: vi.fn(),
     } as unknown as CareerOsClient;
 
-    await expect(runApplication(12, { client, adapters: [adapter] }))
+    await expect(runApplication(12, { client, adapters: [adapter],
+      launchBrowser: async () => browser as never }))
       .resolves.toBe("ASHBY");
 
-    expect(adapter.canHandle).toHaveBeenCalledOnce();
-    expect(adapter.inspectIdentity).not.toHaveBeenCalled();
-    expect(adapter.collectQuestions).not.toHaveBeenCalled();
-    expect(client.markOpening).not.toHaveBeenCalled();
-    expect(client.recordObservations).not.toHaveBeenCalled();
+    expect(adapter.canHandle).toHaveBeenCalledTimes(2);
+    expect(client.markOpening).toHaveBeenCalledWith(12, 7);
+    expect(adapter.inspectIdentity).toHaveBeenCalledWith(page);
+    expect(adapter.collectObservation).toHaveBeenCalledWith(page);
+    expect(client.recordObservations).toHaveBeenCalledOnce();
+    expect(context.close).toHaveBeenCalledOnce();
+    expect(browser.close).toHaveBeenCalledOnce();
   });
 
   it("prepares only backend-approved plan fields and records every outcome", async () => {
     const results = [{ planItemId: 1, outcome: "PREPARED" as const,
       safeMessage: null, preparedAt: "2026-08-18T20:00:00Z" }];
     const adapter: AtsAdapter = { provider: "ASHBY", canHandle: () => true,
-      inspectIdentity: vi.fn(), collectQuestions: vi.fn(),
+      openApplicationForm: vi.fn(), inspectIdentity: vi.fn(), collectObservation: vi.fn(),
       prepareFields: vi.fn().mockResolvedValue(results) };
     const page = { goto: vi.fn(), url: () => "https://jobs.ashbyhq.com/acme/1" };
     const browser = { newPage: vi.fn().mockResolvedValue(page), close: vi.fn() };
@@ -61,12 +76,133 @@ describe("runApplication", () => {
 
   it("does not automatically resume a paused session", async () => {
     const adapter: AtsAdapter = { provider: "ASHBY", canHandle: () => true,
-      inspectIdentity: vi.fn(), collectQuestions: vi.fn(), prepareFields: vi.fn() };
+      openApplicationForm: vi.fn(), inspectIdentity: vi.fn(), collectObservation: vi.fn(), prepareFields: vi.fn() };
     const client = { getPreparation: vi.fn().mockResolvedValue({ capability: "FIELD_PREPARATION",
       session: { id: 7, applicationId: 12, state: "WAITING_FOR_USER",
         normalizedFormUrl: "https://jobs.ashbyhq.com/acme/1", checkpoint: "field:email" } }) } as unknown as CareerOsClient;
     await expect(runApplication(12,{client,adapters:[adapter]}))
       .rejects.toThrow("explicitly resumed");
     expect(adapter.prepareFields).not.toHaveBeenCalled();
+  });
+
+  it("revalidates lock and automation before browser launch", async () => {
+    const launchBrowser = vi.fn();
+    const adapter: AtsAdapter = { provider: "ASHBY", canHandle: () => true,
+      openApplicationForm: vi.fn(), inspectIdentity: vi.fn(), collectObservation: vi.fn(),
+      prepareFields: vi.fn() };
+    const client = { getPreparation: vi.fn().mockResolvedValue({ capability: "INSPECTION",
+      session: { id: 7, applicationId: 12, state: "INITIALIZED",
+        normalizedFormUrl: "https://jobs.ashbyhq.com/acme/1" } }),
+      getAutomation: vi.fn().mockResolvedValue({ state: "APPROVED_FOR_PREP" }),
+      getLock: vi.fn().mockResolvedValue({ lockState: "SUBMITTED" }),
+      markOpening: vi.fn() } as unknown as CareerOsClient;
+    await expect(runApplication(12, { client, adapters: [adapter], launchBrowser }))
+      .rejects.toThrow("lock does not permit");
+    expect(client.markOpening).not.toHaveBeenCalled();
+    expect(launchBrowser).not.toHaveBeenCalled();
+  });
+
+  it("revalidates lock after opening the form and before inspection", async () => {
+    const url = "https://jobs.ashbyhq.com/acme/1";
+    const adapter: AtsAdapter = { provider: "ASHBY", canHandle: () => true,
+      openApplicationForm: vi.fn(), inspectIdentity: vi.fn(), collectObservation: vi.fn(),
+      prepareFields: vi.fn() };
+    const page = { goto: vi.fn(), url: () => url };
+    const context = { route: vi.fn(), newPage: vi.fn().mockResolvedValue(page), close: vi.fn() };
+    const browser = { newContext: vi.fn().mockResolvedValue(context), close: vi.fn() };
+    const client = { getPreparation: vi.fn().mockResolvedValue({ capability: "INSPECTION",
+      session: { id: 7, applicationId: 12, state: "INITIALIZED", normalizedFormUrl: url } }),
+      getAutomation: vi.fn().mockResolvedValue({ state: "APPROVED_FOR_PREP" }),
+      getLock: vi.fn().mockResolvedValueOnce({ lockState: "NOT_SUBMITTED" })
+        .mockResolvedValueOnce({ lockState: "SUBMITTED" }),
+      markOpening: vi.fn(), markFailed: vi.fn(),
+    } as unknown as CareerOsClient;
+
+    await expect(runApplication(12, { client, adapters: [adapter],
+      launchBrowser: async () => browser as never })).rejects.toThrow("inspection failed");
+    expect(adapter.openApplicationForm).toHaveBeenCalledOnce();
+    expect(adapter.inspectIdentity).not.toHaveBeenCalled();
+    expect(client.markFailed).toHaveBeenCalledWith(12, 7,
+      "Application form inspection could not be completed", true, null);
+    expect(context.close).toHaveBeenCalledOnce();
+    expect(browser.close).toHaveBeenCalledOnce();
+  });
+
+  it("records a safe failure and closes context and browser", async () => {
+    const url = "https://jobs.ashbyhq.com/acme/1";
+    const adapter: AtsAdapter = { provider: "ASHBY", canHandle: () => true,
+      openApplicationForm: vi.fn(), inspectIdentity: vi.fn().mockResolvedValue({
+        normalizedFormUrl: url, externalRequisitionId: "1", externalFormKey: "ashby:acme:1" }),
+      collectObservation: vi.fn().mockRejectedValue(new Error("private DOM detail")),
+      prepareFields: vi.fn() };
+    const page = { goto: vi.fn(), url: () => url };
+    const context = { route: vi.fn(), newPage: vi.fn().mockResolvedValue(page), close: vi.fn() };
+    const browser = { newContext: vi.fn().mockResolvedValue(context), close: vi.fn() };
+    const client = { getPreparation: vi.fn().mockResolvedValue({ capability: "INSPECTION",
+      session: { id: 7, applicationId: 12, state: "INITIALIZED", normalizedFormUrl: url } }),
+      getAutomation: vi.fn().mockResolvedValue({ state: "APPROVED_FOR_PREP" }),
+      getLock: vi.fn().mockResolvedValue({ lockState: "NOT_SUBMITTED" }),
+      markOpening: vi.fn(), markCollectingQuestions: vi.fn(), markFailed: vi.fn(),
+    } as unknown as CareerOsClient;
+    await expect(runApplication(12, { client, adapters: [adapter],
+      launchBrowser: async () => browser as never })).rejects.toThrow("inspection failed");
+    expect(client.markFailed).toHaveBeenCalledWith(12, 7,
+      "Application form inspection could not be completed", true, null);
+    expect(context.close).toHaveBeenCalledOnce();
+    expect(browser.close).toHaveBeenCalledOnce();
+  });
+
+  it("classifies trusted observation persistence failures without exposing details", async () => {
+    const url = "https://jobs.ashbyhq.com/acme/1";
+    const adapter: AtsAdapter = { provider: "ASHBY", canHandle: () => true,
+      openApplicationForm: vi.fn(), inspectIdentity: vi.fn().mockResolvedValue({
+        normalizedFormUrl: url, externalRequisitionId: "1", externalFormKey: "ashby:acme:1" }),
+      collectObservation: vi.fn().mockResolvedValue({ questions: [], materialRequirements: [] }),
+      prepareFields: vi.fn() };
+    const page = { goto: vi.fn(), url: () => url };
+    const context = { route: vi.fn(), newPage: vi.fn().mockResolvedValue(page), close: vi.fn() };
+    const browser = { newContext: vi.fn().mockResolvedValue(context), close: vi.fn() };
+    const client = { getPreparation: vi.fn().mockResolvedValue({ capability: "INSPECTION",
+      session: { id: 7, applicationId: 12, state: "INITIALIZED", normalizedFormUrl: url } }),
+      getAutomation: vi.fn().mockResolvedValue({ state: "APPROVED_FOR_PREP" }),
+      getLock: vi.fn().mockResolvedValue({ lockState: "NOT_SUBMITTED" }),
+      markOpening: vi.fn(), markCollectingQuestions: vi.fn(),
+      recordObservations: vi.fn().mockRejectedValue(new Error("private database detail")),
+      markFailed: vi.fn(),
+    } as unknown as CareerOsClient;
+
+    await expect(runApplication(12, { client, adapters: [adapter],
+      launchBrowser: async () => browser as never })).rejects.toThrow("inspection failed");
+    expect(client.markFailed).toHaveBeenCalledWith(12, 7,
+      "Application form observation could not be saved.", true,
+      "ASHBY_OBSERVATION_PERSIST_FAILED");
+    expect(context.close).toHaveBeenCalledOnce();
+    expect(browser.close).toHaveBeenCalledOnce();
+  });
+
+  it("records the stable Ashby opening failure safely and keeps it retryable", async () => {
+    const url = "https://jobs.ashbyhq.com/acme/1";
+    const adapter: AtsAdapter = { provider: "ASHBY", canHandle: () => true,
+      openApplicationForm: vi.fn().mockRejectedValue(
+        new AshbyFormOpeningError("ASHBY_FORM_ENTRY_NOT_FOUND")),
+      inspectIdentity: vi.fn(), collectObservation: vi.fn(), prepareFields: vi.fn() };
+    const page = { goto: vi.fn(), url: () => url };
+    const context = { route: vi.fn(), newPage: vi.fn().mockResolvedValue(page), close: vi.fn() };
+    const browser = { newContext: vi.fn().mockResolvedValue(context), close: vi.fn() };
+    const client = { getPreparation: vi.fn().mockResolvedValue({ capability: "INSPECTION",
+      session: { id: 7, applicationId: 12, state: "INITIALIZED", normalizedFormUrl: url } }),
+      getAutomation: vi.fn().mockResolvedValue({ state: "APPROVED_FOR_PREP" }),
+      getLock: vi.fn().mockResolvedValue({ lockState: "NOT_SUBMITTED" }),
+      markOpening: vi.fn(), markFailed: vi.fn(),
+    } as unknown as CareerOsClient;
+
+    await expect(runApplication(12, { client, adapters: [adapter],
+      launchBrowser: async () => browser as never })).rejects.toThrow("inspection failed");
+    expect(client.markFailed).toHaveBeenCalledWith(12, 7,
+      "The Ashby application form could not be opened.", true,
+      "ASHBY_FORM_ENTRY_NOT_FOUND");
+    expect(adapter.inspectIdentity).not.toHaveBeenCalled();
+    expect(context.close).toHaveBeenCalledOnce();
+    expect(browser.close).toHaveBeenCalledOnce();
   });
 });

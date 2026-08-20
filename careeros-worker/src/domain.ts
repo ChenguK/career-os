@@ -19,8 +19,24 @@ export interface ObservedQuestion {
   questionText: string;
   answerType: AnswerType;
   required: boolean;
+  pageKey: string;
   displayOrder: number;
   options: ObservedOption[];
+}
+
+export interface ObservedMaterialRequirement {
+  externalFieldId: string;
+  materialType: "RESUME" | "OTHER";
+  label: string;
+  required: boolean;
+  acceptTypes: string | null;
+  displayOrder: number;
+  pageKey: string;
+}
+
+export interface FormObservation {
+  questions: ObservedQuestion[];
+  materialRequirements: ObservedMaterialRequirement[];
 }
 
 export interface PreparationSession {
@@ -41,6 +57,25 @@ export interface ApplicationPreparation {
   capability: "NONE" | "SESSION_ONLY" | "INSPECTION" |
     "FIELD_PREPARATION" | "READY_FOR_REVIEW";
   session: PreparationSession | null;
+}
+
+export interface ApplicationLock {
+  lockState: "NOT_SUBMITTED" | "SUBMITTED" | "ARCHIVED" | "TESTING";
+}
+
+export interface ApplicationAutomation {
+  state: "NOT_APPROVED" | "APPROVED_FOR_PREP" | "NEEDS_ANSWERS" |
+    "READY_FOR_REVIEW" | "APPROVED_TO_SUBMIT" | "BLOCKED";
+  submissionMode: "PREPARE_ONLY" | "REQUIRE_REVIEW_BEFORE_SUBMIT";
+}
+
+export interface ObservationSnapshot {
+  id: number;
+  preparationSessionId: number;
+  sequenceNumber: number;
+  fingerprint: string;
+  activeQuestionCount: number;
+  inactiveQuestionCount: number;
 }
 
 export type FieldValueSource = "APPLICANT_PROFILE" | "APPROVED_ANSWER";

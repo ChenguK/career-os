@@ -1,10 +1,22 @@
-import type { Page } from "playwright";
-import { describe, expect, it, vi } from "vitest";
+import { chromium, type Browser, type Page } from "playwright";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { AshbyAdapter } from "./AshbyAdapter.js";
+import { AshbyAdapter, AshbyFormOpeningError } from "./AshbyAdapter.js";
 
 describe("AshbyAdapter", () => {
   const adapter = new AshbyAdapter();
+  let browser: Browser;
+  beforeAll(async () => { browser = await chromium.launch(); });
+  afterAll(async () => { await browser.close(); });
+
+  async function fixture(html: string): Promise<Page> {
+    const page = await browser.newPage();
+    await page.route("https://jobs.ashbyhq.com/**", route => route.fulfill({
+      status: 200, contentType: "text/html", body: html,
+    }));
+    await page.goto("https://jobs.ashbyhq.com/acme/job-123");
+    return page;
+  }
 
   it("detects only public Ashby job URLs", () => {
     expect(adapter.canHandle(new URL("https://jobs.ashbyhq.com/acme/job-123")))
@@ -13,26 +25,377 @@ describe("AshbyAdapter", () => {
       .toBe(false);
     expect(adapter.canHandle(new URL("https://example.com/acme/job-123")))
       .toBe(false);
+    expect(adapter.canHandle(new URL("https://user:secret@jobs.ashbyhq.com/acme/job-123")))
+      .toBe(false);
   });
 
-  it("inspects deterministic Ashby form identity", async () => {
-    const page = {
-      url: () => "https://jobs.ashbyhq.com/acme/job-123#application",
-    } as unknown as Page;
-
+  it.each([
+    ["posting", "https://jobs.ashbyhq.com/simpleclosure/requisition-123#application",
+      "https://jobs.ashbyhq.com/simpleclosure/requisition-123"],
+    ["application", "https://jobs.ashbyhq.com/simpleclosure/requisition-123/application",
+      "https://jobs.ashbyhq.com/simpleclosure/requisition-123/application"],
+    ["application trailing slash", "https://jobs.ashbyhq.com/simpleclosure/requisition-123/application/",
+      "https://jobs.ashbyhq.com/simpleclosure/requisition-123/application/"],
+  ])("inspects deterministic Ashby identity for the %s route", async (_kind, input, normalized) => {
+    const page = { url: () => input } as unknown as Page;
     await expect(adapter.inspectIdentity(page)).resolves.toEqual({
-      normalizedFormUrl: "https://jobs.ashbyhq.com/acme/job-123",
-      externalRequisitionId: "job-123",
-      externalFormKey: "ashby:acme:job-123",
+      normalizedFormUrl: normalized,
+      externalRequisitionId: "requisition-123",
+      externalFormKey: "ashby:simpleclosure:requisition-123",
     });
   });
 
-  it("exposes the empty question collection contract without inspecting a form", async () => {
-    const evaluate = vi.fn();
-    const page = { evaluate } as unknown as Page;
+  it.each([
+    "https://jobs.ashbyhq.com/simpleclosure",
+    "https://jobs.ashbyhq.com/simpleclosure/requisition-123/unexpected",
+    "https://jobs.ashbyhq.com/simpleclosure/requisition-123/application/extra",
+  ])("rejects unsupported Ashby identity route %s", async (url) => {
+    const page = { url: () => url } as unknown as Page;
+    await expect(adapter.inspectIdentity(page)).rejects.toThrow(
+      "Ashby adapter cannot identify this application route",
+    );
+  });
 
-    await expect(adapter.collectQuestions(page)).resolves.toEqual([]);
-    expect(evaluate).not.toHaveBeenCalled();
+  it("collects stable ordered questions, required metadata, and structured options", async () => {
+    const page = await fixture(`<form data-ashby-application-form>
+      <div data-field-id="email" data-required="true"><label>Email address</label><input name="email" type="email" required></div>
+      <div data-question-id="experience"><label>Years of experience</label><input name="experience" type="number"></div>
+      <fieldset data-field-id="location"><legend>Preferred location</legend><select name="location" required>
+        <option value="">Choose</option><option data-option-id="ny" value="new-york">New York</option><option value="remote">Remote</option>
+      </select></fieldset>
+      <fieldset data-field-id="work"><legend>Work arrangements</legend>
+        <label for="remote">Remote</label><input id="remote" data-option-id="remote-id" name="work" type="checkbox" value="remote">
+        <label for="hybrid">Hybrid</label><input id="hybrid" name="work" type="checkbox" value="hybrid">
+      </fieldset>
+      <div data-field-id="why"><label>Why this role?</label><textarea name="why"></textarea></div>
+      <button type="submit">Submit Application</button>
+    </form>`);
+    const questions = (await adapter.collectObservation(page)).questions;
+    expect(questions.map(question => [question.externalQuestionId, question.answerType,
+      question.required])).toEqual([
+      ["email", "TEXT", true], ["experience", "NUMBER", false],
+      ["location", "SINGLE_SELECT", true], ["work", "MULTI_SELECT", false],
+      ["why", "TEXT", false],
+    ]);
+    expect(questions[2]?.options).toEqual([
+      { externalOptionId: "ny", value: "new-york", label: "New York", displayOrder: 0 },
+      { externalOptionId: null, value: "remote", label: "Remote", displayOrder: 1 },
+    ]);
+    expect(questions[3]?.options.map(option => option.label)).toEqual(["Remote", "Hybrid"]);
+    await page.close();
+  });
+
+  it("opens the form using only the exact Ashby apply control", async () => {
+    const page = await fixture(`<button type="button" onclick="document.querySelector('form').hidden=false">Apply for this Job</button>
+      <form data-ashby-application-form hidden><div data-field-id="name"><label>Name</label><input name="name"></div>
+      <button type="submit" onclick="window.submitClicks=(window.submitClicks||0)+1">Submit Application</button></form>`);
+    await adapter.openApplicationForm(page);
+    expect(await page.locator("form").isVisible()).toBe(true);
+    expect(await page.evaluate(() => (window as typeof window & { submitClicks?: number }).submitClicks ?? 0)).toBe(0);
+    await page.close();
+  });
+
+  it.each([
+    ["link", `<a href="#application" onclick="document.querySelector('form').hidden=false">Apply for this Job</a>`],
+    ["button", `<button type="button" onclick="document.querySelector('form').hidden=false">Apply for this Job</button>`],
+  ])("waits for a delayed exact Apply %s before collecting questions", async (_kind, control) => {
+    const page = await fixture(`<div id="entry"></div><form data-ashby-application-form hidden>
+      <div data-field-id="email"><label>Email</label><input name="email"></div>
+      <button type="submit" onclick="window.submitClicks=(window.submitClicks||0)+1">Submit Application</button></form>
+      <script>setTimeout(() => document.querySelector('#entry').innerHTML=${JSON.stringify(control)}, 30)</script>`);
+    await adapter.openApplicationForm(page);
+    expect((await adapter.collectObservation(page)).questions.map(question => question.externalQuestionId))
+      .toEqual(["email"]);
+    expect(await page.evaluate(() => (window as typeof window & { submitClicks?: number }).submitClicks ?? 0)).toBe(0);
+    await page.close();
+  });
+
+  it("deterministically prefers the exact link when both Apply controls appear", async () => {
+    const page = await fixture(`<a href="#application" onclick="window.linkClicks=(window.linkClicks||0)+1;document.querySelector('form').hidden=false">Apply for this Job</a>
+      <button type="button" onclick="window.buttonClicks=(window.buttonClicks||0)+1;document.querySelector('form').hidden=false">Apply for this Job</button>
+      <form data-ashby-application-form hidden><div data-field-id="name"><label>Name</label><input name="name"></div></form>`);
+    await adapter.openApplicationForm(page);
+    expect(await page.evaluate(() => ({
+      link: (window as typeof window & { linkClicks?: number }).linkClicks ?? 0,
+      button: (window as typeof window & { buttonClicks?: number }).buttonClicks ?? 0,
+    }))).toEqual({ link: 1, button: 0 });
+    await page.close();
+  });
+
+  it("waits for the application form to hydrate after Apply", async () => {
+    const page = await fixture(`<button type="button" onclick="setTimeout(() => document.querySelector('form').hidden=false, 30)">Apply for this Job</button>
+      <form data-ashby-application-form hidden><div data-field-id="name"><label>Name</label><input name="name"></div></form>`);
+    await adapter.openApplicationForm(page);
+    expect(await page.locator("form").isVisible()).toBe(true);
+    await page.close();
+  });
+
+  it("fails safely within a bounded timeout when no supported entry appears", async () => {
+    const shortTimeoutAdapter = new AshbyAdapter({ hydrationTimeoutMs: 25, formOpenTimeoutMs: 25 });
+    const page = await fixture(`<button type="submit" onclick="window.submitClicks=(window.submitClicks||0)+1">Submit Application</button>`);
+    const startedAt = Date.now();
+    const failure = await shortTimeoutAdapter.openApplicationForm(page).catch(error => error);
+    expect(failure).toBeInstanceOf(AshbyFormOpeningError);
+    expect(failure).toMatchObject({ code: "ASHBY_FORM_ENTRY_NOT_FOUND",
+      safeUserMessage: "The Ashby application form could not be opened." });
+    expect(Date.now() - startedAt).toBeLessThan(1_000);
+    expect(await page.evaluate(() => (window as typeof window & { submitClicks?: number }).submitClicks ?? 0)).toBe(0);
+    await page.close();
+  });
+
+  it("leaves an already visible form read-only", async () => {
+    const page = await fixture(`<form data-ashby-application-form><div data-field-id="name"><label>Name</label><input name="name"></div>
+      <button type="submit" onclick="window.submitClicks=(window.submitClicks||0)+1">Submit Application</button></form>`);
+    await adapter.openApplicationForm(page);
+    expect(await page.evaluate(() => (window as typeof window & { submitClicks?: number }).submitClicks ?? 0)).toBe(0);
+    await page.close();
+  });
+
+  it("recognizes the production non-form root and separates material requirements", async () => {
+    const page = await fixture(`<div id="form" role="tabpanel">
+      <div class="ashby-job-posting-right-pane"><div><div class="ashby-application-form-container">
+      <label for="_systemfield_name">Name</label><input id="_systemfield_name" name="_systemfield_name" required>
+      <label for="_systemfield_email">Email</label><input id="_systemfield_email" name="_systemfield_email" type="email" required>
+      <label for="_systemfield_resume">Resume</label><input id="_systemfield_resume" type="file" required accept=".pdf,.doc,.docx">
+      <label for="portfolio_file">Portfolio attachment</label><input id="portfolio_file" type="file">
+      <label for="custom-id">Experience</label><input id="custom-id" required>
+      <div class="ashby-application-form-field-entry"><label>Are you legally authorized to work in the United States?</label>
+        <div><input type="checkbox" tabindex="-1" name="work-auth"><button onclick="window.yesClicks=(window.yesClicks||0)+1">Yes</button><button onclick="window.noClicks=(window.noClicks||0)+1">No</button></div>
+      </div>
+      <div class="ashby-application-form-field-entry"><label>Will you require visa sponsorship now or in the future?</label>
+        <div><input type="checkbox" tabindex="-1" name="sponsorship"><button onclick="window.yesClicks=(window.yesClicks||0)+1">Yes</button><button onclick="window.noClicks=(window.noClicks||0)+1">No</button></div>
+      </div>
+      <div class="ashby-application-form-field-entry"><label>Are you located in the New York City area and willing to go into the office 2 days a week?</label>
+        <div><input type="checkbox" tabindex="-1" name="nyc-office"><button onclick="window.yesClicks=(window.yesClicks||0)+1">Yes</button><button onclick="window.noClicks=(window.noClicks||0)+1">No</button></div>
+      </div>
+      <fieldset><legend>Work modes</legend>
+        <label for="remote">Remote</label><input id="remote" name="work_modes" type="checkbox" value="remote">
+        <label for="hybrid">Hybrid</label><input id="hybrid" name="work_modes" type="checkbox" value="hybrid">
+      </fieldset>
+      <fieldset><legend>Authorized?</legend>
+        <label for="yes">Yes</label><input id="yes" name="authorized" type="radio" value="yes">
+        <label for="no">No</label><input id="no" name="authorized" type="radio" value="no">
+      </fieldset>
+      <textarea name="g-recaptcha-response"></textarea>
+      <button type="submit" onclick="window.submitClicks=(window.submitClicks||0)+1">Submit Application</button>
+      </div></div></div>
+    </div>`);
+    expect(await page.locator("form, main").count()).toBe(0);
+    await adapter.openApplicationForm(page);
+    const observation = await adapter.collectObservation(page);
+    expect(observation.questions.map(question => [question.externalQuestionId,
+      question.answerType, question.required])).toEqual([
+      ["_systemfield_name", "TEXT", true],
+      ["_systemfield_email", "TEXT", true],
+      ["custom-id", "TEXT", true],
+      ["work-auth", "BOOLEAN", false],
+      ["sponsorship", "BOOLEAN", false],
+      ["nyc-office", "BOOLEAN", false],
+      ["work_modes", "MULTI_SELECT", false],
+      ["authorized", "SINGLE_SELECT", false],
+    ]);
+    expect(observation.questions.slice(3, 6).map(question => question.options.map(option => option.label)))
+      .toEqual([["Yes", "No"], ["Yes", "No"], ["Yes", "No"]]);
+    expect(observation.questions[6]?.options.map(option => [option.value, option.label]))
+      .toEqual([["remote", "Remote"], ["hybrid", "Hybrid"]]);
+    expect(observation.questions[7]?.options.map(option => [option.value, option.label]))
+      .toEqual([["yes", "Yes"], ["no", "No"]]);
+    expect(observation.materialRequirements).toEqual([
+      { externalFieldId: "_systemfield_resume", materialType: "RESUME", label: "Resume",
+        required: true, acceptTypes: ".pdf,.doc,.docx", displayOrder: 0,
+        pageKey: "application" },
+      { externalFieldId: "portfolio_file", materialType: "OTHER",
+        label: "Portfolio attachment", required: false, acceptTypes: null,
+        displayOrder: 1, pageKey: "application" },
+    ]);
+    expect(observation.questions.some(question => question.externalQuestionId.includes("recaptcha")))
+      .toBe(false);
+    expect(await page.evaluate(() => ({
+      yes: (window as typeof window & { yesClicks?: number }).yesClicks ?? 0,
+      no: (window as typeof window & { noClicks?: number }).noClicks ?? 0,
+      submit: (window as typeof window & { submitClicks?: number }).submitClicks ?? 0,
+      checked: Array.from(document.querySelectorAll<HTMLInputElement>(
+        ".ashby-application-form-field-entry input[type=checkbox]",
+      )).some(input => input.checked),
+    }))).toEqual({ yes: 0, no: 0, submit: 0, checked: false });
+    await page.close();
+  });
+
+  it("uses supported structural metadata for a required custom Yes/No widget", async () => {
+    const page = await fixture(`<form>
+      <div class="ashby-application-form-field-entry" aria-required="true"><label>Can you travel?</label>
+        <div><input type="checkbox" tabindex="-1" name="travel"><button>Yes</button><button>No</button></div>
+      </div>
+    </form>`);
+    const observation = await adapter.collectObservation(page);
+    expect(observation.questions).toEqual([{
+      externalQuestionId: "travel", questionText: "Can you travel?", answerType: "BOOLEAN",
+      required: true, pageKey: "application", displayOrder: 0,
+      options: [
+        { externalOptionId: null, value: "Yes", label: "Yes", displayOrder: 0 },
+        { externalOptionId: null, value: "No", label: "No", displayOrder: 1 },
+      ],
+    }]);
+    await page.close();
+  });
+
+  it("uses exact labels for grouped radios without native value attributes", async () => {
+    const page = await fixture(`<form data-ashby-application-form>
+      <fieldset><legend>Are you authorized?</legend>
+        <label for="authorized-yes">Yes</label><input id="authorized-yes" data-option-id="provider-yes" name="authorized" type="radio">
+        <label for="authorized-no">No</label><input id="authorized-no" name="authorized" type="radio">
+      </fieldset>
+      <button type="submit" onclick="window.submitClicks=(window.submitClicks||0)+1">Submit Application</button>
+    </form>`);
+    expect(await page.locator('input[type="radio"]').evaluateAll(inputs =>
+      inputs.map(input => ({ attribute: input.getAttribute("value"), property: (input as HTMLInputElement).value }))))
+      .toEqual([{ attribute: null, property: "on" }, { attribute: null, property: "on" }]);
+
+    const observation = await adapter.collectObservation(page);
+
+    expect(observation.questions).toEqual([{
+      externalQuestionId: "authorized", questionText: "Are you authorized?",
+      answerType: "SINGLE_SELECT", required: false, pageKey: "application", displayOrder: 0,
+      options: [
+        { externalOptionId: "provider-yes", value: "Yes", label: "Yes", displayOrder: 0 },
+        { externalOptionId: "authorized-no", value: "No", label: "No", displayOrder: 1 },
+      ],
+    }]);
+    expect(await page.locator('input[type="radio"]:checked').count()).toBe(0);
+    expect(await page.evaluate(() => (window as typeof window & { submitClicks?: number }).submitClicks ?? 0)).toBe(0);
+    await page.close();
+  });
+
+  it("preserves order and exact labels for a three-option radio group without values", async () => {
+    const page = await fixture(`<form data-ashby-application-form>
+      <fieldset><legend>Response</legend>
+        <label for="response-yes">Yes</label><input id="response-yes" name="response" type="radio">
+        <label for="response-no">No</label><input id="response-no" name="response" type="radio">
+        <label for="response-private">Prefer not to answer</label><input id="response-private" name="response" type="radio">
+      </fieldset>
+    </form>`);
+    const question = (await adapter.collectObservation(page)).questions[0];
+    expect([question?.externalQuestionId, question?.answerType]).toEqual(["response", "SINGLE_SELECT"]);
+    expect(question?.options.map(option => [option.value, option.label])).toEqual([
+      ["Yes", "Yes"], ["No", "No"], ["Prefer not to answer", "Prefer not to answer"],
+    ]);
+    expect(await page.locator('input[type="radio"]:checked').count()).toBe(0);
+    await page.close();
+  });
+
+  it("fails safely for duplicate label-derived radio values", async () => {
+    const page = await fixture(`<form data-ashby-application-form>
+      <fieldset><legend>Response</legend>
+        <label for="first">Yes</label><input id="first" name="response" type="radio">
+        <label for="second">Yes</label><input id="second" name="response" type="radio">
+      </fieldset>
+    </form>`);
+    await expect(adapter.collectObservation(page)).rejects.toMatchObject({
+      code: "ASHBY_UNSUPPORTED_LAYOUT",
+      safeUserMessage: "The application form was opened, but CareerOS could not interpret one or more question layouts.",
+    });
+    expect(await page.locator('input[type="radio"]:checked').count()).toBe(0);
+    await page.close();
+  });
+
+  it("fails safely when a missing-value radio has no deterministic label", async () => {
+    const page = await fixture(`<form data-ashby-application-form>
+      <fieldset><legend>Response</legend><input id="unlabelled" name="response" type="radio"></fieldset>
+    </form>`);
+    await expect(adapter.collectObservation(page)).rejects.toMatchObject({
+      code: "ASHBY_UNSUPPORTED_LAYOUT",
+      safeUserMessage: "The application form was opened, but CareerOS could not interpret one or more question layouts.",
+    });
+    expect(await page.locator('input[type="radio"]:checked').count()).toBe(0);
+    await page.close();
+  });
+
+  it("keeps standalone and grouped checkbox semantics unchanged", async () => {
+    const page = await fixture(`<form data-ashby-application-form>
+      <label for="terms">Accept terms</label><input id="terms" name="terms" type="checkbox">
+      <fieldset><legend>Work modes</legend>
+        <label for="onsite">Onsite</label><input id="onsite" name="modes" type="checkbox" value="onsite">
+        <label for="hybrid-mode">Hybrid</label><input id="hybrid-mode" name="modes" type="checkbox" value="hybrid">
+      </fieldset>
+    </form>`);
+    const questions = (await adapter.collectObservation(page)).questions;
+    expect(questions.map(question => [question.externalQuestionId, question.answerType]))
+      .toEqual([["terms", "BOOLEAN"], ["modes", "MULTI_SELECT"]]);
+    expect(questions[0]?.options).toEqual([]);
+    expect(questions[1]?.options.map(option => option.value)).toEqual(["onsite", "hybrid"]);
+    expect(await page.locator('input[type="checkbox"]:checked').count()).toBe(0);
+    await page.close();
+  });
+
+  it("fails safely when a custom Yes/No widget lacks its direct question label", async () => {
+    const page = await fixture(`<form>
+      <div class="ashby-application-form-field-entry"><span>Can you travel?</span>
+        <div><input type="checkbox" tabindex="-1" name="travel"><button>Yes</button><button>No</button></div>
+      </div>
+    </form>`);
+    await expect(adapter.collectObservation(page)).rejects.toMatchObject({
+      code: "ASHBY_UNSUPPORTED_LAYOUT",
+      safeUserMessage: "The application form was opened, but CareerOS could not interpret one or more question layouts.",
+    });
+    await page.close();
+  });
+
+  it.each([
+    ["name", `<input id="_systemfield_email" name="_systemfield_email" type="email">`],
+    ["email", `<input id="_systemfield_name" name="_systemfield_name">`],
+  ])("rejects the production container when the %s anchor is missing", async (_anchor, fields) => {
+    const shortTimeoutAdapter = new AshbyAdapter({ hydrationTimeoutMs: 25, formOpenTimeoutMs: 25 });
+    const page = await fixture(`<div id="form" role="tabpanel">
+      <div class="ashby-application-form-container">${fields}</div>
+    </div>`);
+    await expect(shortTimeoutAdapter.openApplicationForm(page)).rejects.toMatchObject({
+      code: "ASHBY_FORM_ENTRY_NOT_FOUND",
+    });
+    await page.close();
+  });
+
+  it("rejects an application-form-container outside the exact tabpanel context", async () => {
+    const shortTimeoutAdapter = new AshbyAdapter({ hydrationTimeoutMs: 25, formOpenTimeoutMs: 25 });
+    const page = await fixture(`<div class="ashby-application-form-container">
+      <input id="_systemfield_name" name="_systemfield_name">
+      <input id="_systemfield_email" name="_systemfield_email" type="email">
+    </div>`);
+    await expect(shortTimeoutAdapter.openApplicationForm(page)).rejects.toMatchObject({
+      code: "ASHBY_FORM_ENTRY_NOT_FOUND",
+    });
+    await page.close();
+  });
+
+  it("uses only the prioritized legacy root when both supported roots exist", async () => {
+    const page = await fixture(`<form data-ashby-application-form>
+      <label for="legacy">Legacy</label><input id="legacy" name="legacy">
+    </form>
+    <div id="form" role="tabpanel"><div class="ashby-application-form-container">
+      <label for="_systemfield_name">Name</label><input id="_systemfield_name" name="_systemfield_name">
+      <label for="_systemfield_email">Email</label><input id="_systemfield_email" name="_systemfield_email">
+      <label for="production">Production</label><input id="production" name="production">
+    </div></div>`);
+    await adapter.openApplicationForm(page);
+    expect((await adapter.collectObservation(page)).questions.map(question => question.externalQuestionId))
+      .toEqual(["legacy"]);
+    await page.close();
+  });
+
+  it("fails safely when no supported application root exists", async () => {
+    const page = await fixture(`<main><label for="other">Other</label><input id="other"></main>`);
+    await expect(adapter.collectObservation(page)).rejects.toMatchObject({
+      code: "ASHBY_APPLICATION_ROOT_NOT_FOUND",
+      safeUserMessage: "The Ashby application form could not be opened.",
+    });
+    await page.close();
+  });
+
+  it("rejects missing stable question identities without using label text", async () => {
+    const missing = await fixture(`<form><div class="ashby-application-form-field"><label>Name</label><input></div></form>`);
+    await expect(adapter.collectObservation(missing)).rejects.toMatchObject({
+      code: "ASHBY_STABLE_FIELD_ID_MISSING",
+    });
+    await missing.close();
   });
 
   it("prepares exact approved fields while auditing skips and safe failures", async () => {

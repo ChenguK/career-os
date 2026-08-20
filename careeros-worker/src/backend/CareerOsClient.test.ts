@@ -18,8 +18,21 @@ describe("CareerOsClient", () => {
     await client.recordObservations(12, 7, {
       normalizedFormUrl: "https://jobs.ashbyhq.com/acme/job-1",
       externalRequisitionId: "job-1", externalFormKey: "ashby:acme:job-1",
-    }, []);
-    await client.markFailed(12, 7, "Inspection failed", true);
+    }, [{ externalQuestionId: "yes-no-id", questionText: "Can you travel?",
+      answerType: "BOOLEAN", required: false, pageKey: "application", displayOrder: 0,
+      options: [
+        { externalOptionId: null, value: "Yes", label: "Yes", displayOrder: 0 },
+        { externalOptionId: null, value: "No", label: "No", displayOrder: 1 },
+      ] }, { externalQuestionId: "availability", questionText: "Availability",
+        answerType: "SINGLE_SELECT", required: false, pageKey: "application", displayOrder: 1,
+        options: [
+          { externalOptionId: "available-yes", value: "Yes", label: "Yes", displayOrder: 0 },
+          { externalOptionId: "available-no", value: "No", label: "No", displayOrder: 1 },
+        ] }], [{ externalFieldId: "_systemfield_resume", materialType: "RESUME",
+      label: "Resume", required: true, acceptTypes: ".pdf", displayOrder: 0,
+      pageKey: "application" }]);
+    await client.markFailed(12, 7, "Inspection failed", true,
+      "ASHBY_APPLICATION_ROOT_NOT_FOUND");
     await client.createFieldPlan(12, 7);
     await client.recordFieldResults(12, 7, [{ planItemId: 1,
       outcome: "SKIPPED", safeMessage: "Not present", preparedAt: null }]);
@@ -43,8 +56,25 @@ describe("CareerOsClient", () => {
       method: "POST", body: JSON.stringify({
         identity: { normalizedFormUrl: "https://jobs.ashbyhq.com/acme/job-1",
           externalRequisitionId: "job-1", externalFormKey: "ashby:acme:job-1" },
-        questions: [],
+        questions: [{ externalQuestionId: "yes-no-id", questionText: "Can you travel?",
+          answerType: "BOOLEAN", required: false, pageKey: "application", displayOrder: 0,
+          options: [
+            { externalOptionId: null, value: "Yes", label: "Yes", displayOrder: 0 },
+            { externalOptionId: null, value: "No", label: "No", displayOrder: 1 },
+          ] }, { externalQuestionId: "availability", questionText: "Availability",
+            answerType: "SINGLE_SELECT", required: false, pageKey: "application", displayOrder: 1,
+            options: [
+              { externalOptionId: "available-yes", value: "Yes", label: "Yes", displayOrder: 0 },
+              { externalOptionId: "available-no", value: "No", label: "No", displayOrder: 1 },
+            ] }],
+        materialRequirements: [{ externalFieldId: "_systemfield_resume",
+          materialType: "RESUME", label: "Resume", required: true,
+          acceptTypes: ".pdf", displayOrder: 0, pageKey: "application" }],
       }),
+    }));
+    expect(request.mock.calls[4][1]).toEqual(expect.objectContaining({
+      body: JSON.stringify({ safeUserMessage: "Inspection failed", retryable: true,
+        failureCode: "ASHBY_APPLICATION_ROOT_NOT_FOUND" }),
     }));
   });
 

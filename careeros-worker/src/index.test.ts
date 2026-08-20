@@ -27,16 +27,27 @@ describe("worker startup", () => {
         session: { id: 7, applicationId: 12, state: "INITIALIZED",
           normalizedFormUrl: "https://jobs.ashbyhq.com/acme/job-1" },
       }),
+      getAutomation: vi.fn().mockResolvedValue({ state: "APPROVED_FOR_PREP",
+        submissionMode: "PREPARE_ONLY" }),
+      getLock: vi.fn().mockResolvedValue({ lockState: "NOT_SUBMITTED" }),
       markOpening: vi.fn(), markCollectingQuestions: vi.fn(),
       recordObservations: vi.fn(), markFailed: vi.fn(),
     } as unknown as CareerOsClient;
     const adapter = {
       provider: "ASHBY", canHandle: vi.fn().mockReturnValue(true),
-      inspectIdentity: vi.fn(), collectQuestions: vi.fn().mockResolvedValue([]),
+      openApplicationForm: vi.fn(), inspectIdentity: vi.fn().mockResolvedValue({
+        normalizedFormUrl: "https://jobs.ashbyhq.com/acme/job-1",
+        externalRequisitionId: "job-1", externalFormKey: "ashby:acme:job-1" }),
+      collectObservation: vi.fn().mockResolvedValue({ questions: [{ externalQuestionId: "email",
+        questionText: "Email", answerType: "TEXT", required: true,
+        pageKey: "application", displayOrder: 0, options: [] }], materialRequirements: [] }),
     };
+    const page = { goto: vi.fn(), url: () => "https://jobs.ashbyhq.com/acme/job-1" };
+    const context = { route: vi.fn(), newPage: vi.fn().mockResolvedValue(page), close: vi.fn() };
+    const browser = { newContext: vi.fn().mockResolvedValue(context), close: vi.fn() };
 
     await expect(startWorker({ CAREEROS_APPLICATION_ID: "12" }, {
-      client, adapters: [adapter],
+      client, adapters: [adapter], launchBrowser: async () => browser as never,
     })).resolves.toBe("completed");
   });
 });

@@ -1,11 +1,12 @@
 import type { Page } from "playwright";
 
-import type { ApprovedFieldPlanItem, FieldPreparationResult, FormIdentity, ObservedQuestion } from "../domain.js";
+import type { ApprovedFieldPlanItem, FieldPreparationResult, FormIdentity, FormObservation } from "../domain.js";
 
 export interface AtsAdapter {
   readonly provider: string;
   canHandle(url: URL): boolean;
+  openApplicationForm(page: Page): Promise<void>;
   inspectIdentity(page: Page): Promise<FormIdentity>;
-  collectQuestions(page: Page): Promise<ObservedQuestion[]>;
+  collectObservation(page: Page): Promise<FormObservation>;
   prepareFields(page: Page, fields: ApprovedFieldPlanItem[]): Promise<FieldPreparationResult[]>;
 }
