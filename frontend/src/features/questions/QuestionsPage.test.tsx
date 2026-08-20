@@ -27,6 +27,9 @@ describe("QuestionsPage", () => {
     vi.mocked(api.revokeQuestionMapping).mockReset();
     vi.mocked(api.intentionallyUnmapQuestion).mockReset();
     vi.mocked(api.getPreparationPlan).mockReset();
+    vi.mocked(api.getPreparationApproval).mockReset();
+    vi.mocked(api.approvePreparation).mockReset();
+    vi.mocked(api.revokePreparationApproval).mockReset();
     vi.mocked(getApplications).mockReset();
     vi.mocked(getApplicationAutomation).mockReset();
     vi.mocked(getApprovedAnswers).mockReset();
@@ -43,6 +46,7 @@ describe("QuestionsPage", () => {
     vi.mocked(api.getQuestionMappings).mockResolvedValue({ applicationId: 7,
       snapshotId: 3, canonicalKeys: [], questions: [] });
     vi.mocked(api.getPreparationPlan).mockResolvedValue({ applicationId:7,snapshotId:3,snapshotFingerprint:"fp",items:[],summary:{totalActiveObservedInputs:0,requiredCount:0,optionalCount:0,readyRequired:0,blockedRequired:0,optionalUnresolved:0,intentionallyUnmapped:0,automationReady:true,blockers:[]} });
+    vi.mocked(api.getPreparationApproval).mockResolvedValue({applicationId:7,schemaVersion:"1",currentPlanHash:"a".repeat(64),status:"NONE",approvalId:null,version:null,sessionId:null,snapshotId:3,snapshotFingerprint:"fp",approvedPlanHash:null,approvalSource:null,approvedAt:null,revokedAt:null,items:[]});
   });
   it("renders navigation-safe empty state without submission controls", async () => {
     render(<MemoryRouter><QuestionsPage /></MemoryRouter>);
@@ -205,4 +209,16 @@ describe("QuestionsPage", () => {
   });
 
   it("surfaces preparation-plan loading errors",async()=>{vi.mocked(api.getPreparationPlan).mockRejectedValue(new Error("Plan unavailable"));const user=userEvent.setup();render(<MemoryRouter><QuestionsPage /></MemoryRouter>);await screen.findByRole("option",{name:/github — engineer/i});await user.selectOptions(screen.getByLabelText(/^application/i),"7");expect(await screen.findByRole("alert")).toHaveTextContent("Plan unavailable");});
+
+  it("requires a ready reviewed plan and explicitly approves without execution controls",async()=>{
+    vi.mocked(api.approvePreparation).mockResolvedValue({applicationId:7,schemaVersion:"1",currentPlanHash:"a".repeat(64),status:"CURRENT",approvalId:4,version:1,sessionId:8,snapshotId:3,snapshotFingerprint:"fp",approvedPlanHash:"a".repeat(64),approvalSource:"USER",approvedAt:"2026-08-20T12:00:00Z",revokedAt:null,items:[]});
+    const user=userEvent.setup();render(<MemoryRouter><QuestionsPage /></MemoryRouter>);await screen.findByRole("option",{name:/github — engineer/i});await user.selectOptions(screen.getByLabelText(/^application/i),"7");
+    expect(await screen.findByText(/approval freezes the exact prepared values/i)).toBeInTheDocument();await user.click(screen.getByRole("button",{name:"Approve Preparation"}));expect(api.approvePreparation).toHaveBeenCalledWith(7,"a".repeat(64));expect(await screen.findByRole("status")).toHaveTextContent(/Approved.*Current/i);expect(screen.queryByRole("button",{name:/execute|resume|submit/i})).not.toBeInTheDocument();
+  });
+
+  it("shows stale approval and disables approval for a blocked plan",async()=>{
+    vi.mocked(api.getPreparationApproval).mockResolvedValue({applicationId:7,schemaVersion:"1",currentPlanHash:"b".repeat(64),status:"STALE",approvalId:4,version:1,sessionId:8,snapshotId:3,snapshotFingerprint:"fp",approvedPlanHash:"a".repeat(64),approvalSource:"USER",approvedAt:"2026-08-20T12:00:00Z",revokedAt:null,items:[]});
+    vi.mocked(api.getPreparationPlan).mockResolvedValue({applicationId:7,snapshotId:3,snapshotFingerprint:"fp",items:[{kind:"QUESTION",externalId:"email",label:"Email",required:true,inputType:"TEXT",canonicalKey:"email",mappingState:"CONFIRMED",authoritySource:"NO_TRUSTED_ANSWER",status:"BLOCKED_AUTHORITY",blocker:true,safeValue:null,artifactId:null,artifactName:null,explanation:"No trusted authority.",displayOrder:0}],summary:{totalActiveObservedInputs:1,requiredCount:1,optionalCount:0,readyRequired:0,blockedRequired:1,optionalUnresolved:0,intentionallyUnmapped:0,automationReady:false,blockers:["Email: No trusted authority."]}});
+    const user=userEvent.setup();render(<MemoryRouter><QuestionsPage /></MemoryRouter>);await screen.findByRole("option",{name:/github — engineer/i});await user.selectOptions(screen.getByLabelText(/^application/i),"7");expect(await screen.findByText(/approved snapshot is stale/i)).toBeInTheDocument();expect(screen.queryByRole("button",{name:"Approve Preparation"})).not.toBeInTheDocument();expect(screen.getByText(/resolve all required blockers/i)).toBeInTheDocument();
+  });
 });

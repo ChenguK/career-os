@@ -68,3 +68,13 @@ interface ObservedQuestionMappingRepository extends JpaRepository<ObservedQuesti
 interface ObservedQuestionMappingHistoryRepository extends JpaRepository<ObservedQuestionMappingHistory, Long> {
     List<ObservedQuestionMappingHistory> findByMappingIdOrderByOccurredAtAscIdAsc(Long mappingId);
 }
+
+interface PreparationApprovalRepository extends JpaRepository<PreparationApproval,Long> {
+    Optional<PreparationApproval> findFirstByApplicationIdOrderByVersionNumberDescIdDesc(Long applicationId);
+    long countByApplicationId(Long applicationId);
+}
+
+interface PreparationApprovalRevocationRepository extends JpaRepository<PreparationApprovalRevocation,Long> {
+    Optional<PreparationApprovalRevocation> findByApprovalId(Long approvalId);
+    boolean existsByApprovalId(Long approvalId);
+}

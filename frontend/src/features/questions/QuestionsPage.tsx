@@ -9,6 +9,8 @@ import { addTemplates, answerQuestion, createManualQuestion, getQuestions,
   getTemplates, linkApprovedAnswer, questionAction, getQuestionMappings,
   confirmQuestionMapping, revokeQuestionMapping, type MappingReview,
   intentionallyUnmapQuestion, getPreparationPlan, type PreparationPlan, type MappingReviewItem, type Question, type Template } from "./questionsApi";
+import { approvePreparation, getPreparationApproval, revokePreparationApproval,
+  type PreparationApproval } from "./questionsApi";
 
 const humanize = (value: string) => value.toLowerCase().replaceAll("_", " ")
   .replace(/\b\w/g, (character) => character.toUpperCase());
@@ -30,6 +32,8 @@ export default function QuestionsPage() {
   const [mappingReview, setMappingReview] = useState<MappingReview | null>(null);
   const [mappingBusy, setMappingBusy] = useState(false);
   const [plan, setPlan] = useState<PreparationPlan | null>(null);
+  const [approval,setApproval]=useState<PreparationApproval|null>(null);
+  const [approvalBusy,setApprovalBusy]=useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -62,12 +66,12 @@ export default function QuestionsPage() {
 
   useEffect(() => {
     let cancelled=false;if(!targetId)return;
-    getPreparationPlan(targetId).then((value)=>{if(!cancelled)setPlan(value);}).catch((caught:unknown)=>{if(!cancelled)setError(caught instanceof Error?caught.message:"Preparation plan could not be loaded.");});
+    Promise.all([getPreparationPlan(targetId),getPreparationApproval(targetId)]).then(([value,current])=>{if(!cancelled){setPlan(value);setApproval(current);}}).catch((caught:unknown)=>{if(!cancelled)setError(caught instanceof Error?caught.message:"Preparation plan could not be loaded.");});
     return()=>{cancelled=true;};
   },[targetId]);
 
   const reload = () => getQuestions(focusedId).then(setQuestions);
-  const reloadPlan = () => targetId ? getPreparationPlan(targetId).then(setPlan) : Promise.resolve();
+  const reloadPlan = () => targetId ? Promise.all([getPreparationPlan(targetId).then(setPlan),getPreparationApproval(targetId).then(setApproval)]).then(()=>undefined) : Promise.resolve();
   const replace = (updated: Question) => setQuestions((current) =>
     current.map((question) => question.id === updated.id ? updated : question));
   const groups = questions.reduce((map, question) => {
@@ -86,7 +90,7 @@ export default function QuestionsPage() {
       <p>Review preparation questions. Nothing here submits an application.</p></header>
     {error && <p role="alert">{error}</p>}
     <label>Application <select value={targetId ?? ""}
-      onChange={(event) => { setTargetId(Number(event.target.value) || null); setMappingReview(null); setPlan(null); }}>
+      onChange={(event) => { setTargetId(Number(event.target.value) || null); setMappingReview(null); setPlan(null); setApproval(null); }}>
       <option value="">Choose an application</option>{applications.map((application) =>
         <option key={application.id} value={application.id}>{application.companyName ?? "No company"} — {application.positionTitle}</option>)}
     </select></label>
@@ -129,7 +133,9 @@ export default function QuestionsPage() {
       } catch (caught) { setError(caught instanceof Error ? caught.message : "Question could not be marked intentionally unmapped."); }
       finally { setMappingBusy(false); } }} />}
 
-    {targetId && <PreparationPlanSection plan={plan} loading={plan===null} />}
+    {targetId && <PreparationPlanSection plan={plan} approval={approval} loading={plan===null||approval===null} busy={approvalBusy}
+      onApprove={async()=>{if(!approval?.currentPlanHash)return;setApprovalBusy(true);setError("");try{setApproval(await approvePreparation(targetId,approval.currentPlanHash));}catch(caught){setError(caught instanceof Error?caught.message:"Preparation could not be approved.");}finally{setApprovalBusy(false);}}}
+      onRevoke={async()=>{setApprovalBusy(true);setError("");try{setApproval(await revokePreparationApproval(targetId));}catch(caught){setError(caught instanceof Error?caught.message:"Preparation approval could not be revoked.");}finally{setApprovalBusy(false);}}} />}
 
     <button type="button" disabled={!targetId} onClick={() => setManualOpen((open) => !open)}>Add manual question</button>
     {manualOpen && targetId && <ManualForm applicationId={targetId}
@@ -151,7 +157,7 @@ export default function QuestionsPage() {
   </main>;
 }
 
-function PreparationPlanSection({plan,loading}:{plan:PreparationPlan|null;loading:boolean}) {
+function PreparationPlanSection({plan,approval,loading,busy,onApprove,onRevoke}:{plan:PreparationPlan|null;approval:PreparationApproval|null;loading:boolean;busy:boolean;onApprove:()=>Promise<void>;onRevoke:()=>Promise<void>}) {
   if(loading)return <section aria-labelledby="preparation-plan-heading"><h2 id="preparation-plan-heading">Preparation Plan</h2><p>Loading preparation plan…</p></section>;
   if(!plan)return <section aria-labelledby="preparation-plan-heading"><h2 id="preparation-plan-heading">Preparation Plan</h2><p>Preparation plan is unavailable.</p></section>;
   return <section aria-labelledby="preparation-plan-heading"><h2 id="preparation-plan-heading">Preparation Plan</h2>
@@ -164,6 +170,16 @@ function PreparationPlanSection({plan,loading}:{plan:PreparationPlan|null;loadin
       {item.safeValue&&<p>Prepared value: {item.safeValue}</p>}{item.artifactName&&<p>Approved artifact: {item.artifactName}</p>}
       <p>{item.explanation}</p>
     </article>)}</div>
+    <div aria-labelledby="preparation-approval-heading"><h3 id="preparation-approval-heading">Preparation Approval</h3>
+      <p>Approval freezes the exact prepared values, reviewed mappings, intentionally unmapped controls, observation fingerprint, and resume artifact reference shown above for later supervised execution. It does not open or submit an application.</p>
+      {approval?.status==="NONE"&&<p>No preparation has been approved.</p>}
+      {approval?.status==="CURRENT"&&<p role="status"><strong>Approved</strong> · Current · {approval.approvedAt&&new Date(approval.approvedAt).toLocaleString()}</p>}
+      {approval?.status==="STALE"&&<p role="alert"><strong>Approved snapshot is stale.</strong> Review and approve the current preparation before future execution.</p>}
+      {approval?.status==="REVOKED"&&<p role="status"><strong>Approval revoked.</strong> Review the current preparation before approving again.</p>}
+      {plan.summary.automationReady&&approval?.status!=="CURRENT"&&<button type="button" disabled={busy||!approval?.currentPlanHash} onClick={()=>void onApprove()}>{busy?"Approving…":"Approve Preparation"}</button>}
+      {!plan.summary.automationReady&&<p>Resolve all required blockers before approval.</p>}
+      {approval?.status==="CURRENT"&&<button type="button" disabled={busy} onClick={()=>void onRevoke()}>Revoke Preparation Approval</button>}
+    </div>
   </section>;
 }
 
