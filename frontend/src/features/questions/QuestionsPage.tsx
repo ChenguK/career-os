@@ -8,7 +8,7 @@ import type { ApprovedAnswer } from "../answers/types/approvedAnswer";
 import { addTemplates, answerQuestion, createManualQuestion, getQuestions,
   getTemplates, linkApprovedAnswer, questionAction, getQuestionMappings,
   confirmQuestionMapping, revokeQuestionMapping, type MappingReview,
-  type MappingReviewItem, type Question, type Template } from "./questionsApi";
+  intentionallyUnmapQuestion, getPreparationPlan, type PreparationPlan, type MappingReviewItem, type Question, type Template } from "./questionsApi";
 
 const humanize = (value: string) => value.toLowerCase().replaceAll("_", " ")
   .replace(/\b\w/g, (character) => character.toUpperCase());
@@ -29,6 +29,7 @@ export default function QuestionsPage() {
   const [automation, setAutomation] = useState<Record<number, ApplicationAutomation>>({});
   const [mappingReview, setMappingReview] = useState<MappingReview | null>(null);
   const [mappingBusy, setMappingBusy] = useState(false);
+  const [plan, setPlan] = useState<PreparationPlan | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -59,7 +60,14 @@ export default function QuestionsPage() {
     return () => { cancelled = true; };
   }, [targetId, family, seniority]);
 
+  useEffect(() => {
+    let cancelled=false;if(!targetId)return;
+    getPreparationPlan(targetId).then((value)=>{if(!cancelled)setPlan(value);}).catch((caught:unknown)=>{if(!cancelled)setError(caught instanceof Error?caught.message:"Preparation plan could not be loaded.");});
+    return()=>{cancelled=true;};
+  },[targetId]);
+
   const reload = () => getQuestions(focusedId).then(setQuestions);
+  const reloadPlan = () => targetId ? getPreparationPlan(targetId).then(setPlan) : Promise.resolve();
   const replace = (updated: Question) => setQuestions((current) =>
     current.map((question) => question.id === updated.id ? updated : question));
   const groups = questions.reduce((map, question) => {
@@ -78,7 +86,7 @@ export default function QuestionsPage() {
       <p>Review preparation questions. Nothing here submits an application.</p></header>
     {error && <p role="alert">{error}</p>}
     <label>Application <select value={targetId ?? ""}
-      onChange={(event) => { setTargetId(Number(event.target.value) || null); setMappingReview(null); }}>
+      onChange={(event) => { setTargetId(Number(event.target.value) || null); setMappingReview(null); setPlan(null); }}>
       <option value="">Choose an application</option>{applications.map((application) =>
         <option key={application.id} value={application.id}>{application.companyName ?? "No company"} — {application.positionTitle}</option>)}
     </select></label>
@@ -107,20 +115,29 @@ export default function QuestionsPage() {
     {targetId && <MappingReviewSection review={mappingReview} busy={mappingBusy}
       onConfirm={async (item, key) => { setMappingBusy(true); setError(""); try {
         await confirmQuestionMapping(targetId, item.externalQuestionId, key, family, seniority);
-        setMappingReview(await getQuestionMappings(targetId, family, seniority)); await reload();
+        setMappingReview(await getQuestionMappings(targetId, family, seniority)); await Promise.all([reload(),reloadPlan()]);
       } catch (caught) { setError(caught instanceof Error ? caught.message : "Mapping could not be confirmed."); }
       finally { setMappingBusy(false); } }}
       onRevoke={async (item) => { if (!item.mappingId) return; setMappingBusy(true); setError(""); try {
         await revokeQuestionMapping(targetId, item.mappingId);
-        setMappingReview(await getQuestionMappings(targetId, family, seniority)); await reload();
+        setMappingReview(await getQuestionMappings(targetId, family, seniority)); await Promise.all([reload(),reloadPlan()]);
       } catch (caught) { setError(caught instanceof Error ? caught.message : "Mapping could not be revoked."); }
+      finally { setMappingBusy(false); } }}
+      onIntentionallyUnmap={async (item) => { setMappingBusy(true); setError(""); try {
+        await intentionallyUnmapQuestion(targetId, item.externalQuestionId);
+        setMappingReview(await getQuestionMappings(targetId, family, seniority)); await Promise.all([reload(),reloadPlan()]);
+      } catch (caught) { setError(caught instanceof Error ? caught.message : "Question could not be marked intentionally unmapped."); }
       finally { setMappingBusy(false); } }} />}
+
+    {targetId && <PreparationPlanSection plan={plan} loading={plan===null} />}
 
     <button type="button" disabled={!targetId} onClick={() => setManualOpen((open) => !open)}>Add manual question</button>
     {manualOpen && targetId && <ManualForm applicationId={targetId}
       onCreated={(question) => { setQuestions((current) => [...current, question]); setManualOpen(false); }} />}
 
-    {questions.length === 0 ? <p>No application questions yet.</p> : [...groups.entries()].map(([id, items]) =>
+    {questions.length === 0 ? <p>{mappingReview?.questions.length
+      ? "No mapped or application-specific answers yet. Observed ATS questions still need review above."
+      : "No application questions yet."}</p> : [...groups.entries()].map(([id, items]) =>
       <section className="question-group" key={id}>
         <h2>{items[0].companyName ?? "No company"} — {items[0].positionTitle}</h2>
         <p>{humanize(items[0].lifecycleStatus)} · {items.filter((q) => q.status === "UNANSWERED").length} unanswered · {items.filter((q) => q.status === "NEEDS_REVIEW").length} review · {items.filter((q) => q.status === "BLOCKED").length} blockers</p>
@@ -134,10 +151,27 @@ export default function QuestionsPage() {
   </main>;
 }
 
-function MappingReviewSection({ review, busy, onConfirm, onRevoke }: {
+function PreparationPlanSection({plan,loading}:{plan:PreparationPlan|null;loading:boolean}) {
+  if(loading)return <section aria-labelledby="preparation-plan-heading"><h2 id="preparation-plan-heading">Preparation Plan</h2><p>Loading preparation plan…</p></section>;
+  if(!plan)return <section aria-labelledby="preparation-plan-heading"><h2 id="preparation-plan-heading">Preparation Plan</h2><p>Preparation plan is unavailable.</p></section>;
+  return <section aria-labelledby="preparation-plan-heading"><h2 id="preparation-plan-heading">Preparation Plan</h2>
+    <p>Overall readiness: <strong>{plan.summary.automationReady?"Ready":"Blocked"}</strong> · {plan.summary.readyRequired} required ready · {plan.summary.blockedRequired} required blocked · {plan.summary.optionalUnresolved} optional unresolved</p>
+    {plan.summary.blockers.length>0&&<div role="alert"><strong>Required blockers</strong><ul>{plan.summary.blockers.map((blocker)=><li key={blocker}>{blocker}</li>)}</ul></div>}
+    <div className="preparation-plan-items">{plan.items.map((item)=><article key={`${item.kind}-${item.externalId}`}>
+      <h3>{item.label}</h3><p><strong>{item.required?"Required":"Optional"}</strong> · {humanize(item.inputType)} · <strong>{humanize(item.status)}</strong>{item.blocker?" · Blocker":""}</p>
+      <p>Mapping: <strong>{item.mappingState?humanize(item.mappingState):item.kind==="UPLOAD"?"Artifact requirement":"Not mapped"}</strong>{item.canonicalKey&&` · ${item.canonicalKey}`}</p>
+      <p>Answer authority: <strong>{humanize(item.authoritySource)}</strong></p>
+      {item.safeValue&&<p>Prepared value: {item.safeValue}</p>}{item.artifactName&&<p>Approved artifact: {item.artifactName}</p>}
+      <p>{item.explanation}</p>
+    </article>)}</div>
+  </section>;
+}
+
+function MappingReviewSection({ review, busy, onConfirm, onRevoke, onIntentionallyUnmap }: {
   review: MappingReview | null; busy: boolean;
   onConfirm: (item: MappingReviewItem, key: string) => Promise<void>;
   onRevoke: (item: MappingReviewItem) => Promise<void>;
+  onIntentionallyUnmap: (item: MappingReviewItem) => Promise<void>;
 }) {
   const [choices, setChoices] = useState<Record<string, string>>({});
   if (!review) return <section className="mapping-review"><h2>Question Mapping Review</h2><p>Loading observed ATS questions…</p></section>;
@@ -146,13 +180,25 @@ function MappingReviewSection({ review, busy, onConfirm, onRevoke }: {
     <p>Confirm only mappings you recognize. CareerOS does not guess from similar wording, and questions may remain unmapped.</p>
     {ordered.length === 0 ? <p>No active observed ATS questions.</p> : ordered.map((item) => {
       const selected = choices[item.externalQuestionId] ?? item.canonicalQuestionKey ?? item.suggestions[0]?.canonicalKey ?? "";
-      return <article key={item.observedQuestionId}><h3>{item.questionText}{item.required ? " *" : ""}</h3>
-        <p>{humanize(item.answerType)} · <strong>{humanize(item.mappingState)}</strong></p>
+      const exactCandidate = item.suggestions.find((suggestion) => suggestion.source === "DETERMINISTIC_ALIAS");
+      const mappingLabel = item.mappingState === "UNCONFIRMED" ? "Needs Mapping" : humanize(item.mappingState);
+      const authority = item.authorityPreview.source === "VERIFIED_APPLICANT_PROFILE"
+        ? "Verified Applicant Profile" : item.authorityPreview.source === "DERIVED_VERIFIED_VALUE"
+          ? "Derived Verified Value" : item.authorityPreview.source === "APPROVED_ANSWER"
+          ? "Approved Answer" : "No trusted answer";
+      return <article key={item.observedQuestionId}><h3>{item.questionText}</h3>
+        <p><strong>{item.required ? "Required" : "Optional"}</strong> · {humanize(item.answerType)} · <strong>{mappingLabel}</strong>{item.required && item.mappingState !== "CONFIRMED" ? " · Blocker" : ""}</p>
+        <p>Answer authority: <strong>{authority}</strong></p>
         <p>ATS field: <code>{item.externalQuestionId}</code></p>
         <p>Form: {item.formIdentity.externalFormKey ?? item.formIdentity.externalRequisitionId ?? item.formIdentity.normalizedFormUrl}</p>
         {item.options.length > 0 && <p>Options: {item.options.filter((option) => option.active).map((option) => option.label).join(", ")}</p>}
         {item.suggestions.map((suggestion) => <p key={`${suggestion.source}-${suggestion.canonicalKey}`}>
           Deterministic candidate: <strong>{suggestion.canonicalKey}</strong> ({humanize(suggestion.source)}, {Math.round(suggestion.confidence * 100)}%) — {suggestion.rationale}</p>)}
+        {item.unsafeMappings.map((unsafe) => <p key={unsafe.reasonCode} role="note">
+          Unsafe mapping: <strong>{unsafe.canonicalKey}</strong> — {unsafe.explanation}</p>)}
+        {exactCandidate && item.mappingState !== "CONFIRMED" && <button type="button" disabled={busy}
+          onClick={() => void onConfirm(item, exactCandidate.canonicalKey)}>
+          Confirm exact mapping: {exactCandidate.canonicalKey}</button>}
         <label>Canonical CareerOS key<select value={selected} disabled={busy}
           onChange={(event) => setChoices((current) => ({ ...current, [item.externalQuestionId]: event.target.value }))}>
           <option value="">Leave unmapped</option>{review.canonicalKeys.map((option) =>
@@ -160,6 +206,9 @@ function MappingReviewSection({ review, busy, onConfirm, onRevoke }: {
         <button type="button" disabled={busy || !selected} onClick={() => void onConfirm(item, selected)}>
           {item.mappingState === "CONFIRMED" ? "Change and confirm mapping" : "Confirm mapping"}</button>
         {item.mappingState === "CONFIRMED" && <button type="button" disabled={busy} onClick={() => void onRevoke(item)}>Revoke mapping</button>}
+        {item.mappingState !== "INTENTIONALLY_UNMAPPED" && item.mappingState !== "CONFIRMED" &&
+          <button type="button" disabled={busy} onClick={() => void onIntentionallyUnmap(item)}>
+            Keep intentionally unmapped</button>}
       </article>;
     })}
   </section>;

@@ -58,6 +58,7 @@ class ApprovedFieldPlanServiceTest {
 
         assertEquals(SessionState.PREPARING_FIELDS,session.getState());
         assertTrue(plan.fields().stream().anyMatch(f->f.canonicalKey().equals("first_name")&&f.textValue().equals("Ada")&&f.source()==ApprovedFieldPlan.ValueSource.APPLICANT_PROFILE));
+        assertTrue(plan.fields().stream().anyMatch(f->f.canonicalKey().equals("full_name")&&f.textValue().equals("Ada Lovelace")&&f.source()==ApprovedFieldPlan.ValueSource.APPLICANT_PROFILE));
         assertTrue(plan.fields().stream().anyMatch(f->f.canonicalKey().equals("willing_to_relocate")&&Boolean.TRUE.equals(f.booleanValue())));
         assertTrue(plan.fields().stream().anyMatch(f->f.canonicalKey().equals("years_experience")&&f.source()==ApprovedFieldPlan.ValueSource.APPROVED_ANSWER));
         assertEquals(1,plan.fields().stream().filter(f->f.canonicalKey().equals("github_url")).count(),"profile authority wins duplicate keys");

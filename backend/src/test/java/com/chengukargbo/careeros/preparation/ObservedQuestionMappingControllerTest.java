@@ -16,15 +16,18 @@ import com.chengukargbo.careeros.questions.QuestionEnums.*;
 @WebMvcTest(ObservedQuestionMappingController.class)
 class ObservedQuestionMappingControllerTest {
     @Autowired MockMvc mvc; @MockitoBean ObservedQuestionMappingService service;
-    @Test void exposesReviewConfirmRevokeAndHistoryRoutes() throws Exception {
+    @Test void exposesReviewConfirmIntentionalUnmapRevokeAndHistoryRoutes() throws Exception {
         when(service.review(7L,JobFamily.SOFTWARE_ENGINEER,Seniority.MID_LEVEL)).thenReturn(new ReviewResponse(7L,31L,List.of(),List.of()));
         mvc.perform(get("/api/applications/7/preparation/question-mappings").param("jobFamily","SOFTWARE_ENGINEER").param("seniority","MID_LEVEL")).andExpect(status().isOk()).andExpect(jsonPath("$.snapshotId").value(31));
         mvc.perform(post("/api/applications/7/preparation/question-mappings").contentType(MediaType.APPLICATION_JSON).content("""
             {"externalQuestionId":"ats-email","canonicalQuestionKey":"email","jobFamily":"SOFTWARE_ENGINEER","seniority":"MID_LEVEL"}
             """)).andExpect(status().isOk());
+        mvc.perform(post("/api/applications/7/preparation/question-mappings/intentionally-unmapped").contentType(MediaType.APPLICATION_JSON).content("""
+            {"externalQuestionId":"ats-onsite"}
+            """)).andExpect(status().isOk());
         mvc.perform(post("/api/applications/7/preparation/question-mappings/9/revoke")).andExpect(status().isOk());
         when(service.history(7L,9L)).thenReturn(List.of());
         mvc.perform(get("/api/applications/7/preparation/question-mappings/9/history")).andExpect(status().isOk()).andExpect(content().json("[]"));
-        verify(service).confirm(eq(7L),any(ConfirmRequest.class)); verify(service).revoke(7L,9L);
+        verify(service).confirm(eq(7L),any(ConfirmRequest.class)); verify(service).intentionallyUnmap(eq(7L),any(IntentionallyUnmapRequest.class)); verify(service).revoke(7L,9L);
     }
 }

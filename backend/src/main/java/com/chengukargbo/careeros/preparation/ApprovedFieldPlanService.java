@@ -106,6 +106,7 @@ public class ApprovedFieldPlanService {
 
     private void addProfile(ApprovedFieldPlan p, ApplicantProfile x, Set<String> keys) {
         addText(p,keys,"first_name",x.getFirstName(),x); addText(p,keys,"last_name",x.getLastName(),x);
+        addText(p,keys,"full_name",ApplicantProfileNameResolver.fullName(x.getFirstName(),x.getLastName()),x);
         addText(p,keys,"preferred_name",x.getPreferredName(),x); addText(p,keys,"email",x.getEmail(),x);
         addText(p,keys,"phone",x.getPhone(),x); addText(p,keys,"city",x.getCity(),x);
         addText(p,keys,"state_region",x.getStateRegion(),x); addText(p,keys,"country",x.getCountry(),x);

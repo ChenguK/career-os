@@ -1,0 +1,16 @@
+package com.chengukargbo.careeros.preparation;
+
+import java.util.List;
+import com.chengukargbo.careeros.preparation.QuestionMappingEnums.MappingState;
+
+public final class AtsPreparationPlanDtos {
+    private AtsPreparationPlanDtos() {}
+    public enum ItemKind { QUESTION, UPLOAD }
+    public enum ItemStatus { READY, NEEDS_MAPPING, NEEDS_ANSWER, INTENTIONALLY_UNMAPPED, OPTIONAL_UNRESOLVED, BLOCKED_AUTHORITY, UNSUPPORTED }
+    public record Item(ItemKind kind,String externalId,String label,boolean required,String inputType,
+        String canonicalKey,MappingState mappingState,String authoritySource,ItemStatus status,boolean blocker,
+        String safeValue,Long artifactId,String artifactName,String explanation,int displayOrder) {}
+    public record Summary(int totalActiveObservedInputs,int requiredCount,int optionalCount,int readyRequired,
+        int blockedRequired,int optionalUnresolved,int intentionallyUnmapped,boolean automationReady,List<String> blockers) {}
+    public record Response(Long applicationId,Long snapshotId,String snapshotFingerprint,List<Item> items,Summary summary) {}
+}

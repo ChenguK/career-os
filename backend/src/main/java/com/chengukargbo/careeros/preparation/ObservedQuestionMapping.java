@@ -42,6 +42,14 @@ public class ObservedQuestionMapping {
         String previous = canonicalQuestionKey; mappingState = MappingState.REVOKED;
         userConfirmed = false; revokedAt = OffsetDateTime.now(); return previous;
     }
+    String intentionallyUnmap() {
+        String previous = canonicalQuestionKey;
+        canonicalQuestionKey = null; mappingSource = MappingSource.USER;
+        confidence = null; userConfirmed = true;
+        mappingState = MappingState.INTENTIONALLY_UNMAPPED;
+        confirmedAt = null; revokedAt = OffsetDateTime.now();
+        return previous;
+    }
     @PrePersist void create() { createdAt = updatedAt = OffsetDateTime.now(); }
     @PreUpdate void update() { updatedAt = OffsetDateTime.now(); }
     public Long getId(){return id;} public ApplicationFormTarget getFormTarget(){return formTarget;}
