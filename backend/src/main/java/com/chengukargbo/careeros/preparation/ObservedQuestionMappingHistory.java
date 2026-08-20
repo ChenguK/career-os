@@ -10,7 +10,7 @@ import com.chengukargbo.careeros.preparation.QuestionMappingEnums.*;
 public class ObservedQuestionMappingHistory {
     @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
     @ManyToOne(fetch=FetchType.LAZY) @JoinColumn(name="mapping_id",nullable=false) private ObservedQuestionMapping mapping;
-    @Enumerated(EnumType.STRING) @Column(name="event_type",nullable=false,length=20) private MappingEventType eventType;
+    @Enumerated(EnumType.STRING) @Column(name="event_type",nullable=false,length=40) private MappingEventType eventType;
     @Column(name="previous_canonical_key",length=80) private String previousCanonicalKey;
     @Column(name="canonical_question_key",length=80) private String canonicalQuestionKey;
     @Enumerated(EnumType.STRING) @Column(name="mapping_source",length=30) private MappingSource mappingSource;

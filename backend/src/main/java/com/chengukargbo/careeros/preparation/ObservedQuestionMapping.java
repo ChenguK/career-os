@@ -17,7 +17,7 @@ public class ObservedQuestionMapping {
     @Column(name = "canonical_question_key", length = 80) private String canonicalQuestionKey;
     @Enumerated(EnumType.STRING) @Column(name = "mapping_source", length = 30)
     private MappingSource mappingSource;
-    @Enumerated(EnumType.STRING) @Column(name = "mapping_state", nullable = false, length = 20)
+    @Enumerated(EnumType.STRING) @Column(name = "mapping_state", nullable = false, length = 40)
     private MappingState mappingState;
     @Column(precision = 4, scale = 3) private BigDecimal confidence;
     @Column(name = "user_confirmed", nullable = false) private boolean userConfirmed;
