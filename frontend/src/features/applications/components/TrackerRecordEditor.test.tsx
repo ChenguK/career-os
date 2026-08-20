@@ -183,8 +183,7 @@ describe("TrackerRecordEditor", () => {
     expect(screen.queryByRole("button", { name: "Submit application" })).not.toBeInTheDocument();
   });
 
-  it("resumes an explicitly paused preparation from its checkpoint", async () => {
-    const user = userEvent.setup();
+  it("delegates paused field execution to the approval-gated worker", async () => {
     const paused = { capability: "FIELD_PREPARATION" as const,
       session: { id: 7, applicationId: 101, formTargetId: 4,
         previousSessionId: null, state: "WAITING_FOR_USER" as const,
@@ -195,11 +194,9 @@ describe("TrackerRecordEditor", () => {
         checkpoint: "field:email", snapshotHash: null,
         resumeState: "PREPARING_FIELDS" as const, pausedAt: "2026-08-18T12:00:00Z" } };
     vi.mocked(getApplicationPreparation).mockResolvedValue(paused);
-    vi.mocked(preparationAction).mockResolvedValue({ ...paused,
-      session: { ...paused.session, state: "PREPARING_FIELDS", resumeState: null } });
     renderEditor();
-    await user.click(await screen.findByRole("button", { name: "Resume Preparation" }));
-    expect(preparationAction).toHaveBeenCalledWith(101,"resume");
+    expect(await screen.findByText(/requires the current Preparation Approval/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Resume Preparation" })).not.toBeInTheDocument();
     expect(await screen.findByText(/Paused at application/)).toBeInTheDocument();
   });
 

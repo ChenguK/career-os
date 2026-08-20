@@ -11,7 +11,7 @@ import jakarta.persistence.*;
 @Entity
 @Table(name = "approved_field_plans")
 public class ApprovedFieldPlan {
-    public enum ValueSource { APPLICANT_PROFILE, APPROVED_ANSWER }
+    public enum ValueSource { APPLICANT_PROFILE, APPROVED_ANSWER, PREPARATION_APPROVAL }
 
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

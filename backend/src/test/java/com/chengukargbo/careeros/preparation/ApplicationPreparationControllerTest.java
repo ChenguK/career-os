@@ -20,6 +20,7 @@ import com.chengukargbo.careeros.preparation.PreparationEnums.*;
 class ApplicationPreparationControllerTest {
     @Autowired private MockMvc mockMvc;
     @MockitoBean private ApplicationPreparationService service;
+    @MockitoBean private PreparationExecutionService execution;
 
     @Test
     void exposesCapabilitySessionActionsAndImmutableEvents() throws Exception {
@@ -28,7 +29,10 @@ class ApplicationPreparationControllerTest {
         when(service.initialize(12L)).thenReturn(empty);
         when(service.cancel(12L)).thenReturn(empty);
         when(service.retry(12L)).thenReturn(empty);
-        when(service.resume(12L)).thenReturn(empty);
+        String hash="a".repeat(64);
+        when(execution.authorize(eq(12L),any())).thenReturn(new PreparationExecutionDtos.Contract(
+            12L,7L,4L,1,"1",hash,3L,"b".repeat(64),"https://example.test/form",
+            OffsetDateTime.now(),List.of(),List.of(),List.of(),false,"PREPARE_ONLY"));
         when(service.events(12L)).thenReturn(List.of(new Event(
             1L, 5L, EventType.SESSION_INITIALIZED,
             OffsetDateTime.parse("2026-08-18T12:00:00Z"), false,
@@ -45,8 +49,9 @@ class ApplicationPreparationControllerTest {
             .andExpect(status().isOk());
         mockMvc.perform(post("/api/applications/12/preparation/retry"))
             .andExpect(status().isOk());
-        mockMvc.perform(post("/api/applications/12/preparation/resume"))
-            .andExpect(status().isOk());
+        mockMvc.perform(post("/api/applications/12/preparation/resume")
+            .contentType("application/json").content("{\"sessionId\":7,\"preparationApprovalId\":4,\"planHash\":\""+hash+"\"}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.uploadAuthorized").value(false));
         mockMvc.perform(get("/api/applications/12/preparation/events"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$[0].eventType")
@@ -57,6 +62,6 @@ class ApplicationPreparationControllerTest {
         verify(service).initialize(12L);
         verify(service).cancel(12L);
         verify(service).retry(12L);
-        verify(service).resume(12L);
+        verify(execution).authorize(eq(12L),any());
     }
 }

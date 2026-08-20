@@ -4,6 +4,10 @@ import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import jakarta.persistence.LockModeType;
 
 interface ApplicationFormTargetRepository extends JpaRepository<ApplicationFormTarget, Long> {
     Optional<ApplicationFormTarget> findByApplicationId(Long applicationId);
@@ -14,6 +18,10 @@ interface ApplicationPreparationSessionRepository
     Optional<ApplicationPreparationSession> findFirstByApplicationIdOrderByCreatedAtDescIdDesc(Long applicationId);
     List<ApplicationPreparationSession> findByApplicationIdOrderByCreatedAtDescIdDesc(Long applicationId);
     Optional<ApplicationPreparationSession> findByIdAndApplicationId(Long id, Long applicationId);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from ApplicationPreparationSession s where s.id=:id and s.application.id=:applicationId")
+    Optional<ApplicationPreparationSession> findForExecution(@Param("id") Long id,
+        @Param("applicationId") Long applicationId);
 }
 
 interface PreparationSessionEventRepository extends JpaRepository<PreparationSessionEvent, Long> {
@@ -77,4 +85,9 @@ interface PreparationApprovalRepository extends JpaRepository<PreparationApprova
 interface PreparationApprovalRevocationRepository extends JpaRepository<PreparationApprovalRevocation,Long> {
     Optional<PreparationApprovalRevocation> findByApprovalId(Long approvalId);
     boolean existsByApprovalId(Long approvalId);
+}
+
+interface PreparationExecutionAuthorizationRepository extends JpaRepository<PreparationExecutionAuthorization,Long> {
+    Optional<PreparationExecutionAuthorization> findBySessionIdAndResult(Long sessionId, PreparationExecutionAuthorization.Result result);
+    List<PreparationExecutionAuthorization> findByApplicationIdOrderByOccurredAtDescIdDesc(Long applicationId);
 }

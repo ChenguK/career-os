@@ -10,12 +10,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.chengukargbo.careeros.answers.*;
-import com.chengukargbo.careeros.answers.dto.ApprovedAnswerResponse;
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import com.chengukargbo.careeros.preparation.ApprovedFieldPlan.ValueSource;
 import com.chengukargbo.careeros.preparation.FieldPreparationResult.Outcome;
 import com.chengukargbo.careeros.preparation.PreparationEnums.*;
-import com.chengukargbo.careeros.profile.*;
 
 @Service
 @Transactional
@@ -25,43 +23,46 @@ public class ApprovedFieldPlanService {
     private final ApprovedFieldPlanItemRepository items;
     private final FieldPreparationResultRepository results;
     private final PreparationSessionEventRepository events;
-    private final ApplicantProfileRepository profiles;
-    private final ApprovedAnswerService answerService;
 
     public ApprovedFieldPlanService(ApplicationPreparationSessionRepository sessions,
         ApprovedFieldPlanRepository plans, ApprovedFieldPlanItemRepository items,
-        FieldPreparationResultRepository results, PreparationSessionEventRepository events,
-        ApplicantProfileRepository profiles, ApprovedAnswerService answerService) {
+        FieldPreparationResultRepository results, PreparationSessionEventRepository events) {
         this.sessions=sessions; this.plans=plans; this.items=items; this.results=results;
-        this.events=events; this.profiles=profiles; this.answerService=answerService;
+        this.events=events;
     }
 
     public PlanResponse create(Long applicationId, Long sessionId) {
-        ApplicationPreparationSession session=session(applicationId, sessionId);
-        ApprovedFieldPlan existing = plans.findBySessionId(sessionId).orElse(null);
-        if (existing != null) {
-            if (session.getState() != SessionState.PREPARING_FIELDS)
-                throw new BusinessValidationException("A field plan already exists for this session");
-            return response(existing);
-        }
-        if (session.getState() != SessionState.PREPARING_FIELDS) {
-            throw new BusinessValidationException("Preparation session must be resumed before creating a field plan");
-        }
+        throw new BusinessValidationException("Field plans require an approved execution contract");
+    }
+
+    PlanResponse createFromApproval(Long applicationId,Long sessionId,PreparationApproval approval){
+        ApplicationPreparationSession session=session(applicationId,sessionId);
+        ApprovedFieldPlan existing=plans.findBySessionId(sessionId).orElse(null);
+        if(existing!=null)return response(existing);
+        if(session.getState()!=SessionState.PREPARING_FIELDS)
+            throw new BusinessValidationException("Preparation session must be executing approved fields");
         ApprovedFieldPlan plan=new ApprovedFieldPlan(session);
-        Set<String> keys=new HashSet<>();
-        ApplicantProfile profile=profiles.findByProfileKey(ApplicantProfile.PRIMARY_PROFILE_KEY).orElse(null);
-        if (profile!=null && profile.isVerified()) addProfile(plan, profile, keys);
-        for (ApprovedAnswerResponse answer : answerService.findAll()) {
-            if (!answer.effectiveReusable() || !keys.add(answer.canonicalKey())) continue;
-            plan.add(answer.canonicalKey(), answer.answerType(), answer.resolvedTextValue(),
-                answer.resolvedBooleanValue(), answer.resolvedNumberValue(), ValueSource.APPROVED_ANSWER,
-                answer.id(), answer.approvedAt());
-        }
+        approval.getItems().stream().filter(i->"QUESTION".equals(i.getItemKind()))
+            .filter(i->"READY".equals(i.getReadinessState()))
+            .filter(i->i.getCanonicalKey()!=null&&i.getApprovedValue()!=null)
+            .sorted(Comparator.comparing(PreparationApprovalItem::getExternalId))
+            .forEach(i->addFrozen(plan,i,approval));
         ApprovedFieldPlan saved=plans.saveAndFlush(plan);
-        sessions.saveAndFlush(session);
-        events.save(new PreparationSessionEvent(session, EventType.FIELD_PLAN_CREATED, false,
-            "Approved field plan created", null, null));
+        events.save(new PreparationSessionEvent(session,EventType.FIELD_PLAN_CREATED,false,
+            "Field plan created from approved execution contract",null,null));
         return response(saved);
+    }
+
+    private void addFrozen(ApprovedFieldPlan plan,PreparationApprovalItem item,PreparationApproval approval){
+        AnswerType type;
+        try{type=AnswerType.valueOf(item.getInputType());}catch(IllegalArgumentException exception){type=AnswerType.TEXT;}
+        String text=null;Boolean bool=null;BigDecimal number=null;
+        if(type==AnswerType.BOOLEAN)bool=Boolean.valueOf(item.getApprovedValue());
+        else if(type==AnswerType.NUMBER){try{number=new BigDecimal(item.getApprovedValue());}
+            catch(NumberFormatException exception){throw new BusinessValidationException("Approved numeric field is invalid");}}
+        else{text=item.getApprovedValue();if(type!=AnswerType.TEXT)type=AnswerType.TEXT;}
+        plan.add(item.getCanonicalKey(),type,text,bool,number,ValueSource.PREPARATION_APPROVAL,
+            approval.getId(),approval.getApprovedAt());
     }
 
     @Transactional(readOnly=true)
@@ -104,23 +105,6 @@ public class ApprovedFieldPlanService {
         return new ResultsResponse(plan.getId(),prepared,skipped,failed,OffsetDateTime.now());
     }
 
-    private void addProfile(ApprovedFieldPlan p, ApplicantProfile x, Set<String> keys) {
-        addText(p,keys,"first_name",x.getFirstName(),x); addText(p,keys,"last_name",x.getLastName(),x);
-        addText(p,keys,"full_name",ApplicantProfileNameResolver.fullName(x.getFirstName(),x.getLastName()),x);
-        addText(p,keys,"preferred_name",x.getPreferredName(),x); addText(p,keys,"email",x.getEmail(),x);
-        addText(p,keys,"phone",x.getPhone(),x); addText(p,keys,"city",x.getCity(),x);
-        addText(p,keys,"state_region",x.getStateRegion(),x); addText(p,keys,"country",x.getCountry(),x);
-        addText(p,keys,"postal_code",x.getPostalCode(),x); addText(p,keys,"portfolio_url",x.getPortfolioUrl(),x);
-        addText(p,keys,"github_url",x.getGithubUrl(),x); addText(p,keys,"linkedin_url",x.getLinkedinUrl(),x);
-        addText(p,keys,"preferred_work_arrangement",x.getPreferredWorkArrangement()==null?null:x.getPreferredWorkArrangement().name(),x);
-        addNumber(p,keys,"minimum_salary",x.getMinimumSalary(),x);
-        addText(p,keys,"salary_currency",x.getSalaryCurrency(),x);
-        addBoolean(p,keys,"willing_to_relocate",x.getWillingToRelocate(),x);
-        addBoolean(p,keys,"willing_to_travel",x.getWillingToTravel(),x);
-    }
-    private void addText(ApprovedFieldPlan p,Set<String> k,String key,String v,ApplicantProfile x){if(v!=null&&!v.isBlank()&&k.add(key))p.add(key,AnswerType.TEXT,v,null,null,ValueSource.APPLICANT_PROFILE,x.getId(),x.getLastVerifiedAt());}
-    private void addBoolean(ApprovedFieldPlan p,Set<String> k,String key,Boolean v,ApplicantProfile x){if(v!=null&&k.add(key))p.add(key,AnswerType.BOOLEAN,null,v,null,ValueSource.APPLICANT_PROFILE,x.getId(),x.getLastVerifiedAt());}
-    private void addNumber(ApprovedFieldPlan p,Set<String> k,String key,BigDecimal v,ApplicantProfile x){if(v!=null&&k.add(key))p.add(key,AnswerType.NUMBER,null,null,v,ValueSource.APPLICANT_PROFILE,x.getId(),x.getLastVerifiedAt());}
     private ApplicationPreparationSession session(Long app,Long id){return sessions.findByIdAndApplicationId(id,app).orElseThrow(()->new BusinessValidationException("Preparation session not found for application"));}
     private PlanResponse response(ApprovedFieldPlan p){return new PlanResponse(p.getId(),p.getSession().getId(),p.getGeneratedAt(),p.getItems().stream().map(i->new PlanItemResponse(i.getId(),i.getCanonicalKey(),i.getAnswerType(),i.getTextValue(),i.getBooleanValue(),i.getNumberValue(),i.getValueSource(),i.getSourceRecordId(),i.getSourceVerifiedAt())).toList());}
     private String normalize(String s){return s==null||s.isBlank()?null:s.trim();}

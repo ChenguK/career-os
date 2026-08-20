@@ -5,21 +5,26 @@ import { chromium, type Browser, type BrowserContext } from "playwright";
 
 export interface WorkerDependencies {
   client: CareerOsClient;
-  adapters: AtsAdapter[];
+  createAdapters?: () => AtsAdapter[];
+  /** Injection-only compatibility for tests; production uses the lazy factory. */
+  adapters?: AtsAdapter[];
   launchBrowser?: () => Promise<Browser>;
 }
 
+export interface ExecutionIdentity {
+  sessionId: number; preparationApprovalId: number; planHash: string;
+}
+
 export async function runApplication(applicationId: number,
-  dependencies: WorkerDependencies): Promise<string> {
+  dependencies: WorkerDependencies, executionIdentity?: ExecutionIdentity): Promise<string> {
   const preparation = await dependencies.client.getPreparation(applicationId);
   if (!preparation.session) {
     throw new Error("Application does not have a preparation session");
   }
-  const adapter = dependencies.adapters.find((candidate) =>
-    candidate.canHandle(new URL(preparation.session!.normalizedFormUrl)));
-  if (!adapter) throw new Error("No supported ATS adapter found for application URL");
   if (preparation.session.state === "INITIALIZED") {
     await validateInspectionAuthority(dependencies.client, applicationId);
+    const adapter = selectAdapter(dependencies,
+      preparation.session.normalizedFormUrl);
     await dependencies.client.markOpening(applicationId, preparation.session.id);
     let browser: Browser | undefined;
     let context: BrowserContext | undefined;
@@ -66,29 +71,59 @@ export async function runApplication(applicationId: number,
       await context?.close();
       await browser?.close();
     }
-  } else if (preparation.session.state === "PREPARING_FIELDS") {
-    const plan = await dependencies.client.createFieldPlan(applicationId, preparation.session.id);
+    return adapter.provider;
+  } else if (preparation.session.state === "WAITING_FOR_USER" ||
+    preparation.session.state === "PREPARING_FIELDS") {
+    if (!executionIdentity) {
+      throw new Error("Preparation execution requires session, approval, and plan hash identity");
+    }
+    if (executionIdentity.sessionId !== preparation.session.id) {
+      throw new Error("Preparation execution session identity does not match");
+    }
+    const contract = await dependencies.client.resumeWithApproval(applicationId, executionIdentity);
+    validateExecutionContract(applicationId, executionIdentity, contract);
+    const adapter = selectAdapter(dependencies, contract.normalizedFormUrl);
     let browser: Browser | undefined;
     try {
       browser = await (dependencies.launchBrowser ?? (() => chromium.launch()))();
       const page = await browser.newPage();
-      await page.goto(preparation.session.normalizedFormUrl);
+      await page.goto(contract.normalizedFormUrl);
       if (!adapter.canHandle(new URL(page.url()))) {
         throw new Error("Application form redirected outside the approved ATS");
       }
-      const results = await adapter.prepareFields(page, plan.fields);
-      await dependencies.client.recordFieldResults(applicationId, preparation.session.id, results);
+      const results = await adapter.prepareFields(page, contract.fields);
+      await dependencies.client.recordFieldResults(applicationId, contract.sessionId, results);
     } catch {
-      await dependencies.client.markFailed(applicationId, preparation.session.id,
+      await dependencies.client.markFailed(applicationId, contract.sessionId,
         "Approved field preparation could not be completed", true);
       throw new Error("Approved field preparation failed");
     } finally {
       await browser?.close();
     }
+    return adapter.provider;
   } else {
     throw new Error("Preparation must be explicitly resumed before worker execution");
   }
-  return adapter.provider;
+}
+
+function selectAdapter(dependencies: WorkerDependencies,url: string): AtsAdapter {
+  const adapter=(dependencies.createAdapters?.() ?? dependencies.adapters ?? [])
+    .find(candidate=>candidate.canHandle(new URL(url)));
+  if(!adapter)throw new Error("No supported ATS adapter found for application URL");
+  return adapter;
+}
+
+function validateExecutionContract(applicationId:number,identity:ExecutionIdentity,
+  contract: import("./domain.js").PreparationExecutionContract):void {
+  if(contract.applicationId!==applicationId||contract.sessionId!==identity.sessionId||
+    contract.preparationApprovalId!==identity.preparationApprovalId||contract.planHash!==identity.planHash)
+    throw new Error("Backend execution contract identity does not match");
+  if(contract.approvalVersion<=0||contract.snapshotId<=0||!contract.schemaVersion||
+    !/^[0-9a-f]{64}$/.test(contract.snapshotFingerprint)||
+    contract.fields.some(field=>field.source!=="PREPARATION_APPROVAL"))
+    throw new Error("Backend execution contract is incomplete or contains mutable authority");
+  if(contract.submissionMode!=="PREPARE_ONLY"||contract.uploadAuthorized!==false)
+    throw new Error("Execution contract exceeds preparation-only authority");
 }
 
 class AshbyAdapterFailure extends Error {
@@ -128,6 +163,6 @@ function providerFailureCode(error: unknown): string | null {
 export function defaultDependencies(baseUrl: string): WorkerDependencies {
   return {
     client: new CareerOsClient(baseUrl),
-    adapters: [new AshbyAdapter()],
+    createAdapters: () => [new AshbyAdapter()],
   };
 }

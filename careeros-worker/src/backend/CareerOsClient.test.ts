@@ -13,6 +13,7 @@ describe("CareerOsClient", () => {
     const client = new CareerOsClient("http://127.0.0.1:8080/", request);
 
     await client.getPreparation(12);
+    await client.resumeWithApproval(12,{sessionId:7,preparationApprovalId:4,planHash:"a".repeat(64)});
     await client.markOpening(12, 7);
     await client.markCollectingQuestions(12, 7);
     await client.recordObservations(12, 7, {
@@ -43,6 +44,7 @@ describe("CareerOsClient", () => {
 
     expect(request.mock.calls.map(([url]) => url)).toEqual([
       "http://127.0.0.1:8080/api/applications/12/preparation",
+      "http://127.0.0.1:8080/api/applications/12/preparation/resume",
       "http://127.0.0.1:8080/api/applications/12/preparation/sessions/7/opening",
       "http://127.0.0.1:8080/api/applications/12/preparation/sessions/7/collecting-questions",
       "http://127.0.0.1:8080/api/applications/12/preparation/sessions/7/observations",
@@ -52,7 +54,7 @@ describe("CareerOsClient", () => {
       "http://127.0.0.1:8080/api/applications/12/preparation/sessions/7/pause",
       "http://127.0.0.1:8080/api/applications/12/preparation/sessions/7/review",
     ]);
-    expect(request.mock.calls[3][1]).toEqual(expect.objectContaining({
+    expect(request.mock.calls[4][1]).toEqual(expect.objectContaining({
       method: "POST", body: JSON.stringify({
         identity: { normalizedFormUrl: "https://jobs.ashbyhq.com/acme/job-1",
           externalRequisitionId: "job-1", externalFormKey: "ashby:acme:job-1" },
@@ -72,7 +74,7 @@ describe("CareerOsClient", () => {
           acceptTypes: ".pdf", displayOrder: 0, pageKey: "application" }],
       }),
     }));
-    expect(request.mock.calls[4][1]).toEqual(expect.objectContaining({
+    expect(request.mock.calls[5][1]).toEqual(expect.objectContaining({
       body: JSON.stringify({ safeUserMessage: "Inspection failed", retryable: true,
         failureCode: "ASHBY_APPLICATION_ROOT_NOT_FOUND" }),
     }));

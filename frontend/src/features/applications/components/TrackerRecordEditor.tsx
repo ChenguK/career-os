@@ -216,7 +216,7 @@ export default function TrackerRecordEditor({
     return () => { cancelled = true; };
   }, [row.applicationId]);
 
-  async function runPreparationAction(action: "initialize" | "cancel" | "retry" | "resume") {
+  async function runPreparationAction(action: "initialize" | "cancel" | "retry") {
     if (row.applicationId === null) return;
     setPreparationBusy(true);
     setPreparationError("");
@@ -395,8 +395,7 @@ export default function TrackerRecordEditor({
                   <button type="button" disabled={preparationBusy}
                     onClick={() => void runPreparationAction("cancel")}>Cancel Preparation</button>}
                 {preparation.session?.state === "WAITING_FOR_USER" &&
-                  <button type="button" disabled={preparationBusy}
-                    onClick={() => void runPreparationAction("resume")}>Resume Preparation</button>}
+                  <p className="field-help">Field execution requires the current Preparation Approval and is started by the supervised worker.</p>}
                 {preparation.session && ["FAILED", "CANCELLED"].includes(preparation.session.state) &&
                   <button type="button" disabled={preparationBusy}
                     onClick={() => void runPreparationAction("retry")}>Retry Preparation</button>}

@@ -9,6 +9,7 @@ import type {
   ApplicationLock,
   ApplicationAutomation,
   ObservationSnapshot,
+  PreparationExecutionContract,
 } from "../domain.js";
 
 export class CareerOsClient {
@@ -20,6 +21,15 @@ export class CareerOsClient {
 
   getPreparation(applicationId: number): Promise<ApplicationPreparation> {
     return this.call(`/api/applications/${applicationId}/preparation`);
+  }
+
+  resumeWithApproval(applicationId: number, identity: {
+    sessionId: number; preparationApprovalId: number; planHash: string;
+  }): Promise<PreparationExecutionContract> {
+    return this.call(`/api/applications/${applicationId}/preparation/resume`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(identity),
+    }) as Promise<PreparationExecutionContract>;
   }
 
   getLock(applicationId: number): Promise<ApplicationLock> {

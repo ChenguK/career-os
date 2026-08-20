@@ -50,6 +50,28 @@ public class PreparationApprovalService {
     @Transactional(readOnly=true)
     public String currentPlanHash(Long applicationId){return contract(applicationId,false).hash();}
 
+    @Transactional(readOnly=true)
+    public ExecutionApproval requireCurrentForExecution(Long applicationId,Long sessionId,
+        Long approvalId,String suppliedHash){
+        var latest=approvals.findFirstByApplicationIdOrderByVersionNumberDescIdDesc(applicationId)
+            .orElseThrow(()->new ExecutionGateException("APPROVAL_NOT_FOUND","A current preparation approval is required"));
+        if(!latest.getId().equals(approvalId)||!latest.getSession().getId().equals(sessionId))
+            throw new ExecutionGateException("APPROVAL_IDENTITY_MISMATCH","Preparation approval identity does not match");
+        if(revocations.existsByApprovalId(latest.getId()))
+            throw new ExecutionGateException("APPROVAL_REVOKED","Preparation approval was revoked");
+        if(!latest.getPlanHash().equals(suppliedHash))
+            throw new ExecutionGateException("PLAN_HASH_MISMATCH","Preparation approval hash does not match");
+        Contract current;
+        try{current=contract(applicationId,true);}catch(RuntimeException exception){
+            throw new ExecutionGateException("AUTHORITATIVE_PLAN_STALE","Preparation approval is no longer current");
+        }
+        if(!current.session().getId().equals(sessionId)||!latest.getPlanHash().equals(current.hash())
+            ||!latest.getSnapshot().getId().equals(current.snapshot().getId())
+            ||!latest.getSnapshotFingerprint().equals(current.snapshot().getSnapshotFingerprint()))
+            throw new ExecutionGateException("AUTHORITATIVE_PLAN_STALE","Preparation approval is no longer current");
+        return new ExecutionApproval(latest,current.session(),current.snapshot());
+    }
+
     private Contract contract(Long applicationId,boolean approving){var plan=plans.get(applicationId);var session=sessions.findFirstByApplicationIdOrderByCreatedAtDescIdDesc(applicationId).orElseThrow(()->new BusinessValidationException("No preparation session is available"));var snapshot=snapshots.findByIdAndFormTargetApplicationId(plan.snapshotId(),applicationId).orElseThrow(()->new BusinessValidationException("Preparation snapshot is unavailable"));
         if(session.getState()!=SessionState.WAITING_FOR_USER)throw new BusinessValidationException("Preparation session must be waiting for user review");
         if(snapshot.getPreparationSession()==null||!snapshot.getPreparationSession().getId().equals(session.getId()))throw new BusinessValidationException("Preparation session and snapshot lineage do not match");
@@ -65,4 +87,11 @@ public class PreparationApprovalService {
     private Response response(PreparationApproval approval,Contract current,Status status,OffsetDateTime revokedAt){return new Response(approval.getApplication().getId(),approval.getSchemaVersion(),current==null?null:current.hash(),status,approval.getId(),approval.getVersionNumber(),approval.getSession().getId(),approval.getSnapshot().getId(),approval.getSnapshotFingerprint(),approval.getPlanHash(),approval.getApprovalSource(),approval.getApprovedAt(),revokedAt,approval.getItems().stream().map(i->new PreparationApprovalDtos.FrozenItem(i.getItemKind(),i.getExternalId(),i.isRequired(),i.getInputType(),i.getMappingState(),i.getCanonicalKey(),i.getAuthoritySource(),i.getReadinessState(),i.isBlocking(),i.getApprovedValue(),i.getMaterialId(),i.getMaterialType())).toList());}
     record FrozenItem(String itemKind,String externalId,boolean required,String inputType,String mappingState,String canonicalKey,String authoritySource,String readinessState,boolean blocking,String approvedValue,Long materialId,String materialType,String materialStorageKey,Long materialFileSize,OffsetDateTime materialUpdatedAt){}
     private record Contract(ApplicationPreparationSession session,FormObservationSnapshot snapshot,List<FrozenItem> items,String hash){}
+    record ExecutionApproval(PreparationApproval approval,ApplicationPreparationSession session,
+        FormObservationSnapshot snapshot){}
+    static class ExecutionGateException extends BusinessValidationException {
+        private final String reason;
+        ExecutionGateException(String reason,String message){super(message);this.reason=reason;}
+        String reason(){return reason;}
+    }
 }

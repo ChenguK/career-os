@@ -10,9 +10,11 @@ import com.chengukargbo.careeros.preparation.PreparationDtos.*;
 @RequestMapping("/api/applications/{applicationId}/preparation")
 public class ApplicationPreparationController {
     private final ApplicationPreparationService service;
+    private final PreparationExecutionService execution;
 
-    public ApplicationPreparationController(ApplicationPreparationService service) {
+    public ApplicationPreparationController(ApplicationPreparationService service,PreparationExecutionService execution) {
         this.service = service;
+        this.execution=execution;
     }
 
     @PostMapping("/initialize")
@@ -31,8 +33,9 @@ public class ApplicationPreparationController {
     }
 
     @PostMapping("/resume")
-    Response resume(@PathVariable Long applicationId) {
-        return service.resume(applicationId);
+    PreparationExecutionDtos.Contract resume(@PathVariable Long applicationId,
+        @jakarta.validation.Valid @RequestBody PreparationExecutionDtos.ResumeRequest request) {
+        return execution.authorize(applicationId,request);
     }
 
     @GetMapping

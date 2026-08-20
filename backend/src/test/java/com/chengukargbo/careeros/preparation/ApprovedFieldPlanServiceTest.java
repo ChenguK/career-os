@@ -34,7 +34,7 @@ class ApprovedFieldPlanServiceTest {
     private ApplicationPreparationSession session;
 
     @BeforeEach void setup() {
-        service=new ApprovedFieldPlanService(sessions,plans,items,results,events,profiles,answers);
+        service=new ApprovedFieldPlanService(sessions,plans,items,results,events);
         Application app=mock(Application.class); when(app.getId()).thenReturn(12L);
         session=new ApplicationPreparationSession(app,new ApplicationFormTarget(app,"https://jobs.ashbyhq.com/acme/1"),null);
         session.beginOpening(); session.beginCollectingQuestions(); session.waitForUser(null); session.resume();
@@ -45,31 +45,27 @@ class ApprovedFieldPlanServiceTest {
         when(events.save(any())).thenAnswer(i->i.getArgument(0));
     }
 
-    @Test void createsPlanFromVerifiedProfileAndOnlyEffectiveApprovedAnswers() {
-        ApplicantProfile profile=profile(); profile.verify(); setId(profile,3L);
-        when(profiles.findByProfileKey(ApplicantProfile.PRIMARY_PROFILE_KEY)).thenReturn(Optional.of(profile));
-        when(answers.findAll()).thenReturn(List.of(
-            answer(5L,"years_experience",true,"8"),
-            answer(6L,"unapproved",false,"unsafe"),
-            answer(7L,"github_url",true,"contradictory")
-        ));
-
-        PlanResponse plan=service.create(12L,7L);
-
-        assertEquals(SessionState.PREPARING_FIELDS,session.getState());
-        assertTrue(plan.fields().stream().anyMatch(f->f.canonicalKey().equals("first_name")&&f.textValue().equals("Ada")&&f.source()==ApprovedFieldPlan.ValueSource.APPLICANT_PROFILE));
-        assertTrue(plan.fields().stream().anyMatch(f->f.canonicalKey().equals("full_name")&&f.textValue().equals("Ada Lovelace")&&f.source()==ApprovedFieldPlan.ValueSource.APPLICANT_PROFILE));
-        assertTrue(plan.fields().stream().anyMatch(f->f.canonicalKey().equals("willing_to_relocate")&&Boolean.TRUE.equals(f.booleanValue())));
-        assertTrue(plan.fields().stream().anyMatch(f->f.canonicalKey().equals("years_experience")&&f.source()==ApprovedFieldPlan.ValueSource.APPROVED_ANSWER));
-        assertEquals(1,plan.fields().stream().filter(f->f.canonicalKey().equals("github_url")).count(),"profile authority wins duplicate keys");
-        assertFalse(plan.fields().stream().anyMatch(f->f.canonicalKey().equals("unapproved")));
+    @Test void createsPlanOnlyFromFrozenApprovalItems() {
+        FormObservationSnapshot snapshot=mock(FormObservationSnapshot.class);
+        PreparationApproval approval=new PreparationApproval(session.getApplication(),session,snapshot,"1","a".repeat(64),1);setId(approval,4L);
+        approval.add(new PreparationApprovalItem(approval,new PreparationApprovalService.FrozenItem(
+            "QUESTION","name",true,"TEXT","CONFIRMED","full_name","DERIVED_VERIFIED_VALUE",
+            "READY",false,"Ada Lovelace",null,null,null,null,null),0));
+        approval.add(new PreparationApprovalItem(approval,new PreparationApprovalService.FrozenItem(
+            "QUESTION","optional",false,"BOOLEAN","INTENTIONALLY_UNMAPPED",null,"NO_TRUSTED_ANSWER",
+            "INTENTIONALLY_UNMAPPED",false,null,null,null,null,null,null),1));
+        PlanResponse plan=service.createFromApproval(12L,7L,approval);
+        assertEquals(1,plan.fields().size());assertEquals("full_name",plan.fields().getFirst().canonicalKey());
+        assertEquals("Ada Lovelace",plan.fields().getFirst().textValue());
+        assertEquals(ApprovedFieldPlan.ValueSource.PREPARATION_APPROVAL,plan.fields().getFirst().source());
+        verifyNoInteractions(profiles,answers);
         verify(events).save(argThat(e->e.getEventType()==EventType.FIELD_PLAN_CREATED));
     }
 
-    @Test void unverifiedProfileProducesNoProfileBackedFields() {
-        when(profiles.findByProfileKey(ApplicantProfile.PRIMARY_PROFILE_KEY)).thenReturn(Optional.of(profile()));
-        when(answers.findAll()).thenReturn(List.of());
-        assertTrue(service.create(12L,7L).fields().isEmpty());
+    @Test void rejectsLegacyMutableFieldPlanConstruction() {
+        assertThrows(com.chengukargbo.careeros.common.exception.BusinessValidationException.class,
+            ()->service.create(12L,7L));
+        verifyNoInteractions(profiles,answers);
     }
 
     @Test void persistsPreparedSkippedAndFailureAuditAndFailsSession() {

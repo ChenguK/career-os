@@ -92,7 +92,7 @@ export function getApplicationPreparation(id: number): Promise<ApplicationPrepar
 export function getApplicationPreparationEvents(id: number): Promise<PreparationSessionEvent[]> {
   return apiRequest<PreparationSessionEvent[]>(`/api/applications/${id}/preparation/events`);
 }
-export function preparationAction(id: number, action: "initialize" | "cancel" | "retry" | "resume"): Promise<ApplicationPreparation> {
+export function preparationAction(id: number, action: "initialize" | "cancel" | "retry"): Promise<ApplicationPreparation> {
   return apiRequest<ApplicationPreparation>(`/api/applications/${id}/preparation/${action}`, { method: "POST" });
 }
 

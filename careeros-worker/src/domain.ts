@@ -78,7 +78,7 @@ export interface ObservationSnapshot {
   inactiveQuestionCount: number;
 }
 
-export type FieldValueSource = "APPLICANT_PROFILE" | "APPROVED_ANSWER";
+export type FieldValueSource = "APPLICANT_PROFILE" | "APPROVED_ANSWER" | "PREPARATION_APPROVAL";
 export interface ApprovedFieldPlanItem {
   id: number; canonicalKey: string; answerType: "TEXT" | "BOOLEAN" | "NUMBER";
   textValue: string | null; booleanValue: boolean | null; numberValue: number | null;
@@ -86,6 +86,17 @@ export interface ApprovedFieldPlanItem {
 }
 export interface ApprovedFieldPlan {
   id: number; sessionId: number; generatedAt: string; fields: ApprovedFieldPlanItem[];
+}
+export interface PreparationExecutionContract {
+  applicationId: number; sessionId: number; preparationApprovalId: number;
+  approvalVersion: number; schemaVersion: string; planHash: string;
+  snapshotId: number; snapshotFingerprint: string; normalizedFormUrl: string;
+  authorizedAt: string; fields: ApprovedFieldPlanItem[];
+  intentionallyUnmappedOptionalIds: string[];
+  materials: { externalId: string; required: boolean; materialId: number | null;
+    materialType: string | null; fileSize: number | null;
+    materialUpdatedAt: string | null }[];
+  uploadAuthorized: false; submissionMode: "PREPARE_ONLY";
 }
 export type FieldPreparationOutcome = "PREPARED" | "SKIPPED" | "FAILED";
 export interface FieldPreparationResult {

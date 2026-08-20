@@ -58,18 +58,24 @@ describe("runApplication", () => {
       prepareFields: vi.fn().mockResolvedValue(results) };
     const page = { goto: vi.fn(), url: () => "https://jobs.ashbyhq.com/acme/1" };
     const browser = { newPage: vi.fn().mockResolvedValue(page), close: vi.fn() };
-    const plan = { id: 2, sessionId: 7, generatedAt: "2026-08-18T19:00:00Z",
-      fields: [{ id: 1, canonicalKey: "first_name", answerType: "TEXT" as const,
+    const fields = [{ id: 1, canonicalKey: "first_name", answerType: "TEXT" as const,
         textValue: "Ada", booleanValue: null, numberValue: null,
-        source: "APPLICANT_PROFILE" as const, sourceRecordId: 3,
-        sourceVerifiedAt: "2026-08-18T18:00:00Z" }] };
+        source: "PREPARATION_APPROVAL" as const, sourceRecordId: 3,
+        sourceVerifiedAt: "2026-08-18T18:00:00Z" }];
+    const hash="a".repeat(64);
+    const contract={applicationId:12,sessionId:7,preparationApprovalId:3,
+      approvalVersion:1,schemaVersion:"1",planHash:hash,snapshotId:5,
+      snapshotFingerprint:"b".repeat(64),normalizedFormUrl:"https://jobs.ashbyhq.com/acme/1",
+      authorizedAt:"2026-08-18T19:00:00Z",fields,intentionallyUnmappedOptionalIds:[],
+      materials:[],uploadAuthorized:false as const,submissionMode:"PREPARE_ONLY" as const};
     const client = { getPreparation: vi.fn().mockResolvedValue({ capability: "FIELD_PREPARATION",
       session: { id: 7, applicationId: 12, state: "PREPARING_FIELDS",
         normalizedFormUrl: "https://jobs.ashbyhq.com/acme/1" } }),
-      createFieldPlan: vi.fn().mockResolvedValue(plan), recordFieldResults: vi.fn() } as unknown as CareerOsClient;
+      resumeWithApproval: vi.fn().mockResolvedValue(contract), recordFieldResults: vi.fn() } as unknown as CareerOsClient;
 
-    await runApplication(12,{client,adapters:[adapter],launchBrowser:async()=>browser as never});
-    expect(adapter.prepareFields).toHaveBeenCalledWith(page,plan.fields);
+    await runApplication(12,{client,adapters:[adapter],launchBrowser:async()=>browser as never},
+      {sessionId:7,preparationApprovalId:3,planHash:hash});
+    expect(adapter.prepareFields).toHaveBeenCalledWith(page,fields);
     expect(client.recordFieldResults).toHaveBeenCalledWith(12,7,results);
     expect(browser.close).toHaveBeenCalledOnce();
   });
@@ -81,8 +87,20 @@ describe("runApplication", () => {
       session: { id: 7, applicationId: 12, state: "WAITING_FOR_USER",
         normalizedFormUrl: "https://jobs.ashbyhq.com/acme/1", checkpoint: "field:email" } }) } as unknown as CareerOsClient;
     await expect(runApplication(12,{client,adapters:[adapter]}))
-      .rejects.toThrow("explicitly resumed");
+      .rejects.toThrow("requires session, approval, and plan hash");
     expect(adapter.prepareFields).not.toHaveBeenCalled();
+  });
+
+  it("does not construct an adapter or launch a browser when the approval gate refuses", async()=>{
+    const createAdapters=vi.fn();const launchBrowser=vi.fn();
+    const client={getPreparation:vi.fn().mockResolvedValue({capability:"FIELD_PREPARATION",
+      session:{id:7,applicationId:12,state:"WAITING_FOR_USER",
+        normalizedFormUrl:"https://jobs.ashbyhq.com/acme/1"}}),
+      resumeWithApproval:vi.fn().mockRejectedValue(new Error("Preparation approval is stale"))} as unknown as CareerOsClient;
+    await expect(runApplication(12,{client,createAdapters,launchBrowser},
+      {sessionId:7,preparationApprovalId:3,planHash:"a".repeat(64)}))
+      .rejects.toThrow("stale");
+    expect(createAdapters).not.toHaveBeenCalled();expect(launchBrowser).not.toHaveBeenCalled();
   });
 
   it("revalidates lock and automation before browser launch", async () => {

@@ -20,6 +20,11 @@ describe("worker startup", () => {
       .rejects.toThrow("positive integer");
   });
 
+  it("rejects partial execution identity before worker execution",async()=>{
+    await expect(startWorker({CAREEROS_APPLICATION_ID:"12",CAREEROS_SESSION_ID:"7"}))
+      .rejects.toThrow("incomplete or invalid");
+  });
+
   it("runs an assigned application through injected worker dependencies", async () => {
     const client = {
       getPreparation: vi.fn().mockResolvedValue({
