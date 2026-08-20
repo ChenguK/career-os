@@ -13,7 +13,8 @@ public final class PreparationExecutionDtos {
     public record Contract(Long applicationId,Long sessionId,Long preparationApprovalId,
         int approvalVersion,String schemaVersion,String planHash,Long snapshotId,
         String snapshotFingerprint,String normalizedFormUrl,OffsetDateTime authorizedAt,
-        List<FieldPreparationDtos.PlanItemResponse> fields,List<String> intentionallyUnmappedOptionalIds,
+        int expectedExecutableFieldCount,List<FieldPreparationDtos.PlanItemResponse> fields,
+        List<String> intentionallyUnmappedOptionalIds,
         List<FrozenMaterial> materials,boolean uploadAuthorized,String submissionMode){}
     public record FrozenMaterial(String externalId,boolean required,Long materialId,
         String materialType,Long fileSize,OffsetDateTime materialUpdatedAt){}

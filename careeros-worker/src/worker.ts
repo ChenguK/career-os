@@ -81,23 +81,48 @@ export async function runApplication(applicationId: number,
       throw new Error("Preparation execution session identity does not match");
     }
     const contract = await dependencies.client.resumeWithApproval(applicationId, executionIdentity);
-    validateExecutionContract(applicationId, executionIdentity, contract);
+    try {
+      validateExecutionContract(applicationId, executionIdentity, contract);
+    } catch (error) {
+      await dependencies.client.markFailed(applicationId, executionIdentity.sessionId,
+        "Approved execution contract failed worker safety validation", false);
+      throw error;
+    }
     const adapter = selectAdapter(dependencies, contract.normalizedFormUrl);
     let browser: Browser | undefined;
+    let context: BrowserContext | undefined;
     try {
       browser = await (dependencies.launchBrowser ?? (() => chromium.launch()))();
-      const page = await browser.newPage();
-      await page.goto(contract.normalizedFormUrl);
+      context = await browser.newContext();
+      await context.route("**/*", async route => {
+        const request = route.request();
+        if (request.isNavigationRequest() && request.frame() === request.frame().page().mainFrame()) {
+          let allowed: boolean;
+          try { allowed = adapter.canHandle(new URL(request.url())); } catch { allowed = false; }
+          if (!allowed) { await route.abort("blockedbyclient"); return; }
+        }
+        await route.continue();
+      });
+      const page = await context.newPage();
+      await page.goto(contract.normalizedFormUrl, { waitUntil: "domcontentloaded" });
+      if (!adapter.canHandle(new URL(page.url()))) {
+        throw new Error("Application form redirected outside the approved ATS");
+      }
+      await adapter.openApplicationForm(page);
       if (!adapter.canHandle(new URL(page.url()))) {
         throw new Error("Application form redirected outside the approved ATS");
       }
       const results = await adapter.prepareFields(page, contract.fields);
       await dependencies.client.recordFieldResults(applicationId, contract.sessionId, results);
-    } catch {
-      await dependencies.client.markFailed(applicationId, contract.sessionId,
+    } catch (error) {
+      const failureCode=providerFailureCode(error);
+      if(failureCode)await dependencies.client.markFailed(applicationId,contract.sessionId,
+        safeInspectionFailureMessage(error),true,failureCode);
+      else await dependencies.client.markFailed(applicationId, contract.sessionId,
         "Approved field preparation could not be completed", true);
-      throw new Error("Approved field preparation failed");
+      throw new Error("Approved field preparation failed",{cause:error});
     } finally {
+      await context?.close();
       await browser?.close();
     }
     return adapter.provider;
@@ -121,8 +146,22 @@ function validateExecutionContract(applicationId:number,identity:ExecutionIdenti
   if(contract.approvalVersion<=0||contract.snapshotId<=0||!contract.schemaVersion||
     !/^[0-9a-f]{64}$/.test(contract.snapshotFingerprint)||
     contract.fields.some(field=>field.source!=="PREPARATION_APPROVAL"||
-      !field.externalId?.trim()||!field.canonicalKey?.trim()))
+      !field.canonicalKey?.trim()))
     throw new Error("Backend execution contract is incomplete or contains mutable authority");
+  if(contract.fields.some(field=>!field.externalId?.trim()))
+    throw new Error("EXECUTABLE_FIELD_EXTERNAL_ID_MISSING");
+  if(!Number.isSafeInteger(contract.expectedExecutableFieldCount)||
+    contract.expectedExecutableFieldCount<0||
+    contract.fields.length!==contract.expectedExecutableFieldCount)
+    throw new Error("EXECUTABLE_FIELD_COUNT_MISMATCH");
+  if(new Set(contract.fields.map(field=>field.externalId)).size!==contract.fields.length)
+    throw new Error("EXECUTABLE_FIELD_EXTERNAL_ID_DUPLICATE");
+  if(contract.fields.some(field=>!["TEXT","BOOLEAN","NUMBER"].includes(field.answerType)))
+    throw new Error("EXECUTABLE_FIELD_TYPE_UNSUPPORTED");
+  const excluded=new Set([...contract.intentionallyUnmappedOptionalIds,
+    ...contract.materials.map(material=>material.externalId)]);
+  if(contract.fields.some(field=>excluded.has(field.externalId)))
+    throw new Error("EXECUTION_CONTRACT_ITEM_LEAKAGE");
   if(contract.submissionMode!=="PREPARE_ONLY"||contract.uploadAuthorized!==false)
     throw new Error("Execution contract exceeds preparation-only authority");
 }

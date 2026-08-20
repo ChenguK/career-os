@@ -29,6 +29,7 @@ class PreparationApprovalPostgresTest {
         assertThat(jdbc.queryForObject("select count(*) from approved_field_plans where session_id=?",Integer.class,fixture.sessionId())).isZero();
         var request=new PreparationExecutionDtos.ResumeRequest(fixture.sessionId(),approved.approvalId(),hash);
         var contract=execution.authorize(fixture.applicationId(),request);
+        assertThat(contract.expectedExecutableFieldCount()).isEqualTo(1);
         assertThat(contract.fields()).singleElement().satisfies(field->{assertThat(field.externalId()).isEqualTo("sanitized-name");assertThat(field.canonicalKey()).isEqualTo("full_name");assertThat(field.textValue()).isEqualTo("Sanitized Approved Value");assertThat(field.source()).isEqualTo(ApprovedFieldPlan.ValueSource.PREPARATION_APPROVAL);});
         assertThat(jdbc.queryForObject("select external_id from approved_field_plan_items where plan_id in(select id from approved_field_plans where session_id=?)",String.class,fixture.sessionId())).isEqualTo("sanitized-name");
         assertThat(contract.intentionallyUnmappedOptionalIds()).containsExactly("sanitized-optional");

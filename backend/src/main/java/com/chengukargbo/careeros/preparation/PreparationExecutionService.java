@@ -86,6 +86,11 @@ public class PreparationExecutionService {
         .orElseThrow(()->new ExecutionGateException("SESSION_NOT_FOUND","Preparation session not found for application"));}
     private Contract contract(PreparationApproval approval,FieldPreparationDtos.PlanResponse plan,
         java.time.OffsetDateTime authorizedAt){
+        int expectedExecutableFieldCount=(int)approval.getItems().stream()
+            .filter(i->"QUESTION".equals(i.getItemKind()))
+            .filter(i->"READY".equals(i.getReadinessState()))
+            .filter(i->i.getCanonicalKey()!=null&&i.getApprovedValue()!=null)
+            .count();
         List<String> unmapped=approval.getItems().stream()
             .filter(i->!i.isRequired()&&"INTENTIONALLY_UNMAPPED".equals(i.getMappingState()))
             .map(PreparationApprovalItem::getExternalId).sorted().toList();
@@ -96,6 +101,6 @@ public class PreparationExecutionService {
         return new Contract(approval.getApplication().getId(),approval.getSession().getId(),approval.getId(),
             approval.getVersionNumber(),approval.getSchemaVersion(),approval.getPlanHash(),approval.getSnapshot().getId(),
             approval.getSnapshotFingerprint(),approval.getSession().getFormTarget().getNormalizedFormUrl(),
-            authorizedAt,plan.fields(),unmapped,materials,false,"PREPARE_ONLY");
+            authorizedAt,expectedExecutableFieldCount,plan.fields(),unmapped,materials,false,"PREPARE_ONLY");
     }
 }

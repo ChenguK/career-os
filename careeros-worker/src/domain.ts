@@ -91,7 +91,7 @@ export interface PreparationExecutionContract {
   applicationId: number; sessionId: number; preparationApprovalId: number;
   approvalVersion: number; schemaVersion: string; planHash: string;
   snapshotId: number; snapshotFingerprint: string; normalizedFormUrl: string;
-  authorizedAt: string; fields: ApprovedFieldPlanItem[];
+  authorizedAt: string; expectedExecutableFieldCount: number; fields: ApprovedFieldPlanItem[];
   intentionallyUnmappedOptionalIds: string[];
   materials: { externalId: string; required: boolean; materialId: number | null;
     materialType: string | null; fileSize: number | null;

@@ -305,9 +305,15 @@ export class AshbyAdapter implements AtsAdapter {
 
   async prepareFields(page: Page, fields: ApprovedFieldPlanItem[]): Promise<FieldPreparationResult[]> {
     const results: FieldPreparationResult[] = [];
+    let structurallyBlocked = false;
     for (const field of fields) {
+      if (structurallyBlocked) {
+        results.push(result(field.id, "SKIPPED", "Not attempted after structural identity failure"));
+        continue;
+      }
       if (!field.externalId?.trim()) {
-        results.push(result(field.id, "SKIPPED", "Approved field identity is unavailable"));
+        results.push(result(field.id, "FAILED", "Approved field identity is unavailable"));
+        structurallyBlocked = true;
         continue;
       }
       // The frozen ATS identity is the only DOM mapping authority. canonicalKey
@@ -322,8 +328,15 @@ export class AshbyAdapter implements AtsAdapter {
         `[data-question-id="${identity}"] ${controls}`,
       ].join(", ");
       const locator = page.locator(selector);
-      if (await locator.count() !== 1) {
-        results.push(result(field.id, "SKIPPED", "No unambiguous supported field was found"));
+      const matchCount = await locator.count();
+      if (matchCount === 0) {
+        results.push(result(field.id, "FAILED", "Approved field identity was not found"));
+        structurallyBlocked = true;
+        continue;
+      }
+      if (matchCount > 1) {
+        results.push(result(field.id, "FAILED", "Approved field identity was ambiguous"));
+        structurallyBlocked = true;
         continue;
       }
       try {

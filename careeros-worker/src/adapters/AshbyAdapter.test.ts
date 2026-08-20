@@ -419,8 +419,9 @@ describe("AshbyAdapter", () => {
     expect(fill).toHaveBeenCalledWith("Ada");
     expect(locator.mock.calls[0]?.[0]).toContain("_systemfield_name");
     expect(locator.mock.calls[0]?.[0]).not.toContain("first_name");
-    expect(results.map(r => r.outcome)).toEqual(["PREPARED","SKIPPED","FAILED"]);
-    expect(results[2]?.safeMessage).not.toContain("private browser detail");
+    expect(results.map(r => r.outcome)).toEqual(["PREPARED","FAILED","SKIPPED"]);
+    expect(check).not.toHaveBeenCalled();
+    expect(results[2]?.safeMessage).toContain("Not attempted");
   });
 
   it("targets the frozen external ID and never falls back to the canonical key", async () => {
@@ -467,7 +468,7 @@ describe("AshbyAdapter", () => {
       { ...base, id: 7, externalId: "", canonicalKey: "missing_identity", textValue: "must not fill" },
     ]);
     expect(results.map(result => result.outcome)).toEqual([
-      "PREPARED", "PREPARED", "PREPARED", "SKIPPED", "SKIPPED", "SKIPPED", "SKIPPED",
+      "PREPARED", "PREPARED", "PREPARED", "FAILED", "SKIPPED", "SKIPPED", "SKIPPED",
     ]);
     expect(await page.locator('#_systemfield_name').inputValue()).toBe("Ada Lovelace");
     expect(await page.locator('#_systemfield_email').inputValue()).toBe("ada@example.test");
@@ -479,6 +480,57 @@ describe("AshbyAdapter", () => {
     expect(await page.locator('[name="optional-contextual"]').inputValue()).toBe("optional untouched");
     expect(await page.locator('[type="file"]').evaluate(input => (input as HTMLInputElement).files?.length)).toBe(0);
     expect(await page.evaluate(() => (window as typeof window & { submitClicks?: number }).submitClicks ?? 0)).toBe(0);
+    await page.close();
+  });
+
+  it.each([
+    ["missing first identity", false],
+    ["ambiguous first identity", true],
+  ])("stops before all later fields after %s", async (_case, ambiguous) => {
+    const firstControls=ambiguous
+      ? `<input name="first-external"><input name="first-external">` : "";
+    const page=await fixture(`<form>${firstControls}
+      <input name="second-external" value="second untouched">
+      <input name="third-external" value="third untouched">
+      <input type="file" name="resume"><button type="submit" onclick="window.submitClicks=1">Submit</button>
+    </form>`);
+    const base={answerType:"TEXT" as const,booleanValue:null,numberValue:null,
+      source:"PREPARATION_APPROVAL" as const,sourceRecordId:23,
+      sourceVerifiedAt:"2026-08-20T18:51:10Z"};
+    const results=await adapter.prepareFields(page,[
+      {...base,id:1,externalId:"first-external",canonicalKey:"first",textValue:"approved first"},
+      {...base,id:2,externalId:"second-external",canonicalKey:"second",textValue:"approved second"},
+      {...base,id:3,externalId:"third-external",canonicalKey:"third",textValue:"approved third"},
+    ]);
+    expect(results.map(result=>result.outcome)).toEqual(["FAILED","SKIPPED","SKIPPED"]);
+    expect(await page.locator('[name="second-external"]').inputValue()).toBe("second untouched");
+    expect(await page.locator('[name="third-external"]').inputValue()).toBe("third untouched");
+    expect(await page.locator('[type="file"]').evaluate(input=>(input as HTMLInputElement).files?.length)).toBe(0);
+    expect(await page.evaluate(()=>(window as typeof window&{submitClicks?:number}).submitClicks??0)).toBe(0);
+    await page.close();
+  });
+
+  it.each([["missing",false],["ambiguous",true]])(
+    "preserves an earlier reversible preparation but leaves the third field untouched after a %s second field",
+    async(_case,ambiguous)=>{
+    const secondControls=ambiguous
+      ? `<input name="second-external"><input name="second-external">` : "";
+    const page=await fixture(`<form>
+      <input name="first-external" value="">
+      ${secondControls}
+      <input name="third-external" value="third untouched">
+    </form>`);
+    const base={answerType:"TEXT" as const,booleanValue:null,numberValue:null,
+      source:"PREPARATION_APPROVAL" as const,sourceRecordId:23,
+      sourceVerifiedAt:"2026-08-20T18:51:10Z"};
+    const results=await adapter.prepareFields(page,[
+      {...base,id:1,externalId:"first-external",canonicalKey:"first",textValue:"approved first"},
+      {...base,id:2,externalId:"second-external",canonicalKey:"second",textValue:"approved second"},
+      {...base,id:3,externalId:"third-external",canonicalKey:"third",textValue:"approved third"},
+    ]);
+    expect(results.map(result=>result.outcome)).toEqual(["PREPARED","FAILED","SKIPPED"]);
+    expect(await page.locator('[name="first-external"]').inputValue()).toBe("approved first");
+    expect(await page.locator('[name="third-external"]').inputValue()).toBe("third untouched");
     await page.close();
   });
 });
