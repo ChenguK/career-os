@@ -80,7 +80,7 @@ export interface ObservationSnapshot {
 
 export type FieldValueSource = "APPLICANT_PROFILE" | "APPROVED_ANSWER" | "PREPARATION_APPROVAL";
 export interface ApprovedFieldPlanItem {
-  id: number; canonicalKey: string; answerType: "TEXT" | "BOOLEAN" | "NUMBER";
+  id: number; externalId: string; canonicalKey: string; answerType: "TEXT" | "BOOLEAN" | "NUMBER";
   textValue: string | null; booleanValue: boolean | null; numberValue: number | null;
   source: FieldValueSource; sourceRecordId: number; sourceVerifiedAt: string;
 }

@@ -30,9 +30,9 @@ public class ApprovedFieldPlan {
         this.session = session;
         generatedAt = OffsetDateTime.now();
     }
-    void add(String key, AnswerType type, String text, Boolean bool, BigDecimal number,
+    void add(String externalId, String key, AnswerType type, String text, Boolean bool, BigDecimal number,
         ValueSource source, Long sourceId, OffsetDateTime verifiedAt) {
-        items.add(new ApprovedFieldPlanItem(this, key, type, text, bool, number,
+        items.add(new ApprovedFieldPlanItem(this, externalId, key, type, text, bool, number,
             source, sourceId, verifiedAt, items.size()));
     }
     @PrePersist void create() { createdAt = OffsetDateTime.now(); }
@@ -49,6 +49,7 @@ class ApprovedFieldPlanItem {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
     @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "plan_id", nullable = false)
     private ApprovedFieldPlan plan;
+    @Column(name = "external_id", length = 200) private String externalId;
     @Column(name = "canonical_key", nullable = false, length = 80) private String canonicalKey;
     @Enumerated(EnumType.STRING) @Column(name = "answer_type", nullable = false, length = 20)
     private AnswerType answerType;
@@ -61,14 +62,18 @@ class ApprovedFieldPlanItem {
     @Column(name = "source_verified_at", nullable = false) private OffsetDateTime sourceVerifiedAt;
     @Column(name = "display_order", nullable = false) private int displayOrder;
     protected ApprovedFieldPlanItem() {}
-    ApprovedFieldPlanItem(ApprovedFieldPlan plan, String key, AnswerType type,
+    ApprovedFieldPlanItem(ApprovedFieldPlan plan, String externalId, String key, AnswerType type,
         String text, Boolean bool, BigDecimal number, ApprovedFieldPlan.ValueSource source,
         Long sourceId, OffsetDateTime verifiedAt, int order) {
-        this.plan=plan; canonicalKey=key; answerType=type; textValue=text;
+        if (source == ApprovedFieldPlan.ValueSource.PREPARATION_APPROVAL
+            && (externalId == null || externalId.isBlank())) {
+            throw new IllegalArgumentException("Approval-backed fields require an ATS external ID");
+        }
+        this.plan=plan; this.externalId=externalId; canonicalKey=key; answerType=type; textValue=text;
         booleanValue=bool; numberValue=number; valueSource=source;
         sourceRecordId=sourceId; sourceVerifiedAt=verifiedAt; displayOrder=order;
     }
-    public Long getId(){return id;} public String getCanonicalKey(){return canonicalKey;}
+    public Long getId(){return id;} public String getExternalId(){return externalId;} public String getCanonicalKey(){return canonicalKey;}
     public AnswerType getAnswerType(){return answerType;} public String getTextValue(){return textValue;}
     public Boolean getBooleanValue(){return booleanValue;} public BigDecimal getNumberValue(){return numberValue;}
     public ApprovedFieldPlan.ValueSource getValueSource(){return valueSource;}

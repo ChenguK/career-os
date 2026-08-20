@@ -13,6 +13,7 @@ import com.chengukargbo.careeros.answers.*;
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import com.chengukargbo.careeros.preparation.ApprovedFieldPlan.ValueSource;
 import com.chengukargbo.careeros.preparation.FieldPreparationResult.Outcome;
+import com.chengukargbo.careeros.preparation.PreparationApprovalService.ExecutionGateException;
 import com.chengukargbo.careeros.preparation.PreparationEnums.*;
 
 @Service
@@ -42,10 +43,20 @@ public class ApprovedFieldPlanService {
         if(session.getState()!=SessionState.PREPARING_FIELDS)
             throw new BusinessValidationException("Preparation session must be executing approved fields");
         ApprovedFieldPlan plan=new ApprovedFieldPlan(session);
-        approval.getItems().stream().filter(i->"QUESTION".equals(i.getItemKind()))
+        List<PreparationApprovalItem> executable=approval.getItems().stream()
+            .filter(i->"QUESTION".equals(i.getItemKind()))
             .filter(i->"READY".equals(i.getReadinessState()))
             .filter(i->i.getCanonicalKey()!=null&&i.getApprovedValue()!=null)
-            .sorted(Comparator.comparing(PreparationApprovalItem::getExternalId))
+            .toList();
+        if(executable.stream().anyMatch(i->i.getExternalId()==null||i.getExternalId().isBlank()))
+            throw new ExecutionGateException("APPROVED_FIELD_EXTERNAL_ID_MISSING",
+                "Approved executable field is missing its frozen ATS identity");
+        Set<String> externalIds=new HashSet<>();
+        if(executable.stream().map(PreparationApprovalItem::getExternalId)
+            .anyMatch(id->!externalIds.add(id)))
+            throw new ExecutionGateException("DUPLICATE_APPROVED_FIELD_EXTERNAL_ID",
+                "Approved executable fields contain a duplicate ATS identity");
+        executable.stream().sorted(Comparator.comparing(PreparationApprovalItem::getExternalId))
             .forEach(i->addFrozen(plan,i,approval));
         ApprovedFieldPlan saved=plans.saveAndFlush(plan);
         events.save(new PreparationSessionEvent(session,EventType.FIELD_PLAN_CREATED,false,
@@ -61,7 +72,7 @@ public class ApprovedFieldPlanService {
         else if(type==AnswerType.NUMBER){try{number=new BigDecimal(item.getApprovedValue());}
             catch(NumberFormatException exception){throw new BusinessValidationException("Approved numeric field is invalid");}}
         else{text=item.getApprovedValue();if(type!=AnswerType.TEXT)type=AnswerType.TEXT;}
-        plan.add(item.getCanonicalKey(),type,text,bool,number,ValueSource.PREPARATION_APPROVAL,
+        plan.add(item.getExternalId(),item.getCanonicalKey(),type,text,bool,number,ValueSource.PREPARATION_APPROVAL,
             approval.getId(),approval.getApprovedAt());
     }
 
@@ -106,6 +117,6 @@ public class ApprovedFieldPlanService {
     }
 
     private ApplicationPreparationSession session(Long app,Long id){return sessions.findByIdAndApplicationId(id,app).orElseThrow(()->new BusinessValidationException("Preparation session not found for application"));}
-    private PlanResponse response(ApprovedFieldPlan p){return new PlanResponse(p.getId(),p.getSession().getId(),p.getGeneratedAt(),p.getItems().stream().map(i->new PlanItemResponse(i.getId(),i.getCanonicalKey(),i.getAnswerType(),i.getTextValue(),i.getBooleanValue(),i.getNumberValue(),i.getValueSource(),i.getSourceRecordId(),i.getSourceVerifiedAt())).toList());}
+    private PlanResponse response(ApprovedFieldPlan p){return new PlanResponse(p.getId(),p.getSession().getId(),p.getGeneratedAt(),p.getItems().stream().map(i->new PlanItemResponse(i.getId(),i.getExternalId(),i.getCanonicalKey(),i.getAnswerType(),i.getTextValue(),i.getBooleanValue(),i.getNumberValue(),i.getValueSource(),i.getSourceRecordId(),i.getSourceVerifiedAt())).toList());}
     private String normalize(String s){return s==null||s.isBlank()?null:s.trim();}
 }

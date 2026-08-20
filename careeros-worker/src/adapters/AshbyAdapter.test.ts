@@ -401,7 +401,7 @@ describe("AshbyAdapter", () => {
   it("prepares exact approved fields while auditing skips and safe failures", async () => {
     const fill = vi.fn().mockResolvedValue(undefined);
     const check = vi.fn().mockRejectedValue(new Error("private browser detail"));
-    const locator = vi.fn((selector: string) => selector.includes("missing")
+    const locator = vi.fn((selector: string) => selector.includes("external-missing")
       ? { count: async () => 0 } : selector.includes("willing")
         ? { count: async () => 1, check, uncheck: vi.fn() }
         : { count: async () => 1, fill });
@@ -409,15 +409,76 @@ describe("AshbyAdapter", () => {
     const base = { source: "APPLICANT_PROFILE" as const, sourceRecordId: 1,
       sourceVerifiedAt: "2026-08-18T10:00:00Z" };
     const results = await adapter.prepareFields(page, [
-      { ...base, id: 1, canonicalKey: "first_name", answerType: "TEXT",
+      { ...base, id: 1, externalId: "_systemfield_name", canonicalKey: "first_name", answerType: "TEXT",
         textValue: "Ada", booleanValue: null, numberValue: null },
-      { ...base, id: 2, canonicalKey: "missing", answerType: "TEXT",
+      { ...base, id: 2, externalId: "external-missing", canonicalKey: "not_the_dom_identity", answerType: "TEXT",
         textValue: "x", booleanValue: null, numberValue: null },
-      { ...base, id: 3, canonicalKey: "willing_to_relocate", answerType: "BOOLEAN",
+      { ...base, id: 3, externalId: "willing", canonicalKey: "willing_to_relocate", answerType: "BOOLEAN",
         textValue: null, booleanValue: true, numberValue: null },
     ]);
     expect(fill).toHaveBeenCalledWith("Ada");
+    expect(locator.mock.calls[0]?.[0]).toContain("_systemfield_name");
+    expect(locator.mock.calls[0]?.[0]).not.toContain("first_name");
     expect(results.map(r => r.outcome)).toEqual(["PREPARED","SKIPPED","FAILED"]);
     expect(results[2]?.safeMessage).not.toContain("private browser detail");
+  });
+
+  it("targets the frozen external ID and never falls back to the canonical key", async () => {
+    const page = await fixture(`<form>
+      <input name="full_name" value="canonical must remain untouched">
+      <input name="_systemfield_name" value="">
+    </form>`);
+    const [result] = await adapter.prepareFields(page, [{
+      id: 1, externalId: "_systemfield_name", canonicalKey: "full_name", answerType: "TEXT",
+      textValue: "Ada Lovelace", booleanValue: null, numberValue: null,
+      source: "PREPARATION_APPROVAL", sourceRecordId: 14,
+      sourceVerifiedAt: "2026-08-20T10:00:00Z",
+    }]);
+    expect(result?.outcome).toBe("PREPARED");
+    expect(await page.locator('[name="_systemfield_name"]').inputValue()).toBe("Ada Lovelace");
+    expect(await page.locator('[name="full_name"]').inputValue()).toBe("canonical must remain untouched");
+    await page.close();
+  });
+
+  it("prepares only uniquely identified approved Ashby controls and leaves all other controls untouched", async () => {
+    const linkedinId = "f388f576-2544-4cec-b102-a3c14a3a494e";
+    const page = await fixture(`<form>
+      <input id="_systemfield_name" value="">
+      <input id="_systemfield_email" value="">
+      <input id="${linkedinId}" value="">
+      <input name="full_name" value="canonical untouched">
+      <label>email</label><input name="label-only" value="label untouched">
+      <input name="duplicate-external" value="duplicate one">
+      <input name="duplicate-external" value="duplicate two">
+      <input name="optional-contextual" value="optional untouched">
+      <input type="file" name="resume">
+      <button type="submit" onclick="window.submitClicks=(window.submitClicks||0)+1">Submit</button>
+    </form>`);
+    const base = { answerType: "TEXT" as const, booleanValue: null, numberValue: null,
+      source: "PREPARATION_APPROVAL" as const, sourceRecordId: 14,
+      sourceVerifiedAt: "2026-08-20T10:00:00Z" };
+    const results = await adapter.prepareFields(page, [
+      { ...base, id: 1, externalId: "_systemfield_name", canonicalKey: "full_name", textValue: "Ada Lovelace" },
+      { ...base, id: 2, externalId: "_systemfield_email", canonicalKey: "email", textValue: "ada@example.test" },
+      { ...base, id: 3, externalId: linkedinId, canonicalKey: "linkedin_url", textValue: "https://linkedin.test/in/ada" },
+      { ...base, id: 4, externalId: "different-name", canonicalKey: "full_name", textValue: "must not fill" },
+      { ...base, id: 5, externalId: "missing-email-id", canonicalKey: "email", textValue: "must not fill" },
+      { ...base, id: 6, externalId: "duplicate-external", canonicalKey: "duplicate", textValue: "must not fill" },
+      { ...base, id: 7, externalId: "", canonicalKey: "missing_identity", textValue: "must not fill" },
+    ]);
+    expect(results.map(result => result.outcome)).toEqual([
+      "PREPARED", "PREPARED", "PREPARED", "SKIPPED", "SKIPPED", "SKIPPED", "SKIPPED",
+    ]);
+    expect(await page.locator('#_systemfield_name').inputValue()).toBe("Ada Lovelace");
+    expect(await page.locator('#_systemfield_email').inputValue()).toBe("ada@example.test");
+    expect(await page.locator(`[id="${linkedinId}"]`).inputValue()).toBe("https://linkedin.test/in/ada");
+    expect(await page.locator('[name="full_name"]').inputValue()).toBe("canonical untouched");
+    expect(await page.locator('[name="label-only"]').inputValue()).toBe("label untouched");
+    expect(await page.locator('[name="duplicate-external"]').evaluateAll(inputs =>
+      inputs.map(input => (input as HTMLInputElement).value))).toEqual(["duplicate one", "duplicate two"]);
+    expect(await page.locator('[name="optional-contextual"]').inputValue()).toBe("optional untouched");
+    expect(await page.locator('[type="file"]').evaluate(input => (input as HTMLInputElement).files?.length)).toBe(0);
+    expect(await page.evaluate(() => (window as typeof window & { submitClicks?: number }).submitClicks ?? 0)).toBe(0);
+    await page.close();
   });
 });

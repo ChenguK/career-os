@@ -306,9 +306,21 @@ export class AshbyAdapter implements AtsAdapter {
   async prepareFields(page: Page, fields: ApprovedFieldPlanItem[]): Promise<FieldPreparationResult[]> {
     const results: FieldPreparationResult[] = [];
     for (const field of fields) {
-      // Exact canonical field identifiers are the only allowed mapping. The
-      // adapter never guesses from labels or surrounding page content.
-      const selector = `[name="${field.canonicalKey}"], [data-field-key="${field.canonicalKey}"]`;
+      if (!field.externalId?.trim()) {
+        results.push(result(field.id, "SKIPPED", "Approved field identity is unavailable"));
+        continue;
+      }
+      // The frozen ATS identity is the only DOM mapping authority. canonicalKey
+      // describes answer semantics and must never be used as a selector fallback.
+      const identity = escapeCssAttribute(field.externalId);
+      const controls = "input:not([type='file']), textarea, select";
+      const selector = [
+        `input[name="${identity}"]:not([type='file'])`, `textarea[name="${identity}"]`,
+        `select[name="${identity}"]`, `input[id="${identity}"]:not([type='file'])`,
+        `textarea[id="${identity}"]`, `select[id="${identity}"]`,
+        `[data-field-id="${identity}"] ${controls}`,
+        `[data-question-id="${identity}"] ${controls}`,
+      ].join(", ");
       const locator = page.locator(selector);
       if (await locator.count() !== 1) {
         results.push(result(field.id, "SKIPPED", "No unambiguous supported field was found"));
@@ -329,6 +341,10 @@ export class AshbyAdapter implements AtsAdapter {
     }
     return results;
   }
+}
+
+function escapeCssAttribute(value: string): string {
+  return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 }
 
 function result(planItemId: number, outcome: FieldPreparationResult["outcome"],

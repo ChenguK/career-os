@@ -54,8 +54,13 @@ class ApprovedFieldPlanServiceTest {
         approval.add(new PreparationApprovalItem(approval,new PreparationApprovalService.FrozenItem(
             "QUESTION","optional",false,"BOOLEAN","INTENTIONALLY_UNMAPPED",null,"NO_TRUSTED_ANSWER",
             "INTENTIONALLY_UNMAPPED",false,null,null,null,null,null,null),1));
+        approval.add(new PreparationApprovalItem(approval,new PreparationApprovalService.FrozenItem(
+            "UPLOAD","resume",true,"FILE",null,null,"CAREER_MATERIAL",
+            "READY",false,null,8L,"RESUME","materials/resume.pdf",1200L,OffsetDateTime.now()),2));
         PlanResponse plan=service.createFromApproval(12L,7L,approval);
         assertEquals(1,plan.fields().size());assertEquals("full_name",plan.fields().getFirst().canonicalKey());
+        assertEquals("name",plan.fields().getFirst().externalId());
+        assertEquals(AnswerType.TEXT,plan.fields().getFirst().answerType());
         assertEquals("Ada Lovelace",plan.fields().getFirst().textValue());
         assertEquals(ApprovedFieldPlan.ValueSource.PREPARATION_APPROVAL,plan.fields().getFirst().source());
         verifyNoInteractions(profiles,answers);
@@ -68,11 +73,30 @@ class ApprovedFieldPlanServiceTest {
         verifyNoInteractions(profiles,answers);
     }
 
+    @Test void rejectsMissingFrozenExternalIdentityWithoutCreatingPlan() {
+        PreparationApproval approval=approvalWith(
+            frozen(null,"full_name","Ada Lovelace"));
+        var failure=assertThrows(PreparationApprovalService.ExecutionGateException.class,
+            ()->service.createFromApproval(12L,7L,approval));
+        assertEquals("APPROVED_FIELD_EXTERNAL_ID_MISSING",failure.reason());
+        verify(plans,never()).saveAndFlush(any());
+    }
+
+    @Test void rejectsDuplicateFrozenExternalIdentityWithoutChoosingOne() {
+        PreparationApproval approval=approvalWith(
+            frozen("duplicate-id","full_name","Ada Lovelace"),
+            frozen("duplicate-id","email","ada@example.test"));
+        var failure=assertThrows(PreparationApprovalService.ExecutionGateException.class,
+            ()->service.createFromApproval(12L,7L,approval));
+        assertEquals("DUPLICATE_APPROVED_FIELD_EXTERNAL_ID",failure.reason());
+        verify(plans,never()).saveAndFlush(any());
+    }
+
     @Test void persistsPreparedSkippedAndFailureAuditAndFailsSession() {
         ApprovedFieldPlan plan=new ApprovedFieldPlan(session); setId(plan,9L);
-        plan.add("first_name",AnswerType.TEXT,"Ada",null,null,ApprovedFieldPlan.ValueSource.APPLICANT_PROFILE,3L,OffsetDateTime.now());
-        plan.add("email",AnswerType.TEXT,"ada@example.com",null,null,ApprovedFieldPlan.ValueSource.APPLICANT_PROFILE,3L,OffsetDateTime.now());
-        plan.add("years_experience",AnswerType.TEXT,"8",null,null,ApprovedFieldPlan.ValueSource.APPROVED_ANSWER,5L,OffsetDateTime.now());
+        plan.add(null,"first_name",AnswerType.TEXT,"Ada",null,null,ApprovedFieldPlan.ValueSource.APPLICANT_PROFILE,3L,OffsetDateTime.now());
+        plan.add(null,"email",AnswerType.TEXT,"ada@example.com",null,null,ApprovedFieldPlan.ValueSource.APPLICANT_PROFILE,3L,OffsetDateTime.now());
+        plan.add(null,"years_experience",AnswerType.TEXT,"8",null,null,ApprovedFieldPlan.ValueSource.APPROVED_ANSWER,5L,OffsetDateTime.now());
         long id=20;for(var i:plan.getItems())setId(i,id++);
         when(plans.findBySessionId(7L)).thenReturn(Optional.of(plan));
         when(items.findByPlanIdOrderByDisplayOrderAscIdAsc(9L)).thenReturn(plan.getItems());
@@ -92,5 +116,16 @@ class ApprovedFieldPlanServiceTest {
 
     private ApplicantProfile profile(){return new ApplicantProfile("Ada","Lovelace",null,"ada@example.com",null,"London",null,"UK",null,null,"https://github.com/ada",null,"resume-v1",RemoteType.REMOTE,new BigDecimal("100000"),"USD",true,null);}
     private ApprovedAnswerResponse answer(Long id,String key,boolean effective,String value){return new ApprovedAnswerResponse(id,key,key,AnswerType.TEXT,value,null,null,AnswerClassification.VERIFIED_REUSABLE,true,effective,OffsetDateTime.now(),null,AnswerSource.MANUAL,null,true,effective,value,null,null,null,null,OffsetDateTime.now(),OffsetDateTime.now());}
+    private PreparationApproval approvalWith(PreparationApprovalService.FrozenItem... frozenItems){
+        FormObservationSnapshot snapshot=mock(FormObservationSnapshot.class);
+        PreparationApproval approval=new PreparationApproval(session.getApplication(),session,snapshot,"1","a".repeat(64),1);
+        setId(approval,4L);int order=0;
+        for(var frozen:frozenItems)approval.add(new PreparationApprovalItem(approval,frozen,order++));
+        return approval;
+    }
+    private PreparationApprovalService.FrozenItem frozen(String externalId,String canonicalKey,String value){
+        return new PreparationApprovalService.FrozenItem("QUESTION",externalId,true,"TEXT","CONFIRMED",
+            canonicalKey,"DERIVED_VERIFIED_VALUE","READY",false,value,null,null,null,null,null);
+    }
     private static void setId(Object target,Long id){try{Field field=target.getClass().getDeclaredField("id");field.setAccessible(true);field.set(target,id);}catch(ReflectiveOperationException e){throw new AssertionError(e);}}
 }

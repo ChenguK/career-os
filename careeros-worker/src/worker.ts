@@ -120,7 +120,8 @@ function validateExecutionContract(applicationId:number,identity:ExecutionIdenti
     throw new Error("Backend execution contract identity does not match");
   if(contract.approvalVersion<=0||contract.snapshotId<=0||!contract.schemaVersion||
     !/^[0-9a-f]{64}$/.test(contract.snapshotFingerprint)||
-    contract.fields.some(field=>field.source!=="PREPARATION_APPROVAL"))
+    contract.fields.some(field=>field.source!=="PREPARATION_APPROVAL"||
+      !field.externalId?.trim()||!field.canonicalKey?.trim()))
     throw new Error("Backend execution contract is incomplete or contains mutable authority");
   if(contract.submissionMode!=="PREPARE_ONLY"||contract.uploadAuthorized!==false)
     throw new Error("Execution contract exceeds preparation-only authority");

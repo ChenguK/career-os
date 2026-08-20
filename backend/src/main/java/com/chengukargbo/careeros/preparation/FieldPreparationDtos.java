@@ -15,7 +15,7 @@ public final class FieldPreparationDtos {
     private FieldPreparationDtos() {}
     public record PlanResponse(Long id, Long sessionId, OffsetDateTime generatedAt,
         List<PlanItemResponse> fields) {}
-    public record PlanItemResponse(Long id, String canonicalKey, AnswerType answerType,
+    public record PlanItemResponse(Long id, String externalId, String canonicalKey, AnswerType answerType,
         String textValue, Boolean booleanValue, BigDecimal numberValue,
         ValueSource source, Long sourceRecordId, OffsetDateTime sourceVerifiedAt) {}
     public record ResultsRequest(@NotNull List<@Valid ResultInput> results) {}
