@@ -312,6 +312,8 @@ describe("TrackerRecordEditor", () => {
         positionTitle: "Platform Engineer", lifecycleStatus: "PHONE_SCREEN",
         canonicalQuestionKey: null, questionText: "Why this role?", answerType: "TEXT",
         required: true, classification: "CONTEXTUAL", status: "BLOCKED",
+        mappingState: null, authoritySource: "NO_TRUSTED_ANSWER",
+        readiness: "BLOCKED", blocking: true,
         proposedAnswer: null, approvedAnswer: null, approvedAnswerId: null,
         source: "MANUAL", notes: null },
     ]);

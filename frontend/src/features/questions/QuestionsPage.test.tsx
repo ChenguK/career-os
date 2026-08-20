@@ -11,11 +11,12 @@ vi.mock("./questionsApi");
 vi.mock("../applications/api/applicationsApi", () => ({ getApplications: vi.fn(), getApplicationAutomation: vi.fn() }));
 vi.mock("../answers/api/approvedAnswersApi", () => ({ getApprovedAnswers: vi.fn() }));
 
-const question = { id: 1, applicationId: 7, jobOpportunityId: 12,
+const question: api.Question = { id: 1, applicationId: 7, jobOpportunityId: 12,
   companyName: "GitHub", positionTitle: "Engineer", lifecycleStatus: "SAVED",
   canonicalQuestionKey: "why_this_role", questionText: "Why this role?",
   answerType: "TEXT", required: true, classification: "CONTEXTUAL",
-  status: "UNANSWERED", proposedAnswer: null, approvedAnswer: null,
+  status: "UNANSWERED", mappingState: null, authoritySource: "NO_TRUSTED_ANSWER",
+  readiness: "UNRESOLVED", blocking: true, proposedAnswer: null, approvedAnswer: null,
   approvedAnswerId: null, source: "MANUAL", notes: null };
 
 describe("QuestionsPage", () => {
@@ -70,7 +71,7 @@ describe("QuestionsPage", () => {
     expect(api.addTemplates).toHaveBeenCalledWith(7, [2]);
   });
   it("supports manual answers and blocker presentation", async () => {
-    vi.mocked(api.getQuestions).mockResolvedValue([{ ...question, status: "BLOCKED" }]);
+    vi.mocked(api.getQuestions).mockResolvedValue([{ ...question, status: "BLOCKED", readiness: "BLOCKED" }]);
     vi.mocked(api.answerQuestion).mockResolvedValue({ ...question, status: "ANSWERED",
       proposedAnswer: "Because it fits" });
     const user = userEvent.setup(); render(<MemoryRouter><QuestionsPage /></MemoryRouter>);
@@ -81,6 +82,19 @@ describe("QuestionsPage", () => {
     expect(api.answerQuestion).toHaveBeenCalledWith(1, "Because it fits");
     expect(screen.getByRole("link", { name: /back to application tracker/i }))
       .toHaveAttribute("href", "/applications?editJob=12");
+  });
+  it("separates persisted unanswered state from trusted dynamic readiness accessibly", async () => {
+    vi.mocked(api.getQuestions).mockResolvedValue([{ ...question,
+      canonicalQuestionKey: "email", questionText: "Email", source: "ATS",
+      mappingState: "CONFIRMED", authoritySource: "VERIFIED_APPLICANT_PROFILE",
+      readiness: "READY", blocking: false }]);
+    render(<MemoryRouter><QuestionsPage /></MemoryRouter>);
+    const card=(await screen.findByText(/^Email/)).closest("article")!;
+    expect(card).toHaveTextContent(/Readiness: Ready/i);
+    expect(card).toHaveTextContent(/Mapping: Confirmed/i);
+    expect(card).toHaveTextContent(/Answer authority: Verified Applicant Profile/i);
+    expect(card).toHaveTextContent(/Persisted answer state: Unanswered/i);
+    expect(screen.getByText(/1 ready · 0 unresolved · 0 blockers/i)).toBeInTheDocument();
   });
   it("reviews and confirms an unmatched observed question without AI guessing language", async () => {
     vi.mocked(api.getQuestionMappings).mockResolvedValue({ applicationId: 7, snapshotId: 3,

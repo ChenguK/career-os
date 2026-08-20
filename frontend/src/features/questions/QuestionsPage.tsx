@@ -140,7 +140,7 @@ export default function QuestionsPage() {
       : "No application questions yet."}</p> : [...groups.entries()].map(([id, items]) =>
       <section className="question-group" key={id}>
         <h2>{items[0].companyName ?? "No company"} — {items[0].positionTitle}</h2>
-        <p>{humanize(items[0].lifecycleStatus)} · {items.filter((q) => q.status === "UNANSWERED").length} unanswered · {items.filter((q) => q.status === "NEEDS_REVIEW").length} review · {items.filter((q) => q.status === "BLOCKED").length} blockers</p>
+        <p>{humanize(items[0].lifecycleStatus)} · {items.filter((q) => q.readiness === "READY").length} ready · {items.filter((q) => q.readiness === "UNRESOLVED").length} unresolved · {items.filter((q) => q.blocking).length} blockers</p>
         {automation[id] && <p>Preparation: <strong>{humanize(automation[id].state)}</strong>
           {automation[id].unresolvedRequiredCount > 0 && ` — ${automation[id].unresolvedRequiredCount} required questions need answers or approval.`}
           {automation[id].blockerCount > 0 && ` — ${automation[id].blockerCount} question blockers must be resolved.`}</p>}
@@ -235,7 +235,11 @@ function QuestionCard({ question, answers, onReplace }: { question: Question;
   const action = (name: "approve" | "block" | "unblock" | "reject-suggestion") =>
     questionAction(question.id, name).then(onReplace);
   return <article><h3>{question.questionText}{question.required ? " *" : ""}</h3>
-    <p>{humanize(question.classification)} · {humanize(question.source)} · <strong>{humanize(question.status)}</strong></p>
+    <p>{humanize(question.classification)} · {humanize(question.source)}</p>
+    <p>Readiness: <strong>{humanize(question.readiness)}</strong>{question.blocking ? " · Blocking" : ""}</p>
+    <p>Mapping: <strong>{question.mappingState ? humanize(question.mappingState) : "Not applicable"}</strong></p>
+    <p>Answer authority: <strong>{humanize(question.authoritySource)}</strong></p>
+    <p>Persisted answer state: <strong>{humanize(question.status)}</strong></p>
     {question.proposedAnswer && <p>Suggested: {question.proposedAnswer}</p>}
     {question.approvedAnswer && <p>Approved: {question.approvedAnswer}</p>}
     <form onSubmit={(event) => { event.preventDefault(); void answerQuestion(question.id, answer).then(onReplace); }}>
