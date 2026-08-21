@@ -2,6 +2,7 @@ import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { AshbyAdapter, AshbyFormOpeningError } from "./AshbyAdapter.js";
+import { buildAshbyExactIdentitySelector } from "./AshbyExactIdentitySelector.js";
 
 describe("AshbyAdapter", () => {
   const adapter = new AshbyAdapter();
@@ -438,6 +439,61 @@ describe("AshbyAdapter", () => {
     expect(result?.outcome).toBe("PREPARED");
     expect(await page.locator('[name="_systemfield_name"]').inputValue()).toBe("Ada Lovelace");
     expect(await page.locator('[name="full_name"]').inputValue()).toBe("canonical must remain untouched");
+    await page.close();
+  });
+
+  it("excludes unrelated page-level textarea and select from direct exact identity matching", async () => {
+    const page = await fixture(`<main><textarea>unrelated</textarea>
+      <select><option value="unrelated">Unrelated</option></select></main>
+      <form><input id="approved-external" name="approved-external" value=""></form>`);
+    const [result] = await adapter.prepareFields(page, [{
+      id: 1, externalId: "approved-external", canonicalKey: "semantic-only", answerType: "TEXT",
+      textValue: "approved", booleanValue: null, numberValue: null,
+      source: "PREPARATION_APPROVAL", sourceRecordId: 23,
+      sourceVerifiedAt: "2026-08-20T10:00:00Z",
+    }]);
+    expect(result?.outcome).toBe("PREPARED");
+    expect(await page.locator('[id="approved-external"]').inputValue()).toBe("approved");
+    expect(await page.locator("textarea").inputValue()).toBe("unrelated");
+    expect(await page.locator("main select").inputValue()).toBe("unrelated");
+    await page.close();
+  });
+
+  it("keeps textarea and select branches scoped to exact provider wrappers", async () => {
+    const page = await fixture(`<main><textarea>outside textarea</textarea>
+      <select><option value="outside">Outside</option></select></main><form>
+      <div data-field-id="field-text"><textarea></textarea></div>
+      <div data-field-id="field-select"><select><option value="chosen">Chosen</option></select></div>
+      <div data-question-id="question-text"><textarea></textarea></div>
+      <div data-question-id="question-select"><select><option value="chosen">Chosen</option></select></div>
+    </form>`);
+    const base = { answerType: "TEXT" as const, booleanValue: null, numberValue: null,
+      source: "PREPARATION_APPROVAL" as const, sourceRecordId: 23,
+      sourceVerifiedAt: "2026-08-20T10:00:00Z" };
+    const results = await adapter.prepareFields(page, [
+      { ...base, id: 1, externalId: "field-text", canonicalKey: "one", textValue: "one" },
+      { ...base, id: 2, externalId: "question-text", canonicalKey: "three", textValue: "three" },
+    ]);
+    expect(results.map(result => result.outcome)).toEqual(["PREPARED", "PREPARED"]);
+    expect(await page.locator(buildAshbyExactIdentitySelector("field-select")).count()).toBe(1);
+    expect(await page.locator(buildAshbyExactIdentitySelector("question-select")).count()).toBe(1);
+    expect(await page.locator('[data-field-id="field-text"] textarea').inputValue()).toBe("one");
+    expect(await page.locator('[data-question-id="question-text"] textarea').inputValue()).toBe("three");
+    expect(await page.locator("main textarea").inputValue()).toBe("outside textarea");
+    expect(await page.locator("main select").inputValue()).toBe("outside");
+    await page.close();
+  });
+
+  it("deduplicates one control matching the same external identity through id and name", async () => {
+    const page = await fixture(`<form><input id="same-node" name="same-node"></form>`);
+    const [result] = await adapter.prepareFields(page, [{
+      id: 1, externalId: "same-node", canonicalKey: "semantic", answerType: "TEXT",
+      textValue: "prepared once", booleanValue: null, numberValue: null,
+      source: "PREPARATION_APPROVAL", sourceRecordId: 23,
+      sourceVerifiedAt: "2026-08-20T10:00:00Z",
+    }]);
+    expect(result?.outcome).toBe("PREPARED");
+    expect(await page.locator("#same-node").inputValue()).toBe("prepared once");
     await page.close();
   });
 

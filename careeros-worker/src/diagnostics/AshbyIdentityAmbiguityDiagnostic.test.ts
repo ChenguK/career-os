@@ -119,6 +119,16 @@ describe("Ashby identity ambiguity diagnostic", () => {
     await page.close();
   });
 
+  it("does not diagnose unrelated global textarea or select as wrapper-derived matches", async () => {
+    const page = await browser.newPage();
+    await page.setContent(`<main><textarea></textarea><select><option>Outside</option></select></main>
+      <form data-ashby-application-form><input id="approved" name="approved"></form>`);
+    const report = await observeAshbyIdentityAmbiguity(page, ["approved"], { durationMs: 0 });
+    expect(report.countTransitions).toEqual([{ externalId: "approved", counts: [1] }]);
+    expect(report.ambiguityEvents).toEqual([]);
+    await page.close();
+  });
+
   it("enforces duration, identity, event, and mutation bounds", async () => {
     const page = await fixture(`<input name="same"><input name="same">`);
     await expect(observeAshbyIdentityAmbiguity(page, [], { durationMs: 0 }))

@@ -1,5 +1,7 @@
 import type { Page } from "playwright";
 
+import { buildAshbyExactIdentitySelector } from "../adapters/AshbyExactIdentitySelector.js";
+
 const LEGACY_APPLICATION_ROOT = '[data-testid="application-form"], form[data-ashby-application-form], form';
 const PRODUCTION_APPLICATION_ROOT = 'div#form[role="tabpanel"] .ashby-application-form-container';
 
@@ -79,8 +81,10 @@ export async function observeAshbyIdentityAmbiguity(page: Page, externalIds: str
     ASHBY_IDENTITY_DIAGNOSTIC_DEFAULTS.maxMutationRecords);
   const maxAmbiguityEventsPerIdentity = bounded(options.maxAmbiguityEventsPerIdentity, 1, 10,
     ASHBY_IDENTITY_DIAGNOSTIC_DEFAULTS.maxAmbiguityEventsPerIdentity);
+  const selectorById = Object.fromEntries(ids.map(id =>
+    [id, buildAshbyExactIdentitySelector(id)]));
 
-  return page.evaluate(async ({ ids, durationMs, maxMutationRecords,
+  return page.evaluate(async ({ ids, selectorById, durationMs, maxMutationRecords,
     maxAmbiguityEventsPerIdentity, legacyRootSelector, productionRootSelector }) => {
     const productionRoot = document.querySelector<HTMLElement>(productionRootSelector);
     const validProductionRoot = productionRoot?.querySelector("#_systemfield_name")
@@ -99,17 +103,8 @@ export async function observeAshbyIdentityAmbiguity(page: Page, externalIds: str
     const mutations: SanitizedMutationEvidence[] = [];
     const eventCounts = new Map(ids.map(id => [id, 0]));
 
-    const candidates = (externalId: string): Element[] => {
-      const identity = CSS.escape(externalId);
-      const controls = "input:not([type='file']), textarea, select";
-      return Array.from(document.querySelectorAll([
-        `input[name="${identity}"]:not([type='file'])`, `textarea[name="${identity}"]`,
-        `select[name="${identity}"]`, `input[id="${identity}"]:not([type='file'])`,
-        `textarea[id="${identity}"]`, `select[id="${identity}"]`,
-        `[data-field-id="${identity}"] ${controls}`,
-        `[data-question-id="${identity}"] ${controls}`,
-      ].join(", ")));
-    };
+    const candidates = (externalId: string): Element[] =>
+      Array.from(document.querySelectorAll(selectorById[externalId]!));
     const structure = (node: Element, externalId: string): SanitizedCandidateStructure => {
       const input = node instanceof HTMLInputElement ? node : null;
       const control = input || node instanceof HTMLTextAreaElement || node instanceof HTMLSelectElement;
@@ -195,7 +190,7 @@ export async function observeAshbyIdentityAmbiguity(page: Page, externalIds: str
       countTransitions: ids.map(externalId => ({ externalId,
         counts: countTransitions.get(externalId)! })), ambiguityEvents, mutations, truncated,
       observerDisconnected: true, pendingRecordsHandled: true } satisfies AshbyIdentityDiagnosticReport;
-  }, { ids, durationMs, maxMutationRecords, maxAmbiguityEventsPerIdentity,
+  }, { ids, selectorById, durationMs, maxMutationRecords, maxAmbiguityEventsPerIdentity,
     legacyRootSelector: LEGACY_APPLICATION_ROOT,
     productionRootSelector: PRODUCTION_APPLICATION_ROOT });
 }

@@ -2,6 +2,7 @@ import type { Page } from "playwright";
 
 import type { ApprovedFieldPlanItem, FieldPreparationResult, FormIdentity, FormObservation, ObservedQuestion } from "../domain.js";
 import type { AtsAdapter } from "./AtsAdapter.js";
+import { buildAshbyExactIdentitySelector } from "./AshbyExactIdentitySelector.js";
 
 export const ASHBY_HYDRATION_TIMEOUT_MS = 10_000;
 export const ASHBY_FORM_OPEN_TIMEOUT_MS = 10_000;
@@ -318,16 +319,7 @@ export class AshbyAdapter implements AtsAdapter {
       }
       // The frozen ATS identity is the only DOM mapping authority. canonicalKey
       // describes answer semantics and must never be used as a selector fallback.
-      const identity = escapeCssAttribute(field.externalId);
-      const controls = "input:not([type='file']), textarea, select";
-      const selector = [
-        `input[name="${identity}"]:not([type='file'])`, `textarea[name="${identity}"]`,
-        `select[name="${identity}"]`, `input[id="${identity}"]:not([type='file'])`,
-        `textarea[id="${identity}"]`, `select[id="${identity}"]`,
-        `[data-field-id="${identity}"] ${controls}`,
-        `[data-question-id="${identity}"] ${controls}`,
-      ].join(", ");
-      const locator = page.locator(selector);
+      const locator = page.locator(buildAshbyExactIdentitySelector(field.externalId));
       const matchCount = await locator.count();
       if (matchCount === 0) {
         results.push(result(field.id, "FAILED", "Approved field identity was not found"));
@@ -354,10 +346,6 @@ export class AshbyAdapter implements AtsAdapter {
     }
     return results;
   }
-}
-
-function escapeCssAttribute(value: string): string {
-  return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 }
 
 function result(planItemId: number, outcome: FieldPreparationResult["outcome"],
