@@ -57,18 +57,17 @@ describe("Ashby identity ambiguity diagnostic", () => {
     await page.close();
   });
 
-  it("captures bounded identity-attribute transitions without character data", async () => {
+  it("samples controlled whole-document candidate states without timing", async () => {
     const page = await fixture(`<input id="stable" name="stable"><input id="changing">`);
-    await page.evaluate(() => {
-      setTimeout(() => document.querySelector("#changing")?.setAttribute("name", "stable"), 10);
-      setTimeout(() => document.querySelector("#changing")?.removeAttribute("name"), 25);
-    });
-    const report = await observeAshbyIdentityAmbiguity(page, ["stable"],
-      { durationMs: 70, maxMutationRecords: 2 });
-    expect(report.mutations).toHaveLength(2);
-    expect(report.mutations.map(mutation => mutation.type))
-      .toEqual(["IDENTITY_ATTRIBUTE_CHANGED", "IDENTITY_ATTRIBUTE_CHANGED"]);
-    expect(report.countTransitions[0]?.counts).toEqual([1, 2, 1]);
+    const one = await observeAshbyIdentityAmbiguity(page, ["stable"], { durationMs: 0 });
+    await page.locator("#changing").evaluate(node => node.setAttribute("name", "stable"));
+    const two = await observeAshbyIdentityAmbiguity(page, ["stable"], { durationMs: 0 });
+    await page.locator("#changing").evaluate(node => node.removeAttribute("name"));
+    const oneAgain = await observeAshbyIdentityAmbiguity(page, ["stable"], { durationMs: 0 });
+    expect(one.countTransitions[0]?.counts).toEqual([1]);
+    expect(two.countTransitions[0]?.counts).toEqual([2]);
+    expect(two.ambiguityEvents[0]?.rawExactMatchCount).toBe(2);
+    expect(oneAgain.countTransitions[0]?.counts).toEqual([1]);
     await page.close();
   });
 
@@ -77,19 +76,45 @@ describe("Ashby identity ambiguity diagnostic", () => {
     await page.setContent(`<main id="outside"></main><form data-ashby-application-form>
       <span id="inside-text">safe</span><input name="stable"></form>`);
     await page.evaluate(() => {
-      setTimeout(() => {
-        const outside = document.createElement("input");
-        outside.name = "stable"; document.querySelector("#outside")?.append(outside);
-        const text = document.querySelector("#inside-text")?.firstChild;
-        if (text) text.nodeValue = "character mutation";
-        document.querySelector('[name="stable"]')?.setAttribute("class", "ignored-class");
-        setTimeout(() => outside.remove(), 10);
-      }, 10);
+      const NativeObserver = window.MutationObserver;
+      class InstrumentedObserver extends NativeObserver {
+        override observe(target: Node, options?: MutationObserverInit): void {
+          (window as typeof window & { observerProbe?: unknown }).observerProbe = {
+            targetIsApplicationRoot: target === document.querySelector("form"), options,
+          };
+          super.observe(target, options);
+          const outside = document.createElement("article");
+          document.querySelector("#outside")?.append(outside);
+          outside.setAttribute("name", "outside-identity-change");
+          outside.remove();
+          const inside = document.createElement("section");
+          target.appendChild(inside);
+          const insideControl = document.createElement("input");
+          target.appendChild(insideControl);
+          insideControl.setAttribute("name", "stable");
+          const text = document.querySelector("#inside-text")?.firstChild;
+          if (text) text.nodeValue = "character mutation";
+          document.querySelector('[name="stable"]')?.setAttribute("class", "ignored-class");
+        }
+      }
+      Object.defineProperty(window, "MutationObserver", {
+        configurable: true, value: InstrumentedObserver,
+      });
     });
-    const report = await observeAshbyIdentityAmbiguity(page, ["stable"], { durationMs: 60 });
-    expect(report.countTransitions[0]?.counts).toEqual([1]);
-    expect(report.mutations).toEqual([]);
-    expect(report.ambiguityEvents).toEqual([]);
+    const report = await observeAshbyIdentityAmbiguity(page, ["stable"], { durationMs: 0 });
+    const probe = await page.evaluate(() =>
+      (window as typeof window & { observerProbe?: { targetIsApplicationRoot: boolean;
+        options: MutationObserverInit } }).observerProbe);
+    expect(probe?.targetIsApplicationRoot).toBe(true);
+    expect(probe?.options).toMatchObject({ childList: true, subtree: true, attributes: true,
+      attributeOldValue: true, attributeFilter: ["id", "name", "data-field-id",
+        "data-question-id", "type", "disabled", "readonly", "hidden", "aria-hidden"] });
+    expect(probe?.options.characterData ?? false).toBe(false);
+    expect(report.mutations.some(mutation => mutation.affectedTagName === "article")).toBe(false);
+    expect(report.mutations.some(mutation => mutation.type === "CHILD_ADDED"
+      && mutation.affectedTagName === "section")).toBe(true);
+    expect(report.mutations.some(mutation => mutation.type === "IDENTITY_ATTRIBUTE_CHANGED"
+      && mutation.affectedTagName === "input" && mutation.attributeName === "name")).toBe(true);
     await page.close();
   });
 
