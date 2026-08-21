@@ -4,11 +4,12 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import QuestionsPage from "./QuestionsPage";
 import * as api from "./questionsApi";
-import { getApplications, getApplicationAutomation } from "../applications/api/applicationsApi";
+import { getApplications, getApplicationAutomation, getApplicationPreparation,
+  getPreparationCompletion } from "../applications/api/applicationsApi";
 import { getApprovedAnswers } from "../answers/api/approvedAnswersApi";
 
 vi.mock("./questionsApi");
-vi.mock("../applications/api/applicationsApi", () => ({ getApplications: vi.fn(), getApplicationAutomation: vi.fn() }));
+vi.mock("../applications/api/applicationsApi", () => ({ getApplications: vi.fn(), getApplicationAutomation: vi.fn(), getApplicationPreparation:vi.fn(), getPreparationCompletion:vi.fn() }));
 vi.mock("../answers/api/approvedAnswersApi", () => ({ getApprovedAnswers: vi.fn() }));
 
 const question: api.Question = { id: 1, applicationId: 7, jobOpportunityId: 12,
@@ -32,6 +33,8 @@ describe("QuestionsPage", () => {
     vi.mocked(api.revokePreparationApproval).mockReset();
     vi.mocked(getApplications).mockReset();
     vi.mocked(getApplicationAutomation).mockReset();
+    vi.mocked(getApplicationPreparation).mockReset();
+    vi.mocked(getPreparationCompletion).mockReset();
     vi.mocked(getApprovedAnswers).mockReset();
     vi.mocked(api.getQuestions).mockResolvedValue([]);
     vi.mocked(getApplications).mockResolvedValue([{ id: 7, companyName: "GitHub",
@@ -43,10 +46,25 @@ describe("QuestionsPage", () => {
       blockerCount: 0, blockReason: null, approvedForPrepAt: null,
       readyForReviewAt: null, approvedToSubmitAt: null,
       updatedAt: "2026-08-18T12:00:00Z" });
+    vi.mocked(getApplicationPreparation).mockResolvedValue({capability:"SESSION_ONLY",session:null});
     vi.mocked(api.getQuestionMappings).mockResolvedValue({ applicationId: 7,
       snapshotId: 3, canonicalKeys: [], questions: [] });
     vi.mocked(api.getPreparationPlan).mockResolvedValue({ applicationId:7,snapshotId:3,snapshotFingerprint:"fp",items:[],summary:{totalActiveObservedInputs:0,requiredCount:0,optionalCount:0,readyRequired:0,blockedRequired:0,optionalUnresolved:0,intentionallyUnmapped:0,automationReady:true,blockers:[]} });
     vi.mocked(api.getPreparationApproval).mockResolvedValue({applicationId:7,schemaVersion:"1",currentPlanHash:"a".repeat(64),status:"NONE",approvalId:null,version:null,sessionId:null,snapshotId:3,snapshotFingerprint:"fp",approvedPlanHash:null,approvalSource:null,approvedAt:null,revokedAt:null,items:[]});
+  });
+  it("makes READY_FOR_REVIEW a concise manual-review workflow with technical details collapsed",async()=>{
+    vi.mocked(getApplicationAutomation).mockResolvedValue({id:1,applicationId:7,state:"APPROVED_FOR_PREP",submissionMode:"PREPARE_ONLY",atsType:"ASHBY",unresolvedRequiredCount:0,needsReviewCount:0,blockerCount:0,blockReason:null,approvedForPrepAt:"2026-08-20T12:00:00Z",readyForReviewAt:null,approvedToSubmitAt:null,updatedAt:"2026-08-20T12:00:00Z"});
+    vi.mocked(getApplicationPreparation).mockResolvedValue({capability:"READY_FOR_REVIEW",session:{id:33,applicationId:7,formTargetId:4,previousSessionId:null,state:"READY_FOR_REVIEW",normalizedFormUrl:"https://jobs.ashbyhq.com/acme/1",startedAt:"2026-08-20T12:00:00Z",lastProgressAt:"2026-08-20T12:05:00Z",completedAt:"2026-08-20T12:05:00Z",createdAt:"2026-08-20T12:00:00Z",updatedAt:"2026-08-20T12:05:00Z"}});
+    vi.mocked(getPreparationCompletion).mockResolvedValue({applicationId:7,sessionId:33,preparationApprovalId:28,approvalVersion:3,executionAuthorizationId:27,approvedFieldPlanId:15,planHash:"a".repeat(64),snapshotId:40,snapshotFingerprint:"b".repeat(64),completedAt:"2026-08-20T12:05:00Z",plannedCount:3,preparedCount:3,failedCount:0,skippedCount:0,fields:[{externalId:"name-id",canonicalKey:"full_name",answerType:"TEXT",outcome:"PREPARED",safeMessage:null,preparedAt:"2026-08-20T12:04:00Z"},{externalId:"email-id",canonicalKey:"email",answerType:"TEXT",outcome:"PREPARED",safeMessage:null,preparedAt:"2026-08-20T12:04:00Z"},{externalId:"linkedin-id",canonicalKey:"linkedin_url",answerType:"TEXT",outcome:"PREPARED",safeMessage:null,preparedAt:"2026-08-20T12:04:00Z"}],intentionallyUnmappedCount:4,materials:[{externalId:"resume-id",required:true,materialId:1,materialType:"RESUME",readinessState:"READY"}],uploadAuthorized:false,submissionMode:"PREPARE_ONLY",state:"READY_FOR_REVIEW"});
+    const contextual=["Work authorization","Sponsorship","NYC / two-day onsite","Relocation without assistance"];
+    vi.mocked(api.getPreparationPlan).mockResolvedValue({applicationId:7,snapshotId:40,snapshotFingerprint:"fp",items:[
+      ...[["name-id","Name","full_name"],["email-id","Email","email"],["linkedin-id","LinkedIn Profile","linkedin_url"]].map(([externalId,label,canonicalKey],displayOrder)=>({kind:"QUESTION" as const,externalId,label,required:true,inputType:"TEXT",canonicalKey,mappingState:"CONFIRMED",authoritySource:"VERIFIED_APPLICANT_PROFILE",status:"READY" as const,blocker:false,safeValue:null,artifactId:null,artifactName:null,explanation:"Prepared",displayOrder})),
+      ...contextual.map((label,index)=>({kind:"QUESTION" as const,externalId:`context-${index}`,label,required:false,inputType:"BOOLEAN",canonicalKey:null,mappingState:"INTENTIONALLY_UNMAPPED",authoritySource:"NO_TRUSTED_ANSWER",status:"INTENTIONALLY_UNMAPPED" as const,blocker:false,safeValue:null,artifactId:null,artifactName:null,explanation:"Manual review",displayOrder:index+3})),
+      {kind:"UPLOAD",externalId:"resume-id",label:"Resume",required:true,inputType:"UPLOAD_RESUME",canonicalKey:null,mappingState:null,authoritySource:"APPLICATION_SELECTION",status:"READY",blocker:false,safeValue:null,artifactId:1,artifactName:"Selected resume",explanation:"Not uploaded",displayOrder:7}],summary:{totalActiveObservedInputs:8,requiredCount:4,optionalCount:4,readyRequired:4,blockedRequired:0,optionalUnresolved:4,intentionallyUnmapped:4,automationReady:true,blockers:[]}});
+    vi.mocked(api.getQuestionMappings).mockResolvedValue({applicationId:7,snapshotId:40,canonicalKeys:[],questions:contextual.map((questionText,index)=>({mappingId:index+1,observedQuestionId:index+1,externalQuestionId:`context-${index}`,questionText,answerType:"BOOLEAN",required:false,options:[{id:index+1,externalOptionId:"yes",value:"yes",label:"Yes",displayOrder:0,active:true},{id:index+10,externalOptionId:"no",value:"no",label:"No",displayOrder:1,active:true}],formIdentity:{normalizedFormUrl:"https://jobs.ashbyhq.com/acme/1",externalRequisitionId:null,externalFormKey:"form-1"},mappingState:"INTENTIONALLY_UNMAPPED",canonicalQuestionKey:null,mappingSource:"USER",mappingConfidence:null,userConfirmed:true,confirmedAt:"2026-08-20T12:00:00Z",revokedAt:null,suggestions:[],unsafeMappings:[],authorityPreview:{source:"NO_TRUSTED_ANSWER",available:false}}))});
+    const user=userEvent.setup();render(<MemoryRouter><QuestionsPage/></MemoryRouter>);await screen.findByRole("option",{name:/github — engineer/i});await user.selectOptions(screen.getByLabelText(/^application/i),"7");
+    expect(await screen.findByRole("heading",{name:"Preparation complete"})).toBeVisible();expect(screen.getByText("3 of 3 approved fields prepared")).toBeVisible();const prepared=within(screen.getByRole("heading",{name:"What CareerOS prepared"}).closest("section")!).getAllByRole("listitem");expect(prepared[0]).toHaveTextContent(/name.*prepared/i);expect(prepared[1]).toHaveTextContent(/email.*prepared/i);expect(prepared[2]).toHaveTextContent(/linkedin profile.*prepared/i);expect(screen.getByText(/resume selected/i)).toHaveTextContent(/Not uploaded/i);contextual.forEach((label)=>expect(screen.getByText(label,{selector:"strong"})).toBeVisible());expect(screen.getByText(/nothing has been submitted/i)).toBeVisible();expect(screen.getByText(/approved for preparation only/i)).toBeVisible();
+    const advanced=screen.getByText("Advanced mapping and preparation details").closest("details")!;expect(advanced).not.toHaveAttribute("open");within(advanced).getAllByText(/form-1/).forEach((item)=>expect(item).not.toBeVisible());expect(screen.queryByRole("button",{name:/submit/i})).not.toBeInTheDocument();await user.click(screen.getByText("Advanced mapping and preparation details"));expect(advanced).toHaveAttribute("open");within(advanced).getAllByText(/form-1/).forEach((item)=>expect(item).toBeVisible());
   });
   it("renders navigation-safe empty state without submission controls", async () => {
     render(<MemoryRouter><QuestionsPage /></MemoryRouter>);
@@ -143,6 +161,9 @@ describe("QuestionsPage", () => {
     const user = userEvent.setup(); render(<MemoryRouter><QuestionsPage /></MemoryRouter>);
     await screen.findByRole("option", { name: /github — engineer/i });
     await user.selectOptions(await screen.findByLabelText(/^application/i), "7");
+    expect(screen.queryByLabelText(/canonical careeros key/i)).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("button",{name:/change mapping for email/i}));
+    expect(screen.getByLabelText(/canonical careeros key/i)).toBeVisible();
     await user.click(await screen.findByRole("button", { name: /revoke mapping/i }));
     expect(api.revokeQuestionMapping).toHaveBeenCalledWith(7, 9);
   });

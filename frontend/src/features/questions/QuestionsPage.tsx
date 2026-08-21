@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { getApplications, getApplicationAutomation,
-  type ApplicationAutomation } from "../applications/api/applicationsApi";
+  getApplicationPreparation, getPreparationCompletion,
+  type ApplicationAutomation, type ApplicationPreparation,
+  type PreparationCompletion } from "../applications/api/applicationsApi";
 import type { Application } from "../applications/types/application";
 import { getApprovedAnswers } from "../answers/api/approvedAnswersApi";
 import type { ApprovedAnswer } from "../answers/types/approvedAnswer";
@@ -34,6 +36,8 @@ export default function QuestionsPage() {
   const [plan, setPlan] = useState<PreparationPlan | null>(null);
   const [approval,setApproval]=useState<PreparationApproval|null>(null);
   const [approvalBusy,setApprovalBusy]=useState(false);
+  const [preparation,setPreparation]=useState<ApplicationPreparation|null>(null);
+  const [completion,setCompletion]=useState<PreparationCompletion|null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -70,6 +74,18 @@ export default function QuestionsPage() {
     return()=>{cancelled=true;};
   },[targetId]);
 
+  useEffect(()=>{
+    let cancelled=false;
+    if(!targetId)return;
+    getApplicationPreparation(targetId).then(async(value)=>{
+      const completed=value.session?.state==="READY_FOR_REVIEW"
+        ? await getPreparationCompletion(targetId,value.session.id):null;
+      if(!cancelled){setPreparation(value);setCompletion(completed);}
+    }).catch((caught:unknown)=>{if(!cancelled)setError(caught instanceof Error
+      ?caught.message:"Preparation status could not be loaded.");});
+    return()=>{cancelled=true;};
+  },[targetId]);
+
   const reload = () => getQuestions(focusedId).then(setQuestions);
   const reloadPlan = () => targetId ? Promise.all([getPreparationPlan(targetId).then(setPlan),getPreparationApproval(targetId).then(setApproval)]).then(()=>undefined) : Promise.resolve();
   const replace = (updated: Question) => setQuestions((current) =>
@@ -78,6 +94,7 @@ export default function QuestionsPage() {
     const group = map.get(question.applicationId) ?? []; group.push(question);
     map.set(question.applicationId, group); return map;
   }, new Map<number, Question[]>());
+  const readyForReview=preparation?.session?.state==="READY_FOR_REVIEW"&&completion!==null;
 
   async function preview() {
     try { const loaded = await getTemplates(family, seniority); setTemplates(loaded);
@@ -90,10 +107,16 @@ export default function QuestionsPage() {
       <p>Review preparation questions. Nothing here submits an application.</p></header>
     {error && <p role="alert">{error}</p>}
     <label>Application <select value={targetId ?? ""}
-      onChange={(event) => { setTargetId(Number(event.target.value) || null); setMappingReview(null); setPlan(null); setApproval(null); }}>
+      onChange={(event) => { setTargetId(Number(event.target.value) || null); setMappingReview(null); setPlan(null); setApproval(null); setPreparation(null); setCompletion(null); }}>
       <option value="">Choose an application</option>{applications.map((application) =>
-        <option key={application.id} value={application.id}>{application.companyName ?? "No company"} — {application.positionTitle}</option>)}
+        <option key={application.id} value={application.id}>{application.companyName ?? "No company"} — {application.positionTitle} (Application {application.id})</option>)}
     </select></label>
+
+    {readyForReview&&plan&&mappingReview&&<ManualReviewSummary completion={completion}
+      plan={plan} review={mappingReview} permission={automation[targetId!]} />}
+
+    <details className="question-technical-details" open={!readyForReview}>
+      <summary>{readyForReview?"Advanced mapping and preparation details":"Question preparation tools"}</summary>
 
     <section className="likely-questions"><h2>Add Likely Questions</h2>
       <label>Job family <select value={family} onChange={(event) => setFamily(event.target.value)}>
@@ -154,7 +177,36 @@ export default function QuestionsPage() {
         {items.map((question) => <QuestionCard key={question.id} question={question}
           answers={answers} onReplace={replace} />)}
       </section>)}
+    </details>
   </main>;
+}
+
+function ManualReviewSummary({completion,plan,review,permission}:{completion:PreparationCompletion;
+  plan:PreparationPlan;review:MappingReview;permission:ApplicationAutomation|undefined}) {
+  const prepared=completion.fields.map((field)=>({field,
+    label:plan.items.find((item)=>item.externalId===field.externalId)?.label??humanize(field.canonicalKey)}));
+  const contextual=plan.items.filter((item)=>item.kind==="QUESTION"&&item.mappingState==="INTENTIONALLY_UNMAPPED");
+  return <section className="manual-review-summary" aria-labelledby="manual-review-heading">
+    <header><p>Ready for manual review</p><h2 id="manual-review-heading">Preparation complete</h2>
+      <p><strong>{completion.preparedCount} of {completion.plannedCount} approved fields prepared</strong></p></header>
+    <section aria-labelledby="prepared-fields-heading"><h3 id="prepared-fields-heading">What CareerOS prepared</h3>
+      <ul>{prepared.map(({field,label})=><li key={field.externalId}>{label} — <strong>Prepared</strong></li>)}</ul>
+    </section>
+    <section aria-labelledby="human-review-heading"><h3 id="human-review-heading">Still needs your review</h3>
+      {completion.materials.some((item)=>item.materialType==="RESUME")&&<article><h4>Resume</h4>
+        <p>Resume selected · <strong>Not uploaded</strong></p><p>Upload remains manual and is not authorized.</p></article>}
+      {contextual.length>0&&<div><h4>Contextual questions</h4><ul>{contextual.map((item)=>{
+        const observed=review.questions.find((question)=>question.externalQuestionId===item.externalId);
+        const options=observed?.options.filter((option)=>option.active)??[];
+        return <li key={item.externalId}><strong>{item.label}</strong> — {item.required?"Required":"Optional"} · Intentionally left for manual review
+          {options.length>0&&<span> · Options: {options.map((option)=>option.label).join(", ")}</span>}</li>;
+      })}</ul><p>CareerOS will not infer these answers.</p></div>}
+      <article><h4>Final review and submission</h4><p>Review the application manually before any separate submission action.</p></article>
+    </section>
+    <p><strong>Nothing has been submitted.</strong></p>
+    <p>Automation permission: <strong>{permission?.state==="APPROVED_FOR_PREP"
+      ?"Approved for preparation only":permission?humanize(permission.state):"Loading"}</strong></p>
+  </section>;
 }
 
 function PreparationPlanSection({plan,approval,loading,busy,onApprove,onRevoke}:{plan:PreparationPlan|null;approval:PreparationApproval|null;loading:boolean;busy:boolean;onApprove:()=>Promise<void>;onRevoke:()=>Promise<void>}) {
@@ -190,6 +242,7 @@ function MappingReviewSection({ review, busy, onConfirm, onRevoke, onIntentional
   onIntentionallyUnmap: (item: MappingReviewItem) => Promise<void>;
 }) {
   const [choices, setChoices] = useState<Record<string, string>>({});
+  const [editing,setEditing]=useState<Record<string,boolean>>({});
   if (!review) return <section className="mapping-review"><h2>Question Mapping Review</h2><p>Loading observed ATS questions…</p></section>;
   const ordered = [...review.questions].sort((a, b) => Number(a.mappingState === "CONFIRMED") - Number(b.mappingState === "CONFIRMED") || a.questionText.localeCompare(b.questionText));
   return <section className="mapping-review" id="question-mapping-review"><h2>Question Mapping Review</h2>
@@ -215,12 +268,14 @@ function MappingReviewSection({ review, busy, onConfirm, onRevoke, onIntentional
         {exactCandidate && item.mappingState !== "CONFIRMED" && <button type="button" disabled={busy}
           onClick={() => void onConfirm(item, exactCandidate.canonicalKey)}>
           Confirm exact mapping: {exactCandidate.canonicalKey}</button>}
-        <label>Canonical CareerOS key<select value={selected} disabled={busy}
+        {item.mappingState==="CONFIRMED"&&!editing[item.externalQuestionId]&&<p><strong>Resolved mapping:</strong> {item.canonicalQuestionKey} <button type="button" disabled={busy}
+          onClick={()=>setEditing((current)=>({...current,[item.externalQuestionId]:true}))}>Change mapping for {item.questionText}</button></p>}
+        {(item.mappingState==="UNCONFIRMED"||item.mappingState==="REVOKED"||editing[item.externalQuestionId])&&<><label>Canonical CareerOS key<select value={selected} disabled={busy}
           onChange={(event) => setChoices((current) => ({ ...current, [item.externalQuestionId]: event.target.value }))}>
           <option value="">Leave unmapped</option>{review.canonicalKeys.map((option) =>
             <option key={option.canonicalQuestionKey} value={option.canonicalQuestionKey}>{option.canonicalQuestionKey} — {option.representativeQuestion}</option>)}</select></label>
         <button type="button" disabled={busy || !selected} onClick={() => void onConfirm(item, selected)}>
-          {item.mappingState === "CONFIRMED" ? "Change and confirm mapping" : "Confirm mapping"}</button>
+          {item.mappingState === "CONFIRMED" ? "Confirm changed mapping" : "Confirm mapping"}</button></>}
         {item.mappingState === "CONFIRMED" && <button type="button" disabled={busy} onClick={() => void onRevoke(item)}>Revoke mapping</button>}
         {item.mappingState !== "INTENTIONALLY_UNMAPPED" && item.mappingState !== "CONFIRMED" &&
           <button type="button" disabled={busy} onClick={() => void onIntentionallyUnmap(item)}>
