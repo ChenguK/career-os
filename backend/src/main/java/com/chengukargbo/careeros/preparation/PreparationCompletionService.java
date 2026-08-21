@@ -28,7 +28,7 @@ public class PreparationCompletionService {
 
     public Response complete(Long applicationId,Long sessionId,Long planId,CompleteRequest request){
         if(!Objects.equals(sessionId,request.sessionId())||!Objects.equals(planId,request.approvedFieldPlanId()))fail("Completion identity does not match the requested session and field plan");
-        ApplicationPreparationSession session=session(applicationId,sessionId);
+        ApplicationPreparationSession session=lockedSession(applicationId,sessionId);
         Validated validated=validate(applicationId,session,planId,request);
         if(session.getState()==SessionState.READY_FOR_REVIEW)return response(validated,session);
         if(session.getState()!=SessionState.PREPARING_FIELDS)fail("Preparation session must be preparing fields");
@@ -36,8 +36,31 @@ public class PreparationCompletionService {
         events.save(new PreparationSessionEvent(session,EventType.FIELD_PREPARATION_READY_FOR_REVIEW,false,
             "Approved field plan "+planId+" completed under execution authorization "+request.executionAuthorizationId(),
             "plan:"+planId,"authorization:"+request.executionAuthorizationId()));
-        automation.reviewPackageReady(applicationId);
         return response(validated,session);
+    }
+
+    @Transactional(readOnly=true)
+    public Eligibility eligibility(Long applicationId,Long sessionId){
+        ApplicationPreparationSession session=readSession(applicationId,sessionId);
+        ApprovedFieldPlan plan=plans.findBySessionId(sessionId).orElse(null);
+        PreparationExecutionAuthorization authorization=authorizations.findBySessionIdAndResult(
+            sessionId,PreparationExecutionAuthorization.Result.AUTHORIZED).orElse(null);
+        PreparationApproval approval=authorization==null?null:approvals.findById(
+            authorization.getAuthorizedApprovalId()).orElse(null);
+        if(plan==null||authorization==null||approval==null){
+            String reason=plan==null?"Approved field plan not found":authorization==null
+                ?"Authorized execution not found":"Preparation approval not found";
+            return eligibility(false,session,approval,authorization,plan,counts(plan,approval),"COMPLETION_IDENTITY_MISSING",reason);
+        }
+        CompleteRequest identity=new CompleteRequest(sessionId,approval.getId(),authorization.getId(),
+            plan.getId(),authorization.getRequestedPlanHash(),executable(approval).size(),false,"PREPARE_ONLY");
+        try{
+            Validated validated=validate(applicationId,session,plan.getId(),identity);
+            return eligibility(true,session,approval,authorization,plan,counts(validated),null,null);
+        }catch(BusinessValidationException exception){
+            return eligibility(false,session,approval,authorization,plan,counts(plan,approval),
+                "COMPLETION_INVARIANT_FAILED",exception.getMessage());
+        }
     }
 
     @Transactional(readOnly=true)
@@ -48,7 +71,7 @@ public class PreparationCompletionService {
 
     @Transactional(readOnly=true)
     public Response get(Long applicationId,Long sessionId,Long planId){
-        ApplicationPreparationSession session=session(applicationId,sessionId);
+        ApplicationPreparationSession session=readSession(applicationId,sessionId);
         if(session.getState()!=SessionState.READY_FOR_REVIEW)fail("Preparation is not ready for manual review");
         ApprovedFieldPlan plan=plans.findById(planId).orElseThrow(()->error("Approved field plan not found"));
         if(!plan.getSession().getId().equals(sessionId))fail("Approved field plan does not belong to the preparation session");
@@ -94,7 +117,36 @@ public class PreparationCompletionService {
         List<Material> materials=value.approval().getItems().stream().filter(i->"UPLOAD".equals(i.getItemKind())).map(i->new Material(i.getExternalId(),i.isRequired(),i.getMaterialId(),i.getMaterialType(),i.getReadinessState())).toList();
         return new Response(session.getApplication().getId(),session.getId(),value.approval().getId(),value.approval().getVersionNumber(),value.authorization().getId(),value.plan().getId(),value.approval().getPlanHash(),value.approval().getSnapshot().getId(),value.approval().getSnapshotFingerprint(),session.getCompletedAt(),fields.size(),fields.size(),0,0,fields,intentional,materials,false,"PREPARE_ONLY",session.getState().name());
     }
-    private ApplicationPreparationSession session(Long app,Long id){return sessions.findForExecution(id,app).orElseThrow(()->error("Preparation session not found for application"));}
+    private Counts counts(ApprovedFieldPlan plan,PreparationApproval approval){
+        List<ApprovedFieldPlanItem> planned=plan==null?List.of():items.findByPlanIdOrderByDisplayOrderAscIdAsc(plan.getId());
+        List<FieldPreparationResult> recorded=plan==null?List.of():results.findByPlanItemPlanIdOrderByPlanItemDisplayOrderAscIdAsc(plan.getId());
+        int prepared=(int)recorded.stream().filter(r->r.getOutcome()==Outcome.PREPARED).count();
+        int failed=(int)recorded.stream().filter(r->r.getOutcome()==Outcome.FAILED).count();
+        int skipped=(int)recorded.stream().filter(r->r.getOutcome()==Outcome.SKIPPED).count();
+        int intentional=approval==null?0:(int)approval.getItems().stream().filter(i->!i.isRequired()&&"INTENTIONALLY_UNMAPPED".equals(i.getMappingState())).count();
+        int materials=approval==null?0:(int)approval.getItems().stream().filter(i->"UPLOAD".equals(i.getItemKind())).count();
+        return new Counts(planned.size(),prepared,failed,skipped,intentional,materials);
+    }
+    private Counts counts(Validated value){
+        int prepared=(int)value.results().stream().filter(r->r.getOutcome()==Outcome.PREPARED).count();
+        int failed=(int)value.results().stream().filter(r->r.getOutcome()==Outcome.FAILED).count();
+        int skipped=(int)value.results().stream().filter(r->r.getOutcome()==Outcome.SKIPPED).count();
+        int intentional=(int)value.approval().getItems().stream().filter(i->!i.isRequired()&&"INTENTIONALLY_UNMAPPED".equals(i.getMappingState())).count();
+        int materials=(int)value.approval().getItems().stream().filter(i->"UPLOAD".equals(i.getItemKind())).count();
+        return new Counts(value.items().size(),prepared,failed,skipped,intentional,materials);
+    }
+    private Eligibility eligibility(boolean eligible,ApplicationPreparationSession session,
+        PreparationApproval approval,PreparationExecutionAuthorization authorization,
+        ApprovedFieldPlan plan,Counts counts,String code,String reason){
+        return new Eligibility(eligible,session.getState()==SessionState.READY_FOR_REVIEW,code,reason,
+            session.getApplication().getId(),session.getId(),approval==null?null:approval.getId(),
+            authorization==null?null:authorization.getId(),plan==null?null:plan.getId(),
+            counts.planned(),counts.prepared(),counts.failed(),counts.skipped(),counts.intentional(),
+            counts.materials(),false,"PREPARE_ONLY",session.getState().name());
+    }
+    private ApplicationPreparationSession lockedSession(Long app,Long id){return sessions.findForExecution(id,app).orElseThrow(()->error("Preparation session not found for application"));}
+    private ApplicationPreparationSession readSession(Long app,Long id){return sessions.findByIdAndApplicationId(id,app).orElseThrow(()->error("Preparation session not found for application"));}
     private static BusinessValidationException error(String message){return new BusinessValidationException(message);} private static void fail(String message){throw error(message);}
     private record Validated(PreparationApproval approval,PreparationExecutionAuthorization authorization,ApprovedFieldPlan plan,List<ApprovedFieldPlanItem> items,List<FieldPreparationResult> results){}
+    private record Counts(int planned,int prepared,int failed,int skipped,int intentional,int materials){}
 }

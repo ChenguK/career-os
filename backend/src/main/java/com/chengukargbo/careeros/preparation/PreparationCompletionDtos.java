@@ -21,4 +21,9 @@ public final class PreparationCompletionDtos {
         int preparedCount,int failedCount,int skippedCount,List<Field> fields,
         int intentionallyUnmappedCount,List<Material> materials,boolean uploadAuthorized,
         String submissionMode,String state) {}
+    public record Eligibility(boolean eligible,boolean alreadyCompleted,String reasonCode,
+        String reason,Long applicationId,Long sessionId,Long preparationApprovalId,
+        Long executionAuthorizationId,Long approvedFieldPlanId,int plannedCount,
+        int preparedCount,int failedCount,int skippedCount,int intentionallyUnmappedCount,
+        int materialCount,boolean uploadAuthorized,String submissionMode,String state) {}
 }

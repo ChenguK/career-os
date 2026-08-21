@@ -157,6 +157,7 @@ describe("TrackerRecordEditor", () => {
   });
 
   it("shows durable manual-review completion without implying submission",async()=>{
+    vi.mocked(getApplicationAutomation).mockResolvedValue({id:1,applicationId:101,state:"APPROVED_FOR_PREP",submissionMode:"PREPARE_ONLY",atsType:"ASHBY",unresolvedRequiredCount:0,needsReviewCount:0,blockerCount:0,blockReason:null,approvedForPrepAt:"2026-08-18T11:00:00Z",readyForReviewAt:null,approvedToSubmitAt:null,updatedAt:"2026-08-18T11:00:00Z"});
     vi.mocked(getApplicationPreparation).mockResolvedValue({capability:"READY_FOR_REVIEW",session:{id:7,applicationId:101,formTargetId:4,previousSessionId:null,state:"READY_FOR_REVIEW",normalizedFormUrl:"https://example.com/job",startedAt:"2026-08-18T12:00:00Z",lastProgressAt:"2026-08-18T12:05:00Z",completedAt:"2026-08-18T12:05:00Z",createdAt:"2026-08-18T12:00:00Z",updatedAt:"2026-08-18T12:05:00Z"}});
     vi.mocked(getPreparationCompletion).mockResolvedValue({applicationId:101,sessionId:7,preparationApprovalId:9,approvalVersion:1,executionAuthorizationId:10,approvedFieldPlanId:11,planHash:"a".repeat(64),snapshotId:12,snapshotFingerprint:"b".repeat(64),completedAt:"2026-08-18T12:05:00Z",plannedCount:3,preparedCount:3,failedCount:0,skippedCount:0,fields:[],intentionallyUnmappedCount:4,materials:[{externalId:"resume",required:true,materialId:1,materialType:"RESUME",readinessState:"READY"}],uploadAuthorized:false,submissionMode:"PREPARE_ONLY",state:"READY_FOR_REVIEW"});
     renderEditor();
@@ -164,6 +165,7 @@ describe("TrackerRecordEditor", () => {
     expect(screen.getByText("3 of 3 approved fields prepared")).toBeInTheDocument();
     expect(screen.getByText("0 failed · 0 skipped")).toBeInTheDocument();
     expect(screen.getByText("Nothing has been submitted.")).toBeInTheDocument();
+    expect(screen.getByText("Approved For Prep")).toBeInTheDocument();
     expect(screen.getByText("Resume upload")).toBeInTheDocument();expect(screen.getByText("4 intentionally unmapped questions")).toBeInTheDocument();
     expect(screen.queryByRole("button",{name:/submit/i})).not.toBeInTheDocument();
   });

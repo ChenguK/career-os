@@ -10,4 +10,8 @@ public class PreparationCompletionReadController {
     @GetMapping PreparationCompletionDtos.Response get(@PathVariable Long applicationId,@PathVariable Long sessionId){
         return service.getForSession(applicationId,sessionId);
     }
+    @GetMapping("/eligibility") PreparationCompletionDtos.Eligibility eligibility(
+        @PathVariable Long applicationId,@PathVariable Long sessionId){
+        return service.eligibility(applicationId,sessionId);
+    }
 }
