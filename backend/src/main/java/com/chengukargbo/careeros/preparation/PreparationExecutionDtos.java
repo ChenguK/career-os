@@ -11,6 +11,7 @@ public final class PreparationExecutionDtos {
     public record ResumeRequest(@NotNull Long sessionId,@NotNull Long preparationApprovalId,
         @NotBlank @Pattern(regexp="^[0-9a-f]{64}$") String planHash){}
     public record Contract(Long applicationId,Long sessionId,Long preparationApprovalId,
+        Long executionAuthorizationId,Long approvedFieldPlanId,
         int approvalVersion,String schemaVersion,String planHash,Long snapshotId,
         String snapshotFingerprint,String normalizedFormUrl,OffsetDateTime authorizedAt,
         int expectedExecutableFieldCount,List<FieldPreparationDtos.PlanItemResponse> fields,

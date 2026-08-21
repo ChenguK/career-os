@@ -31,7 +31,7 @@ class ApplicationPreparationControllerTest {
         when(service.retry(12L)).thenReturn(empty);
         String hash="a".repeat(64);
         when(execution.authorize(eq(12L),any())).thenReturn(new PreparationExecutionDtos.Contract(
-            12L,7L,4L,1,"1",hash,3L,"b".repeat(64),"https://example.test/form",
+            12L,7L,4L,8L,9L,1,"1",hash,3L,"b".repeat(64),"https://example.test/form",
             OffsetDateTime.now(),0,List.of(),List.of(),List.of(),false,"PREPARE_ONLY"));
         when(service.events(12L)).thenReturn(List.of(new Event(
             1L, 5L, EventType.SESSION_INITIALIZED,

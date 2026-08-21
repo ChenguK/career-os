@@ -91,6 +91,7 @@ export async function runApplication(applicationId: number,
     const adapter = selectAdapter(dependencies, contract.normalizedFormUrl);
     let browser: Browser | undefined;
     let context: BrowserContext | undefined;
+    let results: import("./domain.js").FieldPreparationResult[] | undefined;
     try {
       browser = await (dependencies.launchBrowser ?? (() => chromium.launch()))();
       context = await browser.newContext();
@@ -112,7 +113,7 @@ export async function runApplication(applicationId: number,
       if (!adapter.canHandle(new URL(page.url()))) {
         throw new Error("Application form redirected outside the approved ATS");
       }
-      const results = await adapter.prepareFields(page, contract.fields);
+      results = await adapter.prepareFields(page, contract.fields);
       await dependencies.client.recordFieldResults(applicationId, contract.sessionId, results);
     } catch (error) {
       const failureCode=providerFailureCode(error);
@@ -124,6 +125,10 @@ export async function runApplication(applicationId: number,
     } finally {
       await context?.close();
       await browser?.close();
+    }
+    if(results?.every(result=>result.outcome==="PREPARED")){
+      try{await dependencies.client.completeFieldPreparation(applicationId,contract);}
+      catch(error){throw new Error("Approved fields were persisted but manual review completion failed",{cause:error});}
     }
     return adapter.provider;
   } else {
@@ -143,7 +148,8 @@ function validateExecutionContract(applicationId:number,identity:ExecutionIdenti
   if(contract.applicationId!==applicationId||contract.sessionId!==identity.sessionId||
     contract.preparationApprovalId!==identity.preparationApprovalId||contract.planHash!==identity.planHash)
     throw new Error("Backend execution contract identity does not match");
-  if(contract.approvalVersion<=0||contract.snapshotId<=0||!contract.schemaVersion||
+  if(contract.approvalVersion<=0||contract.executionAuthorizationId<=0||
+    contract.approvedFieldPlanId<=0||contract.snapshotId<=0||!contract.schemaVersion||
     !/^[0-9a-f]{64}$/.test(contract.snapshotFingerprint)||
     contract.fields.some(field=>field.source!=="PREPARATION_APPROVAL"||
       !field.canonicalKey?.trim()))

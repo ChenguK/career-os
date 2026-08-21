@@ -57,7 +57,7 @@ public class PreparationExecutionService {
                 throw new ExecutionGateException("PLAN_HASH_MISMATCH","Preparation approval hash does not match");
             if(lockedSession.getState()!=SessionState.PREPARING_FIELDS)
                 throw new ExecutionGateException("SESSION_NOT_EXECUTABLE","Preparation session is not executing fields");
-            return contract(approval,fieldPlans.get(applicationId,lockedSession.getId()),prior.getOccurredAt());
+            return contract(approval,fieldPlans.get(applicationId,lockedSession.getId()),prior);
         }
         locks.requireLiveInteraction(applicationId);
         State permission=automation.get(applicationId).state();
@@ -79,13 +79,13 @@ public class PreparationExecutionService {
             "Preparation resumed using a current approved execution contract",session.getCurrentPage(),
             session.getCurrentQuestion()));
         entityManager.flush();
-        return contract(verified.approval(),plan,authorization.getOccurredAt());
+        return contract(verified.approval(),plan,authorization);
     }
 
     private ApplicationPreparationSession session(Long app,Long id){return sessions.findForExecution(id,app)
         .orElseThrow(()->new ExecutionGateException("SESSION_NOT_FOUND","Preparation session not found for application"));}
     private Contract contract(PreparationApproval approval,FieldPreparationDtos.PlanResponse plan,
-        java.time.OffsetDateTime authorizedAt){
+        PreparationExecutionAuthorization authorization){
         int expectedExecutableFieldCount=(int)approval.getItems().stream()
             .filter(i->"QUESTION".equals(i.getItemKind()))
             .filter(i->"READY".equals(i.getReadinessState()))
@@ -99,8 +99,9 @@ public class PreparationExecutionService {
             .map(i->new FrozenMaterial(i.getExternalId(),i.isRequired(),i.getMaterialId(),i.getMaterialType(),
                 i.getMaterialFileSize(),i.getMaterialUpdatedAt())).toList();
         return new Contract(approval.getApplication().getId(),approval.getSession().getId(),approval.getId(),
+            authorization.getId(),plan.id(),
             approval.getVersionNumber(),approval.getSchemaVersion(),approval.getPlanHash(),approval.getSnapshot().getId(),
             approval.getSnapshotFingerprint(),approval.getSession().getFormTarget().getNormalizedFormUrl(),
-            authorizedAt,expectedExecutableFieldCount,plan.fields(),unmapped,materials,false,"PREPARE_ONLY");
+            authorization.getOccurredAt(),expectedExecutableFieldCount,plan.fields(),unmapped,materials,false,"PREPARE_ONLY");
     }
 }

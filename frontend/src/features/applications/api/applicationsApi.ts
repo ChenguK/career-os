@@ -85,12 +85,25 @@ export interface PreparationSessionEvent {
   retryable: boolean; safeUserMessage: string;
   pageKey: string | null; questionKey: string | null;
 }
+export interface PreparationCompletion {
+  applicationId:number;sessionId:number;preparationApprovalId:number;approvalVersion:number;
+  executionAuthorizationId:number;approvedFieldPlanId:number;planHash:string;snapshotId:number;
+  snapshotFingerprint:string;completedAt:string;plannedCount:number;preparedCount:number;
+  failedCount:number;skippedCount:number;fields:{externalId:string;canonicalKey:string;answerType:string;
+    outcome:string;safeMessage:string|null;preparedAt:string|null}[];
+  intentionallyUnmappedCount:number;materials:{externalId:string;required:boolean;materialId:number|null;
+    materialType:string|null;readinessState:string}[];uploadAuthorized:false;
+  submissionMode:"PREPARE_ONLY";state:"READY_FOR_REVIEW";
+}
 
 export function getApplicationPreparation(id: number): Promise<ApplicationPreparation> {
   return apiRequest<ApplicationPreparation>(`/api/applications/${id}/preparation`);
 }
 export function getApplicationPreparationEvents(id: number): Promise<PreparationSessionEvent[]> {
   return apiRequest<PreparationSessionEvent[]>(`/api/applications/${id}/preparation/events`);
+}
+export function getPreparationCompletion(applicationId:number,sessionId:number):Promise<PreparationCompletion>{
+  return apiRequest<PreparationCompletion>(`/api/applications/${applicationId}/preparation/sessions/${sessionId}/completion`);
 }
 export function preparationAction(id: number, action: "initialize" | "cancel" | "retry"): Promise<ApplicationPreparation> {
   return apiRequest<ApplicationPreparation>(`/api/applications/${id}/preparation/${action}`, { method: "POST" });

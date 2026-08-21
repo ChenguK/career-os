@@ -7,7 +7,7 @@ import TrackerRecordEditor from "./TrackerRecordEditor";
 import type { ApplicationTrackerRow } from "../types/applicationTracker";
 import { getApplicationStatusHistory, getApplicationAutomation,
   automationAction, getApplicationPreparation,
-  getApplicationPreparationEvents, preparationAction } from "../api/applicationsApi";
+  getApplicationPreparationEvents, getPreparationCompletion, preparationAction } from "../api/applicationsApi";
 import { getApplicationLock, getApplicationLockHistory, applicationLockAction } from "../api/applicationsApi";
 import { getQuestions } from "../../questions/questionsApi";
 
@@ -18,6 +18,7 @@ vi.mock("../api/applicationsApi", () => ({
   setApplicationAtsType: vi.fn(),
   getApplicationPreparation: vi.fn(),
   getApplicationPreparationEvents: vi.fn(),
+  getPreparationCompletion:vi.fn(),
   preparationAction: vi.fn(),
   getApplicationLock: vi.fn(),
   getApplicationLockHistory: vi.fn(),
@@ -148,10 +149,23 @@ describe("TrackerRecordEditor", () => {
     });
     vi.mocked(getApplicationPreparationEvents).mockReset();
     vi.mocked(getApplicationPreparationEvents).mockResolvedValue([]);
+    vi.mocked(getPreparationCompletion).mockReset();
     vi.mocked(preparationAction).mockReset();
     vi.mocked(getApplicationLock).mockReset();
     vi.mocked(getApplicationLock).mockResolvedValue({id:1,applicationId:101,lockState:"NOT_SUBMITTED",changedAt:"2026-08-18T12:00:00Z",reason:null,createdAt:"2026-08-18T12:00:00Z",updatedAt:"2026-08-18T12:00:00Z"});
     vi.mocked(getApplicationLockHistory).mockReset();vi.mocked(getApplicationLockHistory).mockResolvedValue([]);vi.mocked(applicationLockAction).mockReset();
+  });
+
+  it("shows durable manual-review completion without implying submission",async()=>{
+    vi.mocked(getApplicationPreparation).mockResolvedValue({capability:"READY_FOR_REVIEW",session:{id:7,applicationId:101,formTargetId:4,previousSessionId:null,state:"READY_FOR_REVIEW",normalizedFormUrl:"https://example.com/job",startedAt:"2026-08-18T12:00:00Z",lastProgressAt:"2026-08-18T12:05:00Z",completedAt:"2026-08-18T12:05:00Z",createdAt:"2026-08-18T12:00:00Z",updatedAt:"2026-08-18T12:05:00Z"}});
+    vi.mocked(getPreparationCompletion).mockResolvedValue({applicationId:101,sessionId:7,preparationApprovalId:9,approvalVersion:1,executionAuthorizationId:10,approvedFieldPlanId:11,planHash:"a".repeat(64),snapshotId:12,snapshotFingerprint:"b".repeat(64),completedAt:"2026-08-18T12:05:00Z",plannedCount:3,preparedCount:3,failedCount:0,skippedCount:0,fields:[],intentionallyUnmappedCount:4,materials:[{externalId:"resume",required:true,materialId:1,materialType:"RESUME",readinessState:"READY"}],uploadAuthorized:false,submissionMode:"PREPARE_ONLY",state:"READY_FOR_REVIEW"});
+    renderEditor();
+    expect(await screen.findByRole("heading",{name:"Preparation complete"})).toBeInTheDocument();
+    expect(screen.getByText("3 of 3 approved fields prepared")).toBeInTheDocument();
+    expect(screen.getByText("0 failed · 0 skipped")).toBeInTheDocument();
+    expect(screen.getByText("Nothing has been submitted.")).toBeInTheDocument();
+    expect(screen.getByText("Resume upload")).toBeInTheDocument();expect(screen.getByText("4 intentionally unmapped questions")).toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:/submit/i})).not.toBeInTheDocument();
   });
 
   it("initializes a session and reports session-only capability", async () => {

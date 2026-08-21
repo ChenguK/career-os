@@ -21,10 +21,12 @@ import {
   setApplicationAtsType,
   getApplicationPreparation,
   getApplicationPreparationEvents,
+  getPreparationCompletion,
   preparationAction,
   type ApplicationAutomation,
   type ApplicationPreparation,
   type PreparationSessionEvent,
+  type PreparationCompletion,
   type ApplicationStatusHistoryEvent,
   getApplicationLock,
   getApplicationLockHistory,
@@ -145,6 +147,7 @@ export default function TrackerRecordEditor({
   const [preparationEvents, setPreparationEvents] = useState<PreparationSessionEvent[]>([]);
   const [preparationError, setPreparationError] = useState("");
   const [preparationBusy, setPreparationBusy] = useState(false);
+  const [preparationCompletion,setPreparationCompletion]=useState<PreparationCompletion|null>(null);
   const [applicationLock,setApplicationLock]=useState<ApplicationLock|null>(null);
   const [lockHistory,setLockHistory]=useState<ApplicationLockHistory[]>([]);
   const [lockError,setLockError]=useState("");const [lockMessage,setLockMessage]=useState("");const [lockBusy,setLockBusy]=useState(false);
@@ -192,6 +195,8 @@ export default function TrackerRecordEditor({
     ]);
     setPreparation(state);
     setPreparationEvents(events);
+    setPreparationCompletion(state.session?.state === "READY_FOR_REVIEW"
+      ? await getPreparationCompletion(applicationId,state.session.id) : null);
   }
 
   async function runAutomationAction(action:"approve-prep"|"mark-ready"|"approve-submit"|"revoke"){
@@ -207,8 +212,10 @@ export default function TrackerRecordEditor({
     Promise.all([
       getApplicationPreparation(row.applicationId),
       getApplicationPreparationEvents(row.applicationId),
-    ]).then(([state, events]) => {
-      if (!cancelled) { setPreparation(state); setPreparationEvents(events); }
+    ]).then(async ([state, events]) => {
+      const completion=state.session?.state === "READY_FOR_REVIEW"
+        ? await getPreparationCompletion(row.applicationId!,state.session.id) : null;
+      if (!cancelled) { setPreparation(state); setPreparationEvents(events);setPreparationCompletion(completion); }
     }).catch((caught: unknown) => {
       if (!cancelled) setPreparationError(caught instanceof Error
         ? caught.message : "Preparation session could not be loaded.");
@@ -388,6 +395,19 @@ export default function TrackerRecordEditor({
                 Paused{preparation.session.currentPage ? ` at ${preparation.session.currentPage}` : ""}.
                 {preparation.session.currentQuestion ? ` Current question: ${preparation.session.currentQuestion}.` : ""}
               </p>}
+              {preparation.session?.state === "READY_FOR_REVIEW" && preparationCompletion && <div className="preparation-review-summary">
+                <h4>Preparation complete</h4>
+                <p><strong>{preparationCompletion.preparedCount} of {preparationCompletion.plannedCount} approved fields prepared</strong></p>
+                <p>{preparationCompletion.failedCount} failed · {preparationCompletion.skippedCount} skipped</p>
+                <p>Nothing has been submitted.</p>
+                <h5>Still not completed</h5>
+                <ul>
+                  {preparationCompletion.materials.some(material=>material.materialType==="RESUME")&&<li>Resume upload</li>}
+                  {preparationCompletion.intentionallyUnmappedCount>0&&<li>{preparationCompletion.intentionallyUnmappedCount} intentionally unmapped questions</li>}
+                  <li>Final application review</li>
+                  <li>Submission</li>
+                </ul>
+              </div>}
               <div className="approved-answer-actions">
                 {!preparation.session && <button type="button" disabled={preparationBusy || applicationLock?.lockState === "SUBMITTED" || applicationLock?.lockState === "ARCHIVED"}
                   onClick={() => void runPreparationAction("initialize")}>Initialize Preparation</button>}

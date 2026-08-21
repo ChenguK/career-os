@@ -10,6 +10,7 @@ import type {
   ApplicationAutomation,
   ObservationSnapshot,
   PreparationExecutionContract,
+  PreparationCompletion,
 } from "../domain.js";
 
 export class CareerOsClient {
@@ -77,6 +78,18 @@ export class CareerOsClient {
     return this.call(`/api/applications/${applicationId}/preparation/sessions/${sessionId}/field-results`,
       { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ results }) });
+  }
+
+  completeFieldPreparation(applicationId:number,contract:PreparationExecutionContract):Promise<PreparationCompletion>{
+    return this.call(`/api/applications/${applicationId}/preparation/sessions/${contract.sessionId}/field-plan/${contract.approvedFieldPlanId}/completion`,{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+        sessionId:contract.sessionId,preparationApprovalId:contract.preparationApprovalId,
+        executionAuthorizationId:contract.executionAuthorizationId,
+        approvedFieldPlanId:contract.approvedFieldPlanId,planHash:contract.planHash,
+        expectedExecutableFieldCount:contract.expectedExecutableFieldCount,
+        uploadAuthorized:contract.uploadAuthorized,submissionMode:contract.submissionMode,
+      }),
+    }) as Promise<PreparationCompletion>;
   }
 
   pause(applicationId: number, sessionId: number, checkpoint: {

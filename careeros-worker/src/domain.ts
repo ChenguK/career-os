@@ -89,6 +89,7 @@ export interface ApprovedFieldPlan {
 }
 export interface PreparationExecutionContract {
   applicationId: number; sessionId: number; preparationApprovalId: number;
+  executionAuthorizationId:number; approvedFieldPlanId:number;
   approvalVersion: number; schemaVersion: string; planHash: string;
   snapshotId: number; snapshotFingerprint: string; normalizedFormUrl: string;
   authorizedAt: string; expectedExecutableFieldCount: number; fields: ApprovedFieldPlanItem[];
@@ -97,6 +98,13 @@ export interface PreparationExecutionContract {
     materialType: string | null; fileSize: number | null;
     materialUpdatedAt: string | null }[];
   uploadAuthorized: false; submissionMode: "PREPARE_ONLY";
+}
+export interface PreparationCompletion {
+  applicationId:number; sessionId:number; preparationApprovalId:number; approvalVersion:number;
+  executionAuthorizationId:number; approvedFieldPlanId:number; planHash:string; snapshotId:number;
+  snapshotFingerprint:string; completedAt:string; plannedCount:number; preparedCount:number;
+  failedCount:number; skippedCount:number; uploadAuthorized:false; submissionMode:"PREPARE_ONLY";
+  state:"READY_FOR_REVIEW";
 }
 export type FieldPreparationOutcome = "PREPARED" | "SKIPPED" | "FAILED";
 export interface FieldPreparationResult {

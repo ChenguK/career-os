@@ -21,7 +21,9 @@ class PreparationExecutionAuthorization {
         String hash,Result result,String reason){applicationId=app;sessionId=session;
         requestedApprovalId=requested;authorizedApprovalId=authorized;requestedPlanHash=hash;
         this.result=result;refusalReason=reason;occurredAt=OffsetDateTime.now();}
-    Long getId(){return id;} Long getAuthorizedApprovalId(){return authorizedApprovalId;}
+    Long getId(){return id;} Long getApplicationId(){return applicationId;} Long getSessionId(){return sessionId;}
+    Long getRequestedApprovalId(){return requestedApprovalId;} Long getAuthorizedApprovalId(){return authorizedApprovalId;}
+    String getRequestedPlanHash(){return requestedPlanHash;}
     Result getResult(){return result;} String getRefusalReason(){return refusalReason;}
     OffsetDateTime getOccurredAt(){return occurredAt;}
 }

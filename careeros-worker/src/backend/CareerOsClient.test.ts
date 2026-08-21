@@ -37,6 +37,12 @@ describe("CareerOsClient", () => {
     await client.createFieldPlan(12, 7);
     await client.recordFieldResults(12, 7, [{ planItemId: 1,
       outcome: "SKIPPED", safeMessage: "Not present", preparedAt: null }]);
+    await client.completeFieldPreparation(12,{applicationId:12,sessionId:7,preparationApprovalId:4,
+      executionAuthorizationId:5,approvedFieldPlanId:6,approvalVersion:1,schemaVersion:"1",
+      planHash:"a".repeat(64),snapshotId:3,snapshotFingerprint:"b".repeat(64),
+      normalizedFormUrl:"https://jobs.ashbyhq.com/acme/job-1",authorizedAt:"2026-08-18T20:00:00Z",
+      expectedExecutableFieldCount:0,fields:[],intentionallyUnmappedOptionalIds:[],materials:[],
+      uploadAuthorized:false,submissionMode:"PREPARE_ONLY"});
     await client.pause(12, 7, { currentPage: "application",
       currentQuestion: "email", checkpoint: "field:email", snapshotHash: null });
     await client.createReview(12, 7, [{ reference: "reviews/7/page-1.png",
@@ -51,6 +57,7 @@ describe("CareerOsClient", () => {
       "http://127.0.0.1:8080/api/applications/12/preparation/sessions/7/failed",
       "http://127.0.0.1:8080/api/applications/12/preparation/sessions/7/field-plan",
       "http://127.0.0.1:8080/api/applications/12/preparation/sessions/7/field-results",
+      "http://127.0.0.1:8080/api/applications/12/preparation/sessions/7/field-plan/6/completion",
       "http://127.0.0.1:8080/api/applications/12/preparation/sessions/7/pause",
       "http://127.0.0.1:8080/api/applications/12/preparation/sessions/7/review",
     ]);
