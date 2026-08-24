@@ -29,8 +29,9 @@ public class MaterialContentVerificationService {
             ||!material.getContentSha256().equals(expected.sha256()))return new Result(Status.IDENTITY_MISMATCH);
         try(CareerMaterialStorage.StoredMaterial stored=storage.read(material.getStorageKey())){
             if(stored.size()!=expected.fileSize())return new Result(Status.SIZE_MISMATCH);
-            String actual=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                .digest(stored.content().readAllBytes()));
+            byte[] bytes=stored.content().readAllBytes();
+            if(bytes.length!=expected.fileSize())return new Result(Status.SIZE_MISMATCH);
+            String actual=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
             return new Result(actual.equals(expected.sha256())?Status.VERIFIED:Status.DIGEST_MISMATCH);
         }catch(java.nio.file.NoSuchFileException ex){return new Result(Status.STORAGE_MISSING);
         }catch(IOException ex){return new Result(Status.STORAGE_ERROR);

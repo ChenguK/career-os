@@ -6,11 +6,13 @@ import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import com.chengukargbo.careeros.materials.CareerMaterialDtos.Response;
+import com.chengukargbo.careeros.materials.HistoricalMaterialDigestDtos.*;
+import jakarta.validation.Valid;
 
 @RestController @RequestMapping("/api/applicant-profile/materials")
 public class CareerMaterialController {
-    private final CareerMaterialService service;
-    public CareerMaterialController(CareerMaterialService service){this.service=service;}
+    private final CareerMaterialService service;private final HistoricalMaterialDigestVerificationService digestVerification;
+    public CareerMaterialController(CareerMaterialService service,HistoricalMaterialDigestVerificationService digestVerification){this.service=service;this.digestVerification=digestVerification;}
     @GetMapping public List<Response> list(){return service.list();}
     @PostMapping(consumes=MediaType.MULTIPART_FORM_DATA_VALUE) public Response upload(
         @RequestPart("file") MultipartFile file,@RequestParam String displayName,
@@ -22,4 +24,8 @@ public class CareerMaterialController {
     @GetMapping("/{id}/download") public ResponseEntity<byte[]> download(@PathVariable Long id){var d=service.download(id);
         ContentDisposition disposition=ContentDisposition.attachment().filename(d.filename(),StandardCharsets.UTF_8).build();
         return ResponseEntity.ok().contentType(MediaType.parseMediaType(d.mimeType())).header(HttpHeaders.CONTENT_DISPOSITION,disposition.toString()).body(d.content());}
+    @PostMapping("/{id}/verify-content-digest") public VerifyResponse verifyContentDigest(
+        @PathVariable Long id,@Valid @RequestBody VerifyRequest request){return digestVerification.verify(id,request);}
+    @GetMapping("/{id}/content-digest-verification") public StatusResponse contentDigestVerification(
+        @PathVariable Long id){return digestVerification.status(id);}
 }
