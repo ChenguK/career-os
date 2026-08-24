@@ -229,9 +229,11 @@ function PreparationPlanSection({plan,approval,loading,busy,onApprove,onRevoke}:
       <p>Approval freezes the exact prepared values, reviewed mappings, intentionally unmapped controls, observation fingerprint, and resume artifact reference shown above for later supervised execution. It does not open or submit an application.</p>
       {approval?.status==="NONE"&&<p>No preparation has been approved.</p>}
       {approval?.status==="CURRENT"&&<p role="status"><strong>Approved</strong> · Current · {approval.approvedAt&&new Date(approval.approvedAt).toLocaleString()}</p>}
+      {approval?.status==="EXECUTED"&&<p role="status"><strong>Executed</strong> — used for supervised preparation; immutable approval retained.</p>}
+      {approval?.status==="INACTIVE"&&<p role="status"><strong>Not executable.</strong> The immutable approval still matches, but its preparation session is not available for execution.</p>}
       {approval?.status==="STALE"&&<p role="alert"><strong>Approved snapshot is stale.</strong> Review and approve the current preparation before future execution.</p>}
       {approval?.status==="REVOKED"&&<p role="status"><strong>Approval revoked.</strong> Review the current preparation before approving again.</p>}
-      {plan.summary.automationReady&&approval?.status!=="CURRENT"&&<button type="button" disabled={busy||!approval?.currentPlanHash} onClick={()=>void onApprove()}>{busy?"Approving…":"Approve Preparation"}</button>}
+      {plan.summary.automationReady&&(approval?.status==="NONE"||approval?.status==="STALE"||approval?.status==="REVOKED")&&<button type="button" disabled={busy||!approval?.currentPlanHash} onClick={()=>void onApprove()}>{busy?"Approving…":"Approve Preparation"}</button>}
       {!plan.summary.automationReady&&<p>Resolve all required blockers before approval.</p>}
       {approval?.status==="CURRENT"&&<button type="button" disabled={busy} onClick={()=>void onRevoke()}>Revoke Preparation Approval</button>}
     </div>
