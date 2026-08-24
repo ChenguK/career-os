@@ -187,10 +187,13 @@ function ManualReviewSummary({completion,plan,review,permission}:{completion:Pre
     label:plan.items.find((item)=>item.externalId===field.externalId)?.label??humanize(field.canonicalKey)}));
   const contextual=plan.items.filter((item)=>item.kind==="QUESTION"&&item.mappingState==="INTENTIONALLY_UNMAPPED");
   return <section className="manual-review-summary" aria-labelledby="manual-review-heading">
-    <header><p>Ready for manual review</p><h2 id="manual-review-heading">Preparation complete</h2>
-      <p><strong>{completion.preparedCount} of {completion.plannedCount} approved fields prepared</strong></p></header>
-    <section aria-labelledby="prepared-fields-heading"><h3 id="prepared-fields-heading">What CareerOS prepared</h3>
-      <ul>{prepared.map(({field,label})=><li key={field.externalId}>{label} — <strong>Prepared</strong></li>)}</ul>
+    <header><p>Ready for manual review</p><h2 id="manual-review-heading">Supervised preparation completed</h2>
+      <p><strong>{completion.preparedCount} of {completion.plannedCount} approved text fields were filled successfully during the supervised preparation session.</strong></p></header>
+    <section aria-labelledby="prepared-fields-heading"><h3 id="prepared-fields-heading">Historical preparation result</h3>
+      <ul>{prepared.map(({field,label})=><li key={field.externalId}>{label} — <strong>Filled during supervised preparation</strong></li>)}</ul>
+      <h3>Current ATS status</h3>
+      <p>Those values were not retained when Ashby was reopened in a fresh browser. CareerOS still retains the approved preparation contract.</p>
+      <p>Continuing will require separate explicit permission to restore the approved text fields and to upload the selected resume. No continuation action is available yet.</p>
     </section>
     <section aria-labelledby="human-review-heading"><h3 id="human-review-heading">Still needs your review</h3>
       {completion.materials.some((item)=>item.materialType==="RESUME")&&<article><h4>Resume</h4>

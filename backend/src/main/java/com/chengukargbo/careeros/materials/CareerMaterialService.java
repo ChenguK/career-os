@@ -3,6 +3,7 @@ package com.chengukargbo.careeros.materials;
 import java.io.*;
 import java.util.*;
 import java.util.zip.ZipInputStream;
+import java.security.MessageDigest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -36,9 +37,10 @@ public class CareerMaterialService {
         String original=sanitize(file.getOriginalFilename()); String mime=validate(original,file);
         String key=null;
         try {
-            key=storage.store(file.getInputStream());
+            byte[] bytes=file.getBytes();
+            key=storage.store(new ByteArrayInputStream(bytes));
             CareerMaterial material=new CareerMaterial(profile,limited(required(displayName,"Display name is required"),200,"Display name"),
-                original,key,mime,file.getSize(),normalize(notes),limited(normalize(targetJobFamily),120,"Target job family"),
+                original,key,mime,bytes.length,sha256(bytes),normalize(notes),limited(normalize(targetJobFamily),120,"Target job family"),
                 limited(normalize(targetSeniority),80,"Target seniority"),limited(normalize(versionLabel),100,"Version label"));
             return response(materials.saveAndFlush(material),profile);
         } catch(IOException ex) {
@@ -85,5 +87,7 @@ public class CareerMaterialService {
     private String normalize(String value){return value==null||value.isBlank()?null:value.trim();}
     private String required(String value,String message){String n=normalize(value);if(n==null)throw new BusinessValidationException(message);return n;}
     private String limited(String value,int max,String label){if(value!=null&&value.length()>max)throw new BusinessValidationException(label+" must not exceed "+max+" characters");return value;}
+    private String sha256(byte[] bytes){try{return java.util.HexFormat.of().formatHex(
+        MessageDigest.getInstance("SHA-256").digest(bytes));}catch(Exception ex){throw new IllegalStateException("SHA-256 is unavailable",ex);}}
     public record Download(byte[] content,String mimeType,String filename){}
 }

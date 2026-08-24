@@ -91,3 +91,15 @@ interface PreparationExecutionAuthorizationRepository extends JpaRepository<Prep
     Optional<PreparationExecutionAuthorization> findBySessionIdAndResult(Long sessionId, PreparationExecutionAuthorization.Result result);
     List<PreparationExecutionAuthorization> findByApplicationIdOrderByOccurredAtDescIdDesc(Long applicationId);
 }
+
+interface TextRestorationAuthorizationRepository extends JpaRepository<TextRestorationAuthorization,Long> {
+    List<TextRestorationAuthorization> findByApplicationIdOrderByIssuedAtDescIdDesc(Long applicationId);
+}
+
+interface MaterialUploadAuthorizationRepository extends JpaRepository<MaterialUploadAuthorization,Long> {
+    List<MaterialUploadAuthorization> findByApplicationIdOrderByIssuedAtDescIdDesc(Long applicationId);
+}
+
+interface TextRestorationResultRepository extends JpaRepository<TextRestorationResult,Long> {
+    List<TextRestorationResult> findByAuthorizationIdOrderByIdAsc(Long authorizationId);
+}

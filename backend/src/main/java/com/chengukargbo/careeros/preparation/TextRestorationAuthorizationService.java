@@ -1,0 +1,86 @@
+package com.chengukargbo.careeros.preparation;
+
+import static com.chengukargbo.careeros.preparation.ManualReviewContinuationDtos.*;
+import java.time.OffsetDateTime;
+import java.util.HashSet;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import com.chengukargbo.careeros.applications.*;
+import com.chengukargbo.careeros.applications.lock.*;
+import com.chengukargbo.careeros.automation.*;
+import com.chengukargbo.careeros.automation.AutomationEnums.*;
+import com.chengukargbo.careeros.common.exception.BusinessValidationException;
+import com.chengukargbo.careeros.preparation.PreparationEnums.SessionState;
+
+@Service @Transactional
+public class TextRestorationAuthorizationService {
+    private final ApplicationRepository applications;private final ApplicationPreparationSessionRepository sessions;
+    private final FormObservationSnapshotRepository snapshots;private final PreparationApprovalRepository approvals;
+    private final PreparationApprovalRevocationRepository revocations;private final ApprovedFieldPlanRepository plans;
+    private final ApprovedFieldPlanItemRepository items;private final FieldPreparationResultRepository results;
+    private final TextRestorationAuthorizationRepository authorizations;private final ApplicationLockGuard locks;
+    private final ApplicationAutomationService automation;
+    public TextRestorationAuthorizationService(ApplicationRepository applications,
+        ApplicationPreparationSessionRepository sessions,FormObservationSnapshotRepository snapshots,
+        PreparationApprovalRepository approvals,PreparationApprovalRevocationRepository revocations,
+        ApprovedFieldPlanRepository plans,ApprovedFieldPlanItemRepository items,
+        FieldPreparationResultRepository results,TextRestorationAuthorizationRepository authorizations,
+        ApplicationLockGuard locks,ApplicationAutomationService automation){this.applications=applications;
+        this.sessions=sessions;this.snapshots=snapshots;this.approvals=approvals;this.revocations=revocations;
+        this.plans=plans;this.items=items;this.results=results;this.authorizations=authorizations;
+        this.locks=locks;this.automation=automation;}
+
+    public TextRestorationResponse authorize(Long applicationId,AuthorizeTextRestorationRequest request){
+        Application application=applications.findById(applicationId).orElseThrow(()->error("Application not found"));
+        if(application.getStatus()!=ApplicationStatus.SAVED||application.getApplicationDate()!=null)
+            throw error("Only an unsubmitted SAVED application can authorize text restoration");
+        if(locks.state(applicationId)!=ApplicationLockState.NOT_SUBMITTED)throw error("Application lock does not permit restoration");
+        var permission=automation.get(applicationId);
+        if(permission.submissionMode()!=SubmissionMode.PREPARE_ONLY||permission.state()!=State.APPROVED_FOR_PREP)
+            throw error("Automation permission does not permit preparation-only restoration");
+        ApplicationPreparationSession session=sessions.findByIdAndApplicationId(request.sessionId(),applicationId)
+            .orElseThrow(()->error("Preparation session not found"));
+        if(session.getState()!=SessionState.READY_FOR_REVIEW)throw error("Session is not ready for manual-review continuation");
+        PreparationApproval approval=approvals.findById(request.preparationApprovalId())
+            .orElseThrow(()->error("Preparation approval not found"));
+        if(!approval.getApplication().getId().equals(applicationId)||!approval.getSession().getId().equals(session.getId())
+            ||revocations.existsByApprovalId(approval.getId()))throw error("Preparation approval identity is invalid");
+        FormObservationSnapshot snapshot=snapshots.findById(approval.getSnapshot().getId())
+            .orElseThrow(()->error("Preparation snapshot not found"));
+        if(snapshot.getPreparationSession()==null||!snapshot.getPreparationSession().getId().equals(session.getId())
+            ||!approval.getSnapshotFingerprint().equals(snapshot.getSnapshotFingerprint()))throw error("Preparation snapshot identity is invalid");
+        ApprovedFieldPlan plan=plans.findById(request.approvedFieldPlanId()).orElseThrow(()->error("Approved field plan not found"));
+        if(!plan.getSession().getId().equals(session.getId()))throw error("Approved field plan identity is invalid");
+        var fields=items.findByPlanIdOrderByDisplayOrderAscIdAsc(plan.getId());
+        if(fields.size()!=3||results.findByPlanItemPlanIdOrderByPlanItemDisplayOrderAscIdAsc(plan.getId()).size()!=3)
+            throw error("Historical field preparation is incomplete");
+        var externalIds=new HashSet<String>();
+        for(var field:fields){if(field.getValueSource()!=ApprovedFieldPlan.ValueSource.PREPARATION_APPROVAL
+            ||!approval.getId().equals(field.getSourceRecordId())||field.getExternalId()==null
+            ||!externalIds.add(field.getExternalId())||field.getAnswerType()!=com.chengukargbo.careeros.answers.AnswerType.TEXT
+            ||field.getTextValue()==null)throw error("Approved field plan contains an unauthorized restoration item");}
+        if(results.findByPlanItemPlanIdOrderByPlanItemDisplayOrderAscIdAsc(plan.getId()).stream()
+            .anyMatch(r->r.getOutcome()!=FieldPreparationResult.Outcome.PREPARED))throw error("Only historically PREPARED fields may be restored");
+        OffsetDateTime issued=OffsetDateTime.now();
+        TextRestorationAuthorization authorization=new TextRestorationAuthorization(application,session,snapshot,
+            approval,plan,issued,issued.plusMinutes(15));fields.forEach(authorization::add);
+        return response(authorizations.saveAndFlush(authorization));
+    }
+
+    @Transactional(readOnly=true) public TextRestorationAuthorization requireCurrent(Long id){
+        var value=authorizations.findById(id).orElseThrow(()->error("Text restoration authorization not found"));
+        if(value.getRevokedAt()!=null)throw error("Text restoration authorization is revoked");
+        if(value.getConsumedAt()!=null)throw error("Text restoration authorization is consumed");
+        if(!value.getExpiresAt().isAfter(OffsetDateTime.now()))throw error("Text restoration authorization is expired");
+        return value;
+    }
+    public void revoke(Long id){var value=requireCurrent(id);value.revoke();authorizations.saveAndFlush(value);}
+    public void consume(Long id){var value=requireCurrent(id);value.consume();authorizations.saveAndFlush(value);}
+    private TextRestorationResponse response(TextRestorationAuthorization value){return new TextRestorationResponse(
+        value.getId(),value.getApplicationId(),value.getSessionId(),value.getSnapshotId(),value.getSnapshotFingerprint(),
+        value.getPreparationApprovalId(),value.getApprovalVersion(),value.getApprovedPlanHash(),value.getApprovedFieldPlanId(),
+        value.getExpectedFieldCount(),"CURRENT",value.getOperation(),value.getIssuedAt(),value.getExpiresAt(),
+        value.isRefillAuthorized(),value.isUploadAuthorized(),value.isContextualAnswerAuthorized(),value.isSubmissionAuthorized(),
+        value.getItems().stream().map(i->new RestorationItem(i.getExternalId(),i.getCanonicalKey(),i.getInputType())).toList());}
+    private static BusinessValidationException error(String message){return new BusinessValidationException(message);}
+}

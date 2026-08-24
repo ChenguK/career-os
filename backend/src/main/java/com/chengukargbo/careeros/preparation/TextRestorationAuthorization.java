@@ -1,0 +1,75 @@
+package com.chengukargbo.careeros.preparation;
+
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import com.chengukargbo.careeros.applications.Application;
+import jakarta.persistence.*;
+import org.hibernate.annotations.Immutable;
+
+@Entity @Table(name="text_restoration_authorizations")
+public class TextRestorationAuthorization {
+    @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
+    @ManyToOne(fetch=FetchType.LAZY,optional=false) @JoinColumn(name="application_id") private Application application;
+    @ManyToOne(fetch=FetchType.LAZY,optional=false) @JoinColumn(name="session_id") private ApplicationPreparationSession session;
+    @ManyToOne(fetch=FetchType.LAZY,optional=false) @JoinColumn(name="snapshot_id") private FormObservationSnapshot snapshot;
+    @Column(name="snapshot_fingerprint",nullable=false,length=64) private String snapshotFingerprint;
+    @ManyToOne(fetch=FetchType.LAZY,optional=false) @JoinColumn(name="preparation_approval_id") private PreparationApproval preparationApproval;
+    @Column(name="approval_version",nullable=false) private int approvalVersion;
+    @Column(name="approved_plan_hash",nullable=false,length=64) private String approvedPlanHash;
+    @ManyToOne(fetch=FetchType.LAZY,optional=false) @JoinColumn(name="approved_field_plan_id") private ApprovedFieldPlan approvedFieldPlan;
+    @Column(name="expected_field_count",nullable=false) private int expectedFieldCount;
+    @Column(name="authorization_source",nullable=false,length=20) private String authorizationSource;
+    @Column(nullable=false,length=40) private String operation;
+    @Column(name="issued_at",nullable=false) private OffsetDateTime issuedAt;
+    @Column(name="expires_at",nullable=false) private OffsetDateTime expiresAt;
+    @Column(name="revoked_at") private OffsetDateTime revokedAt;
+    @Column(name="consumed_at") private OffsetDateTime consumedAt;
+    @Column(name="refill_authorized",nullable=false) private boolean refillAuthorized;
+    @Column(name="upload_authorized",nullable=false) private boolean uploadAuthorized;
+    @Column(name="contextual_answer_authorized",nullable=false) private boolean contextualAnswerAuthorized;
+    @Column(name="submission_authorized",nullable=false) private boolean submissionAuthorized;
+    @OneToMany(mappedBy="authorization",cascade=CascadeType.ALL) @OrderBy("displayOrder ASC,id ASC")
+    private List<TextRestorationAuthorizationItem> items=new ArrayList<>();
+    protected TextRestorationAuthorization(){}
+    TextRestorationAuthorization(Application application,ApplicationPreparationSession session,
+        FormObservationSnapshot snapshot,PreparationApproval approval,ApprovedFieldPlan plan,
+        OffsetDateTime issuedAt,OffsetDateTime expiresAt){this.application=application;this.session=session;
+        this.snapshot=snapshot;snapshotFingerprint=snapshot.getSnapshotFingerprint();preparationApproval=approval;
+        approvalVersion=approval.getVersionNumber();approvedPlanHash=approval.getPlanHash();approvedFieldPlan=plan;
+        authorizationSource="USER";operation="TEXT_RESTORATION_ONLY";this.issuedAt=issuedAt;this.expiresAt=expiresAt;
+        refillAuthorized=true;uploadAuthorized=false;contextualAnswerAuthorized=false;submissionAuthorized=false;}
+    void add(ApprovedFieldPlanItem item){items.add(new TextRestorationAuthorizationItem(this,item,items.size()));expectedFieldCount=items.size();}
+    void revoke(){if(revokedAt==null)revokedAt=OffsetDateTime.now();}
+    void consume(){if(consumedAt!=null)throw new IllegalStateException("Restoration authorization is already consumed");consumedAt=OffsetDateTime.now();}
+    public Long getId(){return id;} public Long getApplicationId(){return application.getId();}
+    public Long getSessionId(){return session.getId();} public Long getSnapshotId(){return snapshot.getId();}
+    public String getSnapshotFingerprint(){return snapshotFingerprint;} public Long getPreparationApprovalId(){return preparationApproval.getId();}
+    public int getApprovalVersion(){return approvalVersion;} public String getApprovedPlanHash(){return approvedPlanHash;}
+    public Long getApprovedFieldPlanId(){return approvedFieldPlan.getId();} public int getExpectedFieldCount(){return expectedFieldCount;}
+    public String getAuthorizationSource(){return authorizationSource;} public String getOperation(){return operation;}
+    public OffsetDateTime getIssuedAt(){return issuedAt;} public OffsetDateTime getExpiresAt(){return expiresAt;}
+    public OffsetDateTime getRevokedAt(){return revokedAt;} public OffsetDateTime getConsumedAt(){return consumedAt;}
+    public boolean isRefillAuthorized(){return refillAuthorized;} public boolean isUploadAuthorized(){return uploadAuthorized;}
+    public boolean isContextualAnswerAuthorized(){return contextualAnswerAuthorized;} public boolean isSubmissionAuthorized(){return submissionAuthorized;}
+    public List<TextRestorationAuthorizationItem> getItems(){return List.copyOf(items);}
+}
+
+@Entity @Immutable @Table(name="text_restoration_authorization_items")
+class TextRestorationAuthorizationItem {
+    @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
+    @ManyToOne(fetch=FetchType.LAZY,optional=false) @JoinColumn(name="authorization_id") private TextRestorationAuthorization authorization;
+    @Column(name="external_id",nullable=false,length=200) private String externalId;
+    @Column(name="canonical_key",nullable=false,length=80) private String canonicalKey;
+    @Column(name="input_type",nullable=false,length=40) private String inputType;
+    @Column(name="approved_value",nullable=false,columnDefinition="TEXT") private String approvedValue;
+    @Column(name="display_order",nullable=false) private int displayOrder;
+    protected TextRestorationAuthorizationItem(){}
+    TextRestorationAuthorizationItem(TextRestorationAuthorization authorization,ApprovedFieldPlanItem item,int order){
+        this.authorization=authorization;externalId=item.getExternalId();canonicalKey=item.getCanonicalKey();
+        inputType=item.getAnswerType().name();approvedValue=item.getTextValue();displayOrder=order;
+        if(externalId==null||externalId.isBlank()||approvedValue==null)throw new IllegalArgumentException("Restoration item is incomplete");
+    }
+    public String getExternalId(){return externalId;} public String getCanonicalKey(){return canonicalKey;}
+    public String getInputType(){return inputType;} String getApprovedValue(){return approvedValue;}
+}
