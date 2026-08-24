@@ -1,0 +1,29 @@
+package com.chengukargbo.careeros.preparation;
+
+import java.time.OffsetDateTime;
+import jakarta.validation.constraints.*;
+
+public final class ResumeUploadAuthorizationDtos {
+    private ResumeUploadAuthorizationDtos() {}
+    public record AuthorizeRequest(@NotNull Long sessionId,@NotNull Long snapshotId,
+        @NotNull Long preparationApprovalId,@NotNull Long executionAuthorizationId,
+        @NotNull Long approvedFieldPlanId,@NotNull Long careerMaterialId,
+        @NotBlank @Pattern(regexp="[0-9a-f]{64}") String expectedPlanHash,
+        @AssertTrue(message="Explicit resume-upload authorization acknowledgement is required")
+        boolean acknowledged) {}
+    public record Eligibility(boolean eligible,String reasonCode,String reason,
+        Long applicationId,Long sessionId,String sessionState,Long snapshotId,
+        String snapshotFingerprint,Long preparationApprovalId,Long executionAuthorizationId,
+        Long approvedFieldPlanId,Long materialId,String materialType,boolean digestVerified,
+        String provider,boolean providerIdentityAvailable,String externalId,String expectedControlType,
+        Long activeAuthorizationId,String activeAuthorizationStatus,OffsetDateTime activeAuthorizationExpiresAt,
+        String submissionMode) {}
+    public record AuthorizationResponse(Long authorizationId,String operation,String status,
+        Long applicationId,Long sessionId,Long snapshotId,String snapshotFingerprint,
+        Long preparationApprovalId,int approvalVersion,String approvedPlanHash,
+        Long executionAuthorizationId,Long approvedFieldPlanId,Long materialId,String materialType,
+        Long formTargetId,String provider,String externalId,String expectedControlType,
+        int maximumUploadInteractions,OffsetDateTime issuedAt,OffsetDateTime expiresAt,
+        OffsetDateTime consumedAt,boolean uploadAuthorized,boolean refillAuthorized,
+        boolean contextualAnswerAuthorized,boolean submissionAuthorized) {}
+}

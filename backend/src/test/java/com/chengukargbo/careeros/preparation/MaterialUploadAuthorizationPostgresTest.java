@@ -1,0 +1,95 @@
+package com.chengukargbo.careeros.preparation;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import java.io.ByteArrayInputStream;
+import java.security.MessageDigest;
+import java.time.OffsetDateTime;
+import java.util.HexFormat;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+import com.chengukargbo.careeros.materials.CareerMaterialStorage;
+import com.chengukargbo.careeros.preparation.ResumeUploadAuthorizationDtos.AuthorizeRequest;
+
+@SpringBootTest @Transactional
+class MaterialUploadAuthorizationPostgresTest {
+    @Autowired JdbcTemplate jdbc;
+    @Autowired CareerMaterialStorage storage;
+    @Autowired MaterialUploadAuthorizationService service;
+
+    @Test void verifiedHistoricalLineageCreatesOneDigestBoundUploadOnlyAuthorization() throws Exception {
+        byte[] bytes="sanitized resume upload authorization fixture".getBytes();
+        String storageKey=storage.store(new ByteArrayInputStream(bytes));
+        try {
+            String digest=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+            OffsetDateTime version=OffsetDateTime.parse("2026-08-20T12:00:00Z");
+            Long profile=jdbc.queryForObject("""
+                insert into applicant_profiles(profile_key,first_name,last_name,email,preferred_work_arrangement,
+                  salary_currency,verified,created_at,updated_at)
+                values('PRIMARY','Fixture','Applicant','fixture@example.test','UNKNOWN','USD',false,now(),now())
+                on conflict(profile_key) do update set profile_key=excluded.profile_key returning id
+                """,Long.class);
+            Long material=jdbc.queryForObject("""
+                insert into career_materials(applicant_profile_id,material_type,display_name,original_filename,
+                  storage_key,mime_type,file_size,active,version_label,created_at,updated_at,content_sha256)
+                values(?,'RESUME','Upload fixture','fixture.pdf',?,'application/pdf',?,true,'v1',now(),?,?) returning id
+                """,Long.class,profile,storageKey,bytes.length,version,digest);
+            Long job=jdbc.queryForObject("insert into job_opportunities(position_title,remote_type,salary_currency,priority,created_at,updated_at) values('Upload authorization fixture','REMOTE','USD',3,now(),now()) returning id",Long.class);
+            Long application=jdbc.queryForObject("insert into applications(job_opportunity_id,status,cover_letter_needed,resume_material_id,created_at,updated_at) values(?,'SAVED',false,?,now(),now()) returning id",Long.class,job,material);
+            jdbc.update("insert into application_automation(application_id,state,submission_mode,ats_type,approved_for_prep_at,created_at,updated_at) values(?,'APPROVED_FOR_PREP','PREPARE_ONLY','ASHBY',now(),now(),now())",application);
+            Long target=jdbc.queryForObject("insert into application_form_targets(application_id,normalized_form_url,external_form_key,identity_source,last_confirmed_at,created_at,updated_at) values(?,'https://jobs.ashbyhq.com/fixture/requisition','ashby:fixture:requisition','ADAPTER',now(),now(),now()) returning id",Long.class,application);
+            Long session=jdbc.queryForObject("insert into application_preparation_sessions(application_id,form_target_id,state,started_at,last_progress_at,completed_at,current_page,checkpoint,checkpoint_snapshot_hash,created_at,updated_at) values(?,?,'READY_FOR_REVIEW',now(),now(),now(),'application','questions-reviewed',repeat('a',64),now(),now()) returning id",Long.class,application,target);
+            Long snapshot=jdbc.queryForObject("insert into form_observation_snapshots(form_target_id,preparation_session_id,sequence_number,snapshot_fingerprint,observed_at,created_at) values(?,?,1,repeat('a',64),now(),now()) returning id",Long.class,target,session);
+            jdbc.update("insert into observed_material_requirements(snapshot_id,external_field_id,material_type,field_label,required,accept_types,display_order,page_key) values(?,'_systemfield_resume','RESUME','Resume',true,'.pdf',0,'application')",snapshot);
+            Long approval=jdbc.queryForObject("insert into preparation_approvals(application_id,session_id,snapshot_id,snapshot_fingerprint,schema_version,plan_hash,version_number,approval_source,approved_at,created_at) values(?,?,?,repeat('a',64),'1',repeat('b',64),1,'USER',now(),now()) returning id",Long.class,application,session,snapshot);
+            jdbc.update("""
+                insert into preparation_approval_items(approval_id,item_kind,external_id,required,input_type,
+                  authority_source,readiness_state,blocking,material_id,material_type,material_storage_key,
+                  material_file_size,material_updated_at,display_order)
+                values(?,'UPLOAD','_systemfield_resume',true,'UPLOAD_RESUME','APPLICATION_SELECTION','READY',false,
+                  ?,'RESUME',?,?,?,3)
+                """,approval,material,storageKey,bytes.length,version);
+            Long execution=jdbc.queryForObject("insert into preparation_execution_authorizations(application_id,session_id,requested_approval_id,authorized_approval_id,requested_plan_hash,result,occurred_at) values(?,?,?,?,repeat('b',64),'AUTHORIZED',now()) returning id",Long.class,application,session,approval,approval);
+            Long plan=jdbc.queryForObject("insert into approved_field_plans(session_id,generated_at,created_at) values(?,now(),now()) returning id",Long.class,session);
+            for(int index=0;index<3;index++){
+                Long item=jdbc.queryForObject("insert into approved_field_plan_items(plan_id,canonical_key,answer_type,text_value,value_source,source_record_id,source_verified_at,display_order,external_id) values(?,?,'TEXT','sanitized','PREPARATION_APPROVAL',?,now(),?,?) returning id",Long.class,plan,"field_"+index,approval,index,"external_"+index);
+                jdbc.update("insert into field_preparation_results(plan_item_id,outcome,prepared_at,recorded_at) values(?,'PREPARED',now(),now())",item);
+            }
+
+            var eligibility=service.eligibility(application);
+            assertThat(eligibility.eligible()).withFailMessage("%s: %s",eligibility.reasonCode(),eligibility.reason()).isTrue();
+            var request=new AuthorizeRequest(session,snapshot,approval,execution,plan,material,"b".repeat(64),true);
+            var first=service.authorize(application,request);
+            var repeated=service.authorize(application,request);
+
+            assertThat(repeated.authorizationId()).isEqualTo(first.authorizationId());
+            assertThat(jdbc.queryForObject("select count(*) from material_upload_authorizations where application_id=?",Integer.class,application)).isEqualTo(1);
+            assertThat(jdbc.queryForMap("""
+                select session_id,snapshot_id,snapshot_fingerprint,preparation_approval_id,approval_version,
+                  approved_plan_hash,execution_authorization_id,approved_field_plan_id,career_material_id,
+                  material_type,material_file_size,material_updated_at,material_sha256,form_normalized_url,
+                  form_external_key,provider,external_id,
+                  expected_control_type,maximum_upload_interactions,upload_authorized,refill_authorized,
+                  contextual_answer_authorized,submission_authorized
+                from material_upload_authorizations where id=?
+                """,first.authorizationId()))
+                .containsEntry("session_id",session).containsEntry("snapshot_id",snapshot)
+                .containsEntry("snapshot_fingerprint","a".repeat(64))
+                .containsEntry("preparation_approval_id",approval).containsEntry("approval_version",1)
+                .containsEntry("approved_plan_hash","b".repeat(64))
+                .containsEntry("execution_authorization_id",execution).containsEntry("approved_field_plan_id",plan)
+                .containsEntry("career_material_id",material).containsEntry("material_type","RESUME")
+                .containsEntry("material_file_size",(long)bytes.length).containsEntry("material_sha256",digest)
+                .containsEntry("form_normalized_url","https://jobs.ashbyhq.com/fixture/requisition")
+                .containsEntry("form_external_key","ashby:fixture:requisition")
+                .containsEntry("provider","ASHBY").containsEntry("external_id","_systemfield_resume")
+                .containsEntry("expected_control_type","FILE").containsEntry("maximum_upload_interactions",1)
+                .containsEntry("upload_authorized",true).containsEntry("refill_authorized",false)
+                .containsEntry("contextual_answer_authorized",false).containsEntry("submission_authorized",false);
+            assertThat(jdbc.queryForObject("select status from applications where id=?",String.class,application)).isEqualTo("SAVED");
+            assertThat(jdbc.queryForObject("select count(*) from application_status_history where application_id=?",Integer.class,application)).isZero();
+        } finally { storage.delete(storageKey); }
+    }
+}

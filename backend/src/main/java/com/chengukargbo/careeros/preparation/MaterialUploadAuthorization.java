@@ -13,14 +13,24 @@ public class MaterialUploadAuthorization {
     @ManyToOne(fetch=FetchType.LAZY,optional=false) @JoinColumn(name="snapshot_id") private FormObservationSnapshot snapshot;
     @Column(name="snapshot_fingerprint",nullable=false,length=64) private String snapshotFingerprint;
     @ManyToOne(fetch=FetchType.LAZY,optional=false) @JoinColumn(name="preparation_approval_id") private PreparationApproval preparationApproval;
+    @Column(name="approval_version",nullable=false) private int approvalVersion;
+    @Column(name="approved_plan_hash",nullable=false,length=64) private String approvedPlanHash;
     @Column(name="approval_item_id",nullable=false) private Long approvalItemId;
+    @ManyToOne(fetch=FetchType.LAZY,optional=false) @JoinColumn(name="execution_authorization_id")
+    private PreparationExecutionAuthorization executionAuthorization;
+    @ManyToOne(fetch=FetchType.LAZY,optional=false) @JoinColumn(name="approved_field_plan_id")
+    private ApprovedFieldPlan approvedFieldPlan;
     @ManyToOne(fetch=FetchType.LAZY,optional=false) @JoinColumn(name="form_target_id") private ApplicationFormTarget formTarget;
+    @Column(name="form_normalized_url",nullable=false,length=1000) private String formNormalizedUrl;
+    @Column(name="form_external_key",nullable=false,length=500) private String formExternalKey;
     @Column(nullable=false,length=30) private String provider;
     @Column(name="external_id",nullable=false,length=200) private String externalId;
+    @Column(name="expected_control_type",nullable=false,length=20) private String expectedControlType;
     @ManyToOne(fetch=FetchType.LAZY,optional=false) @JoinColumn(name="career_material_id") private CareerMaterial material;
     @Column(name="material_type",nullable=false,length=30) private String materialType;
     @Column(name="material_storage_key",nullable=false,length=255) private String materialStorageKey;
     @Column(name="material_file_size",nullable=false) private long materialFileSize;
+    @Column(name="material_updated_at",nullable=false) private OffsetDateTime materialUpdatedAt;
     @Column(name="material_sha256",nullable=false,length=64) private String materialSha256;
     @Column(name="maximum_upload_interactions",nullable=false) private int maximumUploadInteractions;
     @Column(name="authorization_source",nullable=false,length=20) private String authorizationSource;
@@ -34,23 +44,43 @@ public class MaterialUploadAuthorization {
     @Column(name="contextual_answer_authorized",nullable=false) private boolean contextualAnswerAuthorized;
     @Column(name="submission_authorized",nullable=false) private boolean submissionAuthorized;
     protected MaterialUploadAuthorization(){}
-    // Construction remains package-private until a provider-control verification record exists.
+    // Only the invariant-validating service may construct this immutable capability.
     MaterialUploadAuthorization(Application application,ApplicationPreparationSession session,
         FormObservationSnapshot snapshot,PreparationApproval approval,Long approvalItemId,
-        ApplicationFormTarget target,String provider,String externalId,CareerMaterial material,
+        PreparationExecutionAuthorization executionAuthorization,ApprovedFieldPlan approvedFieldPlan,
+        ApplicationFormTarget target,String provider,String externalId,String expectedControlType,CareerMaterial material,
         OffsetDateTime issuedAt,OffsetDateTime expiresAt){
         if(material.getContentSha256()==null)throw new IllegalArgumentException("Verified material digest is required");
         this.application=application;this.session=session;this.snapshot=snapshot;
         snapshotFingerprint=snapshot.getSnapshotFingerprint();preparationApproval=approval;
-        this.approvalItemId=approvalItemId;formTarget=target;this.provider=provider;this.externalId=externalId;
+        approvalVersion=approval.getVersionNumber();approvedPlanHash=approval.getPlanHash();
+        this.approvalItemId=approvalItemId;this.executionAuthorization=executionAuthorization;
+        this.approvedFieldPlan=approvedFieldPlan;formTarget=target;formNormalizedUrl=target.getNormalizedFormUrl();
+        formExternalKey=target.getExternalFormKey();
+        this.provider=provider;this.externalId=externalId;this.expectedControlType=expectedControlType;
         this.material=material;materialType=material.getMaterialType().name();materialStorageKey=material.getStorageKey();
-        materialFileSize=material.getFileSize();materialSha256=material.getContentSha256();
+        materialFileSize=material.getFileSize();materialUpdatedAt=material.getUpdatedAt();materialSha256=material.getContentSha256();
         maximumUploadInteractions=1;authorizationSource="USER";operation="RESUME_UPLOAD_ONLY";
         this.issuedAt=issuedAt;this.expiresAt=expiresAt;uploadAuthorized=true;refillAuthorized=false;
         contextualAnswerAuthorized=false;submissionAuthorized=false;
     }
+    void revoke(){if(revokedAt==null)revokedAt=OffsetDateTime.now();}
+    void consume(){if(consumedAt!=null)throw new IllegalStateException("Resume upload authorization is already consumed");consumedAt=OffsetDateTime.now();}
     public Long getId(){return id;} public boolean isUploadAuthorized(){return uploadAuthorized;}
     public boolean isRefillAuthorized(){return refillAuthorized;} public boolean isContextualAnswerAuthorized(){return contextualAnswerAuthorized;}
     public boolean isSubmissionAuthorized(){return submissionAuthorized;} public String getExternalId(){return externalId;}
     public String getMaterialSha256(){return materialSha256;} public int getMaximumUploadInteractions(){return maximumUploadInteractions;}
+    public Long getApplicationId(){return application.getId();} public Long getSessionId(){return session.getId();}
+    public Long getSnapshotId(){return snapshot.getId();} public String getSnapshotFingerprint(){return snapshotFingerprint;}
+    public Long getPreparationApprovalId(){return preparationApproval.getId();} public int getApprovalVersion(){return approvalVersion;}
+    public String getApprovedPlanHash(){return approvedPlanHash;} public Long getApprovalItemId(){return approvalItemId;}
+    public Long getExecutionAuthorizationId(){return executionAuthorization.getId();}
+    public Long getApprovedFieldPlanId(){return approvedFieldPlan.getId();} public Long getFormTargetId(){return formTarget.getId();}
+    public String getFormNormalizedUrl(){return formNormalizedUrl;} public String getFormExternalKey(){return formExternalKey;}
+    public String getProvider(){return provider;}
+    public String getExpectedControlType(){return expectedControlType;} public Long getMaterialId(){return material.getId();}
+    public String getMaterialType(){return materialType;} public long getMaterialFileSize(){return materialFileSize;}
+    public OffsetDateTime getMaterialUpdatedAt(){return materialUpdatedAt;} public String getOperation(){return operation;}
+    public OffsetDateTime getIssuedAt(){return issuedAt;} public OffsetDateTime getExpiresAt(){return expiresAt;}
+    public OffsetDateTime getRevokedAt(){return revokedAt;} public OffsetDateTime getConsumedAt(){return consumedAt;}
 }

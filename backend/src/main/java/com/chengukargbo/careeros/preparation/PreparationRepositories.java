@@ -98,6 +98,10 @@ interface TextRestorationAuthorizationRepository extends JpaRepository<TextResto
 
 interface MaterialUploadAuthorizationRepository extends JpaRepository<MaterialUploadAuthorization,Long> {
     List<MaterialUploadAuthorization> findByApplicationIdOrderByIssuedAtDescIdDesc(Long applicationId);
+    List<MaterialUploadAuthorization> findBySession_IdOrderByIssuedAtDescIdDesc(Long sessionId);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from MaterialUploadAuthorization a where a.id=:id")
+    Optional<MaterialUploadAuthorization> findForUpdate(@Param("id") Long id);
 }
 
 interface TextRestorationResultRepository extends JpaRepository<TextRestorationResult,Long> {
