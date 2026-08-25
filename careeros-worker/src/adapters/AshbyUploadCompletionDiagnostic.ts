@@ -85,14 +85,14 @@ function isAshbyMutationCandidate(request:Request):boolean{
 
 function observation(request:Request,value:{sequence:number;at:number},state:"COMPLETED"|"FAILED",status:number|null):UploadNetworkObservation{
   const url=new URL(request.url());return {sequence:value.sequence,method:request.method() as "POST"|"PUT"|"PATCH",
-    host:url.hostname,pathname:sanitizePath(url.pathname),resourceType:request.resourceType() as "fetch"|"xhr",
+    host:url.hostname,pathname:sanitizeDiagnosticPath(url.pathname),resourceType:request.resourceType() as "fetch"|"xhr",
     state,status,durationMs:Math.max(0,Date.now()-value.at)};
 }
 
 function candidateObservation(request:Request,value:{sequence:number;at:number;phase:AshbyMutationCandidate["phase"]},
   state:"STARTED"|"COMPLETED"|"FAILED",status:number|null):AshbyMutationCandidate{
   const url=new URL(request.url());return {sequence:value.sequence,method:request.method() as "POST"|"PUT"|"PATCH",
-    host:url.hostname,pathname:sanitizePath(url.pathname),resourceType:request.resourceType() as "fetch"|"xhr",
+    host:url.hostname,pathname:sanitizeDiagnosticPath(url.pathname),resourceType:request.resourceType() as "fetch"|"xhr",
     state,status,durationMs:Math.max(0,Date.now()-value.at),phase:value.phase};
 }
 
@@ -100,7 +100,10 @@ function finalCandidates(pending:Map<Request,{sequence:number;at:number;phase:As
   completed:AshbyMutationCandidate[]):AshbyMutationCandidate[]{return [...completed,...[...pending.entries()].map(([request,value])=>
     candidateObservation(request,value,"STARTED",null))].sort((a,b)=>a.sequence-b.sequence);}
 
-function sanitizePath(pathname:string):string{return pathname.split("/").map(part=>{
+const SENSITIVE_FILE_EXTENSION=/\.(?:pdf|docx?|txt|rtf|odt|jpe?g|png|gif|webp|heic|zip|tar|gz|tgz|rar|7z|csv|xlsx?)$/i;
+
+export function sanitizeDiagnosticPath(pathname:string):string{return pathname.split("/").map(part=>{
+  if(part.length>1&&!part.startsWith(".")&&SENSITIVE_FILE_EXTENSION.test(part))return ":file";
   if(/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(part)||/^\d+$/.test(part)||part.length>48
     ||/(?=.{16,48}$)(?=.*[a-zA-Z])(?=.*\d)[a-zA-Z0-9._-]+$/.test(part))return ":id";
   return part.replace(/[^a-zA-Z0-9._-]/g,"");

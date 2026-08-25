@@ -95,6 +95,17 @@ class MaterialUploadTriggerDiagnosticServiceTest {
         assertThatThrownBy(()->service.record(9L,7L,bad)).hasMessageContaining("bounded Ashby contract");
     }
 
+    @Test void rejectsFilenameLikePathSegmentsSubmittedOutsideTheWorker(){
+        for(String filename:List.of("private.pdf","Chengu_Kargbo_Resume_2026.pdf","secret.docx","candidate-photo.JPG",
+            "portfolio.final.v3.pdf","archive.tar.gz")){
+            var base=request("CONTROL_STABLE","f".repeat(64));
+            var leaked=new MutationCandidate(1,"PATCH","jobs.ashbyhq.com","/api/candidate/"+filename,
+                "fetch","COMPLETED",200,20,"AFTER_RESOLVED");
+            var bad=new Request(base.diagnosticKey(),base.observedAt(),base.controlTransition(),base.samples(),base.events(),List.of(leaked));
+            assertThatThrownBy(()->service.record(9L,7L,bad)).hasMessageContaining("bounded Ashby contract");
+        }
+    }
+
     private void resetExisting(){when(diagnostics.findByDiagnosticKey(anyString())).thenReturn(Optional.empty());when(diagnostics.findByUploadResultId(7L)).thenReturn(Optional.empty());}
     private MaterialUploadTriggerDiagnostic entity(Request request){var value=new MaterialUploadTriggerDiagnostic(result,authorization,verification,
         request.diagnosticKey(),request.observedAt(),MaterialUploadTriggerDiagnostic.Transition.valueOf(request.controlTransition()),request.samples(),request.events(),request.mutationCandidates());
