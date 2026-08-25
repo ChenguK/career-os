@@ -11,6 +11,8 @@ import type {
   ObservationSnapshot,
   PreparationExecutionContract,
   PreparationCompletion,
+  ResumeUploadExecutionContract,
+  ResumeUploadResult,
 } from "../domain.js";
 
 export class CareerOsClient {
@@ -90,6 +92,32 @@ export class CareerOsClient {
         uploadAuthorized:contract.uploadAuthorized,submissionMode:contract.submissionMode,
       }),
     }) as Promise<PreparationCompletion>;
+  }
+
+  getResumeUploadContract(applicationId:number,sessionId:number,authorizationId:number):Promise<ResumeUploadExecutionContract>{
+    return this.call(`/api/applications/${applicationId}/manual-review/resume-upload-authorizations/${authorizationId}/execution-contract`,{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sessionId}),
+    }) as Promise<ResumeUploadExecutionContract>;
+  }
+
+  async getAuthorizedMaterial(applicationId:number,authorizationId:number,capability:string):Promise<Uint8Array>{
+    const response=await this.request(`${this.baseUrl}/api/applications/${applicationId}/manual-review/resume-upload-authorizations/${authorizationId}/material`,{
+      headers:{"X-CareerOS-Material-Capability":capability},
+    });
+    if(!response.ok)throw new Error(`CareerOS material request failed (${response.status})`);
+    return new Uint8Array(await response.arrayBuffer());
+  }
+
+  beginResumeUploadInteraction(applicationId:number,sessionId:number,authorizationId:number){
+    return this.call(`/api/applications/${applicationId}/manual-review/resume-upload-authorizations/${authorizationId}/interaction`,{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sessionId}),
+    });
+  }
+
+  recordResumeUploadResult(applicationId:number,authorizationId:number,result:ResumeUploadResult){
+    return this.call(`/api/applications/${applicationId}/manual-review/resume-upload-authorizations/${authorizationId}/result`,{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(result),
+    });
   }
 
   pause(applicationId: number, sessionId: number, checkpoint: {

@@ -1,7 +1,7 @@
 import type { Page } from "playwright";
 
 import type { ApprovedFieldPlanItem, FieldPreparationResult, FormIdentity, FormObservation, ObservedQuestion } from "../domain.js";
-import type { AtsAdapter } from "./AtsAdapter.js";
+import type { AtsAdapter, ResumeUploadAdapter } from "./AtsAdapter.js";
 import { buildAshbyExactIdentitySelector } from "./AshbyExactIdentitySelector.js";
 
 export const ASHBY_HYDRATION_TIMEOUT_MS = 10_000;
@@ -35,7 +35,7 @@ interface AshbyAdapterOptions {
   formOpenTimeoutMs?: number;
 }
 
-export class AshbyAdapter implements AtsAdapter {
+export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
   readonly provider = "ASHBY";
   private readonly hydrationTimeoutMs: number;
   private readonly formOpenTimeoutMs: number;
@@ -346,7 +346,32 @@ export class AshbyAdapter implements AtsAdapter {
     }
     return results;
   }
+
+  async inspectResumeUploadControl(page:Page,externalId:string):Promise<"EMPTY"|"EXISTING_FILE_PRESENT"|"UNKNOWN"|"MISSING"|"AMBIGUOUS">{
+    if(externalId!=="_systemfield_resume")return "MISSING";
+    const locator=page.locator(`input[type="file"][id="${escapeUploadIdentity(externalId)}"]`);
+    const count=await locator.count();if(count===0)return "MISSING";if(count>1)return "AMBIGUOUS";
+    return locator.evaluate((element:HTMLInputElement)=>{
+      if(element.type!=="file"||element.disabled)return "UNKNOWN";
+      if(element.files&&element.files.length>0)return "EXISTING_FILE_PRESENT";
+      return element.value?"EXISTING_FILE_PRESENT":"EMPTY";
+    });
+  }
+
+  async prepareResumeUpload(page:Page,externalId:string,payload:{name:string;mimeType:string;buffer:Buffer}){
+    const state=await this.inspectResumeUploadControl(page,externalId);
+    if(state!=="EMPTY")return {status:state==="MISSING"?"FAILED_MISSING":state==="AMBIGUOUS"?"FAILED_AMBIGUOUS":
+      state==="EXISTING_FILE_PRESENT"?"FAILED_EXISTING_FILE":"FAILED_PROVIDER",interactionAttempted:false,
+      safeMessage:"The approved resume control was not safe for upload"} as const;
+    const locator=page.locator(`input[type="file"][id="${escapeUploadIdentity(externalId)}"]`);
+    try{await locator.setInputFiles(payload);return {status:"INTERACTION_COMPLETED_PENDING_PROVIDER_VERIFICATION" as const,
+      interactionAttempted:true,safeMessage:"Resume file interaction completed; provider verification remains pending"};}
+    catch{return {status:"FAILED_PROVIDER" as const,interactionAttempted:true,
+      safeMessage:"The provider did not complete the authorized file interaction"};}
+  }
 }
+
+function escapeUploadIdentity(value:string):string{return value.replace(/\\/g,"\\\\").replace(/"/g,'\\"');}
 
 function result(planItemId: number, outcome: FieldPreparationResult["outcome"],
   safeMessage: string | null, preparedAt: string | null = null): FieldPreparationResult {

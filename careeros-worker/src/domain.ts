@@ -106,6 +106,19 @@ export interface PreparationCompletion {
   failedCount:number; skippedCount:number; uploadAuthorized:false; submissionMode:"PREPARE_ONLY";
   state:"READY_FOR_REVIEW";
 }
+export interface ResumeUploadExecutionContract {
+  applicationId:number;sessionId:number;authorizationId:number;snapshotId:number;
+  snapshotFingerprint:string;provider:"ASHBY";normalizedFormUrl:string;
+  externalId:string;expectedControlType:"FILE";materialId:number;materialType:"RESUME";
+  materialSize:number;materialMimeType:string;materialFilename:string;byteCapability:string;
+  expiresAt:string;maximumUploadInteractions:1;uploadAuthorized:true;refillAuthorized:false;
+  contextualAnswerAuthorized:false;submissionAuthorized:false;submissionMode:"PREPARE_ONLY";
+}
+export interface ResumeUploadResult {
+  status:"INTERACTION_COMPLETED_PENDING_PROVIDER_VERIFICATION"|"FAILED_MISSING"|
+    "FAILED_AMBIGUOUS"|"FAILED_EXISTING_FILE"|"FAILED_PROVIDER"|"FAILED_AUTHORIZATION";
+  interactionAttempted:boolean;safeMessage:string|null;
+}
 export type FieldPreparationOutcome = "PREPARED" | "SKIPPED" | "FAILED";
 export interface FieldPreparationResult {
   planItemId: number; outcome: FieldPreparationOutcome;

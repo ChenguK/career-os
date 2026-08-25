@@ -77,6 +77,30 @@ public class MaterialUploadAuthorizationService {
         if(!value.getExpiresAt().isAfter(OffsetDateTime.now()))throw error("Resume upload authorization is expired");
         return value;
     }
+    @Transactional(readOnly=true)
+    MaterialUploadAuthorization requireExecution(Long applicationId,Long sessionId,Long authorizationId){
+        MaterialUploadAuthorization authorization=requireCurrent(authorizationId);
+        Validated current=validate(applicationId,null);
+        if(!Objects.equals(authorization.getApplicationId(),applicationId)
+            ||!Objects.equals(authorization.getSessionId(),sessionId)
+            ||!sameIdentity(authorization,current))
+            throw error("Resume upload authorization identity no longer matches");
+        if(!authorization.isUploadAuthorized()||authorization.isRefillAuthorized()
+            ||authorization.isContextualAnswerAuthorized()||authorization.isSubmissionAuthorized()
+            ||authorization.getMaximumUploadInteractions()!=1)
+            throw error("Resume upload authorization permissions are invalid");
+        return authorization;
+    }
+    @Transactional(readOnly=true)
+    MaterialUploadAuthorization requireHistoricalIdentity(Long applicationId,Long authorizationId){
+        MaterialUploadAuthorization value=authorizations.findById(authorizationId)
+            .orElseThrow(()->error("Resume upload authorization not found"));
+        if(!Objects.equals(value.getApplicationId(),applicationId)||!value.isUploadAuthorized()
+            ||value.isRefillAuthorized()||value.isContextualAnswerAuthorized()
+            ||value.isSubmissionAuthorized()||value.getMaximumUploadInteractions()!=1)
+            throw error("Resume upload authorization identity is invalid");
+        return value;
+    }
     public void revoke(Long id){var value=currentForUpdate(id);value.revoke();authorizations.saveAndFlush(value);}
     public void consume(Long id){var value=currentForUpdate(id);value.consume();authorizations.saveAndFlush(value);}
 

@@ -1,4 +1,4 @@
-import type { AtsAdapter } from "./adapters/AtsAdapter.js";
+import type { AtsAdapter, ResumeUploadAdapter } from "./adapters/AtsAdapter.js";
 import { AshbyAdapter } from "./adapters/AshbyAdapter.js";
 import { CareerOsClient } from "./backend/CareerOsClient.js";
 import { chromium, type Browser, type BrowserContext } from "playwright";
@@ -13,6 +13,52 @@ export interface WorkerDependencies {
 
 export interface ExecutionIdentity {
   sessionId: number; preparationApprovalId: number; planHash: string;
+}
+export interface UploadExecutionIdentity {sessionId:number;authorizationId:number;}
+
+export async function runResumeUpload(applicationId:number,dependencies:WorkerDependencies,
+  identity:UploadExecutionIdentity):Promise<string>{
+  const contract=await dependencies.client.getResumeUploadContract(applicationId,identity.sessionId,identity.authorizationId);
+  validateUploadContract(applicationId,identity,contract);
+  const adapter=selectAdapter(dependencies,contract.normalizedFormUrl) as ResumeUploadAdapter;
+  if(typeof adapter.inspectResumeUploadControl!=="function"||typeof adapter.prepareResumeUpload!=="function")
+    throw new Error("Selected ATS adapter does not support resume upload");
+  let browser:Browser|undefined,context:BrowserContext|undefined;
+  try{
+    browser=await (dependencies.launchBrowser??(()=>chromium.launch()))();context=await browser.newContext();
+    await context.route("**/*",async route=>{const request=route.request();if(request.isNavigationRequest()&&request.frame()===request.frame().page().mainFrame()){
+      let allowed=false;try{allowed=adapter.canHandle(new URL(request.url()));}catch{/* Invalid navigation is denied. */}if(!allowed){await route.abort("blockedbyclient");return;}}
+      await route.continue();});
+    const page=await context.newPage();await page.goto(contract.normalizedFormUrl,{waitUntil:"domcontentloaded"});
+    if(!adapter.canHandle(new URL(page.url())))throw new Error("Upload form redirected outside the approved ATS");
+    await adapter.openApplicationForm(page);
+    const state=await adapter.inspectResumeUploadControl(page,contract.externalId);
+    if(state!=="EMPTY"){
+      const result={status:state==="MISSING"?"FAILED_MISSING":state==="AMBIGUOUS"?"FAILED_AMBIGUOUS":
+        state==="EXISTING_FILE_PRESENT"?"FAILED_EXISTING_FILE":"FAILED_PROVIDER",interactionAttempted:false,
+        safeMessage:"The approved resume control was not safe for upload"} as const;
+      await dependencies.client.recordResumeUploadResult(applicationId,identity.authorizationId,result);return adapter.provider;
+    }
+    const bytes=await dependencies.client.getAuthorizedMaterial(applicationId,identity.authorizationId,contract.byteCapability);
+    if(bytes.byteLength!==contract.materialSize)throw new Error("Authorized material byte count does not match contract");
+    await dependencies.client.beginResumeUploadInteraction(applicationId,identity.sessionId,identity.authorizationId);
+    const result=await adapter.prepareResumeUpload(page,contract.externalId,{name:contract.materialFilename,
+      mimeType:contract.materialMimeType,buffer:Buffer.from(bytes)});
+    await dependencies.client.recordResumeUploadResult(applicationId,identity.authorizationId,result);
+    return adapter.provider;
+  }finally{await context?.close();await browser?.close();}
+}
+
+function validateUploadContract(applicationId:number,identity:UploadExecutionIdentity,
+  contract:import("./domain.js").ResumeUploadExecutionContract):void{
+  if(contract.applicationId!==applicationId||contract.sessionId!==identity.sessionId||contract.authorizationId!==identity.authorizationId)
+    throw new Error("Resume upload execution contract identity does not match");
+  if(contract.provider!=="ASHBY"||contract.externalId!=="_systemfield_resume"||contract.expectedControlType!=="FILE"
+    ||contract.materialType!=="RESUME"||contract.maximumUploadInteractions!==1||contract.uploadAuthorized!==true
+    ||contract.refillAuthorized!==false||contract.contextualAnswerAuthorized!==false||contract.submissionAuthorized!==false
+    ||contract.submissionMode!=="PREPARE_ONLY"||!/^[0-9a-f]{64}$/.test(contract.snapshotFingerprint)
+    ||!/^[0-9a-f]{64}$/.test(contract.byteCapability)||contract.materialSize<=0)
+    throw new Error("Resume upload execution contract exceeds its authority");
 }
 
 export async function runApplication(applicationId: number,

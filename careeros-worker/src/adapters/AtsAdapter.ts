@@ -10,3 +10,8 @@ export interface AtsAdapter {
   collectObservation(page: Page): Promise<FormObservation>;
   prepareFields(page: Page, fields: ApprovedFieldPlanItem[]): Promise<FieldPreparationResult[]>;
 }
+
+export interface ResumeUploadAdapter extends AtsAdapter {
+  inspectResumeUploadControl(page:Page,externalId:string):Promise<"EMPTY"|"EXISTING_FILE_PRESENT"|"UNKNOWN"|"MISSING"|"AMBIGUOUS">;
+  prepareResumeUpload(page:Page,externalId:string,payload:{name:string;mimeType:string;buffer:Buffer}):Promise<import("../domain.js").ResumeUploadResult>;
+}

@@ -589,4 +589,39 @@ describe("AshbyAdapter", () => {
     expect(await page.locator('[name="third-external"]').inputValue()).toBe("third untouched");
     await page.close();
   });
+
+  it("targets only the exact approved resume file ID and reports conservative completion",async()=>{
+    const page=await fixture(`<form>
+      <input type="text" id="_systemfield_name" value="untouched">
+      <input type="file" id="unrelated-file">
+      <input type="file" id="_systemfield_resume">
+      <button type="submit" onclick="window.submitClicks=1">Submit</button>
+    </form>`);
+    expect(await adapter.inspectResumeUploadControl(page,"_systemfield_resume")).toBe("EMPTY");
+    const result=await adapter.prepareResumeUpload(page,"_systemfield_resume",{
+      name:"resume.pdf",mimeType:"application/pdf",buffer:Buffer.from("sanitized fixture"),
+    });
+    expect(result).toMatchObject({status:"INTERACTION_COMPLETED_PENDING_PROVIDER_VERIFICATION",interactionAttempted:true});
+    expect(await page.locator('#_systemfield_resume').evaluate((input:HTMLInputElement)=>input.files?.length)).toBe(1);
+    expect(await page.locator('#unrelated-file').evaluate((input:HTMLInputElement)=>input.files?.length)).toBe(0);
+    expect(await page.locator('#_systemfield_name').inputValue()).toBe("untouched");
+    expect(await page.evaluate(()=>(window as typeof window&{submitClicks?:number}).submitClicks??0)).toBe(0);
+    await page.close();
+  });
+
+  it("fails closed for missing ambiguous and existing resume controls without replacement",async()=>{
+    const missing=await fixture(`<form><input type="file" id="other"></form>`);
+    expect(await adapter.inspectResumeUploadControl(missing,"_systemfield_resume")).toBe("MISSING");
+    await missing.close();
+    const ambiguous=await fixture(`<form><input type="file" id="_systemfield_resume"><input type="file" id="_systemfield_resume"></form>`);
+    expect(await adapter.inspectResumeUploadControl(ambiguous,"_systemfield_resume")).toBe("AMBIGUOUS");
+    await ambiguous.close();
+    const existing=await fixture(`<form><input type="file" id="_systemfield_resume"></form>`);
+    await existing.locator('#_systemfield_resume').setInputFiles({name:"existing.pdf",mimeType:"application/pdf",buffer:Buffer.from("existing")});
+    const result=await adapter.prepareResumeUpload(existing,"_systemfield_resume",{
+      name:"replacement.pdf",mimeType:"application/pdf",buffer:Buffer.from("replacement")});
+    expect(result).toMatchObject({status:"FAILED_EXISTING_FILE",interactionAttempted:false});
+    expect(await existing.locator('#_systemfield_resume').evaluate((input:HTMLInputElement)=>input.files?.[0]?.name)).toBe("existing.pdf");
+    await existing.close();
+  });
 });

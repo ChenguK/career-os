@@ -25,6 +25,11 @@ describe("worker startup", () => {
       .rejects.toThrow("incomplete or invalid");
   });
 
+  it("rejects partial upload identity before constructing dependencies",async()=>{
+    await expect(startWorker({CAREEROS_APPLICATION_ID:"12",CAREEROS_MATERIAL_UPLOAD_AUTHORIZATION_ID:"9"}))
+      .rejects.toThrow("upload execution identity is incomplete");
+  });
+
   it("runs an assigned application through injected worker dependencies", async () => {
     const client = {
       getPreparation: vi.fn().mockResolvedValue({

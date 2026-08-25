@@ -1,4 +1,4 @@
-import { defaultDependencies, runApplication, type ExecutionIdentity, type WorkerDependencies } from "./worker.js";
+import { defaultDependencies, runApplication, runResumeUpload, type ExecutionIdentity, type UploadExecutionIdentity, type WorkerDependencies } from "./worker.js";
 import { pathToFileURL } from "node:url";
 
 export async function startWorker(
@@ -12,9 +12,21 @@ export async function startWorker(
     throw new Error("CAREEROS_APPLICATION_ID must be a positive integer");
   }
   const baseUrl = environment.CAREEROS_API_URL ?? "http://127.0.0.1:8080";
+  const uploadIdentity=readUploadIdentity(environment);
+  if(uploadIdentity){await runResumeUpload(applicationId,dependencies??defaultDependencies(baseUrl),uploadIdentity);return "completed";}
   const executionIdentity=readExecutionIdentity(environment);
   await runApplication(applicationId, dependencies ?? defaultDependencies(baseUrl), executionIdentity);
   return "completed";
+}
+
+function readUploadIdentity(environment:NodeJS.ProcessEnv):UploadExecutionIdentity|undefined{
+  const rawAuthorization=environment.CAREEROS_MATERIAL_UPLOAD_AUTHORIZATION_ID;
+  if(!rawAuthorization)return undefined;
+  const rawSession=environment.CAREEROS_SESSION_ID;
+  const sessionId=Number(rawSession),authorizationId=Number(rawAuthorization);
+  if(!Number.isSafeInteger(sessionId)||sessionId<=0||!Number.isSafeInteger(authorizationId)||authorizationId<=0)
+    throw new Error("Resume upload execution identity is incomplete or invalid");
+  return {sessionId,authorizationId};
 }
 
 function readExecutionIdentity(environment:NodeJS.ProcessEnv):ExecutionIdentity|undefined {

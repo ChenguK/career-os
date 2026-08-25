@@ -104,6 +104,18 @@ interface MaterialUploadAuthorizationRepository extends JpaRepository<MaterialUp
     Optional<MaterialUploadAuthorization> findForUpdate(@Param("id") Long id);
 }
 
+interface MaterialUploadByteCapabilityRepository extends JpaRepository<MaterialUploadByteCapability,Long> {
+    Optional<MaterialUploadByteCapability> findByAuthorizationId(Long authorizationId);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select c from MaterialUploadByteCapability c where c.tokenHash=:tokenHash")
+    Optional<MaterialUploadByteCapability> findForFetch(@Param("tokenHash") String tokenHash);
+}
+
+interface MaterialUploadResultRepository extends JpaRepository<MaterialUploadResult,Long> {
+    Optional<MaterialUploadResult> findByAuthorizationId(Long authorizationId);
+    List<MaterialUploadResult> findByApplicationIdOrderByOccurredAtDescIdDesc(Long applicationId);
+}
+
 interface TextRestorationResultRepository extends JpaRepository<TextRestorationResult,Long> {
     List<TextRestorationResult> findByAuthorizationIdOrderByIdAsc(Long authorizationId);
 }

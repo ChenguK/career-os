@@ -79,6 +79,7 @@ public class MaterialUploadAuthorization {
     public String getFormNormalizedUrl(){return formNormalizedUrl;} public String getFormExternalKey(){return formExternalKey;}
     public String getProvider(){return provider;}
     public String getExpectedControlType(){return expectedControlType;} public Long getMaterialId(){return material.getId();}
+    public String getMaterialMimeType(){return material.getMimeType();}
     public String getMaterialType(){return materialType;} public long getMaterialFileSize(){return materialFileSize;}
     public OffsetDateTime getMaterialUpdatedAt(){return materialUpdatedAt;} public String getOperation(){return operation;}
     public OffsetDateTime getIssuedAt(){return issuedAt;} public OffsetDateTime getExpiresAt(){return expiresAt;}

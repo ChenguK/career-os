@@ -18,6 +18,7 @@ class MaterialUploadAuthorizationPostgresTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired CareerMaterialStorage storage;
     @Autowired MaterialUploadAuthorizationService service;
+    @Autowired ResumeUploadExecutionService executionService;
 
     @Test void verifiedHistoricalLineageCreatesOneDigestBoundUploadOnlyAuthorization() throws Exception {
         byte[] bytes="sanitized resume upload authorization fixture".getBytes();
@@ -88,6 +89,26 @@ class MaterialUploadAuthorizationPostgresTest {
                 .containsEntry("expected_control_type","FILE").containsEntry("maximum_upload_interactions",1)
                 .containsEntry("upload_authorized",true).containsEntry("refill_authorized",false)
                 .containsEntry("contextual_answer_authorized",false).containsEntry("submission_authorized",false);
+            assertThat(jdbc.queryForObject("select status from applications where id=?",String.class,application)).isEqualTo("SAVED");
+            assertThat(jdbc.queryForObject("select count(*) from application_status_history where application_id=?",Integer.class,application)).isZero();
+
+            var contract=executionService.contract(application,first.authorizationId(),
+                new ResumeUploadExecutionDtos.ContractRequest(session));
+            assertThat(contract.externalId()).isEqualTo("_systemfield_resume");
+            assertThat(contract.maximumUploadInteractions()).isEqualTo(1);
+            assertThat(contract.uploadAuthorized()).isTrue();assertThat(contract.refillAuthorized()).isFalse();
+            assertThat(contract.contextualAnswerAuthorized()).isFalse();assertThat(contract.submissionAuthorized()).isFalse();
+            assertThat(contract.toString()).doesNotContain(storageKey).doesNotContain(digest);
+            var delivered=executionService.bytes(application,first.authorizationId(),contract.byteCapability());
+            assertThat(delivered.bytes()).containsExactly(bytes);
+            executionService.beginInteraction(application,first.authorizationId(),
+                new ResumeUploadExecutionDtos.ContractRequest(session));
+            var result=executionService.record(application,first.authorizationId(),
+                new ResumeUploadExecutionDtos.ResultRequest(
+                    "INTERACTION_COMPLETED_PENDING_PROVIDER_VERIFICATION",true,"Provider verification pending"));
+            assertThat(result.interactionCount()).isEqualTo(1);assertThat(result.authorizationConsumed()).isTrue();
+            assertThat(jdbc.queryForObject("select count(*) from material_upload_results where authorization_id=?",Integer.class,first.authorizationId())).isEqualTo(1);
+            assertThat(jdbc.queryForObject("select count(*) from material_upload_byte_capabilities where authorization_id=? and fetched_at is not null",Integer.class,first.authorizationId())).isEqualTo(1);
             assertThat(jdbc.queryForObject("select status from applications where id=?",String.class,application)).isEqualTo("SAVED");
             assertThat(jdbc.queryForObject("select count(*) from application_status_history where application_id=?",Integer.class,application)).isZero();
         } finally { storage.delete(storageKey); }
