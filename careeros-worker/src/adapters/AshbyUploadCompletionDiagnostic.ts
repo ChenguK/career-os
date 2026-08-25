@@ -1,39 +1,68 @@
 import type { Locator, Page, Request } from "playwright";
 import type { ResumeUploadDiagnostic, UploadNetworkObservation,
-  UploadProviderVerificationOutcome, UploadWidgetObservation } from "../domain.js";
+  UploadProviderVerificationOutcome, UploadWidgetObservation,UploadControlSample,
+  AshbyMutationCandidate,UploadBoundaryTimelineEvent,UploadControlTransition } from "../domain.js";
 
 export const ASHBY_UPLOAD_DIAGNOSTIC_TIMEOUT_MS=10_000;
 const POLL_MS=50,SETTLE_MS=250,MAX_RELEVANT_REQUESTS=20;
+const MAX_TIMELINE=64,MAX_MUTATION_CANDIDATES=20;
+let bindingSequence=0;
 
 export async function observeAshbyUploadCompletion(page:Page,input:Locator,
   interaction:()=>Promise<void>,timeoutMs=ASHBY_UPLOAD_DIAGNOSTIC_TIMEOUT_MS):Promise<ResumeUploadDiagnostic>{
   const started=new WeakMap<Request,{sequence:number;at:number}>();
+  const candidates=new WeakMap<Request,{sequence:number;at:number;phase:AshbyMutationCandidate["phase"]}>();
   const network:UploadNetworkObservation[]=[];let sequence=0,pendingCount=0,interactionStarted=false;
+  const mutationCandidates:AshbyMutationCandidate[]=[];const timeline:UploadBoundaryTimelineEvent[]=[];let candidateSequence=0;
+  let timelineSequence=0,phase:AshbyMutationCandidate["phase"]="BEFORE_INPUT";
+  const timelineEvent=(type:UploadBoundaryTimelineEvent["type"])=>{
+    if(timeline.length<MAX_TIMELINE)timeline.push({sequence:++timelineSequence,type});
+  };
+  const binding=`__careerosUploadBoundary${++bindingSequence}`;
+  await page.exposeBinding(binding,(_source,type:string)=>{
+    if(type==="INPUT_EVENT")phase="INPUT_TO_CHANGE";
+    else if(type==="CHANGE_EVENT")phase="CHANGE_TO_RESOLVED";
+    timelineEvent(type as UploadBoundaryTimelineEvent["type"]);
+  });
+  await installControlBoundary(page,input,binding);timelineEvent("BEFORE_FILE_INTERACTION");
   const onRequest=(request:Request)=>{if(interactionStarted&&isLikelyUploadRequest(request)
-    &&sequence<MAX_RELEVANT_REQUESTS){started.set(request,{sequence:++sequence,at:Date.now()});pendingCount++;}};
-  const onResponse=(response:import("playwright").Response)=>{const value=started.get(response.request());if(!value)return;
-    started.delete(response.request());pendingCount--;
-    network.push(observation(response.request(),value,"COMPLETED",response.status()));};
-  const onFailed=(request:Request)=>{const value=started.get(request);if(!value)return;
-    started.delete(request);pendingCount--;network.push(observation(request,value,"FAILED",null));};
+    &&sequence<MAX_RELEVANT_REQUESTS){started.set(request,{sequence:++sequence,at:Date.now()});pendingCount++;
+      timelineEvent("CLASSIFIED_UPLOAD_REQUEST_STARTED");return;}
+    if(interactionStarted&&isAshbyMutationCandidate(request)&&candidateSequence<MAX_MUTATION_CANDIDATES){
+      candidates.set(request,{sequence:++candidateSequence,at:Date.now(),phase});
+      timelineEvent("UNCLASSIFIED_ASHBY_MUTATION_STARTED");}};
+  const onResponse=(response:import("playwright").Response)=>{const value=started.get(response.request());
+    if(value){started.delete(response.request());pendingCount--;
+      network.push(observation(response.request(),value,"COMPLETED",response.status()));timelineEvent("REQUEST_COMPLETED");}
+    const candidate=candidates.get(response.request());if(candidate){candidates.delete(response.request());
+      mutationCandidates.push(candidateObservation(response.request(),candidate,"COMPLETED",response.status()));
+      timelineEvent("REQUEST_COMPLETED");}};
+  const onFailed=(request:Request)=>{const value=started.get(request);
+    if(value){started.delete(request);pendingCount--;network.push(observation(request,value,"FAILED",null));timelineEvent("REQUEST_FAILED");}
+    const candidate=candidates.get(request);if(candidate){candidates.delete(request);
+      mutationCandidates.push(candidateObservation(request,candidate,"FAILED",null));timelineEvent("REQUEST_FAILED");}};
   page.on("request",onRequest);page.on("response",onResponse);page.on("requestfailed",onFailed);
   const began=Date.now();
   try{
-    interactionStarted=true;await interaction();
+    interactionStarted=true;await interaction();phase="AFTER_RESOLVED";
+    await captureControlPoint(page,"SET_INPUT_FILES_RESOLVED");timelineEvent("SET_INPUT_FILES_RESOLVED");
     let widget=await inspectUploadWidget(input),lastChange=Date.now(),signature=JSON.stringify(widget);
     while(Date.now()-began<timeoutMs){
       const next=await inspectUploadWidget(input),nextSignature=JSON.stringify(next);
       if(nextSignature!==signature){signature=nextSignature;lastChange=Date.now();widget=next;}
-      if(widget.successState||widget.errorState)return diagnostic(outcome(widget,network,false),network,widget,false,began,pendingCount);
+      if(widget.successState||widget.errorState)return await finish(page,outcome(widget,network,false),network,widget,false,began,
+        pendingCount,mutationCandidates,timeline);
       const requestsStarted=sequence>0,requestsFinished=network.length===sequence;
       if(requestsFinished&&requestsStarted&&Date.now()-lastChange>=SETTLE_MS)
-        return diagnostic(outcome(widget,network,false),network,widget,false,began,pendingCount);
+        return await finish(page,outcome(widget,network,false),network,widget,false,began,pendingCount,mutationCandidates,timeline);
       await page.waitForTimeout(Math.min(POLL_MS,Math.max(1,timeoutMs-(Date.now()-began))));
     }
     widget=await inspectUploadWidget(input);
-    return diagnostic(outcome(widget,network,true,pendingCount),network,widget,true,began,pendingCount);
+    return await finish(page,outcome(widget,network,true,pendingCount),network,widget,true,began,pendingCount,
+      mutationCandidates,timeline);
   }finally{
     page.off("request",onRequest);page.off("response",onResponse);page.off("requestfailed",onFailed);
+    await cleanupControlBoundary(page).catch(()=>undefined);
     pendingCount=0;
   }
 }
@@ -46,10 +75,24 @@ function isLikelyUploadRequest(request:Request):boolean{
     &&/(?:^|[-_/])(upload|attachment|file|resume)(?:[-_/]|$)/i.test(url.pathname);
 }
 
+function isAshbyMutationCandidate(request:Request):boolean{
+  let url:URL;try{url=new URL(request.url());}catch{return false;}
+  return (url.hostname==="jobs.ashbyhq.com"||url.hostname.endsWith(".ashbyhq.com"))
+    &&["POST","PUT","PATCH"].includes(request.method())&&["fetch","xhr"].includes(request.resourceType())
+    &&!/(?:^|[-_/])(upload|attachment|file|resume)(?:[-_/]|$)/i.test(url.pathname);
+}
+
 function observation(request:Request,value:{sequence:number;at:number},state:"COMPLETED"|"FAILED",status:number|null):UploadNetworkObservation{
   const url=new URL(request.url());return {sequence:value.sequence,method:request.method() as "POST"|"PUT"|"PATCH",
     host:url.hostname,pathname:sanitizePath(url.pathname),resourceType:request.resourceType() as "fetch"|"xhr",
     state,status,durationMs:Math.max(0,Date.now()-value.at)};
+}
+
+function candidateObservation(request:Request,value:{sequence:number;at:number;phase:AshbyMutationCandidate["phase"]},
+  state:"COMPLETED"|"FAILED",status:number|null):AshbyMutationCandidate{
+  const url=new URL(request.url());return {sequence:value.sequence,method:request.method() as "POST"|"PUT"|"PATCH",
+    host:url.hostname,pathname:sanitizePath(url.pathname),resourceType:request.resourceType() as "fetch"|"xhr",
+    state,status,durationMs:Math.max(0,Date.now()-value.at),phase:value.phase};
 }
 
 function sanitizePath(pathname:string):string{return pathname.split("/").map(part=>{
@@ -95,3 +138,81 @@ function diagnostic(outcome:UploadProviderVerificationOutcome,network:UploadNetw
   timedOut:boolean,began:number,pendingRequestCount:number):ResumeUploadDiagnostic{return {outcome,
     network:[...network].sort((a,b)=>a.sequence-b.sequence),widget,timedOut,
     observationDurationMs:Math.max(0,Date.now()-began),pendingRequestCount};}
+
+async function finish(page:Page,outcomeValue:UploadProviderVerificationOutcome,network:UploadNetworkObservation[],
+  widget:UploadWidgetObservation,timedOut:boolean,began:number,pendingRequestCount:number,
+  mutationCandidates:AshbyMutationCandidate[],timeline:UploadBoundaryTimelineEvent[]):Promise<ResumeUploadDiagnostic>{
+  await captureControlPoint(page,"OBSERVATION_ENDED");if(timeline.length<MAX_TIMELINE)
+    timeline.push({sequence:(timeline.at(-1)?.sequence??0)+1,type:"OBSERVATION_ENDED"});
+  const controlSamples=await readControlSamples(page);return {...diagnostic(outcomeValue,network,widget,timedOut,began,pendingRequestCount),
+    triggerBoundary:{controlTransition:classifyControlTransition(controlSamples),controlSamples,
+      mutationCandidates:[...mutationCandidates].sort((a,b)=>a.sequence-b.sequence),timeline:timeline.slice(0,MAX_TIMELINE)}};
+}
+
+async function installControlBoundary(page:Page,input:Locator,binding:string):Promise<void>{
+  const handle=await input.elementHandle();if(!handle)throw new Error("Approved resume control was unavailable");
+  await page.evaluate(({element,bindingName})=>{
+    type State={original:Element;tokens:WeakMap<Element,number>;seen:WeakSet<Event>;next:number;samples:UploadControlSample[];
+      inputListener:(event:Event)=>void;changeListener:(event:Event)=>void;observer:MutationObserver;root:Element};
+    const host=window as typeof window&{__careerosUploadBoundary?:State};
+    const original=element as Element,root=original.closest('[data-testid="application-form"],form[data-ashby-application-form],form,.ashby-application-form-container');
+    if(!root)throw new Error("Approved application root was unavailable");
+    const state={original,tokens:new WeakMap<Element,number>(),seen:new WeakSet<Event>(),next:1,samples:[]} as unknown as State;
+    state.root=root;
+    const token=(node:Element|null)=>{if(!node)return null;const existing=state.tokens.get(node);if(existing)return existing;
+      const value=state.next++;state.tokens.set(node,value);return value;};
+    token(original);
+    const exact=()=>Array.from(root.querySelectorAll('input[type="file"]')).filter(node=>node.id==="_systemfield_resume");
+    const sample=(point:UploadControlSample["point"],target:EventTarget|null)=>{const matches=exact(),current=matches.length===1?matches[0]:null;
+      state.samples.push({point,sequence:state.samples.length+1,originalToken:token(original)??1,
+        eventTargetToken:target instanceof Element?token(target):null,currentExactToken:token(current),candidateCount:matches.length,
+        originalConnected:original.isConnected,eventTargetIsOriginal:target===null?null:target===original,
+        currentExactIsOriginal:current===original});};
+    const notify=(type:string)=>{const callback=(window as unknown as Record<string,(value:string)=>void>)[bindingName];callback(type);};
+    state.inputListener=event=>{if(state.seen.has(event))return;state.seen.add(event);
+      if(event.target===original||event.target instanceof HTMLInputElement&&event.target.id==="_systemfield_resume"){
+      sample("INPUT_EVENT",event.target);notify("INPUT_EVENT");}};
+    state.changeListener=event=>{if(state.seen.has(event))return;state.seen.add(event);
+      if(event.target===original||event.target instanceof HTMLInputElement&&event.target.id==="_systemfield_resume"){
+      sample("CHANGE_EVENT",event.target);notify("CHANGE_EVENT");}};
+    original.addEventListener("input",state.inputListener,true);original.addEventListener("change",state.changeListener,true);
+    root.addEventListener("input",state.inputListener,true);root.addEventListener("change",state.changeListener,true);
+    state.observer=new MutationObserver(()=>{const matches=exact();if(!original.isConnected)notify("ORIGINAL_CONTROL_DISCONNECTED");
+      if(matches.length===1&&matches[0]!==original)notify("EXACT_CONTROL_REPLACED");});
+    state.observer.observe(root,{childList:true,subtree:true});host.__careerosUploadBoundary=state;
+    sample("BEFORE_FILE_INTERACTION",null);
+  },{element:handle,bindingName:binding});await handle.dispose();
+}
+
+async function captureControlPoint(page:Page,point:"SET_INPUT_FILES_RESOLVED"|"OBSERVATION_ENDED"):Promise<void>{
+  await page.evaluate(value=>{const host=window as typeof window&{__careerosUploadBoundary?:{
+    original:Element;tokens:WeakMap<Element,number>;next:number;samples:UploadControlSample[];root:Element}};
+    const state=host.__careerosUploadBoundary;if(!state)return;
+    const token=(node:Element|null)=>{if(!node)return null;const existing=state.tokens.get(node);if(existing)return existing;
+      const next=state.next++;state.tokens.set(node,next);return next;};
+    const matches=Array.from(state.root.querySelectorAll('input[type="file"]')).filter(node=>node.id==="_systemfield_resume");
+    const current=matches.length===1?matches[0]:null;state.samples.push({point:value,sequence:state.samples.length+1,
+      originalToken:token(state.original)??1,eventTargetToken:null,currentExactToken:token(current),candidateCount:matches.length,
+      originalConnected:state.original.isConnected,eventTargetIsOriginal:null,currentExactIsOriginal:current===state.original});
+  },point);
+}
+
+async function readControlSamples(page:Page):Promise<UploadControlSample[]>{return page.evaluate(()=>{
+  const host=window as typeof window&{__careerosUploadBoundary?:{samples:UploadControlSample[]}};
+  return host.__careerosUploadBoundary?.samples??[];});}
+
+async function cleanupControlBoundary(page:Page):Promise<void>{await page.evaluate(()=>{
+  const host=window as typeof window&{__careerosUploadBoundary?:{original:Element;root:Element;inputListener:(event:Event)=>void;
+    changeListener:(event:Event)=>void;observer:MutationObserver}};const state=host.__careerosUploadBoundary;if(!state)return;
+  state.original.removeEventListener("input",state.inputListener,true);state.original.removeEventListener("change",state.changeListener,true);
+  state.root.removeEventListener("input",state.inputListener,true);state.root.removeEventListener("change",state.changeListener,true);
+  state.observer.disconnect();delete host.__careerosUploadBoundary;});}
+
+function classifyControlTransition(samples:UploadControlSample[]):UploadControlTransition{
+  if(samples.some(sample=>sample.candidateCount>1))return "CONTROL_BECAME_AMBIGUOUS";
+  const final=samples.at(-1);if(!final)return "CONTROL_STATE_INDETERMINATE";
+  if(!final.originalConnected&&final.candidateCount===0)return "CONTROL_DISCONNECTED_NO_REPLACEMENT";
+  if(samples.some(sample=>sample.currentExactToken!==null&&sample.currentExactToken!==sample.originalToken))return "CONTROL_REPLACED";
+  if(samples.every(sample=>sample.originalConnected&&sample.candidateCount===1&&sample.currentExactIsOriginal))return "CONTROL_STABLE";
+  return "CONTROL_STATE_INDETERMINATE";
+}

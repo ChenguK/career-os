@@ -46,6 +46,7 @@ describe("Ashby file-input semantics characterization",()=>{
       return {events:fixture.events,files:fixture.handlerFiles};}))
       .toEqual({events:["change"],files:[1]});
     expect(result.diagnostic.outcome).toBe("PROVIDER_STATE_INDETERMINATE");
+    expect(result.diagnostic.triggerBoundary).toMatchObject({controlTransition:"CONTROL_STABLE",mutationCandidates:[]});
     await page.close();
   });
 
@@ -71,6 +72,7 @@ describe("Ashby file-input semantics characterization",()=>{
     expect(await page.evaluate(()=>(window as unknown as FixtureWindow).handlerFiles)).toEqual([1]);
     expect(result.diagnostic.network).toHaveLength(1);
     expect(result.diagnostic.outcome).toBe("PROVIDER_ACCEPTED");
+    expect(result.diagnostic.triggerBoundary).toMatchObject({controlTransition:"CONTROL_STABLE",mutationCandidates:[]});
     await page.close();
   });
 
@@ -87,6 +89,10 @@ describe("Ashby file-input semantics characterization",()=>{
     expect(await page.locator('#_systemfield_resume').evaluate((node:HTMLInputElement)=>node.files?.length)).toBe(0);
     expect(result.diagnostic).toMatchObject({outcome:"PROVIDER_STATE_INDETERMINATE",
       widget:{candidateCount:1,attachmentPresent:false}});
+    expect(result.diagnostic.triggerBoundary?.controlTransition).toBe("CONTROL_REPLACED");
+    expect(result.diagnostic.triggerBoundary?.timeline.map(item=>item.type)).toEqual(expect.arrayContaining([
+      "BEFORE_FILE_INTERACTION","INPUT_EVENT","CHANGE_EVENT","EXACT_CONTROL_REPLACED",
+      "SET_INPUT_FILES_RESOLVED","OBSERVATION_ENDED"]));
     await page.close();
   });
 
@@ -95,6 +101,7 @@ describe("Ashby file-input semantics characterization",()=>{
     const result=await attempt(page);
     expect(await page.locator('#_systemfield_resume').evaluate((node:HTMLInputElement)=>node.files?.length)).toBe(1);
     expect(result.diagnostic).toMatchObject({outcome:"PROVIDER_STATE_INDETERMINATE",network:[],timedOut:true});
+    expect(result.diagnostic.triggerBoundary).toMatchObject({controlTransition:"CONTROL_STABLE",mutationCandidates:[]});
     await page.close();
   });
 
@@ -106,6 +113,9 @@ describe("Ashby file-input semantics characterization",()=>{
     expect(await page.evaluate(()=>(window as unknown as FixtureWindow).requestStarted)).toBe(true);
     expect(result.diagnostic.network).toEqual([]);
     expect(result.diagnostic.outcome).toBe("PROVIDER_STATE_INDETERMINATE");
+    expect(result.diagnostic.triggerBoundary).toMatchObject({controlTransition:"CONTROL_STABLE",
+      mutationCandidates:[expect.objectContaining({method:"POST",host:"jobs.ashbyhq.com",pathname:"/api/candidate",
+        resourceType:"fetch",state:"COMPLETED"})]});
     await page.close();
   });
 
@@ -133,13 +143,67 @@ describe("Ashby file-input semantics characterization",()=>{
     await page.close();
   });
 
+  it("classifies change-triggered replacement without changing provider outcome",async()=>{
+    const page=await fixture(`input.addEventListener('change',()=>{
+      const replacement=document.createElement('input');replacement.type='file';replacement.id='_systemfield_resume';
+      input.replaceWith(replacement);
+    });`);
+    const result=await attempt(page);
+    expect(result.diagnostic.triggerBoundary?.controlTransition).toBe("CONTROL_REPLACED");
+    expect(result.diagnostic.outcome).toBe("PROVIDER_STATE_INDETERMINATE");
+    await page.close();
+  });
+
+  it("classifies disconnection when no replacement exists",async()=>{
+    const page=await fixture(`input.addEventListener('input',()=>input.remove());`);
+    const result=await attempt(page);
+    expect(result.diagnostic.triggerBoundary?.controlTransition).toBe("CONTROL_DISCONNECTED_NO_REPLACEMENT");
+    await page.close();
+  });
+
+  it("classifies temporary exact-control ambiguity",async()=>{
+    const page=await fixture(`input.addEventListener('input',()=>{
+      const duplicate=document.createElement('input');duplicate.type='file';duplicate.id='_systemfield_resume';
+      widget.append(duplicate);setTimeout(()=>duplicate.remove(),20);
+    });`);
+    const result=await attempt(page);
+    expect(result.diagnostic.triggerBoundary?.controlTransition).toBe("CONTROL_BECAME_AMBIGUOUS");
+    await page.close();
+  });
+
+  it("keeps replacement evidence separate from an unclassified Ashby mutation",async()=>{
+    const page=await fixture(`input.addEventListener('change',()=>{
+      const replacement=document.createElement('input');replacement.type='file';replacement.id='_systemfield_resume';
+      input.replaceWith(replacement);fetch('/api/candidate-draft',{method:'PATCH'});
+    });`);
+    const result=await attempt(page);
+    expect(result.diagnostic.triggerBoundary?.controlTransition).toBe("CONTROL_REPLACED");
+    expect(result.diagnostic.triggerBoundary?.mutationCandidates).toEqual([
+      expect.objectContaining({method:"PATCH",pathname:"/api/candidate-draft"})]);
+    expect(result.diagnostic.outcome).toBe("PROVIDER_STATE_INDETERMINATE");
+    await page.close();
+  });
+
+  it("ignores background GET traffic and a mutation completed before interaction",async()=>{
+    const page=await fixture(`fetch('/api/background',{method:'POST'});input.addEventListener('change',()=>{
+      fetch('/api/background',{method:'GET'});
+    });`);
+    await page.waitForTimeout(30);const result=await attempt(page);
+    expect(result.diagnostic.triggerBoundary?.mutationCandidates).toEqual([]);
+    await page.close();
+  });
+
   it("does not click submit or any additional action and keeps applicant text untouched",async()=>{
     const page=await fixture(`input.addEventListener('change',()=>{});`);
     const result=await attempt(page);
     expect(await page.locator('#_systemfield_name').inputValue()).toBe("untouched");
     expect(await page.evaluate(()=>(window as unknown as FixtureWindow).submitClicks)).toBe(0);
     expect(result.diagnostic.widget.additionalActionPresent).toBe(false);
-    expect(JSON.stringify(result.diagnostic)).not.toContain(payload.name).not.toContain("fixture");
+    const serialized=JSON.stringify(result.diagnostic);
+    for(const sentinel of [payload.name,"fixture","Applicant Sentinel","applicant@example.test",
+      "linkedin.example/sentinel","/private/material/path","cookie-sentinel","token-sentinel",
+      "request-payload-sentinel","response-payload-sentinel","<form"])
+      expect(serialized).not.toContain(sentinel);
     await page.close();
   });
 });
