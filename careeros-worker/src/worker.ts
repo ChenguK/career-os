@@ -1,5 +1,7 @@
-import type { AtsAdapter, ResumeUploadAdapter } from "./adapters/AtsAdapter.js";
+import type { AtsAdapter } from "./adapters/AtsAdapter.js";
 import { AshbyAdapter } from "./adapters/AshbyAdapter.js";
+import { GenericHtmlAdapter } from "./adapters/GenericHtmlAdapter.js";
+import { AtsAdapterRegistry } from "./adapters/AtsAdapterRegistry.js";
 import { CareerOsClient } from "./backend/CareerOsClient.js";
 import { chromium, type Browser, type BrowserContext } from "playwright";
 import { createHash } from "node:crypto";
@@ -21,9 +23,9 @@ export async function runResumeUpload(applicationId:number,dependencies:WorkerDe
   identity:UploadExecutionIdentity):Promise<string>{
   const contract=await dependencies.client.getResumeUploadContract(applicationId,identity.sessionId,identity.authorizationId);
   validateUploadContract(applicationId,identity,contract);
-  const adapter=selectAdapter(dependencies,contract.normalizedFormUrl) as ResumeUploadAdapter;
-  if(typeof adapter.inspectResumeUploadControl!=="function"||typeof adapter.prepareResumeUpload!=="function")
-    throw new Error("Selected ATS adapter does not support resume upload");
+  const registry=adapterRegistry(dependencies),adapter=registry.resolve(new URL(contract.normalizedFormUrl));
+  if(adapter.provider!==contract.provider)throw new Error("Selected ATS adapter provider does not match upload contract");
+  const upload=registry.capability(adapter,"singleFileUpload");
   let browser:Browser|undefined,context:BrowserContext|undefined;
   try{
     browser=await (dependencies.launchBrowser??(()=>chromium.launch()))();context=await browser.newContext();
@@ -32,8 +34,8 @@ export async function runResumeUpload(applicationId:number,dependencies:WorkerDe
       await route.continue();});
     const page=await context.newPage();await page.goto(contract.normalizedFormUrl,{waitUntil:"domcontentloaded"});
     if(!adapter.canHandle(new URL(page.url())))throw new Error("Upload form redirected outside the approved ATS");
-    await adapter.openApplicationForm(page);
-    const state=await adapter.inspectResumeUploadControl(page,contract.externalId);
+    await upload.openApplicationForm(page);
+    const state=await upload.inspectFileControl(page,contract.externalId);
     if(state!=="EMPTY"){
       const result={status:state==="MISSING"?"FAILED_MISSING":state==="AMBIGUOUS"?"FAILED_AMBIGUOUS":
         state==="EXISTING_FILE_PRESENT"?"FAILED_EXISTING_FILE":"FAILED_PROVIDER",interactionAttempted:false,
@@ -44,14 +46,13 @@ export async function runResumeUpload(applicationId:number,dependencies:WorkerDe
     if(bytes.byteLength!==contract.materialSize)throw new Error("Authorized material byte count does not match contract");
     await dependencies.client.beginResumeUploadInteraction(applicationId,identity.sessionId,identity.authorizationId);
     const payload={name:contract.materialFilename,mimeType:contract.materialMimeType,buffer:Buffer.from(bytes)};
-    const attempt=adapter.prepareResumeUploadWithDiagnostic
-      ?await adapter.prepareResumeUploadWithDiagnostic(page,contract.externalId,payload):null;
-    const result=attempt?.result??await adapter.prepareResumeUpload(page,contract.externalId,payload);
+    const attempt=await upload.prepareSingleFile(page,contract.externalId,payload);
+    const result=attempt.result;
     const persisted=await dependencies.client.recordResumeUploadResult(applicationId,identity.authorizationId,result);
-    if(attempt){const verification=verificationRequest(persisted.resultId,attempt.diagnostic);
-      await dependencies.client.recordResumeUploadProviderVerification(applicationId,persisted.resultId,verification);
-      await dependencies.client.recordResumeUploadTriggerDiagnostic(applicationId,persisted.resultId,
-        triggerDiagnosticRequest(persisted.resultId,attempt.diagnostic));}
+    const verification=verificationRequest(persisted.resultId,attempt.diagnostic);
+    await dependencies.client.recordResumeUploadProviderVerification(applicationId,persisted.resultId,verification);
+    if(attempt.diagnostic.triggerBoundary)await dependencies.client.recordResumeUploadTriggerDiagnostic(applicationId,persisted.resultId,
+      triggerDiagnosticRequest(persisted.resultId,attempt.diagnostic));
     return adapter.provider;
   }finally{await context?.close();await browser?.close();}
 }
@@ -94,7 +95,7 @@ function validateUploadContract(applicationId:number,identity:UploadExecutionIde
   contract:import("./domain.js").ResumeUploadExecutionContract):void{
   if(contract.applicationId!==applicationId||contract.sessionId!==identity.sessionId||contract.authorizationId!==identity.authorizationId)
     throw new Error("Resume upload execution contract identity does not match");
-  if(contract.provider!=="ASHBY"||contract.externalId!=="_systemfield_resume"||contract.expectedControlType!=="FILE"
+  if(!contract.provider?.trim()||!contract.externalId?.trim()||contract.expectedControlType!=="FILE"
     ||contract.materialType!=="RESUME"||contract.maximumUploadInteractions!==1||contract.uploadAuthorized!==true
     ||contract.refillAuthorized!==false||contract.contextualAnswerAuthorized!==false||contract.submissionAuthorized!==false
     ||contract.submissionMode!=="PREPARE_ONLY"||!/^[0-9a-f]{64}$/.test(contract.snapshotFingerprint)
@@ -110,8 +111,9 @@ export async function runApplication(applicationId: number,
   }
   if (preparation.session.state === "INITIALIZED") {
     await validateInspectionAuthority(dependencies.client, applicationId);
-    const adapter = selectAdapter(dependencies,
-      preparation.session.normalizedFormUrl);
+    const registry=adapterRegistry(dependencies);
+    const adapter = registry.resolve(new URL(preparation.session.normalizedFormUrl));
+    const observation=registry.capability(adapter,"observation");
     await dependencies.client.markOpening(applicationId, preparation.session.id);
     let browser: Browser | undefined;
     let context: BrowserContext | undefined;
@@ -132,19 +134,19 @@ export async function runApplication(applicationId: number,
       if (!adapter.canHandle(new URL(page.url()))) {
         throw new Error("Application form redirected outside the approved ATS");
       }
-      await adapter.openApplicationForm(page);
+      await observation.openApplicationForm(page);
       await validateInspectionAuthority(dependencies.client, applicationId);
-      const identity = await adapter.inspectIdentity(page);
+      const identity = await observation.inspectIdentity(page);
       await dependencies.client.markCollectingQuestions(applicationId, preparation.session.id);
-      const observation = await adapter.collectObservation(page);
+      const observed = await observation.collectObservation(page);
       try {
         await dependencies.client.recordObservations(
           applicationId, preparation.session.id, identity,
-          observation.questions, observation.materialRequirements,
+          observed.questions, observed.materialRequirements,
         );
       } catch (error) {
-        throw new AshbyAdapterFailure(
-          "ASHBY_OBSERVATION_PERSIST_FAILED",
+        throw new ProviderAdapterFailure(
+          `${adapter.provider}_OBSERVATION_PERSIST_FAILED`,
           "Application form observation could not be saved.", error,
         );
       }
@@ -175,7 +177,9 @@ export async function runApplication(applicationId: number,
         "Approved execution contract failed worker safety validation", false);
       throw error;
     }
-    const adapter = selectAdapter(dependencies, contract.normalizedFormUrl);
+    const registry=adapterRegistry(dependencies);
+    const adapter = registry.resolve(new URL(contract.normalizedFormUrl));
+    const fieldPreparation=registry.capability(adapter,"fieldPreparation");
     let browser: Browser | undefined;
     let context: BrowserContext | undefined;
     let results: import("./domain.js").FieldPreparationResult[] | undefined;
@@ -196,11 +200,11 @@ export async function runApplication(applicationId: number,
       if (!adapter.canHandle(new URL(page.url()))) {
         throw new Error("Application form redirected outside the approved ATS");
       }
-      await adapter.openApplicationForm(page);
+      await fieldPreparation.openApplicationForm(page);
       if (!adapter.canHandle(new URL(page.url()))) {
         throw new Error("Application form redirected outside the approved ATS");
       }
-      results = await adapter.prepareFields(page, contract.fields);
+      results = await fieldPreparation.prepareFields(page, contract.fields);
       await dependencies.client.recordFieldResults(applicationId, contract.sessionId, results);
     } catch (error) {
       const failureCode=providerFailureCode(error);
@@ -223,11 +227,8 @@ export async function runApplication(applicationId: number,
   }
 }
 
-function selectAdapter(dependencies: WorkerDependencies,url: string): AtsAdapter {
-  const adapter=(dependencies.createAdapters?.() ?? dependencies.adapters ?? [])
-    .find(candidate=>candidate.canHandle(new URL(url)));
-  if(!adapter)throw new Error("No supported ATS adapter found for application URL");
-  return adapter;
+function adapterRegistry(dependencies: WorkerDependencies): AtsAdapterRegistry {
+  return new AtsAdapterRegistry(dependencies.createAdapters?.() ?? dependencies.adapters ?? []);
 }
 
 function validateExecutionContract(applicationId:number,identity:ExecutionIdentity,
@@ -259,7 +260,7 @@ function validateExecutionContract(applicationId:number,identity:ExecutionIdenti
     throw new Error("Execution contract exceeds preparation-only authority");
 }
 
-class AshbyAdapterFailure extends Error {
+class ProviderAdapterFailure extends Error {
   constructor(readonly code: string, readonly safeUserMessage: string,
     cause: unknown) {
     super(code, { cause });
@@ -287,7 +288,7 @@ function safeInspectionFailureMessage(error: unknown): string {
 
 function providerFailureCode(error: unknown): string | null {
   if (typeof error === "object" && error !== null && "code" in error
-    && typeof error.code === "string" && /^ASHBY_[A-Z_]+$/.test(error.code)) {
+    && typeof error.code === "string" && /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/.test(error.code)) {
     return error.code;
   }
   return null;
@@ -296,6 +297,7 @@ function providerFailureCode(error: unknown): string | null {
 export function defaultDependencies(baseUrl: string): WorkerDependencies {
   return {
     client: new CareerOsClient(baseUrl),
-    createAdapters: () => [new AshbyAdapter()],
+    // Specialized adapters precede the standards-based fallback.
+    createAdapters: () => [new AshbyAdapter(),new GenericHtmlAdapter()],
   };
 }

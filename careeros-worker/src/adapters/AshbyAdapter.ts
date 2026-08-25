@@ -1,7 +1,7 @@
 import type { Page } from "playwright";
 
 import type { ApprovedFieldPlanItem, FieldPreparationResult, FormIdentity, FormObservation, ObservedQuestion } from "../domain.js";
-import type { AtsAdapter, ResumeUploadAdapter } from "./AtsAdapter.js";
+import type { AtsAdapter, AtsCapabilities, ResumeUploadAdapter, SingleFilePayload } from "./AtsAdapter.js";
 import { buildAshbyExactIdentitySelector } from "./AshbyExactIdentitySelector.js";
 import { observeAshbyUploadCompletion,ASHBY_UPLOAD_DIAGNOSTIC_TIMEOUT_MS } from "./AshbyUploadCompletionDiagnostic.js";
 
@@ -39,6 +39,12 @@ interface AshbyAdapterOptions {
 
 export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
   readonly provider = "ASHBY";
+  readonly capabilities: AtsCapabilities = {
+    observation: this,
+    fieldPreparation: this,
+    singleFileUpload: this,
+    providerVerification: this,
+  };
   private readonly hydrationTimeoutMs: number;
   private readonly formOpenTimeoutMs: number;
   private readonly uploadDiagnosticTimeoutMs:number;
@@ -360,6 +366,16 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
       if(element.files&&element.files.length>0)return "EXISTING_FILE_PRESENT";
       return element.value?"EXISTING_FILE_PRESENT":"EMPTY";
     });
+  }
+
+  inspectFileControl(page:Page,externalId:string){return this.inspectResumeUploadControl(page,externalId);}
+
+  async prepareSingleFile(page:Page,externalId:string,payload:SingleFilePayload){
+    return this.prepareResumeUploadWithDiagnostic(page,externalId,payload);
+  }
+
+  observeSingleFileInteraction(page:Page,input:import("playwright").Locator,interaction:()=>Promise<void>){
+    return observeAshbyUploadCompletion(page,input,interaction,this.uploadDiagnosticTimeoutMs);
   }
 
   async prepareResumeUpload(page:Page,externalId:string,payload:{name:string;mimeType:string;buffer:Buffer}){

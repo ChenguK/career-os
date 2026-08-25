@@ -108,7 +108,7 @@ export interface PreparationCompletion {
 }
 export interface ResumeUploadExecutionContract {
   applicationId:number;sessionId:number;authorizationId:number;snapshotId:number;
-  snapshotFingerprint:string;provider:"ASHBY";normalizedFormUrl:string;
+  snapshotFingerprint:string;provider:string;normalizedFormUrl:string;
   externalId:string;expectedControlType:"FILE";materialId:number;materialType:"RESUME";
   materialSize:number;materialMimeType:string;materialFilename:string;byteCapability:string;
   expiresAt:string;maximumUploadInteractions:1;uploadAuthorized:true;refillAuthorized:false;
@@ -141,7 +141,7 @@ export interface UploadControlSample {point:"BEFORE_FILE_INTERACTION"|"INPUT_EVE
   "SET_INPUT_FILES_RESOLVED"|"OBSERVATION_ENDED";sequence:number;originalToken:number;
   eventTargetToken:number|null;currentExactToken:number|null;candidateCount:number;
   originalConnected:boolean;eventTargetIsOriginal:boolean|null;currentExactIsOriginal:boolean;}
-export interface AshbyMutationCandidate {sequence:number;method:"POST"|"PUT"|"PATCH";host:string;
+export interface ProviderMutationCandidate {sequence:number;method:"POST"|"PUT"|"PATCH";host:string;
   pathname:string;resourceType:"fetch"|"xhr";state:"STARTED"|"COMPLETED"|"FAILED";status:number|null;
   durationMs:number;phase:"BEFORE_INPUT"|"INPUT_TO_CHANGE"|"CHANGE_TO_RESOLVED"|"AFTER_RESOLVED";}
 export interface UploadBoundaryTimelineEvent {sequence:number;type:"BEFORE_FILE_INTERACTION"|"INPUT_EVENT"|
@@ -150,7 +150,7 @@ export interface UploadBoundaryTimelineEvent {sequence:number;type:"BEFORE_FILE_
   "UNCLASSIFIED_ASHBY_MUTATION_STARTED"|"REQUEST_COMPLETED"|"REQUEST_FAILED"|
   "OBSERVATION_ENDED";interactionPhase:"BEFORE_INPUT"|"INPUT_TO_CHANGE"|"CHANGE_TO_RESOLVED"|"AFTER_RESOLVED";}
 export interface UploadTriggerBoundaryDiagnostic {controlTransition:UploadControlTransition;
-  controlSamples:UploadControlSample[];mutationCandidates:AshbyMutationCandidate[];
+  controlSamples:UploadControlSample[];mutationCandidates:ProviderMutationCandidate[];
   timeline:UploadBoundaryTimelineEvent[];}
 export interface ResumeUploadResultResponse {resultId:number;authorizationId:number;status:string;interactionCount:number;}
 export interface UploadProviderVerificationRequest {
@@ -167,8 +167,10 @@ export interface UploadTriggerDiagnosticRequest {diagnosticKey:string;observedAt
     interactionPhase:UploadBoundaryTimelineEvent["interactionPhase"];}[];
   mutationCandidates:{sequence:number;method:"POST"|"PUT"|"PATCH";host:string;pathname:string;
     resourceType:"fetch"|"xhr";state:"STARTED"|"COMPLETED"|"FAILED";status:number|null;
-    durationMs:number;interactionPhase:AshbyMutationCandidate["phase"];}[];}
+    durationMs:number;interactionPhase:ProviderMutationCandidate["phase"];}[];}
 export interface ResumeUploadAttempt {result:ResumeUploadResult;diagnostic:ResumeUploadDiagnostic;}
+/** @deprecated Provider-neutral name is ProviderMutationCandidate. */
+export type AshbyMutationCandidate=ProviderMutationCandidate;
 export type FieldPreparationOutcome = "PREPARED" | "SKIPPED" | "FAILED";
 export interface FieldPreparationResult {
   planItemId: number; outcome: FieldPreparationOutcome;
