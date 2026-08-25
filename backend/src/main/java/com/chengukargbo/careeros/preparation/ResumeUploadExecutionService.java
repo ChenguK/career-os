@@ -18,16 +18,20 @@ public class ResumeUploadExecutionService {
     private final MaterialUploadResultRepository results;
     private final CareerMaterialRepository materials;private final CareerMaterialStorage storage;
     private final MaterialContentVerificationService verification;
+    private final MaterialUploadProviderPolicyRegistry providerPolicies;
     private final SecureRandom random=new SecureRandom();
     public ResumeUploadExecutionService(MaterialUploadAuthorizationService authorizations,
         MaterialUploadByteCapabilityRepository capabilities,MaterialUploadResultRepository results,
         CareerMaterialRepository materials,CareerMaterialStorage storage,
-        MaterialContentVerificationService verification){this.authorizations=authorizations;
+        MaterialContentVerificationService verification,MaterialUploadProviderPolicyRegistry providerPolicies){this.authorizations=authorizations;
         this.capabilities=capabilities;this.results=results;this.materials=materials;
-        this.storage=storage;this.verification=verification;}
+        this.storage=storage;this.verification=verification;this.providerPolicies=providerPolicies;}
 
     public Contract contract(Long applicationId,Long authorizationId,ContractRequest request){
         MaterialUploadAuthorization authorization=authorizations.requireExecution(applicationId,request.sessionId(),authorizationId);
+        providerPolicies.require(authorization.getProvider());
+        if(!"SINGLE_FILE_UPLOAD".equals(authorization.getOperation())
+            &&!"RESUME_UPLOAD_ONLY".equals(authorization.getOperation()))throw error("Material upload capability is unsupported");
         if(results.findByAuthorizationId(authorizationId).isPresent())throw error("Resume upload authorization already has a terminal result");
         verifyMaterial(authorization);
         OffsetDateTime now=OffsetDateTime.now();String token=token();String hash=hash(token);

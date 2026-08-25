@@ -30,7 +30,8 @@ class MaterialUploadAuthorizationServiceTest {
  @Mock ApprovedFieldPlanItemRepository planItems;@Mock FieldPreparationResultRepository results;
  @Mock CareerMaterialRepository materials;@Mock MaterialContentVerificationService verification;
  @Mock MaterialUploadAuthorizationRepository authorizations;@Mock ApplicationLockGuard locks;
- @Mock ApplicationAutomationService automation;@InjectMocks MaterialUploadAuthorizationService service;
+ @Mock ApplicationAutomationService automation;@Mock MaterialUploadProviderPolicyRegistry providerPolicies;
+ @InjectMocks MaterialUploadAuthorizationService service;
  Application app;ApplicationPreparationSession session;ApplicationFormTarget target;FormObservationSnapshot snapshot;
  PreparationApproval approval;PreparationApprovalItem upload;PreparationExecutionAuthorization execution;
  ApprovedFieldPlan plan;CareerMaterial material;ObservedMaterialRequirement requirement;
@@ -66,6 +67,8 @@ class MaterialUploadAuthorizationServiceTest {
   List<FieldPreparationResult> preparedResults=List.of(prepared(),prepared(),prepared());
   when(results.findByPlanItemPlanIdOrderByPlanItemDisplayOrderAscIdAsc(15L)).thenReturn(preparedResults);
   when(requirement.getMaterialType()).thenReturn(MaterialType.RESUME);when(requirement.getExternalFieldId()).thenReturn("_systemfield_resume");
+  when(providerPolicies.authorize(any())).thenReturn(new MaterialUploadProviderPolicy.AuthorizationDescriptor(
+    "ASHBY","SINGLE_FILE_UPLOAD","_systemfield_resume","FILE",1));
   when(requirements.findBySnapshotIdOrderByDisplayOrderAscExternalFieldIdAsc(40L)).thenReturn(List.of(requirement));
   when(upload.getId()).thenReturn(81L);when(upload.getItemKind()).thenReturn("UPLOAD");when(upload.getExternalId()).thenReturn("_systemfield_resume");
   when(upload.getInputType()).thenReturn("UPLOAD_RESUME");when(upload.getMaterialType()).thenReturn("RESUME");when(upload.getReadinessState()).thenReturn("READY");
@@ -83,7 +86,7 @@ class MaterialUploadAuthorizationServiceTest {
   assertThat(value.externalId()).isEqualTo("_systemfield_resume");assertThat(value.expectedControlType()).isEqualTo("FILE");}
 
  @Test void createsOneImmutableUploadOnlyAuthorizationWithoutPrivateData(){AuthorizationResponse value=service.authorize(9L,request());
-  assertThat(value.authorizationId()).isEqualTo(52L);assertThat(value.operation()).isEqualTo("RESUME_UPLOAD_ONLY");assertThat(value.status()).isEqualTo("CURRENT");
+  assertThat(value.authorizationId()).isEqualTo(52L);assertThat(value.operation()).isEqualTo("SINGLE_FILE_UPLOAD");assertThat(value.status()).isEqualTo("CURRENT");
   assertThat(value.maximumUploadInteractions()).isEqualTo(1);assertThat(value.uploadAuthorized()).isTrue();assertThat(value.refillAuthorized()).isFalse();
   assertThat(value.contextualAnswerAuthorized()).isFalse();assertThat(value.submissionAuthorized()).isFalse();
   assertThat(value.toString()).doesNotContain("storage-key").doesNotContain("c".repeat(64)).doesNotContain("approved text");}
@@ -108,9 +111,9 @@ class MaterialUploadAuthorizationServiceTest {
   when(session.getState()).thenReturn(SessionState.READY_FOR_REVIEW);when(snapshot.getSnapshotFingerprint()).thenReturn("d".repeat(64));assertCode("SNAPSHOT_LINEAGE_MISMATCH");
   when(snapshot.getSnapshotFingerprint()).thenReturn("a".repeat(64));when(execution.getRequestedPlanHash()).thenReturn("d".repeat(64));assertCode("APPROVAL_LINEAGE_MISMATCH");
   when(execution.getRequestedPlanHash()).thenReturn("b".repeat(64));FieldPreparationResult onePrepared=prepared();when(results.findByPlanItemPlanIdOrderByPlanItemDisplayOrderAscIdAsc(15L)).thenReturn(List.of(onePrepared));assertCode("FIELD_PREPARATION_INCOMPLETE");
-  List<FieldPreparationResult> allPrepared=List.of(prepared(),prepared(),prepared());when(results.findByPlanItemPlanIdOrderByPlanItemDisplayOrderAscIdAsc(15L)).thenReturn(allPrepared);when(requirement.getExternalFieldId()).thenReturn("other");assertCode("UPLOAD_IDENTITY_UNEXPECTED");
+  List<FieldPreparationResult> allPrepared=List.of(prepared(),prepared(),prepared());when(results.findByPlanItemPlanIdOrderByPlanItemDisplayOrderAscIdAsc(15L)).thenReturn(allPrepared);when(requirement.getExternalFieldId()).thenReturn("other");assertCode("UPLOAD_CONTRACT_MISMATCH");
   when(requirement.getExternalFieldId()).thenReturn("_systemfield_resume");when(upload.getInputType()).thenReturn("UPLOAD_OTHER");assertCode("UPLOAD_CONTRACT_MISMATCH");
-  when(upload.getInputType()).thenReturn("UPLOAD_RESUME");when(target.getNormalizedFormUrl()).thenReturn("https://example.test/form");assertCode("PROVIDER_IDENTITY_MISSING");}
+  when(upload.getInputType()).thenReturn("UPLOAD_RESUME");when(providerPolicies.authorize(any())).thenThrow(new com.chengukargbo.careeros.common.exception.BusinessValidationException("unsupported"));assertCode("PROVIDER_CAPABILITY_UNSUPPORTED");}
 
  @Test void failsClosedForSnapshotApprovalPlanAndUploadIdentityDrift(){FormObservationSnapshot otherSnapshot=mock(FormObservationSnapshot.class);when(otherSnapshot.getId()).thenReturn(41L);when(snapshots.findFirstByFormTargetApplicationIdOrderBySequenceNumberDesc(9L)).thenReturn(Optional.of(otherSnapshot));assertCode("SNAPSHOT_LINEAGE_MISMATCH");
   when(snapshots.findFirstByFormTargetApplicationIdOrderBySequenceNumberDesc(9L)).thenReturn(Optional.of(snapshot));when(approval.getSnapshotFingerprint()).thenReturn("d".repeat(64));assertCode("SNAPSHOT_LINEAGE_MISMATCH");

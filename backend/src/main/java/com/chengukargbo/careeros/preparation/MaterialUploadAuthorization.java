@@ -48,7 +48,8 @@ public class MaterialUploadAuthorization {
     MaterialUploadAuthorization(Application application,ApplicationPreparationSession session,
         FormObservationSnapshot snapshot,PreparationApproval approval,Long approvalItemId,
         PreparationExecutionAuthorization executionAuthorization,ApprovedFieldPlan approvedFieldPlan,
-        ApplicationFormTarget target,String provider,String externalId,String expectedControlType,CareerMaterial material,
+        ApplicationFormTarget target,String provider,String operation,String externalId,String expectedControlType,
+        int maximumInteractions,CareerMaterial material,
         OffsetDateTime issuedAt,OffsetDateTime expiresAt){
         if(material.getContentSha256()==null)throw new IllegalArgumentException("Verified material digest is required");
         this.application=application;this.session=session;this.snapshot=snapshot;
@@ -60,7 +61,7 @@ public class MaterialUploadAuthorization {
         this.provider=provider;this.externalId=externalId;this.expectedControlType=expectedControlType;
         this.material=material;materialType=material.getMaterialType().name();materialStorageKey=material.getStorageKey();
         materialFileSize=material.getFileSize();materialUpdatedAt=material.getUpdatedAt();materialSha256=material.getContentSha256();
-        maximumUploadInteractions=1;authorizationSource="USER";operation="RESUME_UPLOAD_ONLY";
+        maximumUploadInteractions=maximumInteractions;authorizationSource="USER";this.operation=operation;
         this.issuedAt=issuedAt;this.expiresAt=expiresAt;uploadAuthorized=true;refillAuthorized=false;
         contextualAnswerAuthorized=false;submissionAuthorized=false;
     }

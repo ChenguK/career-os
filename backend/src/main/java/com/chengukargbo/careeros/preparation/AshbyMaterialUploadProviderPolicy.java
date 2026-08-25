@@ -1,0 +1,28 @@
+package com.chengukargbo.careeros.preparation;
+
+import java.net.URI;
+import java.util.Locale;
+import org.springframework.stereotype.Component;
+import com.chengukargbo.careeros.automation.AutomationEnums.AtsType;
+import com.chengukargbo.careeros.common.exception.BusinessValidationException;
+
+@Component
+final class AshbyMaterialUploadProviderPolicy implements MaterialUploadProviderPolicy {
+    private static final java.util.regex.Pattern SENSITIVE_PATH=java.util.regex.Pattern.compile(
+        "(?:^|[-_/])(upload|attachment|file|resume)(?:[-_/]|$)",java.util.regex.Pattern.CASE_INSENSITIVE);
+    public String provider(){return "ASHBY";}
+    public boolean supports(AuthorizationContext context){
+        if(context.atsType()!=AtsType.ASHBY)return false;
+        try{URI url=URI.create(context.formTarget().getNormalizedFormUrl());return "https".equalsIgnoreCase(url.getScheme())
+            &&"jobs.ashbyhq.com".equalsIgnoreCase(url.getHost())&&context.formTarget().getExternalFormKey()!=null
+            &&context.formTarget().getExternalFormKey().startsWith("ashby:");}catch(RuntimeException ignored){return false;}
+    }
+    public AuthorizationDescriptor authorize(AuthorizationContext context){
+        if(!"_systemfield_resume".equals(context.requirement().getExternalFieldId()))
+            throw new BusinessValidationException("Observed Ashby upload identity is unsupported");
+        return new AuthorizationDescriptor(provider(),"SINGLE_FILE_UPLOAD",context.requirement().getExternalFieldId(),"FILE",1);
+    }
+    public void validateMutationObservation(MaterialUploadAuthorization authorization,String host,String sanitizedPath){String value=host.toLowerCase(Locale.ROOT);
+        if(!(value.equals("jobs.ashbyhq.com")||value.endsWith(".ashbyhq.com"))||SENSITIVE_PATH.matcher(sanitizedPath).find())
+            throw new BusinessValidationException("Mutation observation is outside the authorized provider boundary");}
+}

@@ -13,7 +13,7 @@ public final class MaterialUploadTriggerDiagnosticDtos {
         @Min(0) @Max(20) int exactCandidateCount,boolean originalConnected,Boolean eventTargetIsOriginal,
         boolean currentExactIsOriginal,boolean replacementDetected,boolean ambiguityDetected){}
     public record Event(@Min(1) @Max(64) int sequence,
-        @NotBlank @Pattern(regexp="BEFORE_FILE_INTERACTION|INPUT_EVENT|CHANGE_EVENT|SET_INPUT_FILES_RESOLVED|ORIGINAL_CONTROL_DISCONNECTED|EXACT_CONTROL_REPLACED|CLASSIFIED_UPLOAD_REQUEST_STARTED|UNCLASSIFIED_ASHBY_MUTATION_STARTED|REQUEST_COMPLETED|REQUEST_FAILED|OBSERVATION_ENDED") String type,
+        @NotBlank @Pattern(regexp="BEFORE_FILE_INTERACTION|INPUT_EVENT|CHANGE_EVENT|SET_INPUT_FILES_RESOLVED|ORIGINAL_CONTROL_DISCONNECTED|EXACT_CONTROL_REPLACED|CLASSIFIED_UPLOAD_REQUEST_STARTED|UNCLASSIFIED_ASHBY_MUTATION_STARTED|UNCLASSIFIED_PROVIDER_MUTATION_STARTED|REQUEST_COMPLETED|REQUEST_FAILED|OBSERVATION_ENDED") String type,
         @NotBlank @Pattern(regexp=PHASE) String interactionPhase){}
     public record MutationCandidate(@Min(1) @Max(20) int sequence,
         @NotBlank @Pattern(regexp="POST|PUT|PATCH") String method,

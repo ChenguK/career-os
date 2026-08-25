@@ -21,7 +21,8 @@ class MaterialUploadAuthorizationTest {
   ApplicationFormTarget target=mock(ApplicationFormTarget.class);when(target.getNormalizedFormUrl()).thenReturn("https://jobs.ashbyhq.com/example/form");
   return new MaterialUploadAuthorization(mock(Application.class),mock(ApplicationPreparationSession.class),
    mock(FormObservationSnapshot.class),approval,8L,mock(PreparationExecutionAuthorization.class),mock(ApprovedFieldPlan.class),
-   target,"ASHBY","_systemfield_resume","FILE",material,OffsetDateTime.now(),OffsetDateTime.now().plusMinutes(10));}
+   target,"ASHBY","SINGLE_FILE_UPLOAD","_systemfield_resume","FILE",1,material,
+   OffsetDateTime.now(),OffsetDateTime.now().plusMinutes(10));}
  private CareerMaterial material(String digest){CareerMaterial material=mock(CareerMaterial.class);when(material.getContentSha256()).thenReturn(digest);
   when(material.getMaterialType()).thenReturn(CareerMaterial.MaterialType.RESUME);when(material.getStorageKey()).thenReturn("storage-key");
   when(material.getFileSize()).thenReturn(100L);when(material.getUpdatedAt()).thenReturn(OffsetDateTime.parse("2026-08-20T12:00:00Z"));return material;}

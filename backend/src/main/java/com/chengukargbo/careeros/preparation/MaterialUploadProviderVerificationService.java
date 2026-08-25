@@ -9,19 +9,20 @@ import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 
 @Service @Transactional
 public class MaterialUploadProviderVerificationService {
-    private static final String PROVIDER="ASHBY",EXTERNAL_ID="_systemfield_resume";
     private final MaterialUploadResultRepository results;
     private final MaterialUploadAuthorizationRepository authorizations;
     private final MaterialUploadProviderVerificationRepository verifications;
+    private final MaterialUploadProviderPolicyRegistry providerPolicies;
     public MaterialUploadProviderVerificationService(MaterialUploadResultRepository results,
-        MaterialUploadAuthorizationRepository authorizations,MaterialUploadProviderVerificationRepository verifications){
-        this.results=results;this.authorizations=authorizations;this.verifications=verifications;}
+        MaterialUploadAuthorizationRepository authorizations,MaterialUploadProviderVerificationRepository verifications,
+        MaterialUploadProviderPolicyRegistry providerPolicies){
+        this.results=results;this.authorizations=authorizations;this.verifications=verifications;this.providerPolicies=providerPolicies;}
 
     public Response record(Long applicationId,Long resultId,Request request){
         MaterialUploadResult result=results.findById(resultId).orElseThrow(()->error("Resume upload result not found"));
         MaterialUploadAuthorization authorization=authorizations.findById(result.getAuthorization().getId())
             .orElseThrow(()->error("Resume upload authorization not found"));
-        validateLineage(applicationId,result,authorization);validateEvidence(request);
+        providerPolicies.require(authorization.getProvider());validateLineage(applicationId,result,authorization);validateEvidence(request);
         MaterialUploadProviderVerification byKey=verifications.findByVerificationKey(request.verificationKey()).orElse(null);
         if(byKey!=null){if(!same(byKey,resultId,request))throw error("Provider verification idempotency conflict");return response(byKey);}
         MaterialUploadProviderVerification existing=verifications.findByUploadResultId(resultId).orElse(null);
@@ -51,7 +52,7 @@ public class MaterialUploadProviderVerificationService {
             ||!Objects.equals(result.getProvider(),authorization.getProvider())
             ||!Objects.equals(result.getExternalId(),authorization.getExternalId()))throw error("Resume upload result lineage does not match");
         if(result.getStatus()!=MaterialUploadResult.Status.INTERACTION_COMPLETED_PENDING_PROVIDER_VERIFICATION
-            ||result.getInteractionCount()!=1||!PROVIDER.equals(result.getProvider())||!EXTERNAL_ID.equals(result.getExternalId())
+            ||result.getInteractionCount()!=1
             ||authorization.getConsumedAt()==null||!authorization.isUploadAuthorized()||authorization.isRefillAuthorized()
             ||authorization.isContextualAnswerAuthorized()||authorization.isSubmissionAuthorized()
             ||authorization.getMaximumUploadInteractions()!=1)throw error("Resume upload result is not eligible for provider verification");

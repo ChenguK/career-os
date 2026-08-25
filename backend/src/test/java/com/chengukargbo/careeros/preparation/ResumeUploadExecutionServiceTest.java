@@ -12,6 +12,7 @@ class ResumeUploadExecutionServiceTest {
  @Mock MaterialUploadAuthorizationService authorizations;@Mock MaterialUploadByteCapabilityRepository capabilities;
  @Mock MaterialUploadResultRepository results;@Mock CareerMaterialRepository materials;@Mock CareerMaterialStorage storage;
  @Mock MaterialContentVerificationService verification;@Mock MaterialUploadAuthorization authorization;@Mock CareerMaterial material;
+ @Mock MaterialUploadProviderPolicyRegistry providerPolicies;
  @InjectMocks ResumeUploadExecutionService service;OffsetDateTime expiry=OffsetDateTime.now().plusMinutes(10);
  @BeforeEach void setup(){when(authorization.getId()).thenReturn(52L);when(authorization.getApplicationId()).thenReturn(9L);
   when(authorization.getSessionId()).thenReturn(33L);when(authorization.getSnapshotId()).thenReturn(40L);
@@ -22,6 +23,7 @@ class ResumeUploadExecutionServiceTest {
   when(authorization.getMaterialFileSize()).thenReturn(4L);when(authorization.getMaterialMimeType()).thenReturn("application/pdf");
   when(authorization.getMaterialUpdatedAt()).thenReturn(OffsetDateTime.parse("2026-08-19T01:59:35Z"));
   when(authorization.getMaterialSha256()).thenReturn("c".repeat(64));when(authorization.getMaximumUploadInteractions()).thenReturn(1);
+  when(authorization.getOperation()).thenReturn("SINGLE_FILE_UPLOAD");when(providerPolicies.require("ASHBY")).thenReturn(mock(MaterialUploadProviderPolicy.class));
   when(authorization.getExpiresAt()).thenReturn(expiry);when(authorizations.requireExecution(9L,33L,52L)).thenReturn(authorization);
   when(materials.findById(1L)).thenReturn(Optional.of(material));when(material.isActive()).thenReturn(true);
   when(material.getMaterialType()).thenReturn(CareerMaterial.MaterialType.RESUME);when(material.getFileSize()).thenReturn(4L);

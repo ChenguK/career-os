@@ -12,7 +12,8 @@ import com.chengukargbo.careeros.preparation.MaterialUploadProviderVerificationD
 class MaterialUploadProviderVerificationServiceTest {
  @Mock MaterialUploadResultRepository results;@Mock MaterialUploadAuthorizationRepository authorizations;
  @Mock MaterialUploadProviderVerificationRepository verifications;@Mock MaterialUploadResult result;
- @Mock MaterialUploadAuthorization authorization;@InjectMocks MaterialUploadProviderVerificationService service;
+ @Mock MaterialUploadAuthorization authorization;@Mock MaterialUploadProviderPolicyRegistry providerPolicies;
+ @InjectMocks MaterialUploadProviderVerificationService service;
  OffsetDateTime observed=OffsetDateTime.parse("2026-08-24T20:00:00Z");
  @BeforeEach void setup(){when(results.findById(7L)).thenReturn(Optional.of(result));when(result.getId()).thenReturn(7L);
   when(result.getAuthorization()).thenReturn(authorization);when(authorization.getId()).thenReturn(17L);
@@ -21,6 +22,7 @@ class MaterialUploadProviderVerificationServiceTest {
   when(result.getSnapshotId()).thenReturn(40L);when(authorization.getSnapshotId()).thenReturn(40L);
   when(result.getMaterialId()).thenReturn(1L);when(authorization.getMaterialId()).thenReturn(1L);
   when(result.getProvider()).thenReturn("ASHBY");when(authorization.getProvider()).thenReturn("ASHBY");
+  when(providerPolicies.require("ASHBY")).thenReturn(mock(MaterialUploadProviderPolicy.class));
   when(result.getExternalId()).thenReturn("_systemfield_resume");when(authorization.getExternalId()).thenReturn("_systemfield_resume");
   when(result.getStatus()).thenReturn(MaterialUploadResult.Status.INTERACTION_COMPLETED_PENDING_PROVIDER_VERIFICATION);
   when(result.getInteractionCount()).thenReturn(1);when(authorization.getConsumedAt()).thenReturn(observed.minusMinutes(1));

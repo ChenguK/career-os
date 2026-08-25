@@ -1,12 +1,10 @@
 package com.chengukargbo.careeros.preparation;
 
 import static com.chengukargbo.careeros.preparation.ResumeUploadAuthorizationDtos.*;
-import java.net.URI;
 import java.time.OffsetDateTime;
 import java.util.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import com.chengukargbo.careeros.answers.AnswerType;
 import com.chengukargbo.careeros.applications.*;
 import com.chengukargbo.careeros.applications.lock.*;
 import com.chengukargbo.careeros.automation.*;
@@ -17,9 +15,6 @@ import com.chengukargbo.careeros.preparation.PreparationEnums.*;
 
 @Service @Transactional
 public class MaterialUploadAuthorizationService {
-    static final String PROVIDER="ASHBY";
-    static final String RESUME_EXTERNAL_ID="_systemfield_resume";
-    static final String CONTROL_TYPE="FILE";
     static final int LIFETIME_MINUTES=10;
     private final ApplicationRepository applications;private final ApplicationPreparationSessionRepository sessions;
     private final FormObservationSnapshotRepository snapshots;private final ObservedMaterialRequirementRepository requirements;
@@ -28,7 +23,7 @@ public class MaterialUploadAuthorizationService {
     private final ApprovedFieldPlanItemRepository planItems;private final FieldPreparationResultRepository results;
     private final CareerMaterialRepository materials;private final MaterialContentVerificationService verification;
     private final MaterialUploadAuthorizationRepository authorizations;private final ApplicationLockGuard locks;
-    private final ApplicationAutomationService automation;
+    private final ApplicationAutomationService automation;private final MaterialUploadProviderPolicyRegistry providerPolicies;
 
     public MaterialUploadAuthorizationService(ApplicationRepository applications,
         ApplicationPreparationSessionRepository sessions,FormObservationSnapshotRepository snapshots,
@@ -37,11 +32,12 @@ public class MaterialUploadAuthorizationService {
         ApprovedFieldPlanRepository plans,ApprovedFieldPlanItemRepository planItems,
         FieldPreparationResultRepository results,CareerMaterialRepository materials,
         MaterialContentVerificationService verification,MaterialUploadAuthorizationRepository authorizations,
-        ApplicationLockGuard locks,ApplicationAutomationService automation){this.applications=applications;
+        ApplicationLockGuard locks,ApplicationAutomationService automation,
+        MaterialUploadProviderPolicyRegistry providerPolicies){this.applications=applications;
         this.sessions=sessions;this.snapshots=snapshots;this.requirements=requirements;this.approvals=approvals;
         this.revocations=revocations;this.executions=executions;this.plans=plans;this.planItems=planItems;
         this.results=results;this.materials=materials;this.verification=verification;
-        this.authorizations=authorizations;this.locks=locks;this.automation=automation;}
+        this.authorizations=authorizations;this.locks=locks;this.automation=automation;this.providerPolicies=providerPolicies;}
 
     @Transactional(readOnly=true)
     public Eligibility eligibility(Long applicationId){
@@ -63,7 +59,8 @@ public class MaterialUploadAuthorizationService {
         }
         MaterialUploadAuthorization authorization=new MaterialUploadAuthorization(value.application(),value.session(),
             value.snapshot(),value.approval(),value.approvalItem().getId(),value.execution(),value.plan(),
-            value.session().getFormTarget(),PROVIDER,value.requirement().getExternalFieldId(),CONTROL_TYPE,
+            value.session().getFormTarget(),value.provider().provider(),value.provider().capability(),
+            value.provider().externalId(),value.provider().expectedControlType(),value.provider().maximumInteractions(),
             value.material(),now,now.plusMinutes(LIFETIME_MINUTES));
         return response(authorizations.saveAndFlush(authorization),now);
     }
@@ -154,21 +151,19 @@ public class MaterialUploadAuthorizationService {
             .orElseThrow(()->ineligible("FIELD_PLAN_MISSING","Approved field plan not found"));
         List<ApprovedFieldPlanItem> fields=planItems.findByPlanIdOrderByDisplayOrderAscIdAsc(plan.getId());
         List<FieldPreparationResult> terminal=results.findByPlanItemPlanIdOrderByPlanItemDisplayOrderAscIdAsc(plan.getId());
-        if(fields.size()!=3||terminal.size()!=3||terminal.stream().anyMatch(r->r.getOutcome()!=FieldPreparationResult.Outcome.PREPARED)
+        if(terminal.size()!=fields.size()||terminal.stream().anyMatch(r->r.getOutcome()!=FieldPreparationResult.Outcome.PREPARED)
             ||fields.stream().anyMatch(f->f.getValueSource()!=ApprovedFieldPlan.ValueSource.PREPARATION_APPROVAL
-                ||!Objects.equals(f.getSourceRecordId(),approval.getId())||f.getAnswerType()!=AnswerType.TEXT
-                ||f.getExternalId()==null||f.getTextValue()==null))
+                ||!Objects.equals(f.getSourceRecordId(),approval.getId())||f.getExternalId()==null
+                ||f.getAnswerType()==null))
             throw ineligible("FIELD_PREPARATION_INCOMPLETE","Historical approved field preparation is incomplete");
 
         List<ObservedMaterialRequirement> observed=requirements.findBySnapshotIdOrderByDisplayOrderAscExternalFieldIdAsc(snapshot.getId());
         List<ObservedMaterialRequirement> resumes=observed.stream().filter(r->r.getMaterialType()==MaterialType.RESUME).toList();
         if(resumes.size()!=1)throw ineligible("UPLOAD_IDENTITY_MISSING","Exactly one observed resume upload identity is required");
         ObservedMaterialRequirement requirement=resumes.get(0);
-        if(!RESUME_EXTERNAL_ID.equals(requirement.getExternalFieldId()))
-            throw ineligible("UPLOAD_IDENTITY_UNEXPECTED","Observed resume upload identity is unsupported");
         PreparationApprovalItem approvalItem=approval.getItems().stream().filter(i->"UPLOAD".equals(i.getItemKind())).findFirst()
             .orElseThrow(()->ineligible("APPROVED_MATERIAL_MISSING","Approved resume material item not found"));
-        if(!RESUME_EXTERNAL_ID.equals(approvalItem.getExternalId())||!"UPLOAD_RESUME".equals(approvalItem.getInputType())
+        if(!Objects.equals(requirement.getExternalFieldId(),approvalItem.getExternalId())||!"UPLOAD_RESUME".equals(approvalItem.getInputType())
             ||!"RESUME".equals(approvalItem.getMaterialType())||!"READY".equals(approvalItem.getReadinessState()))
             throw ineligible("UPLOAD_CONTRACT_MISMATCH","Approved resume upload-control contract does not match");
 
@@ -190,8 +185,12 @@ public class MaterialUploadAuthorizationService {
             "Resume material content identity could not be verified");
 
         ApplicationFormTarget target=session.getFormTarget();
-        if(!ashby(target)||!target.getId().equals(snapshot.getFormTarget().getId()))
-            throw ineligible("PROVIDER_IDENTITY_MISSING","Approved Ashby form-target identity is unavailable");
+        if(!target.getId().equals(snapshot.getFormTarget().getId()))
+            throw ineligible("PROVIDER_IDENTITY_MISSING","Approved form-target identity is unavailable");
+        MaterialUploadProviderPolicy.AuthorizationDescriptor provider;
+        try{provider=providerPolicies.authorize(new MaterialUploadProviderPolicy.AuthorizationContext(
+            permission.atsType(),target,snapshot,requirement,approvalItem));}
+        catch(BusinessValidationException exception){throw ineligible("PROVIDER_CAPABILITY_UNSUPPORTED",exception.getMessage());}
         if(request!=null&&(!Objects.equals(request.sessionId(),session.getId())
             ||!Objects.equals(request.snapshotId(),snapshot.getId())
             ||!Objects.equals(request.preparationApprovalId(),approval.getId())
@@ -200,14 +199,14 @@ public class MaterialUploadAuthorizationService {
             ||!Objects.equals(request.careerMaterialId(),material.getId())
             ||!Objects.equals(request.expectedPlanHash(),approval.getPlanHash())))
             throw ineligible("REQUEST_IDENTITY_MISMATCH","Requested resume-upload continuation identity does not match");
-        return new Validated(application,session,snapshot,approval,approvalItem,execution,plan,material,requirement,target);
+        return new Validated(application,session,snapshot,approval,approvalItem,execution,plan,material,requirement,target,provider);
     }
 
     private Eligibility eligibility(Validated value){OffsetDateTime now=OffsetDateTime.now();var active=active(value.session().getId(),now);
         return new Eligibility(true,null,null,value.application().getId(),value.session().getId(),value.session().getState().name(),
             value.snapshot().getId(),value.snapshot().getSnapshotFingerprint(),value.approval().getId(),value.execution().getId(),
-            value.plan().getId(),value.material().getId(),value.material().getMaterialType().name(),true,PROVIDER,true,
-            value.requirement().getExternalFieldId(),CONTROL_TYPE,active==null?null:active.getId(),active==null?null:status(active,now),
+            value.plan().getId(),value.material().getId(),value.material().getMaterialType().name(),true,value.provider().provider(),true,
+            value.provider().externalId(),value.provider().expectedControlType(),active==null?null:active.getId(),active==null?null:status(active,now),
             active==null?null:active.getExpiresAt(),SubmissionMode.PREPARE_ONLY.name());}
     private Eligibility ineligible(Long applicationId,Ineligible failure){return new Eligibility(false,failure.code,failure.getMessage(),
         applicationId,null,null,null,null,null,null,null,null,null,false,null,false,null,null,null,null,null,null);}
@@ -219,7 +218,8 @@ public class MaterialUploadAuthorizationService {
         &&Objects.equals(existing.getSessionId(),value.session().getId())&&Objects.equals(existing.getSnapshotId(),value.snapshot().getId())
         &&Objects.equals(existing.getPreparationApprovalId(),value.approval().getId())&&Objects.equals(existing.getApprovedPlanHash(),value.approval().getPlanHash())
         &&Objects.equals(existing.getExecutionAuthorizationId(),value.execution().getId())&&Objects.equals(existing.getApprovedFieldPlanId(),value.plan().getId())
-        &&Objects.equals(existing.getMaterialId(),value.material().getId())&&Objects.equals(existing.getExternalId(),value.requirement().getExternalFieldId());}
+        &&Objects.equals(existing.getMaterialId(),value.material().getId())&&Objects.equals(existing.getProvider(),value.provider().provider())
+        &&Objects.equals(existing.getOperation(),value.provider().capability())&&Objects.equals(existing.getExternalId(),value.provider().externalId());}
     private AuthorizationResponse response(MaterialUploadAuthorization value,OffsetDateTime now){return new AuthorizationResponse(
         value.getId(),value.getOperation(),status(value,now),value.getApplicationId(),value.getSessionId(),value.getSnapshotId(),
         value.getSnapshotFingerprint(),value.getPreparationApprovalId(),value.getApprovalVersion(),value.getApprovedPlanHash(),
@@ -227,15 +227,13 @@ public class MaterialUploadAuthorizationService {
         value.getFormTargetId(),value.getProvider(),value.getExternalId(),value.getExpectedControlType(),
         value.getMaximumUploadInteractions(),value.getIssuedAt(),value.getExpiresAt(),value.getConsumedAt(),
         value.isUploadAuthorized(),value.isRefillAuthorized(),value.isContextualAnswerAuthorized(),value.isSubmissionAuthorized());}
-    private static boolean ashby(ApplicationFormTarget target){try{URI url=URI.create(target.getNormalizedFormUrl());
-        return "https".equalsIgnoreCase(url.getScheme())&&"jobs.ashbyhq.com".equalsIgnoreCase(url.getHost())
-            &&target.getExternalFormKey()!=null&&target.getExternalFormKey().startsWith("ashby:");}catch(RuntimeException ignored){return false;}}
     private static Ineligible ineligible(String code,String message){return new Ineligible(code,message);}
     private static BusinessValidationException error(String message){return new BusinessValidationException(message);}
     private record Validated(Application application,ApplicationPreparationSession session,
         FormObservationSnapshot snapshot,PreparationApproval approval,PreparationApprovalItem approvalItem,
         PreparationExecutionAuthorization execution,ApprovedFieldPlan plan,CareerMaterial material,
-        ObservedMaterialRequirement requirement,ApplicationFormTarget target){}
+        ObservedMaterialRequirement requirement,ApplicationFormTarget target,
+        MaterialUploadProviderPolicy.AuthorizationDescriptor provider){}
     private static final class Ineligible extends BusinessValidationException {private final String code;
         private Ineligible(String code,String message){super(message);this.code=code;}}
 }

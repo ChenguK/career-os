@@ -22,6 +22,7 @@ class MaterialUploadTriggerDiagnosticServiceTest {
     @Mock MaterialUploadResult result;
     @Mock MaterialUploadAuthorization authorization;
     @Mock MaterialUploadProviderVerification verification;
+    @Mock MaterialUploadProviderPolicyRegistry providerPolicies;@Mock MaterialUploadProviderPolicy providerPolicy;
     @InjectMocks MaterialUploadTriggerDiagnosticService service;
     private final OffsetDateTime observed=OffsetDateTime.parse("2026-08-24T20:00:00Z");
 
@@ -35,6 +36,7 @@ class MaterialUploadTriggerDiagnosticServiceTest {
         when(result.getSnapshotId()).thenReturn(40L);when(authorization.getSnapshotId()).thenReturn(40L);when(verification.getSnapshotId()).thenReturn(40L);
         when(result.getMaterialId()).thenReturn(1L);when(authorization.getMaterialId()).thenReturn(1L);when(verification.getMaterialId()).thenReturn(1L);
         when(result.getProvider()).thenReturn("ASHBY");when(authorization.getProvider()).thenReturn("ASHBY");when(verification.getProvider()).thenReturn("ASHBY");
+        when(providerPolicies.require("ASHBY")).thenReturn(providerPolicy);
         when(result.getExternalId()).thenReturn("_systemfield_resume");when(authorization.getExternalId()).thenReturn("_systemfield_resume");when(verification.getExternalId()).thenReturn("_systemfield_resume");
         when(verification.getResultId()).thenReturn(7L);when(verification.getAuthorizationId()).thenReturn(17L);
         when(result.getStatus()).thenReturn(MaterialUploadResult.Status.INTERACTION_COMPLETED_PENDING_PROVIDER_VERIFICATION);
@@ -92,7 +94,7 @@ class MaterialUploadTriggerDiagnosticServiceTest {
         var base=request("CONTROL_STABLE","f".repeat(64));
         var leaked=new MutationCandidate(1,"POST","jobs.ashbyhq.com","/api/candidate?token=secret","fetch","COMPLETED",200,20,"AFTER_RESOLVED");
         var bad=new Request(base.diagnosticKey(),base.observedAt(),base.controlTransition(),base.samples(),base.events(),List.of(leaked));
-        assertThatThrownBy(()->service.record(9L,7L,bad)).hasMessageContaining("bounded Ashby contract");
+        assertThatThrownBy(()->service.record(9L,7L,bad)).hasMessageContaining("bounded privacy contract");
     }
 
     @Test void rejectsFilenameLikePathSegmentsSubmittedOutsideTheWorker(){
@@ -102,7 +104,7 @@ class MaterialUploadTriggerDiagnosticServiceTest {
             var leaked=new MutationCandidate(1,"PATCH","jobs.ashbyhq.com","/api/candidate/"+filename,
                 "fetch","COMPLETED",200,20,"AFTER_RESOLVED");
             var bad=new Request(base.diagnosticKey(),base.observedAt(),base.controlTransition(),base.samples(),base.events(),List.of(leaked));
-            assertThatThrownBy(()->service.record(9L,7L,bad)).hasMessageContaining("bounded Ashby contract");
+            assertThatThrownBy(()->service.record(9L,7L,bad)).hasMessageContaining("bounded privacy contract");
         }
     }
 

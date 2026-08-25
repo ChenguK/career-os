@@ -23,3 +23,13 @@ registry entry, sanitized fixtures, and provider tests. Core changes are
 appropriate only when a provider reveals a genuinely new reusable capability.
 Provider diagnostics must remain bounded and allowlisted; raw payload or
 response persistence is not an extension mechanism.
+
+Backend material authorization follows the same boundary. Generic services
+validate application/session/snapshot/approval/plan/material lineage, digest,
+one-use limits, permission isolation, and immutable external-control identity.
+A capability-oriented provider policy decides whether that immutable
+observation supports a single-file upload and validates provider-owned bounded
+diagnostic origins. The core does not branch on provider names, selectors,
+widget structure, request protocols, or endpoints. Historical `ResumeUpload*`
+Java and database names remain compatibility names; their runtime contract is a
+provider-neutral `SINGLE_FILE_UPLOAD` capability.
