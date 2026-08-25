@@ -285,6 +285,14 @@ public class Application {
         this.applicationDate = confirmedApplicationDate;
     }
 
+    public void recordVerifiedAutomatedSubmission(LocalDate confirmedApplicationDate) {
+        if (status != ApplicationStatus.SAVED || applicationDate != null) {
+            throw new IllegalStateException("Only an unsubmitted saved application can record verified submission");
+        }
+        status = ApplicationStatus.APPLIED;
+        applicationDate = confirmedApplicationDate;
+    }
+
     public LocalDate getFollowUpDate() {
         return followUpDate;
     }

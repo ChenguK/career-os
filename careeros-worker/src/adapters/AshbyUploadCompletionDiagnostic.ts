@@ -13,6 +13,7 @@ export async function observeAshbyUploadCompletion(page:Page,input:Locator,
   const started=new WeakMap<Request,{sequence:number;at:number}>();
   const candidates=new Map<Request,{sequence:number;at:number;phase:AshbyMutationCandidate["phase"]}>();
   const network:UploadNetworkObservation[]=[];let sequence=0,pendingCount=0,interactionStarted=false;
+  let uploadHandleCreated=false,fileValueAttached=false;
   const mutationCandidates:AshbyMutationCandidate[]=[];const timeline:UploadBoundaryTimelineEvent[]=[];let candidateSequence=0;
   let timelineSequence=0,phase:AshbyMutationCandidate["phase"]="BEFORE_INPUT";
   const timelineEvent=(type:UploadBoundaryTimelineEvent["type"])=>{
@@ -25,7 +26,10 @@ export async function observeAshbyUploadCompletion(page:Page,input:Locator,
     timelineEvent(type as UploadBoundaryTimelineEvent["type"]);
   });
   await installControlBoundary(page,input,binding);timelineEvent("BEFORE_FILE_INTERACTION");
-  const onRequest=(request:Request)=>{if(interactionStarted&&isLikelyUploadRequest(request)
+  const onRequest=(request:Request)=>{const operation=ashbyUploadOperation(request);
+    if(operation==="ApiCreateFileUploadHandle")uploadHandleCreated=true;
+    if(operation==="ApiSetFormValueToFile")fileValueAttached=true;
+    if(interactionStarted&&isLikelyUploadRequest(request)
     &&sequence<MAX_RELEVANT_REQUESTS){started.set(request,{sequence:++sequence,at:Date.now()});pendingCount++;
       timelineEvent("CLASSIFIED_UPLOAD_REQUEST_STARTED");return;}
     if(interactionStarted&&isAshbyMutationCandidate(request)&&candidateSequence<MAX_MUTATION_CANDIDATES){
@@ -50,22 +54,34 @@ export async function observeAshbyUploadCompletion(page:Page,input:Locator,
     while(Date.now()-began<timeoutMs){
       const next=await inspectUploadWidget(input),nextSignature=JSON.stringify(next);
       if(nextSignature!==signature){signature=nextSignature;lastChange=Date.now();widget=next;}
-      if(widget.successState||widget.errorState)return await finish(page,outcome(widget,network,false),network,widget,false,began,
-        pendingCount,finalCandidates(candidates,mutationCandidates),timeline);
+      if(widget.successState||widget.errorState)return withClassifications(await finish(page,outcome(widget,network,false),network,widget,false,began,
+        pendingCount,finalCandidates(candidates,mutationCandidates),timeline),uploadHandleCreated,fileValueAttached);
       const requestsStarted=sequence>0,requestsFinished=network.length===sequence;
       if(requestsFinished&&requestsStarted&&Date.now()-lastChange>=SETTLE_MS)
-        return await finish(page,outcome(widget,network,false),network,widget,false,began,pendingCount,
-          finalCandidates(candidates,mutationCandidates),timeline);
+        return withClassifications(await finish(page,outcome(widget,network,false),network,widget,false,began,pendingCount,
+          finalCandidates(candidates,mutationCandidates),timeline),uploadHandleCreated,fileValueAttached);
       await page.waitForTimeout(Math.min(POLL_MS,Math.max(1,timeoutMs-(Date.now()-began))));
     }
     widget=await inspectUploadWidget(input);
-    return await finish(page,outcome(widget,network,true,pendingCount),network,widget,true,began,pendingCount,
-      finalCandidates(candidates,mutationCandidates),timeline);
+    return withClassifications(await finish(page,outcome(widget,network,true,pendingCount),network,widget,true,began,pendingCount,
+      finalCandidates(candidates,mutationCandidates),timeline),uploadHandleCreated,fileValueAttached);
   }finally{
     page.off("request",onRequest);page.off("response",onResponse);page.off("requestfailed",onFailed);
     await cleanupControlBoundary(page).catch(()=>undefined);
     pendingCount=0;
   }
+}
+
+export function ashbyUploadOperation(request:Pick<Request,"url"|"method"|"postDataJSON">):
+  "ApiCreateFileUploadHandle"|"ApiSetFormValueToFile"|null {
+  let url:URL;try{url=new URL(request.url());}catch{return null;}
+  if(request.method()!=="POST"||!(url.hostname==="jobs.ashbyhq.com"||url.hostname.endsWith(".ashbyhq.com")))return null;
+  try{const body=request.postDataJSON() as {operationName?:unknown};return body.operationName==="ApiCreateFileUploadHandle"
+    ||body.operationName==="ApiSetFormValueToFile"?body.operationName:null;}catch{return null;}
+}
+
+function withClassifications(value:ResumeUploadDiagnostic,uploadHandleCreated:boolean,fileValueAttached:boolean):ResumeUploadDiagnostic{
+  return {...value,uploadHandleCreated,fileValueAttached};
 }
 
 function isLikelyUploadRequest(request:Request):boolean{

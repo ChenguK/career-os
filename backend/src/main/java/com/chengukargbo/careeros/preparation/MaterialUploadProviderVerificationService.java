@@ -84,7 +84,7 @@ public class MaterialUploadProviderVerificationService {
     private Response response(MaterialUploadProviderVerification v){var evidence=new Evidence(v.getRelevantRequestCount(),v.getPendingRequestCount(),
         v.getCompletedRequestCount(),v.getFailedRequestCount(),v.isTimedOut(),v.getObservationDurationMs(),new Widget(v.getCandidateCount(),
         v.isAttachmentPresent(),v.isRemoveControlPresent(),v.isReplaceControlPresent(),v.isStatusRolePresent(),v.isProgressPresent(),
-        v.isSuccessState(),v.isErrorState(),v.isAdditionalActionPresent()));return new Response(v.getId(),v.getResultId(),v.getAuthorizationId(),
+        v.isSuccessState(),v.isErrorState(),v.isAdditionalActionPresent()),v.isUploadHandleCreated(),v.isFileValueAttached());return new Response(v.getId(),v.getResultId(),v.getAuthorizationId(),
         v.getApplicationId(),v.getSessionId(),v.getSnapshotId(),v.getMaterialId(),v.getProvider(),v.getExternalId(),v.getOutcome().name(),
         v.getVerificationKey(),v.getObservedAt(),evidence,v.getCreatedAt());}
     private String summary(MaterialUploadProviderVerification.Outcome outcome){return switch(outcome){

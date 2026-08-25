@@ -15,6 +15,7 @@ import type {
   ResumeUploadResult,
   ResumeUploadResultResponse,
   UploadProviderVerificationRequest,UploadTriggerDiagnosticRequest,
+  SubmissionExecutionContract,SubmissionResultResponse,
 } from "../domain.js";
 
 export class CareerOsClient {
@@ -120,6 +121,25 @@ export class CareerOsClient {
     return this.call(`/api/applications/${applicationId}/manual-review/resume-upload-authorizations/${authorizationId}/result`,{
       method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(result),
     }) as Promise<ResumeUploadResultResponse>;
+  }
+
+  beginSubmissionInteraction(contract:SubmissionExecutionContract){
+    return this.call(`/api/applications/${contract.applicationId}/submission/authorizations/${contract.authorizationId}/begin`,{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sessionId:contract.sessionId}),
+    });
+  }
+
+  recordSubmissionResult(contract:SubmissionExecutionContract,request:{status:string;interactionAttempted:boolean;safeMessage:string}):Promise<SubmissionResultResponse>{
+    return this.call(`/api/applications/${contract.applicationId}/submission/authorizations/${contract.authorizationId}/result`,{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(request),
+    }) as Promise<SubmissionResultResponse>;
+  }
+
+  recordSubmissionVerification(applicationId:number,resultId:number,request:{verificationKey:string;outcome:string;
+    providerSubmissionReferenceHash:string|null;confirmationStatePresent:boolean;observedAt:string}){
+    return this.call(`/api/applications/${applicationId}/submission/results/${resultId}/verification`,{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(request),
+    });
   }
 
   async recordResumeUploadProviderVerification(applicationId:number,resultId:number,request:UploadProviderVerificationRequest){

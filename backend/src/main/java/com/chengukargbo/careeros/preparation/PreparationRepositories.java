@@ -129,3 +129,21 @@ interface MaterialUploadTriggerDiagnosticRepository extends JpaRepository<Materi
 interface TextRestorationResultRepository extends JpaRepository<TextRestorationResult,Long> {
     List<TextRestorationResult> findByAuthorizationIdOrderByIdAsc(Long authorizationId);
 }
+
+interface SubmissionAuthorizationRepository extends JpaRepository<SubmissionAuthorization,Long> {
+    List<SubmissionAuthorization> findByApplication_IdOrderByIssuedAtDescIdDesc(Long applicationId);
+    List<SubmissionAuthorization> findBySession_IdOrderByIssuedAtDescIdDesc(Long sessionId);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from SubmissionAuthorization a where a.id=:id")
+    Optional<SubmissionAuthorization> findForUpdate(@Param("id") Long id);
+}
+
+interface SubmissionAttemptResultRepository extends JpaRepository<SubmissionAttemptResult,Long> {
+    Optional<SubmissionAttemptResult> findByAuthorization_Id(Long authorizationId);
+    List<SubmissionAttemptResult> findByApplicationIdOrderByOccurredAtDescIdDesc(Long applicationId);
+}
+
+interface SubmissionProviderVerificationRepository extends JpaRepository<SubmissionProviderVerification,Long> {
+    Optional<SubmissionProviderVerification> findByResult_Id(Long resultId);
+    Optional<SubmissionProviderVerification> findByVerificationKey(String verificationKey);
+}

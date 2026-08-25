@@ -1,6 +1,7 @@
 import type { AtsAdapter } from "./adapters/AtsAdapter.js";
 import { AshbyAdapter } from "./adapters/AshbyAdapter.js";
 import { GenericHtmlAdapter } from "./adapters/GenericHtmlAdapter.js";
+import { GreenhouseAdapter } from "./adapters/GreenhouseAdapter.js";
 import { AtsAdapterRegistry } from "./adapters/AtsAdapterRegistry.js";
 import { CareerOsClient } from "./backend/CareerOsClient.js";
 import { chromium, type Browser, type BrowserContext } from "playwright";
@@ -85,7 +86,8 @@ function verificationRequest(resultId:number,diagnostic:import("./domain.js").Re
     additionalActionPresent:diagnostic.widget.additionalActionPresent};
   const evidence={relevantRequestCount:completed+failed+diagnostic.pendingRequestCount,
     pendingRequestCount:diagnostic.pendingRequestCount,completedRequestCount:completed,failedRequestCount:failed,
-    timedOut:diagnostic.timedOut,observationDurationMs:Math.min(60000,diagnostic.observationDurationMs),widget};
+    timedOut:diagnostic.timedOut,observationDurationMs:Math.min(60000,diagnostic.observationDurationMs),widget,
+    uploadHandleCreated:diagnostic.uploadHandleCreated===true,fileValueAttached:diagnostic.fileValueAttached===true};
   const observedAt=new Date().toISOString();
   const verificationKey=createHash("sha256").update(JSON.stringify({resultId,outcome:diagnostic.outcome,observedAt,evidence})).digest("hex");
   return {verificationKey,outcome:diagnostic.outcome,observedAt,evidence};
@@ -298,6 +300,6 @@ export function defaultDependencies(baseUrl: string): WorkerDependencies {
   return {
     client: new CareerOsClient(baseUrl),
     // Specialized adapters precede the standards-based fallback.
-    createAdapters: () => [new AshbyAdapter(),new GenericHtmlAdapter()],
+    createAdapters: () => [new AshbyAdapter(),new GreenhouseAdapter(),new GenericHtmlAdapter()],
   };
 }

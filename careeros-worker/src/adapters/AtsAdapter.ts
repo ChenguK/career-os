@@ -31,7 +31,16 @@ export interface ProviderVerificationCapability {
 }
 
 export interface DraftPersistenceCapability { readonly draftPersistenceSupported: true }
-export interface SubmissionCapability { readonly submissionSupported: true }
+export type SubmissionControlState = "READY"|"MISSING"|"AMBIGUOUS"|"DISABLED";
+export type SubmissionVerificationOutcome = "ACCEPTED"|"REJECTED"|"PROCESSING_TIMEOUT"|"INDETERMINATE";
+export interface SubmissionAttempt { interactionAttempted:boolean;outcome:SubmissionVerificationOutcome;
+  confirmationStatePresent:boolean;providerSubmissionReferenceHash:string|null;safeMessage:string; }
+export interface SubmissionCapability {
+  readonly submissionSupported: true;
+  openApplicationForm(page:Page):Promise<void>;
+  inspectSubmissionControl(page:Page,providerActionIdentity:string):Promise<SubmissionControlState>;
+  finalizeOnce(page:Page,providerActionIdentity:string):Promise<SubmissionAttempt>;
+}
 
 export interface AtsCapabilities {
   observation?: ObservationCapability;

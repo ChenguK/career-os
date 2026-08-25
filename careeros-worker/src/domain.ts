@@ -133,6 +133,7 @@ export interface UploadWidgetObservation {
 export interface ResumeUploadDiagnostic {
   outcome:UploadProviderVerificationOutcome;network:UploadNetworkObservation[];
   widget:UploadWidgetObservation;timedOut:boolean;observationDurationMs:number;pendingRequestCount:number;
+  uploadHandleCreated?:boolean;fileValueAttached?:boolean;
   triggerBoundary?:UploadTriggerBoundaryDiagnostic;
 }
 export type UploadControlTransition="CONTROL_STABLE"|"CONTROL_REPLACED"|
@@ -157,8 +158,19 @@ export interface UploadProviderVerificationRequest {
   verificationKey:string;outcome:UploadProviderVerificationOutcome;observedAt:string;
   evidence:{relevantRequestCount:number;pendingRequestCount:number;completedRequestCount:number;
     failedRequestCount:number;timedOut:boolean;observationDurationMs:number;
-    widget:Omit<UploadWidgetObservation,"enabled">};
+    widget:Omit<UploadWidgetObservation,"enabled">;uploadHandleCreated:boolean;fileValueAttached:boolean};
 }
+
+export interface SubmissionExecutionContract {
+  authorizationId:number;applicationId:number;sessionId:number;snapshotId:number;
+  snapshotFingerprint:string;preparationApprovalId:number;executionAuthorizationId:number;
+  approvedFieldPlanId:number;planHash:string;formTargetId:number;normalizedFormUrl:string;
+  provider:string;capability:"FINAL_SUBMISSION";providerActionIdentity:string;
+  maximumSubmissionInteractions:1;submissionAuthorized:true;fieldPreparationAuthorized:false;
+  materialUploadAuthorized:false;contextualAnswerAuthorized:false;expiresAt:string;
+}
+
+export interface SubmissionResultResponse { resultId:number }
 export interface UploadTriggerDiagnosticRequest {diagnosticKey:string;observedAt:string;
   controlTransition:UploadControlTransition;samples:{sequence:number;phase:UploadControlSample["point"];
     exactCandidateCount:number;originalConnected:boolean;eventTargetIsOriginal:boolean|null;

@@ -1,6 +1,7 @@
 import {chromium,type Browser,type Page} from "playwright";
 import {afterAll,beforeAll,describe,expect,it} from "vitest";
 import {AshbyAdapter} from "./AshbyAdapter.js";
+import {ashbyUploadOperation} from "./AshbyUploadCompletionDiagnostic.js";
 
 describe("Ashby same-session upload completion diagnostic",()=>{
  let browser:Browser;
@@ -34,6 +35,15 @@ describe("Ashby same-session upload completion diagnostic",()=>{
  }
 
  const payload={name:"synthetic.pdf",mimeType:"application/pdf",buffer:Buffer.from("synthetic bytes")};
+
+ it("classifies only the allowlisted Ashby upload operations without retaining payloads",()=>{
+  const request=(operationName:string,host="jobs.ashbyhq.com")=>({url:()=>`https://${host}/api/non-user-graphql`,
+   method:()=>"POST",postDataJSON:()=>({operationName,variables:{filename:"private.pdf",token:"secret"}})});
+  expect(ashbyUploadOperation(request("ApiCreateFileUploadHandle") as never)).toBe("ApiCreateFileUploadHandle");
+  expect(ashbyUploadOperation(request("ApiSetFormValueToFile") as never)).toBe("ApiSetFormValueToFile");
+  expect(ashbyUploadOperation(request("ApiSubmitApplication") as never)).toBeNull();
+  expect(ashbyUploadOperation(request("ApiCreateFileUploadHandle","evil.example") as never)).toBeNull();
+ });
 
  it("observes async provider request followed by success widget",async()=>{
   const page=await fixture(`input.addEventListener('change',async()=>{widget.dataset.uploadState='uploading';

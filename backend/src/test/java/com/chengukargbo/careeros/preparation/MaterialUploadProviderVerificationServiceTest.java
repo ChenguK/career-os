@@ -54,6 +54,6 @@ class MaterialUploadProviderVerificationServiceTest {
  private void resetExisting(){when(verifications.findByVerificationKey(anyString())).thenReturn(Optional.empty());when(verifications.findByUploadResultId(7L)).thenReturn(Optional.empty());}
  private Request request(String outcome,String key){boolean accepted=outcome.equals("PROVIDER_ACCEPTED"),rejected=outcome.equals("PROVIDER_REJECTED"),timeout=outcome.equals("PROVIDER_PROCESSING_TIMEOUT");
   var widget=new Widget(1,accepted,accepted,false,true,timeout,accepted,rejected,false);
-  var evidence=new Evidence(timeout?1:rejected?1:0,timeout?1:0,0,rejected?1:0,timeout,100,widget);
+  var evidence=new Evidence(timeout?1:rejected?1:0,timeout?1:0,0,rejected?1:0,timeout,100,widget,false,false);
   return new Request(key,outcome,observed,evidence);}
 }

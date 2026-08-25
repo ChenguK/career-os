@@ -33,3 +33,20 @@ diagnostic origins. The core does not branch on provider names, selectors,
 widget structure, request protocols, or endpoints. Historical `ResumeUpload*`
 Java and database names remain compatibility names; their runtime contract is a
 provider-neutral `SINGLE_FILE_UPLOAD` capability.
+
+Final submission is a separate `FINAL_SUBMISSION` capability and authorization
+boundary. Core decides whether immutable reviewed preparation is complete,
+issues one short-lived single-interaction authorization after explicit user
+acknowledgement, records the interaction, and changes lifecycle/lock state only
+after deterministic provider-owned acceptance evidence. An HTTP success or DOM
+interaction alone is never acceptance. Selectors, finalization protocols, and
+confirmation semantics stay inside the provider capability.
+
+Ashby exposes the bounded public-applicant finalization interaction, but remains
+`INDETERMINATE` until sanitized evidence establishes deterministic public
+acceptance semantics. Greenhouse hosted forms currently compose the generic
+native-control observation, preparation, and single-file upload capabilities;
+submission is intentionally absent. Greenhouse's employer Job Board submission
+API requires employer credentials and is not an applicant-side CareerOS path.
+Generic HTML also omits submission because an arbitrary submit control cannot
+provide a provider-owned, deterministic acceptance contract.

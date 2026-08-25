@@ -44,6 +44,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
     fieldPreparation: this,
     singleFileUpload: this,
     providerVerification: this,
+    submission: this,
   };
   private readonly hydrationTimeoutMs: number;
   private readonly formOpenTimeoutMs: number;
@@ -376,6 +377,26 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
 
   observeSingleFileInteraction(page:Page,input:import("playwright").Locator,interaction:()=>Promise<void>){
     return observeAshbyUploadCompletion(page,input,interaction,this.uploadDiagnosticTimeoutMs);
+  }
+
+  readonly submissionSupported=true as const;
+  async inspectSubmissionControl(page:Page,identity:string){
+    if(identity!=="ashby:public-applicant-submit")return "MISSING" as const;
+    const control=page.locator(VALID_PRODUCTION_APPLICATION_ROOT).or(page.locator(LEGACY_APPLICATION_ROOT)).first().locator('button[type="submit"]');
+    const count=await control.count();if(count===0)return "MISSING" as const;if(count>1)return "AMBIGUOUS" as const;
+    return await control.isEnabled()?"READY" as const:"DISABLED" as const;
+  }
+
+  async finalizeOnce(page:Page,identity:string){
+    const state=await this.inspectSubmissionControl(page,identity);
+    if(state!=="READY")return {interactionAttempted:false,outcome:"INDETERMINATE" as const,
+      confirmationStatePresent:false,providerSubmissionReferenceHash:null,safeMessage:"Approved submission control was not safe"};
+    const control=page.locator(VALID_PRODUCTION_APPLICATION_ROOT).or(page.locator(LEGACY_APPLICATION_ROOT)).first().locator('button[type="submit"]');
+    await control.click();
+    // Public applicant-side deterministic acceptance evidence has not yet been
+    // characterized. A click can never be promoted to provider acceptance.
+    return {interactionAttempted:true,outcome:"INDETERMINATE" as const,confirmationStatePresent:false,
+      providerSubmissionReferenceHash:null,safeMessage:"Finalization interaction completed; deterministic provider confirmation is unavailable"};
   }
 
   async prepareResumeUpload(page:Page,externalId:string,payload:{name:string;mimeType:string;buffer:Buffer}){

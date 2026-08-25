@@ -6,6 +6,7 @@ import type { AtsAdapter, AtsCapabilities } from "./AtsAdapter.js";
 import { AtsAdapterRegistry } from "./AtsAdapterRegistry.js";
 import { GenericHtmlAdapter } from "./GenericHtmlAdapter.js";
 import { AshbyAdapter } from "./AshbyAdapter.js";
+import { GreenhouseAdapter } from "./GreenhouseAdapter.js";
 import { runResumeUpload } from "../worker.js";
 
 describe("provider capability architecture", () => {
@@ -31,7 +32,31 @@ describe("provider capability architecture", () => {
     const specialized = new AshbyAdapter();
     expect(specialized.capabilities.singleFileUpload).toBe(specialized);
     expect(specialized.capabilities.providerVerification).toBe(specialized);
-    expect(specialized.capabilities.submission).toBeUndefined();
+    expect(specialized.capabilities.submission).toBe(specialized);
+    const greenhouse = new GreenhouseAdapter();
+    expect(greenhouse.capabilities.observation).toBe(greenhouse);
+    expect(greenhouse.capabilities.fieldPreparation).toBe(greenhouse);
+    expect(greenhouse.capabilities.singleFileUpload).toBe(greenhouse);
+    expect(greenhouse.capabilities.submission).toBeUndefined();
+  });
+
+  it("registers Ashby, Greenhouse, synthetic REST, and Generic HTML without provider switches", () => {
+    const synthetic: AtsAdapter = { provider: "SYNTHETIC_REST",
+      canHandle: url => url.hostname === "synthetic.test", capabilities: { singleFileUpload: {
+        openApplicationForm: async () => undefined, inspectFileControl: async () => "EMPTY",
+        prepareSingleFile: async () => ({ result: { status: "FAILED_PROVIDER", interactionAttempted: false,
+          safeMessage: "fixture" }, diagnostic: { outcome: "PROVIDER_STATE_INDETERMINATE", network: [],
+          widget: { candidateCount: 1, enabled: true, attachmentPresent: false, removeControlPresent: false,
+            replaceControlPresent: false, statusRolePresent: false, progressPresent: false,
+            errorState: false, successState: false, additionalActionPresent: false }, timedOut: false,
+          observationDurationMs: 0, pendingRequestCount: 0 } }),
+      } } };
+    const registry = new AtsAdapterRegistry([new AshbyAdapter(), new GreenhouseAdapter(), synthetic,
+      new GenericHtmlAdapter()]);
+    expect(registry.resolve(new URL("https://jobs.ashbyhq.com/acme/job")).provider).toBe("ASHBY");
+    expect(registry.resolve(new URL("https://boards.greenhouse.io/acme/jobs/12345")).provider).toBe("GREENHOUSE");
+    expect(registry.resolve(new URL("https://synthetic.test/apply")).provider).toBe("SYNTHETIC_REST");
+    expect(registry.resolve(new URL("https://careers.example.test/apply")).provider).toBe("GENERIC_HTML");
   });
 
   it("prepares exact native controls and uploads through the generic fallback", async () => {

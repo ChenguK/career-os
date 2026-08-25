@@ -111,7 +111,7 @@ class MaterialUploadAuthorizationPostgresTest {
             assertThat(result.interactionCount()).isEqualTo(1);assertThat(result.authorizationConsumed()).isTrue();
             assertThat(jdbc.queryForObject("select count(*) from material_upload_results where authorization_id=?",Integer.class,first.authorizationId())).isEqualTo(1);
             var widget=new MaterialUploadProviderVerificationDtos.Widget(1,true,true,false,true,false,true,false,false);
-            var evidence=new MaterialUploadProviderVerificationDtos.Evidence(1,0,1,0,false,250,widget);
+            var evidence=new MaterialUploadProviderVerificationDtos.Evidence(1,0,1,0,false,250,widget,true,true);
             var verification=providerVerification.record(application,result.resultId(),new MaterialUploadProviderVerificationDtos.Request(
                 "d".repeat(64),"PROVIDER_ACCEPTED",OffsetDateTime.parse("2026-08-24T20:00:00Z"),evidence));
             var repeatedVerification=providerVerification.record(application,result.resultId(),new MaterialUploadProviderVerificationDtos.Request(

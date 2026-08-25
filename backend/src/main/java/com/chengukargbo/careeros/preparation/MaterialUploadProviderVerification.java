@@ -33,6 +33,8 @@ class MaterialUploadProviderVerification {
     @Column(name="success_state",nullable=false) private boolean successState;
     @Column(name="error_state",nullable=false) private boolean errorState;
     @Column(name="additional_action_present",nullable=false) private boolean additionalActionPresent;
+    @Column(name="upload_handle_created",nullable=false) private boolean uploadHandleCreated;
+    @Column(name="file_value_attached",nullable=false) private boolean fileValueAttached;
     @Column(name="created_at",nullable=false,updatable=false) private OffsetDateTime createdAt;
     protected MaterialUploadProviderVerification(){}
     MaterialUploadProviderVerification(MaterialUploadResult result,MaterialUploadAuthorization authorization,
@@ -45,7 +47,8 @@ class MaterialUploadProviderVerification {
         var widget=evidence.widget();candidateCount=widget.candidateCount();attachmentPresent=widget.attachmentPresent();
         removeControlPresent=widget.removeControlPresent();replaceControlPresent=widget.replaceControlPresent();
         statusRolePresent=widget.statusRolePresent();progressPresent=widget.progressPresent();successState=widget.successState();
-        errorState=widget.errorState();additionalActionPresent=widget.additionalActionPresent();createdAt=OffsetDateTime.now();}
+        errorState=widget.errorState();additionalActionPresent=widget.additionalActionPresent();
+        uploadHandleCreated=evidence.uploadHandleCreated();fileValueAttached=evidence.fileValueAttached();createdAt=OffsetDateTime.now();}
     Long getId(){return id;} Long getResultId(){return uploadResult.getId();} Long getAuthorizationId(){return authorization.getId();}
     Long getApplicationId(){return applicationId;} Long getSessionId(){return sessionId;} Long getSnapshotId(){return snapshotId;}
     Long getMaterialId(){return materialId;} String getProvider(){return provider;} String getExternalId(){return externalId;}
@@ -58,4 +61,5 @@ class MaterialUploadProviderVerification {
     boolean isStatusRolePresent(){return statusRolePresent;} boolean isProgressPresent(){return progressPresent;}
     boolean isSuccessState(){return successState;} boolean isErrorState(){return errorState;}
     boolean isAdditionalActionPresent(){return additionalActionPresent;} OffsetDateTime getCreatedAt(){return createdAt;}
+    boolean isUploadHandleCreated(){return uploadHandleCreated;} boolean isFileValueAttached(){return fileValueAttached;}
 }
