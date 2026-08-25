@@ -3,6 +3,7 @@ import type { Page } from "playwright";
 import type { ApprovedFieldPlanItem, FieldPreparationResult, FormIdentity, FormObservation, ObservedQuestion } from "../domain.js";
 import type { AtsAdapter, ResumeUploadAdapter } from "./AtsAdapter.js";
 import { buildAshbyExactIdentitySelector } from "./AshbyExactIdentitySelector.js";
+import { observeAshbyUploadCompletion,ASHBY_UPLOAD_DIAGNOSTIC_TIMEOUT_MS } from "./AshbyUploadCompletionDiagnostic.js";
 
 export const ASHBY_HYDRATION_TIMEOUT_MS = 10_000;
 export const ASHBY_FORM_OPEN_TIMEOUT_MS = 10_000;
@@ -33,16 +34,19 @@ const COLLECTION_FAILURE_MESSAGE = "The application form was opened, but CareerO
 interface AshbyAdapterOptions {
   hydrationTimeoutMs?: number;
   formOpenTimeoutMs?: number;
+  uploadDiagnosticTimeoutMs?:number;
 }
 
 export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
   readonly provider = "ASHBY";
   private readonly hydrationTimeoutMs: number;
   private readonly formOpenTimeoutMs: number;
+  private readonly uploadDiagnosticTimeoutMs:number;
 
   constructor(options: AshbyAdapterOptions = {}) {
     this.hydrationTimeoutMs = options.hydrationTimeoutMs ?? ASHBY_HYDRATION_TIMEOUT_MS;
     this.formOpenTimeoutMs = options.formOpenTimeoutMs ?? ASHBY_FORM_OPEN_TIMEOUT_MS;
+    this.uploadDiagnosticTimeoutMs=options.uploadDiagnosticTimeoutMs??ASHBY_UPLOAD_DIAGNOSTIC_TIMEOUT_MS;
   }
 
   canHandle(url: URL): boolean {
@@ -360,14 +364,38 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
 
   async prepareResumeUpload(page:Page,externalId:string,payload:{name:string;mimeType:string;buffer:Buffer}){
     const state=await this.inspectResumeUploadControl(page,externalId);
-    if(state!=="EMPTY")return {status:state==="MISSING"?"FAILED_MISSING":state==="AMBIGUOUS"?"FAILED_AMBIGUOUS":
-      state==="EXISTING_FILE_PRESENT"?"FAILED_EXISTING_FILE":"FAILED_PROVIDER",interactionAttempted:false,
-      safeMessage:"The approved resume control was not safe for upload"} as const;
+    if(state!=="EMPTY")return this.legacyUnsafeResult(state);
     const locator=page.locator(`input[type="file"][id="${escapeUploadIdentity(externalId)}"]`);
     try{await locator.setInputFiles(payload);return {status:"INTERACTION_COMPLETED_PENDING_PROVIDER_VERIFICATION" as const,
       interactionAttempted:true,safeMessage:"Resume file interaction completed; provider verification remains pending"};}
     catch{return {status:"FAILED_PROVIDER" as const,interactionAttempted:true,
       safeMessage:"The provider did not complete the authorized file interaction"};}
+  }
+
+  async prepareResumeUploadWithDiagnostic(page:Page,externalId:string,payload:{name:string;mimeType:string;buffer:Buffer}){
+    const state=await this.inspectResumeUploadControl(page,externalId);
+    if(state!=="EMPTY")return {result:this.legacyUnsafeResult(state),diagnostic:{
+      outcome:"PROVIDER_STATE_INDETERMINATE" as const,network:[],widget:{candidateCount:state==="AMBIGUOUS"?2:state==="MISSING"?0:1,
+        enabled:false,attachmentPresent:false,removeControlPresent:false,replaceControlPresent:false,
+        statusRolePresent:false,progressPresent:false,errorState:false,successState:false,additionalActionPresent:false},
+      timedOut:false,observationDurationMs:0}};
+    const locator=page.locator(`input[type="file"][id="${escapeUploadIdentity(externalId)}"]`);
+    try{const diagnostic=await observeAshbyUploadCompletion(page,locator,
+      ()=>locator.setInputFiles(payload),this.uploadDiagnosticTimeoutMs);
+      return {result:{status:"INTERACTION_COMPLETED_PENDING_PROVIDER_VERIFICATION" as const,
+        interactionAttempted:true,safeMessage:"Resume file interaction completed; provider verification remains pending"},diagnostic};}
+    catch{return {result:{status:"FAILED_PROVIDER" as const,interactionAttempted:true,
+      safeMessage:"The provider did not complete the authorized file interaction"},diagnostic:{
+        outcome:"PROVIDER_STATE_INDETERMINATE" as const,network:[],widget:{candidateCount:1,enabled:true,
+          attachmentPresent:false,removeControlPresent:false,replaceControlPresent:false,statusRolePresent:false,
+          progressPresent:false,errorState:false,successState:false,additionalActionPresent:false},
+        timedOut:false,observationDurationMs:0}};}
+  }
+
+  private legacyUnsafeResult(state:"EMPTY"|"EXISTING_FILE_PRESENT"|"UNKNOWN"|"MISSING"|"AMBIGUOUS"){
+    return {status:state==="MISSING"?"FAILED_MISSING":state==="AMBIGUOUS"?"FAILED_AMBIGUOUS":
+      state==="EXISTING_FILE_PRESENT"?"FAILED_EXISTING_FILE":"FAILED_PROVIDER",interactionAttempted:false,
+      safeMessage:"The approved resume control was not safe for upload"} as const;
   }
 }
 

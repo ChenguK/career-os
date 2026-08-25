@@ -14,4 +14,6 @@ export interface AtsAdapter {
 export interface ResumeUploadAdapter extends AtsAdapter {
   inspectResumeUploadControl(page:Page,externalId:string):Promise<"EMPTY"|"EXISTING_FILE_PRESENT"|"UNKNOWN"|"MISSING"|"AMBIGUOUS">;
   prepareResumeUpload(page:Page,externalId:string,payload:{name:string;mimeType:string;buffer:Buffer}):Promise<import("../domain.js").ResumeUploadResult>;
+  prepareResumeUploadWithDiagnostic?(page:Page,externalId:string,
+    payload:{name:string;mimeType:string;buffer:Buffer}):Promise<import("../domain.js").ResumeUploadAttempt>;
 }

@@ -119,6 +119,22 @@ export interface ResumeUploadResult {
     "FAILED_AMBIGUOUS"|"FAILED_EXISTING_FILE"|"FAILED_PROVIDER"|"FAILED_AUTHORIZATION";
   interactionAttempted:boolean;safeMessage:string|null;
 }
+export type UploadProviderVerificationOutcome = "PROVIDER_ACCEPTED" | "PROVIDER_REJECTED" |
+  "PROVIDER_PROCESSING_TIMEOUT" | "PROVIDER_STATE_INDETERMINATE";
+export interface UploadNetworkObservation {
+  sequence:number;method:"POST"|"PUT"|"PATCH";host:string;pathname:string;
+  resourceType:"fetch"|"xhr";state:"COMPLETED"|"FAILED";status:number|null;durationMs:number;
+}
+export interface UploadWidgetObservation {
+  candidateCount:number;enabled:boolean;attachmentPresent:boolean;removeControlPresent:boolean;
+  replaceControlPresent:boolean;statusRolePresent:boolean;progressPresent:boolean;
+  errorState:boolean;successState:boolean;additionalActionPresent:boolean;
+}
+export interface ResumeUploadDiagnostic {
+  outcome:UploadProviderVerificationOutcome;network:UploadNetworkObservation[];
+  widget:UploadWidgetObservation;timedOut:boolean;observationDurationMs:number;
+}
+export interface ResumeUploadAttempt {result:ResumeUploadResult;diagnostic:ResumeUploadDiagnostic;}
 export type FieldPreparationOutcome = "PREPARED" | "SKIPPED" | "FAILED";
 export interface FieldPreparationResult {
   planItemId: number; outcome: FieldPreparationOutcome;

@@ -42,8 +42,11 @@ export async function runResumeUpload(applicationId:number,dependencies:WorkerDe
     const bytes=await dependencies.client.getAuthorizedMaterial(applicationId,identity.authorizationId,contract.byteCapability);
     if(bytes.byteLength!==contract.materialSize)throw new Error("Authorized material byte count does not match contract");
     await dependencies.client.beginResumeUploadInteraction(applicationId,identity.sessionId,identity.authorizationId);
-    const result=await adapter.prepareResumeUpload(page,contract.externalId,{name:contract.materialFilename,
-      mimeType:contract.materialMimeType,buffer:Buffer.from(bytes)});
+    const payload={name:contract.materialFilename,mimeType:contract.materialMimeType,buffer:Buffer.from(bytes)};
+    const attempt=adapter.prepareResumeUploadWithDiagnostic
+      ?await adapter.prepareResumeUploadWithDiagnostic(page,contract.externalId,payload):null;
+    const result=attempt?.result??await adapter.prepareResumeUpload(page,contract.externalId,payload);
+    if(attempt)console.log(JSON.stringify({event:"ashby-resume-upload-diagnostic",...attempt.diagnostic}));
     await dependencies.client.recordResumeUploadResult(applicationId,identity.authorizationId,result);
     return adapter.provider;
   }finally{await context?.close();await browser?.close();}
