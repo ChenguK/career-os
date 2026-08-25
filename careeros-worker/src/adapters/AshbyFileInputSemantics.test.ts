@@ -119,6 +119,18 @@ describe("Ashby file-input semantics characterization",()=>{
     await page.close();
   });
 
+  it("redacts opaque dynamic mutation path segments before evidence leaves the worker",async()=>{
+    const page=await fixture(`input.addEventListener('change',()=>{
+      fetch('/api/candidate/abc123def456ghi789?token=secret&filename=private.pdf',{method:'PATCH'});
+    });`);
+    const result=await attempt(page);
+    expect(result.diagnostic.triggerBoundary?.mutationCandidates).toEqual([
+      expect.objectContaining({pathname:"/api/candidate/:id"})]);
+    expect(JSON.stringify(result.diagnostic.triggerBoundary)).not.toContain("secret");
+    expect(JSON.stringify(result.diagnostic.triggerBoundary)).not.toContain("private.pdf");
+    await page.close();
+  });
+
   it("detects a bounded upload request on another Ashby-owned host",async()=>{
     const page=await fixture(`input.addEventListener('change',()=>{
       fetch('https://uploads.ashbyhq.com/api/file-upload',{method:'POST'});

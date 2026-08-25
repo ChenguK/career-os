@@ -142,13 +142,13 @@ export interface UploadControlSample {point:"BEFORE_FILE_INTERACTION"|"INPUT_EVE
   eventTargetToken:number|null;currentExactToken:number|null;candidateCount:number;
   originalConnected:boolean;eventTargetIsOriginal:boolean|null;currentExactIsOriginal:boolean;}
 export interface AshbyMutationCandidate {sequence:number;method:"POST"|"PUT"|"PATCH";host:string;
-  pathname:string;resourceType:"fetch"|"xhr";state:"COMPLETED"|"FAILED";status:number|null;
+  pathname:string;resourceType:"fetch"|"xhr";state:"STARTED"|"COMPLETED"|"FAILED";status:number|null;
   durationMs:number;phase:"BEFORE_INPUT"|"INPUT_TO_CHANGE"|"CHANGE_TO_RESOLVED"|"AFTER_RESOLVED";}
 export interface UploadBoundaryTimelineEvent {sequence:number;type:"BEFORE_FILE_INTERACTION"|"INPUT_EVENT"|
   "CHANGE_EVENT"|"SET_INPUT_FILES_RESOLVED"|"ORIGINAL_CONTROL_DISCONNECTED"|
   "EXACT_CONTROL_REPLACED"|"CLASSIFIED_UPLOAD_REQUEST_STARTED"|
   "UNCLASSIFIED_ASHBY_MUTATION_STARTED"|"REQUEST_COMPLETED"|"REQUEST_FAILED"|
-  "OBSERVATION_ENDED";}
+  "OBSERVATION_ENDED";interactionPhase:"BEFORE_INPUT"|"INPUT_TO_CHANGE"|"CHANGE_TO_RESOLVED"|"AFTER_RESOLVED";}
 export interface UploadTriggerBoundaryDiagnostic {controlTransition:UploadControlTransition;
   controlSamples:UploadControlSample[];mutationCandidates:AshbyMutationCandidate[];
   timeline:UploadBoundaryTimelineEvent[];}
@@ -159,6 +159,15 @@ export interface UploadProviderVerificationRequest {
     failedRequestCount:number;timedOut:boolean;observationDurationMs:number;
     widget:Omit<UploadWidgetObservation,"enabled">};
 }
+export interface UploadTriggerDiagnosticRequest {diagnosticKey:string;observedAt:string;
+  controlTransition:UploadControlTransition;samples:{sequence:number;phase:UploadControlSample["point"];
+    exactCandidateCount:number;originalConnected:boolean;eventTargetIsOriginal:boolean|null;
+    currentExactIsOriginal:boolean;replacementDetected:boolean;ambiguityDetected:boolean;}[];
+  events:{sequence:number;type:UploadBoundaryTimelineEvent["type"];
+    interactionPhase:UploadBoundaryTimelineEvent["interactionPhase"];}[];
+  mutationCandidates:{sequence:number;method:"POST"|"PUT"|"PATCH";host:string;pathname:string;
+    resourceType:"fetch"|"xhr";state:"STARTED"|"COMPLETED"|"FAILED";status:number|null;
+    durationMs:number;interactionPhase:AshbyMutationCandidate["phase"];}[];}
 export interface ResumeUploadAttempt {result:ResumeUploadResult;diagnostic:ResumeUploadDiagnostic;}
 export type FieldPreparationOutcome = "PREPARED" | "SKIPPED" | "FAILED";
 export interface FieldPreparationResult {

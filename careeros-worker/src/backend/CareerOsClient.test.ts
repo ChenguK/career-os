@@ -109,4 +109,17 @@ describe("CareerOsClient", () => {
     await expect(client.recordResumeUploadProviderVerification(9,7,verification)).resolves.toEqual({id:81});
     expect(request).toHaveBeenCalledTimes(2);expect(request.mock.calls[0]).toEqual(request.mock.calls[1]);
   });
+
+  it("retries only the idempotent trigger-diagnostic POST with identical bounded evidence",async()=>{
+    const request=vi.fn().mockResolvedValueOnce(new Response("unavailable",{status:503}))
+      .mockResolvedValueOnce(new Response(JSON.stringify({id:91}),{status:200,headers:{"Content-Type":"application/json"}}));
+    const client=new CareerOsClient("http://localhost",request);
+    const diagnostic={diagnosticKey:"3".repeat(64),observedAt:"2026-08-24T20:00:00Z",
+      controlTransition:"CONTROL_STABLE" as const,samples:[{sequence:1,phase:"BEFORE_FILE_INTERACTION" as const,
+        exactCandidateCount:1,originalConnected:true,eventTargetIsOriginal:null,currentExactIsOriginal:true,
+        replacementDetected:false,ambiguityDetected:false}],events:[{sequence:1,type:"BEFORE_FILE_INTERACTION",
+        interactionPhase:"BEFORE_INPUT" as const}],mutationCandidates:[]};
+    await expect(client.recordResumeUploadTriggerDiagnostic(9,7,diagnostic)).resolves.toEqual({id:91});
+    expect(request).toHaveBeenCalledTimes(2);expect(request.mock.calls[0]).toEqual(request.mock.calls[1]);
+  });
 });

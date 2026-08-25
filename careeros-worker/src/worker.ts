@@ -49,9 +49,29 @@ export async function runResumeUpload(applicationId:number,dependencies:WorkerDe
     const result=attempt?.result??await adapter.prepareResumeUpload(page,contract.externalId,payload);
     const persisted=await dependencies.client.recordResumeUploadResult(applicationId,identity.authorizationId,result);
     if(attempt){const verification=verificationRequest(persisted.resultId,attempt.diagnostic);
-      await dependencies.client.recordResumeUploadProviderVerification(applicationId,persisted.resultId,verification);}
+      await dependencies.client.recordResumeUploadProviderVerification(applicationId,persisted.resultId,verification);
+      await dependencies.client.recordResumeUploadTriggerDiagnostic(applicationId,persisted.resultId,
+        triggerDiagnosticRequest(persisted.resultId,attempt.diagnostic));}
     return adapter.provider;
   }finally{await context?.close();await browser?.close();}
+}
+
+function triggerDiagnosticRequest(resultId:number,diagnostic:import("./domain.js").ResumeUploadDiagnostic){
+  const boundary=diagnostic.triggerBoundary;if(!boundary)throw new Error("Resume upload trigger diagnostics are missing");
+  const observedAt=new Date().toISOString();
+  const samples=boundary.controlSamples.map(sample=>({sequence:sample.sequence,phase:sample.point,
+    exactCandidateCount:sample.candidateCount,originalConnected:sample.originalConnected,
+    eventTargetIsOriginal:sample.eventTargetIsOriginal,currentExactIsOriginal:sample.currentExactIsOriginal,
+    replacementDetected:sample.currentExactToken!==null&&sample.currentExactToken!==sample.originalToken,
+    ambiguityDetected:sample.candidateCount>1}));
+  const events=boundary.timeline.map(event=>({sequence:event.sequence,type:event.type,
+    interactionPhase:event.interactionPhase}));
+  const mutationCandidates=boundary.mutationCandidates.map(item=>({sequence:item.sequence,method:item.method,
+    host:item.host,pathname:item.pathname,resourceType:item.resourceType,state:item.state,status:item.status,
+    durationMs:Math.min(60000,item.durationMs),interactionPhase:item.phase}));
+  const evidence={observedAt,controlTransition:boundary.controlTransition,samples,events,mutationCandidates};
+  const diagnosticKey=createHash("sha256").update(JSON.stringify({resultId,...evidence})).digest("hex");
+  return {diagnosticKey,...evidence};
 }
 
 function verificationRequest(resultId:number,diagnostic:import("./domain.js").ResumeUploadDiagnostic){

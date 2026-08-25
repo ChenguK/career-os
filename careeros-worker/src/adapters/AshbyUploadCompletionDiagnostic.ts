@@ -11,12 +11,12 @@ let bindingSequence=0;
 export async function observeAshbyUploadCompletion(page:Page,input:Locator,
   interaction:()=>Promise<void>,timeoutMs=ASHBY_UPLOAD_DIAGNOSTIC_TIMEOUT_MS):Promise<ResumeUploadDiagnostic>{
   const started=new WeakMap<Request,{sequence:number;at:number}>();
-  const candidates=new WeakMap<Request,{sequence:number;at:number;phase:AshbyMutationCandidate["phase"]}>();
+  const candidates=new Map<Request,{sequence:number;at:number;phase:AshbyMutationCandidate["phase"]}>();
   const network:UploadNetworkObservation[]=[];let sequence=0,pendingCount=0,interactionStarted=false;
   const mutationCandidates:AshbyMutationCandidate[]=[];const timeline:UploadBoundaryTimelineEvent[]=[];let candidateSequence=0;
   let timelineSequence=0,phase:AshbyMutationCandidate["phase"]="BEFORE_INPUT";
   const timelineEvent=(type:UploadBoundaryTimelineEvent["type"])=>{
-    if(timeline.length<MAX_TIMELINE)timeline.push({sequence:++timelineSequence,type});
+    if(timeline.length<MAX_TIMELINE)timeline.push({sequence:++timelineSequence,type,interactionPhase:phase});
   };
   const binding=`__careerosUploadBoundary${++bindingSequence}`;
   await page.exposeBinding(binding,(_source,type:string)=>{
@@ -51,15 +51,16 @@ export async function observeAshbyUploadCompletion(page:Page,input:Locator,
       const next=await inspectUploadWidget(input),nextSignature=JSON.stringify(next);
       if(nextSignature!==signature){signature=nextSignature;lastChange=Date.now();widget=next;}
       if(widget.successState||widget.errorState)return await finish(page,outcome(widget,network,false),network,widget,false,began,
-        pendingCount,mutationCandidates,timeline);
+        pendingCount,finalCandidates(candidates,mutationCandidates),timeline);
       const requestsStarted=sequence>0,requestsFinished=network.length===sequence;
       if(requestsFinished&&requestsStarted&&Date.now()-lastChange>=SETTLE_MS)
-        return await finish(page,outcome(widget,network,false),network,widget,false,began,pendingCount,mutationCandidates,timeline);
+        return await finish(page,outcome(widget,network,false),network,widget,false,began,pendingCount,
+          finalCandidates(candidates,mutationCandidates),timeline);
       await page.waitForTimeout(Math.min(POLL_MS,Math.max(1,timeoutMs-(Date.now()-began))));
     }
     widget=await inspectUploadWidget(input);
     return await finish(page,outcome(widget,network,true,pendingCount),network,widget,true,began,pendingCount,
-      mutationCandidates,timeline);
+      finalCandidates(candidates,mutationCandidates),timeline);
   }finally{
     page.off("request",onRequest);page.off("response",onResponse);page.off("requestfailed",onFailed);
     await cleanupControlBoundary(page).catch(()=>undefined);
@@ -89,14 +90,19 @@ function observation(request:Request,value:{sequence:number;at:number},state:"CO
 }
 
 function candidateObservation(request:Request,value:{sequence:number;at:number;phase:AshbyMutationCandidate["phase"]},
-  state:"COMPLETED"|"FAILED",status:number|null):AshbyMutationCandidate{
+  state:"STARTED"|"COMPLETED"|"FAILED",status:number|null):AshbyMutationCandidate{
   const url=new URL(request.url());return {sequence:value.sequence,method:request.method() as "POST"|"PUT"|"PATCH",
     host:url.hostname,pathname:sanitizePath(url.pathname),resourceType:request.resourceType() as "fetch"|"xhr",
     state,status,durationMs:Math.max(0,Date.now()-value.at),phase:value.phase};
 }
 
+function finalCandidates(pending:Map<Request,{sequence:number;at:number;phase:AshbyMutationCandidate["phase"]}>,
+  completed:AshbyMutationCandidate[]):AshbyMutationCandidate[]{return [...completed,...[...pending.entries()].map(([request,value])=>
+    candidateObservation(request,value,"STARTED",null))].sort((a,b)=>a.sequence-b.sequence);}
+
 function sanitizePath(pathname:string):string{return pathname.split("/").map(part=>{
-  if(/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(part)||/^\d+$/.test(part)||part.length>48)return ":id";
+  if(/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(part)||/^\d+$/.test(part)||part.length>48
+    ||/(?=.{16,48}$)(?=.*[a-zA-Z])(?=.*\d)[a-zA-Z0-9._-]+$/.test(part))return ":id";
   return part.replace(/[^a-zA-Z0-9._-]/g,"");
 }).join("/").slice(0,120);}
 
@@ -143,7 +149,7 @@ async function finish(page:Page,outcomeValue:UploadProviderVerificationOutcome,n
   widget:UploadWidgetObservation,timedOut:boolean,began:number,pendingRequestCount:number,
   mutationCandidates:AshbyMutationCandidate[],timeline:UploadBoundaryTimelineEvent[]):Promise<ResumeUploadDiagnostic>{
   await captureControlPoint(page,"OBSERVATION_ENDED");if(timeline.length<MAX_TIMELINE)
-    timeline.push({sequence:(timeline.at(-1)?.sequence??0)+1,type:"OBSERVATION_ENDED"});
+    timeline.push({sequence:(timeline.at(-1)?.sequence??0)+1,type:"OBSERVATION_ENDED",interactionPhase:"AFTER_RESOLVED"});
   const controlSamples=await readControlSamples(page);return {...diagnostic(outcomeValue,network,widget,timedOut,began,pendingRequestCount),
     triggerBoundary:{controlTransition:classifyControlTransition(controlSamples),controlSamples,
       mutationCandidates:[...mutationCandidates].sort((a,b)=>a.sequence-b.sequence),timeline:timeline.slice(0,MAX_TIMELINE)}};

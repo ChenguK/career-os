@@ -11,6 +11,13 @@ const contract={applicationId:12,sessionId:33,authorizationId:52,snapshotId:40,
  byteCapability:"b".repeat(64),expiresAt:"2026-08-24T20:00:00Z",maximumUploadInteractions:1 as const,
  uploadAuthorized:true as const,refillAuthorized:false as const,contextualAnswerAuthorized:false as const,
  submissionAuthorized:false as const,submissionMode:"PREPARE_ONLY" as const};
+const triggerBoundary={controlTransition:"CONTROL_STABLE" as const,controlSamples:[{point:"BEFORE_FILE_INTERACTION" as const,
+ sequence:1,originalToken:1,eventTargetToken:null,currentExactToken:1,candidateCount:1,originalConnected:true,
+ eventTargetIsOriginal:null,currentExactIsOriginal:true},{point:"OBSERVATION_ENDED" as const,sequence:2,
+ originalToken:1,eventTargetToken:null,currentExactToken:1,candidateCount:1,originalConnected:true,
+ eventTargetIsOriginal:null,currentExactIsOriginal:true}],mutationCandidates:[],timeline:[
+ {sequence:1,type:"BEFORE_FILE_INTERACTION" as const,interactionPhase:"BEFORE_INPUT" as const},
+ {sequence:2,type:"OBSERVATION_ENDED" as const,interactionPhase:"AFTER_RESOLVED" as const}]};
 
 describe("resume upload worker",()=>{
  it("refuses invalid authorization before adapter or browser construction",async()=>{
@@ -26,7 +33,7 @@ describe("resume upload worker",()=>{
   const diagnostic={outcome:"PROVIDER_STATE_INDETERMINATE" as const,network:[],widget:{candidateCount:1,
    enabled:true,attachmentPresent:false,removeControlPresent:false,replaceControlPresent:false,
    statusRolePresent:false,progressPresent:false,errorState:false,successState:false,
-   additionalActionPresent:false},timedOut:true,observationDurationMs:100,pendingRequestCount:0};
+   additionalActionPresent:false},timedOut:true,observationDurationMs:100,pendingRequestCount:0,triggerBoundary};
   const adapter={provider:"ASHBY",canHandle:vi.fn().mockReturnValue(true),openApplicationForm:vi.fn(),
    inspectIdentity:vi.fn(),collectObservation:vi.fn(),prepareFields:vi.fn(),
    inspectResumeUploadControl:vi.fn().mockResolvedValue("EMPTY"),prepareResumeUpload:vi.fn(),
@@ -35,7 +42,8 @@ describe("resume upload worker",()=>{
   const browser={newContext:vi.fn().mockResolvedValue(context),close:vi.fn()};
   const client={getResumeUploadContract:vi.fn().mockResolvedValue(contract),
    getAuthorizedMaterial:vi.fn().mockResolvedValue(new Uint8Array([1,2,3,4])),beginResumeUploadInteraction:vi.fn(),
-   recordResumeUploadResult:vi.fn().mockResolvedValue({resultId:7}),recordResumeUploadProviderVerification:vi.fn()} as unknown as CareerOsClient;
+   recordResumeUploadResult:vi.fn().mockResolvedValue({resultId:7}),recordResumeUploadProviderVerification:vi.fn(),
+   recordResumeUploadTriggerDiagnostic:vi.fn()} as unknown as CareerOsClient;
   const log=vi.spyOn(console,"log").mockImplementation(()=>undefined);
   await expect(runResumeUpload(12,{client,createAdapters:()=>[adapter],launchBrowser:async()=>browser as never},
    {sessionId:33,authorizationId:52})).resolves.toBe("ASHBY");log.mockRestore();
@@ -49,6 +57,9 @@ describe("resume upload worker",()=>{
   expect(client.recordResumeUploadProviderVerification).toHaveBeenCalledWith(12,7,expect.objectContaining({
    outcome:"PROVIDER_STATE_INDETERMINATE",verificationKey:expect.stringMatching(/^[0-9a-f]{64}$/),
    evidence:expect.objectContaining({pendingRequestCount:0})}));
+  expect(client.recordResumeUploadTriggerDiagnostic).toHaveBeenCalledWith(12,7,expect.objectContaining({
+   diagnosticKey:expect.stringMatching(/^[0-9a-f]{64}$/),controlTransition:"CONTROL_STABLE",
+   samples:expect.arrayContaining([expect.objectContaining({replacementDetected:false,ambiguityDetected:false})])}));
   expect(context.close).toHaveBeenCalledOnce();expect(browser.close).toHaveBeenCalledOnce();
  });
 
@@ -73,7 +84,7 @@ describe("resume upload worker",()=>{
      replaceControlPresent:false,statusRolePresent:true,progressPresent:outcome==="PROVIDER_PROCESSING_TIMEOUT",
      errorState:outcome==="PROVIDER_REJECTED",successState:outcome==="PROVIDER_ACCEPTED",additionalActionPresent:false},
     timedOut:outcome==="PROVIDER_PROCESSING_TIMEOUT"||outcome==="PROVIDER_STATE_INDETERMINATE",
-    observationDurationMs:100,pendingRequestCount:outcome==="PROVIDER_PROCESSING_TIMEOUT"?1:0};
+    observationDurationMs:100,pendingRequestCount:outcome==="PROVIDER_PROCESSING_TIMEOUT"?1:0,triggerBoundary};
    const adapter={provider:"ASHBY",canHandle:()=>true,openApplicationForm:vi.fn(),inspectIdentity:vi.fn(),collectObservation:vi.fn(),
     prepareFields:vi.fn(),inspectResumeUploadControl:vi.fn().mockResolvedValue("EMPTY"),prepareResumeUpload:vi.fn(),
     prepareResumeUploadWithDiagnostic:vi.fn().mockResolvedValue({result,diagnostic})} satisfies ResumeUploadAdapter;
@@ -81,10 +92,11 @@ describe("resume upload worker",()=>{
    const browser={newContext:vi.fn().mockResolvedValue(context),close:vi.fn()};
    const client={getResumeUploadContract:vi.fn().mockResolvedValue(contract),getAuthorizedMaterial:vi.fn().mockResolvedValue(new Uint8Array([1,2,3,4])),
     beginResumeUploadInteraction:vi.fn(),recordResumeUploadResult:vi.fn().mockResolvedValue({resultId:7}),
-    recordResumeUploadProviderVerification:vi.fn()} as unknown as CareerOsClient;
+    recordResumeUploadProviderVerification:vi.fn(),recordResumeUploadTriggerDiagnostic:vi.fn()} as unknown as CareerOsClient;
    await runResumeUpload(12,{client,adapters:[adapter],launchBrowser:async()=>browser as never},{sessionId:33,authorizationId:52});
    expect(client.recordResumeUploadResult).toHaveBeenCalledBefore(vi.mocked(client.recordResumeUploadProviderVerification));
    expect(client.recordResumeUploadProviderVerification).toHaveBeenCalledOnce();
+   expect(client.recordResumeUploadTriggerDiagnostic).toHaveBeenCalledOnce();
    expect(adapter.prepareResumeUploadWithDiagnostic).toHaveBeenCalledOnce();expect(adapter.prepareFields).not.toHaveBeenCalled();
   });
 
@@ -92,7 +104,7 @@ describe("resume upload worker",()=>{
   const result={status:"INTERACTION_COMPLETED_PENDING_PROVIDER_VERIFICATION" as const,interactionAttempted:true,safeMessage:"pending"};
   const diagnostic={outcome:"PROVIDER_ACCEPTED" as const,network:[],widget:{candidateCount:1,enabled:true,attachmentPresent:true,
    removeControlPresent:true,replaceControlPresent:false,statusRolePresent:true,progressPresent:false,errorState:false,
-   successState:true,additionalActionPresent:false},timedOut:false,observationDurationMs:50,pendingRequestCount:0};
+   successState:true,additionalActionPresent:false},timedOut:false,observationDurationMs:50,pendingRequestCount:0,triggerBoundary};
   const adapter={provider:"ASHBY",canHandle:()=>true,openApplicationForm:vi.fn(),inspectIdentity:vi.fn(),collectObservation:vi.fn(),
    prepareFields:vi.fn(),inspectResumeUploadControl:vi.fn().mockResolvedValue("EMPTY"),prepareResumeUpload:vi.fn(),
    prepareResumeUploadWithDiagnostic:vi.fn().mockResolvedValue({result,diagnostic})} satisfies ResumeUploadAdapter;
@@ -105,5 +117,27 @@ describe("resume upload worker",()=>{
    .rejects.toThrow("verification persistence failed");
   expect(adapter.prepareResumeUploadWithDiagnostic).toHaveBeenCalledOnce();expect(client.beginResumeUploadInteraction).toHaveBeenCalledOnce();
   expect(client.recordResumeUploadResult).toHaveBeenCalledOnce();expect(context.close).toHaveBeenCalledOnce();expect(browser.close).toHaveBeenCalledOnce();
+ });
+
+ it("does not repeat interaction or provider verification when trigger persistence fails",async()=>{
+  const result={status:"INTERACTION_COMPLETED_PENDING_PROVIDER_VERIFICATION" as const,interactionAttempted:true,safeMessage:"pending"};
+  const diagnostic={outcome:"PROVIDER_STATE_INDETERMINATE" as const,network:[],widget:{candidateCount:1,enabled:true,
+   attachmentPresent:false,removeControlPresent:false,replaceControlPresent:false,statusRolePresent:false,
+   progressPresent:false,errorState:false,successState:false,additionalActionPresent:false},timedOut:true,
+   observationDurationMs:100,pendingRequestCount:0,triggerBoundary};
+  const adapter={provider:"ASHBY",canHandle:()=>true,openApplicationForm:vi.fn(),inspectIdentity:vi.fn(),collectObservation:vi.fn(),
+   prepareFields:vi.fn(),inspectResumeUploadControl:vi.fn().mockResolvedValue("EMPTY"),prepareResumeUpload:vi.fn(),
+   prepareResumeUploadWithDiagnostic:vi.fn().mockResolvedValue({result,diagnostic})} satisfies ResumeUploadAdapter;
+  const page={goto:vi.fn(),url:()=>url};const context={route:vi.fn(),newPage:vi.fn().mockResolvedValue(page),close:vi.fn()};
+  const browser={newContext:vi.fn().mockResolvedValue(context),close:vi.fn()};
+  const client={getResumeUploadContract:vi.fn().mockResolvedValue(contract),getAuthorizedMaterial:vi.fn().mockResolvedValue(new Uint8Array([1,2,3,4])),
+   beginResumeUploadInteraction:vi.fn(),recordResumeUploadResult:vi.fn().mockResolvedValue({resultId:7}),
+   recordResumeUploadProviderVerification:vi.fn(),recordResumeUploadTriggerDiagnostic:vi.fn()
+    .mockRejectedValue(new Error("trigger persistence failed"))} as unknown as CareerOsClient;
+  await expect(runResumeUpload(12,{client,adapters:[adapter],launchBrowser:async()=>browser as never},{sessionId:33,authorizationId:52}))
+   .rejects.toThrow("trigger persistence failed");
+  expect(adapter.prepareResumeUploadWithDiagnostic).toHaveBeenCalledOnce();expect(client.beginResumeUploadInteraction).toHaveBeenCalledOnce();
+  expect(client.recordResumeUploadProviderVerification).toHaveBeenCalledOnce();expect(client.recordResumeUploadTriggerDiagnostic).toHaveBeenCalledOnce();
+  expect(context.close).toHaveBeenCalledOnce();expect(browser.close).toHaveBeenCalledOnce();
  });
 });

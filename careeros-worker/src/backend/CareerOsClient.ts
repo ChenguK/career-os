@@ -14,7 +14,7 @@ import type {
   ResumeUploadExecutionContract,
   ResumeUploadResult,
   ResumeUploadResultResponse,
-  UploadProviderVerificationRequest,
+  UploadProviderVerificationRequest,UploadTriggerDiagnosticRequest,
 } from "../domain.js";
 
 export class CareerOsClient {
@@ -124,6 +124,14 @@ export class CareerOsClient {
 
   async recordResumeUploadProviderVerification(applicationId:number,resultId:number,request:UploadProviderVerificationRequest){
     const path=`/api/applications/${applicationId}/manual-review/resume-upload-results/${resultId}/provider-verification`;
+    const init={method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(request)};
+    try{return await this.call(path,init);}catch(first){
+      try{return await this.call(path,init);}catch{throw first;}
+    }
+  }
+
+  async recordResumeUploadTriggerDiagnostic(applicationId:number,resultId:number,request:UploadTriggerDiagnosticRequest){
+    const path=`/api/applications/${applicationId}/manual-review/resume-upload-results/${resultId}/trigger-diagnostic`;
     const init={method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(request)};
     try{return await this.call(path,init);}catch(first){
       try{return await this.call(path,init);}catch{throw first;}

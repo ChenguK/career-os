@@ -20,6 +20,7 @@ class MaterialUploadAuthorizationPostgresTest {
     @Autowired MaterialUploadAuthorizationService service;
     @Autowired ResumeUploadExecutionService executionService;
     @Autowired MaterialUploadProviderVerificationService providerVerification;
+    @Autowired MaterialUploadTriggerDiagnosticService triggerDiagnostic;
 
     @Test void verifiedHistoricalLineageCreatesOneDigestBoundUploadOnlyAuthorization() throws Exception {
         byte[] bytes="sanitized resume upload authorization fixture".getBytes();
@@ -119,6 +120,31 @@ class MaterialUploadAuthorizationPostgresTest {
             assertThat(jdbc.queryForMap("select outcome,application_id,session_id,snapshot_id,career_material_id from material_upload_provider_verifications where id=?",verification.id()))
                 .containsEntry("outcome","PROVIDER_ACCEPTED").containsEntry("application_id",application)
                 .containsEntry("session_id",session).containsEntry("snapshot_id",snapshot).containsEntry("career_material_id",material);
+            var triggerRequest=new MaterialUploadTriggerDiagnosticDtos.Request("e".repeat(64),
+                OffsetDateTime.parse("2026-08-24T20:00:01Z"),"CONTROL_REPLACED",
+                java.util.List.of(new MaterialUploadTriggerDiagnosticDtos.Sample(1,"OBSERVATION_ENDED",1,false,null,false,true,false)),
+                java.util.List.of(
+                    new MaterialUploadTriggerDiagnosticDtos.Event(1,"BEFORE_FILE_INTERACTION","BEFORE_INPUT"),
+                    new MaterialUploadTriggerDiagnosticDtos.Event(2,"UNCLASSIFIED_ASHBY_MUTATION_STARTED","AFTER_RESOLVED"),
+                    new MaterialUploadTriggerDiagnosticDtos.Event(3,"REQUEST_COMPLETED","AFTER_RESOLVED"),
+                    new MaterialUploadTriggerDiagnosticDtos.Event(4,"OBSERVATION_ENDED","AFTER_RESOLVED")),
+                java.util.List.of(new MaterialUploadTriggerDiagnosticDtos.MutationCandidate(1,"PATCH","jobs.ashbyhq.com",
+                    "/api/candidate/:id","xhr","COMPLETED",200,125,"AFTER_RESOLVED")));
+            var trigger=triggerDiagnostic.record(application,result.resultId(),triggerRequest);
+            var repeatedTrigger=triggerDiagnostic.record(application,result.resultId(),triggerRequest);
+            assertThat(repeatedTrigger.id()).isEqualTo(trigger.id());
+            assertThat(triggerDiagnostic.get(application,result.resultId()).samples()).hasSize(1);
+            assertThat(triggerDiagnostic.summary(application,result.resultId()).completedMutationCount()).isEqualTo(1);
+            assertThat(jdbc.queryForMap("select control_transition,upload_result_id,provider_verification_id from material_upload_trigger_diagnostics where id=?",trigger.id()))
+                .containsEntry("control_transition","CONTROL_REPLACED").containsEntry("upload_result_id",result.resultId())
+                .containsEntry("provider_verification_id",verification.id());
+            assertThat(jdbc.queryForObject("select count(*) from material_upload_trigger_samples where diagnostic_id=?",Integer.class,trigger.id())).isEqualTo(1);
+            assertThat(jdbc.queryForObject("select count(*) from material_upload_trigger_events where diagnostic_id=?",Integer.class,trigger.id())).isEqualTo(4);
+            assertThat(jdbc.queryForMap("select sanitized_host,sanitized_pathname,request_state,status_code from material_upload_mutation_candidates where diagnostic_id=?",trigger.id()))
+                .containsEntry("sanitized_host","jobs.ashbyhq.com").containsEntry("sanitized_pathname","/api/candidate/:id")
+                .containsEntry("request_state","COMPLETED").containsEntry("status_code",200);
+            assertThat(jdbc.queryForObject("select outcome from material_upload_provider_verifications where id=?",String.class,verification.id())).isEqualTo("PROVIDER_ACCEPTED");
+            assertThat(jdbc.queryForObject("select interaction_count from material_upload_results where id=?",Integer.class,result.resultId())).isEqualTo(1);
             assertThat(executionService.record(application,first.authorizationId(),new ResumeUploadExecutionDtos.ResultRequest(
                 "INTERACTION_COMPLETED_PENDING_PROVIDER_VERIFICATION",true,"ignored")).resultId()).isEqualTo(result.resultId());
             assertThat(jdbc.queryForObject("select count(*) from material_upload_byte_capabilities where authorization_id=? and fetched_at is not null",Integer.class,first.authorizationId())).isEqualTo(1);
