@@ -13,6 +13,8 @@ import type {
   PreparationCompletion,
   ResumeUploadExecutionContract,
   ResumeUploadResult,
+  ResumeUploadResultResponse,
+  UploadProviderVerificationRequest,
 } from "../domain.js";
 
 export class CareerOsClient {
@@ -114,10 +116,18 @@ export class CareerOsClient {
     });
   }
 
-  recordResumeUploadResult(applicationId:number,authorizationId:number,result:ResumeUploadResult){
+  recordResumeUploadResult(applicationId:number,authorizationId:number,result:ResumeUploadResult):Promise<ResumeUploadResultResponse>{
     return this.call(`/api/applications/${applicationId}/manual-review/resume-upload-authorizations/${authorizationId}/result`,{
       method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(result),
-    });
+    }) as Promise<ResumeUploadResultResponse>;
+  }
+
+  async recordResumeUploadProviderVerification(applicationId:number,resultId:number,request:UploadProviderVerificationRequest){
+    const path=`/api/applications/${applicationId}/manual-review/resume-upload-results/${resultId}/provider-verification`;
+    const init={method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(request)};
+    try{return await this.call(path,init);}catch(first){
+      try{return await this.call(path,init);}catch{throw first;}
+    }
   }
 
   pause(applicationId: number, sessionId: number, checkpoint: {

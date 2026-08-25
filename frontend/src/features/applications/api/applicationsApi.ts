@@ -105,6 +105,12 @@ export function getApplicationPreparationEvents(id: number): Promise<Preparation
 export function getPreparationCompletion(applicationId:number,sessionId:number):Promise<PreparationCompletion>{
   return apiRequest<PreparationCompletion>(`/api/applications/${applicationId}/preparation/sessions/${sessionId}/completion`);
 }
+export interface ResumeUploadStatus {resultId:number|null;interactionStatus:string|null;interactionAttempted:boolean;
+  verificationId:number|null;providerOutcome:"PROVIDER_ACCEPTED"|"PROVIDER_REJECTED"|"PROVIDER_PROCESSING_TIMEOUT"|"PROVIDER_STATE_INDETERMINATE"|null;
+  summary:string;observedAt:string|null;}
+export function getResumeUploadStatus(applicationId:number):Promise<ResumeUploadStatus>{
+  return apiRequest<ResumeUploadStatus>(`/api/applications/${applicationId}/manual-review/resume-upload-status`);
+}
 export function preparationAction(id: number, action: "initialize" | "cancel" | "retry"): Promise<ApplicationPreparation> {
   return apiRequest<ApplicationPreparation>(`/api/applications/${id}/preparation/${action}`, { method: "POST" });
 }

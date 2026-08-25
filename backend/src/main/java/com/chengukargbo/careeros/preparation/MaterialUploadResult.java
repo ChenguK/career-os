@@ -28,4 +28,7 @@ class MaterialUploadResult {
         this.interactionCount=interactionCount;this.safeMessage=safeMessage;this.occurredAt=occurredAt;}
     Long getId(){return id;} Status getStatus(){return status;} int getInteractionCount(){return interactionCount;}
     String getSafeMessage(){return safeMessage;} OffsetDateTime getOccurredAt(){return occurredAt;}
+    MaterialUploadAuthorization getAuthorization(){return authorization;} Long getApplicationId(){return applicationId;}
+    Long getSessionId(){return sessionId;} Long getSnapshotId(){return snapshotId;} Long getMaterialId(){return materialId;}
+    String getProvider(){return provider;} String getExternalId(){return externalId;}
 }

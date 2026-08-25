@@ -2,6 +2,7 @@ import type { AtsAdapter, ResumeUploadAdapter } from "./adapters/AtsAdapter.js";
 import { AshbyAdapter } from "./adapters/AshbyAdapter.js";
 import { CareerOsClient } from "./backend/CareerOsClient.js";
 import { chromium, type Browser, type BrowserContext } from "playwright";
+import { createHash } from "node:crypto";
 
 export interface WorkerDependencies {
   client: CareerOsClient;
@@ -46,10 +47,27 @@ export async function runResumeUpload(applicationId:number,dependencies:WorkerDe
     const attempt=adapter.prepareResumeUploadWithDiagnostic
       ?await adapter.prepareResumeUploadWithDiagnostic(page,contract.externalId,payload):null;
     const result=attempt?.result??await adapter.prepareResumeUpload(page,contract.externalId,payload);
-    if(attempt)console.log(JSON.stringify({event:"ashby-resume-upload-diagnostic",...attempt.diagnostic}));
-    await dependencies.client.recordResumeUploadResult(applicationId,identity.authorizationId,result);
+    const persisted=await dependencies.client.recordResumeUploadResult(applicationId,identity.authorizationId,result);
+    if(attempt){const verification=verificationRequest(persisted.resultId,attempt.diagnostic);
+      await dependencies.client.recordResumeUploadProviderVerification(applicationId,persisted.resultId,verification);}
     return adapter.provider;
   }finally{await context?.close();await browser?.close();}
+}
+
+function verificationRequest(resultId:number,diagnostic:import("./domain.js").ResumeUploadDiagnostic){
+  const completed=diagnostic.network.filter(item=>item.state==="COMPLETED").length;
+  const failed=diagnostic.network.filter(item=>item.state==="FAILED").length;
+  const widget={candidateCount:diagnostic.widget.candidateCount,attachmentPresent:diagnostic.widget.attachmentPresent,
+    removeControlPresent:diagnostic.widget.removeControlPresent,replaceControlPresent:diagnostic.widget.replaceControlPresent,
+    statusRolePresent:diagnostic.widget.statusRolePresent,progressPresent:diagnostic.widget.progressPresent,
+    errorState:diagnostic.widget.errorState,successState:diagnostic.widget.successState,
+    additionalActionPresent:diagnostic.widget.additionalActionPresent};
+  const evidence={relevantRequestCount:completed+failed+diagnostic.pendingRequestCount,
+    pendingRequestCount:diagnostic.pendingRequestCount,completedRequestCount:completed,failedRequestCount:failed,
+    timedOut:diagnostic.timedOut,observationDurationMs:Math.min(60000,diagnostic.observationDurationMs),widget};
+  const observedAt=new Date().toISOString();
+  const verificationKey=createHash("sha256").update(JSON.stringify({resultId,outcome:diagnostic.outcome,observedAt,evidence})).digest("hex");
+  return {verificationKey,outcome:diagnostic.outcome,observedAt,evidence};
 }
 
 function validateUploadContract(applicationId:number,identity:UploadExecutionIdentity,

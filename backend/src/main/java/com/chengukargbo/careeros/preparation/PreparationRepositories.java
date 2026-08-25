@@ -116,6 +116,11 @@ interface MaterialUploadResultRepository extends JpaRepository<MaterialUploadRes
     List<MaterialUploadResult> findByApplicationIdOrderByOccurredAtDescIdDesc(Long applicationId);
 }
 
+interface MaterialUploadProviderVerificationRepository extends JpaRepository<MaterialUploadProviderVerification,Long> {
+    Optional<MaterialUploadProviderVerification> findByUploadResultId(Long resultId);
+    Optional<MaterialUploadProviderVerification> findByVerificationKey(String verificationKey);
+}
+
 interface TextRestorationResultRepository extends JpaRepository<TextRestorationResult,Long> {
     List<TextRestorationResult> findByAuthorizationIdOrderByIdAsc(Long authorizationId);
 }

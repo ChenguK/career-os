@@ -24,14 +24,14 @@ export async function observeAshbyUploadCompletion(page:Page,input:Locator,
     while(Date.now()-began<timeoutMs){
       const next=await inspectUploadWidget(input),nextSignature=JSON.stringify(next);
       if(nextSignature!==signature){signature=nextSignature;lastChange=Date.now();widget=next;}
-      if(widget.successState||widget.errorState)return diagnostic(outcome(widget,network,false),network,widget,false,began);
+      if(widget.successState||widget.errorState)return diagnostic(outcome(widget,network,false),network,widget,false,began,pendingCount);
       const requestsStarted=sequence>0,requestsFinished=network.length===sequence;
       if(requestsFinished&&requestsStarted&&Date.now()-lastChange>=SETTLE_MS)
-        return diagnostic(outcome(widget,network,false),network,widget,false,began);
+        return diagnostic(outcome(widget,network,false),network,widget,false,began,pendingCount);
       await page.waitForTimeout(Math.min(POLL_MS,Math.max(1,timeoutMs-(Date.now()-began))));
     }
     widget=await inspectUploadWidget(input);
-    return diagnostic(outcome(widget,network,true,pendingCount),network,widget,true,began);
+    return diagnostic(outcome(widget,network,true,pendingCount),network,widget,true,began,pendingCount);
   }finally{
     page.off("request",onRequest);page.off("response",onResponse);page.off("requestfailed",onFailed);
     pendingCount=0;
@@ -92,5 +92,6 @@ function outcome(widget:UploadWidgetObservation,network:UploadNetworkObservation
 }
 
 function diagnostic(outcome:UploadProviderVerificationOutcome,network:UploadNetworkObservation[],widget:UploadWidgetObservation,
-  timedOut:boolean,began:number):ResumeUploadDiagnostic{return {outcome,network:[...network].sort((a,b)=>a.sequence-b.sequence),
-    widget,timedOut,observationDurationMs:Math.max(0,Date.now()-began)};}
+  timedOut:boolean,began:number,pendingRequestCount:number):ResumeUploadDiagnostic{return {outcome,
+    network:[...network].sort((a,b)=>a.sequence-b.sequence),widget,timedOut,
+    observationDurationMs:Math.max(0,Date.now()-began),pendingRequestCount};}

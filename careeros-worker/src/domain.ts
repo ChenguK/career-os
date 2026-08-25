@@ -132,7 +132,14 @@ export interface UploadWidgetObservation {
 }
 export interface ResumeUploadDiagnostic {
   outcome:UploadProviderVerificationOutcome;network:UploadNetworkObservation[];
-  widget:UploadWidgetObservation;timedOut:boolean;observationDurationMs:number;
+  widget:UploadWidgetObservation;timedOut:boolean;observationDurationMs:number;pendingRequestCount:number;
+}
+export interface ResumeUploadResultResponse {resultId:number;authorizationId:number;status:string;interactionCount:number;}
+export interface UploadProviderVerificationRequest {
+  verificationKey:string;outcome:UploadProviderVerificationOutcome;observedAt:string;
+  evidence:{relevantRequestCount:number;pendingRequestCount:number;completedRequestCount:number;
+    failedRequestCount:number;timedOut:boolean;observationDurationMs:number;
+    widget:Omit<UploadWidgetObservation,"enabled">};
 }
 export interface ResumeUploadAttempt {result:ResumeUploadResult;diagnostic:ResumeUploadDiagnostic;}
 export type FieldPreparationOutcome = "PREPARED" | "SKIPPED" | "FAILED";

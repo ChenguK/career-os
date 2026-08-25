@@ -19,6 +19,7 @@ class MaterialUploadAuthorizationPostgresTest {
     @Autowired CareerMaterialStorage storage;
     @Autowired MaterialUploadAuthorizationService service;
     @Autowired ResumeUploadExecutionService executionService;
+    @Autowired MaterialUploadProviderVerificationService providerVerification;
 
     @Test void verifiedHistoricalLineageCreatesOneDigestBoundUploadOnlyAuthorization() throws Exception {
         byte[] bytes="sanitized resume upload authorization fixture".getBytes();
@@ -108,6 +109,18 @@ class MaterialUploadAuthorizationPostgresTest {
                     "INTERACTION_COMPLETED_PENDING_PROVIDER_VERIFICATION",true,"Provider verification pending"));
             assertThat(result.interactionCount()).isEqualTo(1);assertThat(result.authorizationConsumed()).isTrue();
             assertThat(jdbc.queryForObject("select count(*) from material_upload_results where authorization_id=?",Integer.class,first.authorizationId())).isEqualTo(1);
+            var widget=new MaterialUploadProviderVerificationDtos.Widget(1,true,true,false,true,false,true,false,false);
+            var evidence=new MaterialUploadProviderVerificationDtos.Evidence(1,0,1,0,false,250,widget);
+            var verification=providerVerification.record(application,result.resultId(),new MaterialUploadProviderVerificationDtos.Request(
+                "d".repeat(64),"PROVIDER_ACCEPTED",OffsetDateTime.parse("2026-08-24T20:00:00Z"),evidence));
+            var repeatedVerification=providerVerification.record(application,result.resultId(),new MaterialUploadProviderVerificationDtos.Request(
+                "d".repeat(64),"PROVIDER_ACCEPTED",OffsetDateTime.parse("2026-08-24T20:00:00Z"),evidence));
+            assertThat(repeatedVerification.id()).isEqualTo(verification.id());
+            assertThat(jdbc.queryForMap("select outcome,application_id,session_id,snapshot_id,career_material_id from material_upload_provider_verifications where id=?",verification.id()))
+                .containsEntry("outcome","PROVIDER_ACCEPTED").containsEntry("application_id",application)
+                .containsEntry("session_id",session).containsEntry("snapshot_id",snapshot).containsEntry("career_material_id",material);
+            assertThat(executionService.record(application,first.authorizationId(),new ResumeUploadExecutionDtos.ResultRequest(
+                "INTERACTION_COMPLETED_PENDING_PROVIDER_VERIFICATION",true,"ignored")).resultId()).isEqualTo(result.resultId());
             assertThat(jdbc.queryForObject("select count(*) from material_upload_byte_capabilities where authorization_id=? and fetched_at is not null",Integer.class,first.authorizationId())).isEqualTo(1);
             assertThat(jdbc.queryForObject("select status from applications where id=?",String.class,application)).isEqualTo("SAVED");
             assertThat(jdbc.queryForObject("select count(*) from application_status_history where application_id=?",Integer.class,application)).isZero();

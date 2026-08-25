@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { getApplications, getApplicationAutomation,
   getApplicationPreparation, getPreparationCompletion,
+  getResumeUploadStatus,
   type ApplicationAutomation, type ApplicationPreparation,
-  type PreparationCompletion } from "../applications/api/applicationsApi";
+  type PreparationCompletion, type ResumeUploadStatus } from "../applications/api/applicationsApi";
 import type { Application } from "../applications/types/application";
 import { getApprovedAnswers } from "../answers/api/approvedAnswersApi";
 import type { ApprovedAnswer } from "../answers/types/approvedAnswer";
@@ -38,6 +39,7 @@ export default function QuestionsPage() {
   const [approvalBusy,setApprovalBusy]=useState(false);
   const [preparation,setPreparation]=useState<ApplicationPreparation|null>(null);
   const [completion,setCompletion]=useState<PreparationCompletion|null>(null);
+  const [uploadStatus,setUploadStatus]=useState<ResumeUploadStatus|null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -78,9 +80,10 @@ export default function QuestionsPage() {
     let cancelled=false;
     if(!targetId)return;
     getApplicationPreparation(targetId).then(async(value)=>{
-      const completed=value.session?.state==="READY_FOR_REVIEW"
-        ? await getPreparationCompletion(targetId,value.session.id):null;
-      if(!cancelled){setPreparation(value);setCompletion(completed);}
+      const [completed,currentUpload]=value.session?.state==="READY_FOR_REVIEW"
+        ? await Promise.all([getPreparationCompletion(targetId,value.session.id),getResumeUploadStatus(targetId)])
+        :[null,null];
+      if(!cancelled){setPreparation(value);setCompletion(completed);setUploadStatus(currentUpload);}
     }).catch((caught:unknown)=>{if(!cancelled)setError(caught instanceof Error
       ?caught.message:"Preparation status could not be loaded.");});
     return()=>{cancelled=true;};
@@ -107,13 +110,13 @@ export default function QuestionsPage() {
       <p>Review preparation questions. Nothing here submits an application.</p></header>
     {error && <p role="alert">{error}</p>}
     <label>Application <select value={targetId ?? ""}
-      onChange={(event) => { setTargetId(Number(event.target.value) || null); setMappingReview(null); setPlan(null); setApproval(null); setPreparation(null); setCompletion(null); }}>
+      onChange={(event) => { setTargetId(Number(event.target.value) || null); setMappingReview(null); setPlan(null); setApproval(null); setPreparation(null); setCompletion(null); setUploadStatus(null); }}>
       <option value="">Choose an application</option>{applications.map((application) =>
         <option key={application.id} value={application.id}>{application.companyName ?? "No company"} — {application.positionTitle} (Application {application.id})</option>)}
     </select></label>
 
     {readyForReview&&plan&&mappingReview&&<ManualReviewSummary completion={completion}
-      plan={plan} review={mappingReview} permission={automation[targetId!]} />}
+      plan={plan} review={mappingReview} permission={automation[targetId!]} uploadStatus={uploadStatus} />}
 
     <details className="question-technical-details" open={!readyForReview}>
       <summary>{readyForReview?"Advanced mapping and preparation details":"Question preparation tools"}</summary>
@@ -181,8 +184,8 @@ export default function QuestionsPage() {
   </main>;
 }
 
-function ManualReviewSummary({completion,plan,review,permission}:{completion:PreparationCompletion;
-  plan:PreparationPlan;review:MappingReview;permission:ApplicationAutomation|undefined}) {
+function ManualReviewSummary({completion,plan,review,permission,uploadStatus}:{completion:PreparationCompletion;
+  plan:PreparationPlan;review:MappingReview;permission:ApplicationAutomation|undefined;uploadStatus:ResumeUploadStatus|null}) {
   const prepared=completion.fields.map((field)=>({field,
     label:plan.items.find((item)=>item.externalId===field.externalId)?.label??humanize(field.canonicalKey)}));
   const contextual=plan.items.filter((item)=>item.kind==="QUESTION"&&item.mappingState==="INTENTIONALLY_UNMAPPED");
@@ -197,7 +200,9 @@ function ManualReviewSummary({completion,plan,review,permission}:{completion:Pre
     </section>
     <section aria-labelledby="human-review-heading"><h3 id="human-review-heading">Still needs your review</h3>
       {completion.materials.some((item)=>item.materialType==="RESUME")&&<article><h4>Resume</h4>
-        <p>Resume selected · <strong>Not uploaded</strong></p><p>Upload remains manual and is not authorized.</p></article>}
+        <p>Resume selected · <strong>{uploadStatus?.providerOutcome==="PROVIDER_ACCEPTED"?"Provider verified":
+          uploadStatus?.interactionAttempted?"Provider verification incomplete":"Not uploaded"}</strong></p>
+        <p>{uploadStatus?.summary??"Upload remains manual and is not authorized."}</p></article>}
       {contextual.length>0&&<div><h4>Contextual questions</h4><ul>{contextual.map((item)=>{
         const observed=review.questions.find((question)=>question.externalQuestionId===item.externalId);
         const options=observed?.options.filter((option)=>option.active)??[];

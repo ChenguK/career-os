@@ -95,4 +95,18 @@ describe("CareerOsClient", () => {
     await expect(new CareerOsClient("http://localhost", request)
       .getPreparation(1)).rejects.toThrow("Session is stale");
   });
+
+  it("retries only the idempotent provider-verification POST with the identical request",async()=>{
+    const request=vi.fn().mockResolvedValueOnce(new Response("unavailable",{status:503}))
+      .mockResolvedValueOnce(new Response(JSON.stringify({id:81}),{status:200,headers:{"Content-Type":"application/json"}}));
+    const client=new CareerOsClient("http://localhost",request);
+    const verification={verificationKey:"a".repeat(64),outcome:"PROVIDER_PROCESSING_TIMEOUT" as const,
+      observedAt:"2026-08-24T20:00:00Z",evidence:{relevantRequestCount:1,pendingRequestCount:1,
+        completedRequestCount:0,failedRequestCount:0,timedOut:true,observationDurationMs:100,
+        widget:{candidateCount:1,attachmentPresent:false,removeControlPresent:false,
+          replaceControlPresent:false,statusRolePresent:true,progressPresent:true,errorState:false,
+          successState:false,additionalActionPresent:false}}};
+    await expect(client.recordResumeUploadProviderVerification(9,7,verification)).resolves.toEqual({id:81});
+    expect(request).toHaveBeenCalledTimes(2);expect(request.mock.calls[0]).toEqual(request.mock.calls[1]);
+  });
 });

@@ -378,7 +378,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
       outcome:"PROVIDER_STATE_INDETERMINATE" as const,network:[],widget:{candidateCount:state==="AMBIGUOUS"?2:state==="MISSING"?0:1,
         enabled:false,attachmentPresent:false,removeControlPresent:false,replaceControlPresent:false,
         statusRolePresent:false,progressPresent:false,errorState:false,successState:false,additionalActionPresent:false},
-      timedOut:false,observationDurationMs:0}};
+        timedOut:false,observationDurationMs:0,pendingRequestCount:0}};
     const locator=page.locator(`input[type="file"][id="${escapeUploadIdentity(externalId)}"]`);
     try{const diagnostic=await observeAshbyUploadCompletion(page,locator,
       ()=>locator.setInputFiles(payload),this.uploadDiagnosticTimeoutMs);
@@ -389,7 +389,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
         outcome:"PROVIDER_STATE_INDETERMINATE" as const,network:[],widget:{candidateCount:1,enabled:true,
           attachmentPresent:false,removeControlPresent:false,replaceControlPresent:false,statusRolePresent:false,
           progressPresent:false,errorState:false,successState:false,additionalActionPresent:false},
-        timedOut:false,observationDurationMs:0}};}
+        timedOut:false,observationDurationMs:0,pendingRequestCount:0}};}
   }
 
   private legacyUnsafeResult(state:"EMPTY"|"EXISTING_FILE_PRESENT"|"UNKNOWN"|"MISSING"|"AMBIGUOUS"){
