@@ -3,18 +3,19 @@ import type { ResumeUploadDiagnostic, UploadNetworkObservation,
   UploadProviderVerificationOutcome, UploadWidgetObservation } from "../domain.js";
 
 export const ASHBY_UPLOAD_DIAGNOSTIC_TIMEOUT_MS=10_000;
-const POLL_MS=50,SETTLE_MS=250;
+const POLL_MS=50,SETTLE_MS=250,MAX_RELEVANT_REQUESTS=20;
 
 export async function observeAshbyUploadCompletion(page:Page,input:Locator,
   interaction:()=>Promise<void>,timeoutMs=ASHBY_UPLOAD_DIAGNOSTIC_TIMEOUT_MS):Promise<ResumeUploadDiagnostic>{
   const started=new WeakMap<Request,{sequence:number;at:number}>();
-  const network:UploadNetworkObservation[]=[];let sequence=0,interactionStarted=false;
-  const onRequest=(request:Request)=>{if(interactionStarted&&isLikelyUploadRequest(request))
-    started.set(request,{sequence:++sequence,at:Date.now()});};
+  const network:UploadNetworkObservation[]=[];let sequence=0,pendingCount=0,interactionStarted=false;
+  const onRequest=(request:Request)=>{if(interactionStarted&&isLikelyUploadRequest(request)
+    &&sequence<MAX_RELEVANT_REQUESTS){started.set(request,{sequence:++sequence,at:Date.now()});pendingCount++;}};
   const onResponse=(response:import("playwright").Response)=>{const value=started.get(response.request());if(!value)return;
+    started.delete(response.request());pendingCount--;
     network.push(observation(response.request(),value,"COMPLETED",response.status()));};
-  const onFailed=(request:Request)=>{const value=started.get(request);if(value)
-    network.push(observation(request,value,"FAILED",null));};
+  const onFailed=(request:Request)=>{const value=started.get(request);if(!value)return;
+    started.delete(request);pendingCount--;network.push(observation(request,value,"FAILED",null));};
   page.on("request",onRequest);page.on("response",onResponse);page.on("requestfailed",onFailed);
   const began=Date.now();
   try{
@@ -30,9 +31,10 @@ export async function observeAshbyUploadCompletion(page:Page,input:Locator,
       await page.waitForTimeout(Math.min(POLL_MS,Math.max(1,timeoutMs-(Date.now()-began))));
     }
     widget=await inspectUploadWidget(input);
-    return diagnostic(outcome(widget,network,true),network,widget,true,began);
+    return diagnostic(outcome(widget,network,true,pendingCount),network,widget,true,began);
   }finally{
     page.off("request",onRequest);page.off("response",onResponse);page.off("requestfailed",onFailed);
+    pendingCount=0;
   }
 }
 
@@ -83,10 +85,10 @@ function emptyWidget(candidateCount:number):UploadWidgetObservation{return {cand
   attachmentPresent:false,removeControlPresent:false,replaceControlPresent:false,statusRolePresent:false,
   progressPresent:false,errorState:false,successState:false,additionalActionPresent:false};}
 
-function outcome(widget:UploadWidgetObservation,network:UploadNetworkObservation[],timedOut:boolean):UploadProviderVerificationOutcome{
+function outcome(widget:UploadWidgetObservation,network:UploadNetworkObservation[],timedOut:boolean,pendingCount=0):UploadProviderVerificationOutcome{
   if(widget.successState)return "PROVIDER_ACCEPTED";if(widget.errorState||network.some(item=>item.state==="FAILED"||(item.status??0)>=400))return "PROVIDER_REJECTED";
-  if(timedOut&&network.length===0)return "PROVIDER_STATE_INDETERMINATE";
-  if(timedOut)return "PROVIDER_PROCESSING_TIMEOUT";return "PROVIDER_STATE_INDETERMINATE";
+  if(timedOut&&pendingCount>0)return "PROVIDER_PROCESSING_TIMEOUT";
+  return "PROVIDER_STATE_INDETERMINATE";
 }
 
 function diagnostic(outcome:UploadProviderVerificationOutcome,network:UploadNetworkObservation[],widget:UploadWidgetObservation,

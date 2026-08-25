@@ -7,11 +7,13 @@ describe("Ashby same-session upload completion diagnostic",()=>{
  beforeAll(async()=>{browser=await chromium.launch();});
  afterAll(async()=>{await browser.close();});
 
- async function fixture(script:string,responseStatus=200,responseDelay=0):Promise<Page>{
+ async function fixture(script:string,responseStatus=200,responseDelay=0,
+  hangingPaths:string[]=[]):Promise<Page>{
   const page=await browser.newPage();
   await page.route("https://jobs.ashbyhq.com/**",async route=>{
    const url=new URL(route.request().url());
    if(url.pathname.includes("file-upload")){
+    if(hangingPaths.includes(url.pathname))await new Promise<void>(()=>undefined);
     if(responseDelay)await new Promise(resolve=>setTimeout(resolve,responseDelay));
     await route.fulfill({status:responseStatus,contentType:"application/json",body:"{}"});return;
    }
@@ -95,6 +97,38 @@ describe("Ashby same-session upload completion diagnostic",()=>{
     .prepareResumeUploadWithDiagnostic(page,"_systemfield_resume",payload);
   expect(attempt.diagnostic.network).toHaveLength(1);
   expect(attempt.diagnostic.network[0]?.pathname).toBe("/api/file-upload");await page.close();
+ });
+
+ it("classifies one bounded relevant in-flight request as processing timeout",async()=>{
+  const page=await fixture(`input.addEventListener('change',()=>fetch('/api/file-upload/hang',{method:'POST'}));`,
+   200,0,["/api/file-upload/hang"]);
+  const listeners={request:page.listenerCount("request"),response:page.listenerCount("response"),
+   failed:page.listenerCount("requestfailed")};
+  const attempt=await new AshbyAdapter({uploadDiagnosticTimeoutMs:120})
+   .prepareResumeUploadWithDiagnostic(page,"_systemfield_resume",payload);
+  expect(attempt.diagnostic).toMatchObject({outcome:"PROVIDER_PROCESSING_TIMEOUT",timedOut:true,network:[]});
+  expect(page.listenerCount("request")).toBe(listeners.request);
+  expect(page.listenerCount("response")).toBe(listeners.response);
+  expect(page.listenerCount("requestfailed")).toBe(listeners.failed);
+  await page.close();
+ });
+
+ it("times out when one relevant request completes and another remains pending",async()=>{
+  const page=await fixture(`input.addEventListener('change',()=>{fetch('/api/file-upload/complete',{method:'POST'});
+    fetch('/api/file-upload/hang',{method:'POST'});});`,200,0,["/api/file-upload/hang"]);
+  const attempt=await new AshbyAdapter({uploadDiagnosticTimeoutMs:150})
+   .prepareResumeUploadWithDiagnostic(page,"_systemfield_resume",payload);
+  expect(attempt.diagnostic.outcome).toBe("PROVIDER_PROCESSING_TIMEOUT");
+  expect(attempt.diagnostic.network).toHaveLength(1);await page.close();
+ });
+
+ it("preserves deterministic widget success while a relevant request remains pending",async()=>{
+  const page=await fixture(`input.addEventListener('change',()=>{fetch('/api/file-upload/hang',{method:'POST'});
+    widget.dataset.uploadState='attached';});`,200,0,["/api/file-upload/hang"]);
+  const attempt=await new AshbyAdapter({uploadDiagnosticTimeoutMs:150})
+   .prepareResumeUploadWithDiagnostic(page,"_systemfield_resume",payload);
+  expect(attempt.diagnostic.outcome).toBe("PROVIDER_ACCEPTED");
+  expect(attempt.diagnostic.timedOut).toBe(false);await page.close();
  });
 
  it("detects an additional provider action without clicking it and leaks no applicant or file data",async()=>{
