@@ -4,6 +4,7 @@ import type { ApprovedFieldPlanItem, FieldPreparationResult, FormIdentity, FormO
 import type { AtsAdapter, AtsCapabilities, ResumeUploadAdapter, SingleFilePayload } from "./AtsAdapter.js";
 import { buildAshbyExactIdentitySelector } from "./AshbyExactIdentitySelector.js";
 import { observeAshbyUploadCompletion,ASHBY_UPLOAD_DIAGNOSTIC_TIMEOUT_MS } from "./AshbyUploadCompletionDiagnostic.js";
+import {observeAshbySubmission,ASHBY_SUBMISSION_TIMEOUT_MS} from "./AshbySubmissionVerification.js";
 
 export const ASHBY_HYDRATION_TIMEOUT_MS = 10_000;
 export const ASHBY_FORM_OPEN_TIMEOUT_MS = 10_000;
@@ -35,6 +36,7 @@ interface AshbyAdapterOptions {
   hydrationTimeoutMs?: number;
   formOpenTimeoutMs?: number;
   uploadDiagnosticTimeoutMs?:number;
+  submissionTimeoutMs?:number;
 }
 
 export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
@@ -49,11 +51,13 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
   private readonly hydrationTimeoutMs: number;
   private readonly formOpenTimeoutMs: number;
   private readonly uploadDiagnosticTimeoutMs:number;
+  private readonly submissionTimeoutMs:number;
 
   constructor(options: AshbyAdapterOptions = {}) {
     this.hydrationTimeoutMs = options.hydrationTimeoutMs ?? ASHBY_HYDRATION_TIMEOUT_MS;
     this.formOpenTimeoutMs = options.formOpenTimeoutMs ?? ASHBY_FORM_OPEN_TIMEOUT_MS;
     this.uploadDiagnosticTimeoutMs=options.uploadDiagnosticTimeoutMs??ASHBY_UPLOAD_DIAGNOSTIC_TIMEOUT_MS;
+    this.submissionTimeoutMs=options.submissionTimeoutMs??ASHBY_SUBMISSION_TIMEOUT_MS;
   }
 
   canHandle(url: URL): boolean {
@@ -382,21 +386,20 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
   readonly submissionSupported=true as const;
   async inspectSubmissionControl(page:Page,identity:string){
     if(identity!=="ashby:public-applicant-submit")return "MISSING" as const;
-    const control=page.locator(VALID_PRODUCTION_APPLICATION_ROOT).or(page.locator(LEGACY_APPLICATION_ROOT)).first().locator('button[type="submit"]');
+    const root=page.locator(VALID_PRODUCTION_APPLICATION_ROOT).or(page.locator(LEGACY_APPLICATION_ROOT)).first();
+    if(await hasSubmissionBlocker(root,page))return "DISABLED" as const;
+    const control=root.locator('.ashby-application-form-submit-button button');
     const count=await control.count();if(count===0)return "MISSING" as const;if(count>1)return "AMBIGUOUS" as const;
-    return await control.isEnabled()?"READY" as const:"DISABLED" as const;
+    return await control.isVisible()&&await control.isEnabled()?"READY" as const:"DISABLED" as const;
   }
 
   async finalizeOnce(page:Page,identity:string){
     const state=await this.inspectSubmissionControl(page,identity);
     if(state!=="READY")return {interactionAttempted:false,outcome:"INDETERMINATE" as const,
       confirmationStatePresent:false,providerSubmissionReferenceHash:null,safeMessage:"Approved submission control was not safe"};
-    const control=page.locator(VALID_PRODUCTION_APPLICATION_ROOT).or(page.locator(LEGACY_APPLICATION_ROOT)).first().locator('button[type="submit"]');
-    await control.click();
-    // Public applicant-side deterministic acceptance evidence has not yet been
-    // characterized. A click can never be promoted to provider acceptance.
-    return {interactionAttempted:true,outcome:"INDETERMINATE" as const,confirmationStatePresent:false,
-      providerSubmissionReferenceHash:null,safeMessage:"Finalization interaction completed; deterministic provider confirmation is unavailable"};
+    const control=page.locator(VALID_PRODUCTION_APPLICATION_ROOT).or(page.locator(LEGACY_APPLICATION_ROOT)).first()
+      .locator('.ashby-application-form-submit-button button');
+    return observeAshbySubmission(page,()=>control.click(),this.submissionTimeoutMs);
   }
 
   async prepareResumeUpload(page:Page,externalId:string,payload:{name:string;mimeType:string;buffer:Buffer}){
@@ -434,6 +437,42 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
       state==="EXISTING_FILE_PRESENT"?"FAILED_EXISTING_FILE":"FAILED_PROVIDER",interactionAttempted:false,
       safeMessage:"The approved resume control was not safe for upload"} as const;
   }
+}
+
+async function hasSubmissionBlocker(root:import("playwright").Locator,page:Page):Promise<boolean>{
+  if(await page.locator('iframe[src*="recaptcha"], iframe[src*="captcha"], [data-captcha-challenge], input[type="password"]').count()>0)
+    return true;
+  const required=root.locator('[required], [aria-required="true"]');
+  for(let index=0;index<await required.count();index++){
+    const control=required.nth(index);if(!await control.isVisible().catch(()=>false)||await control.isDisabled().catch(()=>false))continue;
+    const complete=await control.evaluate((element:Element)=>{
+      if(element instanceof HTMLInputElement){
+        if(element.type==="file"){
+          if((element.files?.length??0)>0)return true;
+          const scope=(element.closest('[data-upload-state],[data-state],[data-testid],fieldset')
+            ??element.parentElement?.parentElement??element.parentElement) as HTMLElement|null;
+          const state=scope?[scope,...Array.from(scope.querySelectorAll<HTMLElement>('[data-upload-state],[data-state],[data-status]'))]
+            .map(node=>`${node.dataset.uploadState??""} ${node.dataset.state??""} ${node.dataset.status??""}`).join(" ").toLowerCase():"";
+          const actions=scope?Array.from(scope.querySelectorAll<HTMLElement>('button,[role="button"]'))
+            .map(node=>`${node.dataset.action??""} ${node.dataset.testid??""}`.toLowerCase()):[];
+          return /(uploaded|attached|complete|success)/.test(state)
+            ||actions.some(action=>/(?:^|[-_])(remove|delete|clear|replace|change)(?:[-_]|$)/.test(action));
+        }
+        if(element.type==="checkbox")return element.checked;
+        if(element.type==="radio")return element.name.length>0
+          ?Array.from(element.form?.elements??[]).some(value=>value instanceof HTMLInputElement&&value.type==="radio"
+            &&value.name===element.name&&value.checked):element.checked;
+        return element.value.trim().length>0;
+      }
+      if(element instanceof HTMLTextAreaElement||element instanceof HTMLSelectElement)return element.value.trim().length>0;
+      const native=element.querySelector('input,textarea,select');
+      if(native instanceof HTMLInputElement&&native.type==="file")return (native.files?.length??0)>0;
+      if(native instanceof HTMLInputElement)return native.type==="checkbox"||native.type==="radio"?native.checked:native.value.trim().length>0;
+      return native instanceof HTMLTextAreaElement||native instanceof HTMLSelectElement?native.value.trim().length>0:true;
+    });
+    if(!complete)return true;
+  }
+  return false;
 }
 
 function escapeUploadIdentity(value:string):string{return value.replace(/\\/g,"\\\\").replace(/"/g,'\\"');}

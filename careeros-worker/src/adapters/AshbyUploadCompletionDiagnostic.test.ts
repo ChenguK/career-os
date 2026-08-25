@@ -1,7 +1,7 @@
 import {chromium,type Browser,type Page} from "playwright";
 import {afterAll,beforeAll,describe,expect,it} from "vitest";
 import {AshbyAdapter} from "./AshbyAdapter.js";
-import {ashbyUploadOperation} from "./AshbyUploadCompletionDiagnostic.js";
+import {ashbyTypedFileAssociationConfirmed,ashbyUploadOperation} from "./AshbyUploadCompletionDiagnostic.js";
 
 describe("Ashby same-session upload completion diagnostic",()=>{
  let browser:Browser;
@@ -43,6 +43,14 @@ describe("Ashby same-session upload completion diagnostic",()=>{
   expect(ashbyUploadOperation(request("ApiSetFormValueToFile") as never)).toBe("ApiSetFormValueToFile");
   expect(ashbyUploadOperation(request("ApiSubmitApplication") as never)).toBeNull();
   expect(ashbyUploadOperation(request("ApiCreateFileUploadHandle","evil.example") as never)).toBeNull();
+ });
+
+ it("confirms typed file association only from the bounded provider result union",()=>{
+  expect(ashbyTypedFileAssociationConfirmed({data:{setFormValueToFile:{sections:[{fieldEntries:[{
+   fieldValue:{__typename:"File",id:"PRIVATE_SENTINEL",filename:"private.pdf"}}]}]}}})).toBe(true);
+  expect(ashbyTypedFileAssociationConfirmed({errors:[{message:"PRIVATE_SENTINEL"}],data:{setFormValueToFile:{sections:[]}}})).toBe(false);
+  expect(ashbyTypedFileAssociationConfirmed({data:{setFormValueToFile:{sections:[{fieldEntries:[{
+   fieldValue:{__typename:"JSONBox",value:"PRIVATE_SENTINEL"}}]}]}}})).toBe(false);
  });
 
  it("observes async provider request followed by success widget",async()=>{

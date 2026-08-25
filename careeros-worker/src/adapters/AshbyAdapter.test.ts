@@ -625,15 +625,13 @@ describe("AshbyAdapter", () => {
     await existing.close();
   });
 
-  it("exposes one exact bounded finalization interaction but never guesses provider acceptance",async()=>{
+  it("requires the provider-owned finalization container rather than a generic submit button",async()=>{
     const page=await fixture(`<form data-ashby-application-form>
       <button type="submit" onclick="window.submitClicks=(window.submitClicks||0)+1">Submit Application</button>
     </form>`);
-    expect(await adapter.inspectSubmissionControl(page,"ashby:public-applicant-submit")).toBe("READY");
+    expect(await adapter.inspectSubmissionControl(page,"ashby:public-applicant-submit")).toBe("MISSING");
     expect(await adapter.inspectSubmissionControl(page,"canonical:submit")).toBe("MISSING");
-    const attempt=await adapter.finalizeOnce(page,"ashby:public-applicant-submit");
-    expect(attempt).toMatchObject({interactionAttempted:true,outcome:"INDETERMINATE",
-      confirmationStatePresent:false,providerSubmissionReferenceHash:null});
+    expect((await adapter.finalizeOnce(page,"ashby:public-applicant-submit")).interactionAttempted).toBe(false);
     await page.close();
   });
 });

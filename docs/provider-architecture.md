@@ -42,9 +42,12 @@ after deterministic provider-owned acceptance evidence. An HTTP success or DOM
 interaction alone is never acceptance. Selectors, finalization protocols, and
 confirmation semantics stay inside the provider capability.
 
-Ashby exposes the bounded public-applicant finalization interaction, but remains
-`INDETERMINATE` until sanitized evidence establishes deterministic public
-acceptance semantics. Greenhouse hosted forms currently compose the generic
+Ashby exposes the bounded public-applicant finalization interaction and verifies
+the public `ApiSubmitMultipleFormsAction` response inside its provider module.
+Acceptance requires `FormSubmitSuccess` for the application and every returned
+survey; returned `FormRender`, GraphQL errors, timeout, and unknown unions map to
+safe provider-neutral outcomes. No variables, response bodies, form values, or
+provider IDs leave transient adapter memory. Greenhouse hosted forms currently compose the generic
 native-control observation, preparation, and single-file upload capabilities;
 submission is intentionally absent. Greenhouse's employer Job Board submission
 API requires employer credentials and is not an applicant-side CareerOS path.

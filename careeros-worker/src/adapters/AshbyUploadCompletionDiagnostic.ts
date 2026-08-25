@@ -14,6 +14,7 @@ export async function observeAshbyUploadCompletion(page:Page,input:Locator,
   const candidates=new Map<Request,{sequence:number;at:number;phase:AshbyMutationCandidate["phase"]}>();
   const network:UploadNetworkObservation[]=[];let sequence=0,pendingCount=0,interactionStarted=false;
   let uploadHandleCreated=false,fileValueAttached=false;
+  const fileAssociationRequests=new WeakSet<Request>(),classificationTasks:Promise<void>[]=[];
   const mutationCandidates:AshbyMutationCandidate[]=[];const timeline:UploadBoundaryTimelineEvent[]=[];let candidateSequence=0;
   let timelineSequence=0,phase:AshbyMutationCandidate["phase"]="BEFORE_INPUT";
   const timelineEvent=(type:UploadBoundaryTimelineEvent["type"])=>{
@@ -28,7 +29,7 @@ export async function observeAshbyUploadCompletion(page:Page,input:Locator,
   await installControlBoundary(page,input,binding);timelineEvent("BEFORE_FILE_INTERACTION");
   const onRequest=(request:Request)=>{const operation=ashbyUploadOperation(request);
     if(operation==="ApiCreateFileUploadHandle")uploadHandleCreated=true;
-    if(operation==="ApiSetFormValueToFile")fileValueAttached=true;
+    if(operation==="ApiSetFormValueToFile")fileAssociationRequests.add(request);
     if(interactionStarted&&isLikelyUploadRequest(request)
     &&sequence<MAX_RELEVANT_REQUESTS){started.set(request,{sequence:++sequence,at:Date.now()});pendingCount++;
       timelineEvent("CLASSIFIED_UPLOAD_REQUEST_STARTED");return;}
@@ -36,6 +37,9 @@ export async function observeAshbyUploadCompletion(page:Page,input:Locator,
       candidates.set(request,{sequence:++candidateSequence,at:Date.now(),phase});
       timelineEvent("UNCLASSIFIED_ASHBY_MUTATION_STARTED");}};
   const onResponse=(response:import("playwright").Response)=>{const value=started.get(response.request());
+    if(fileAssociationRequests.has(response.request()))classificationTasks.push(response.json()
+      .then(body=>{if(response.status()>=200&&response.status()<300&&ashbyTypedFileAssociationConfirmed(body))fileValueAttached=true;})
+      .catch(()=>undefined));
     if(value){started.delete(response.request());pendingCount--;
       network.push(observation(response.request(),value,"COMPLETED",response.status()));timelineEvent("REQUEST_COMPLETED");}
     const candidate=candidates.get(response.request());if(candidate){candidates.delete(response.request());
@@ -54,16 +58,16 @@ export async function observeAshbyUploadCompletion(page:Page,input:Locator,
     while(Date.now()-began<timeoutMs){
       const next=await inspectUploadWidget(input),nextSignature=JSON.stringify(next);
       if(nextSignature!==signature){signature=nextSignature;lastChange=Date.now();widget=next;}
-      if(widget.successState||widget.errorState)return withClassifications(await finish(page,outcome(widget,network,false),network,widget,false,began,
-        pendingCount,finalCandidates(candidates,mutationCandidates),timeline),uploadHandleCreated,fileValueAttached);
+      if(widget.successState||widget.errorState){await Promise.allSettled(classificationTasks);return withClassifications(await finish(page,outcome(widget,network,false),network,widget,false,began,
+        pendingCount,finalCandidates(candidates,mutationCandidates),timeline),uploadHandleCreated,fileValueAttached);}
       const requestsStarted=sequence>0,requestsFinished=network.length===sequence;
       if(requestsFinished&&requestsStarted&&Date.now()-lastChange>=SETTLE_MS)
-        return withClassifications(await finish(page,outcome(widget,network,false),network,widget,false,began,pendingCount,
-          finalCandidates(candidates,mutationCandidates),timeline),uploadHandleCreated,fileValueAttached);
+        {await Promise.allSettled(classificationTasks);return withClassifications(await finish(page,outcome(widget,network,false),network,widget,false,began,pendingCount,
+          finalCandidates(candidates,mutationCandidates),timeline),uploadHandleCreated,fileValueAttached);}
       await page.waitForTimeout(Math.min(POLL_MS,Math.max(1,timeoutMs-(Date.now()-began))));
     }
     widget=await inspectUploadWidget(input);
-    return withClassifications(await finish(page,outcome(widget,network,true,pendingCount),network,widget,true,began,pendingCount,
+    await Promise.allSettled(classificationTasks);return withClassifications(await finish(page,outcome(widget,network,true,pendingCount),network,widget,true,began,pendingCount,
       finalCandidates(candidates,mutationCandidates),timeline),uploadHandleCreated,fileValueAttached);
   }finally{
     page.off("request",onRequest);page.off("response",onResponse);page.off("requestfailed",onFailed);
@@ -78,6 +82,18 @@ export function ashbyUploadOperation(request:Pick<Request,"url"|"method"|"postDa
   if(request.method()!=="POST"||!(url.hostname==="jobs.ashbyhq.com"||url.hostname.endsWith(".ashbyhq.com")))return null;
   try{const body=request.postDataJSON() as {operationName?:unknown};return body.operationName==="ApiCreateFileUploadHandle"
     ||body.operationName==="ApiSetFormValueToFile"?body.operationName:null;}catch{return null;}
+}
+
+export function ashbyTypedFileAssociationConfirmed(body:unknown):boolean{
+  if(body===null||typeof body!=="object")return false;const value=body as {errors?:unknown;data?:{setFormValueToFile?:unknown}};
+  if(Array.isArray(value.errors)&&value.errors.length>0)return false;
+  const render=value.data?.setFormValueToFile;if(render===null||typeof render!=="object")return false;
+  const sections=(render as {sections?:unknown}).sections;if(!Array.isArray(sections))return false;
+  return sections.some(section=>Array.isArray((section as {fieldEntries?:unknown})?.fieldEntries)
+    &&((section as {fieldEntries:unknown[]}).fieldEntries).some(entry=>{
+      const fieldValue=(entry as {fieldValue?:unknown})?.fieldValue;
+      return fieldValue!==null&&typeof fieldValue==="object"&&(fieldValue as {__typename?:unknown}).__typename==="File";
+    }));
 }
 
 function withClassifications(value:ResumeUploadDiagnostic,uploadHandleCreated:boolean,fileValueAttached:boolean):ResumeUploadDiagnostic{

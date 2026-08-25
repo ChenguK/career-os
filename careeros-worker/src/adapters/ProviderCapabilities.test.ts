@@ -20,6 +20,12 @@ describe("provider capability architecture", () => {
     expect(source).not.toContain("ApiCreateFileUploadHandle");
     expect(source).not.toContain("ApiSetFormValueToFile");
     expect(source).not.toContain("jobs.ashbyhq.com");
+    expect(source).not.toContain("ApiSubmitMultipleFormsAction");
+    const submissionSource = await readFile(new URL("../submissionWorker.ts", import.meta.url), "utf8");
+    expect(submissionSource).not.toContain("Ashby");
+    expect(submissionSource).not.toContain("ApiSubmitMultipleFormsAction");
+    expect(submissionSource).not.toContain("non-user-graphql");
+    expect(submissionSource).not.toContain("FormSubmitSuccess");
   });
 
   it("uses explicit capability declarations at the adapter boundary", () => {

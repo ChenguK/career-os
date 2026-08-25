@@ -1,0 +1,107 @@
+import {afterAll,beforeAll,describe,expect,it} from "vitest";
+import {chromium,type Browser,type Page} from "playwright";
+import {AshbyAdapter} from "./AshbyAdapter.js";
+import {ASHBY_SUBMISSION_OPERATION,isAshbySubmissionRequest} from "./AshbySubmissionVerification.js";
+
+describe("Ashby deterministic public submission verification",()=>{
+  let browser:Browser;
+  beforeAll(async()=>{browser=await chromium.launch();});
+  afterAll(async()=>{await browser.close();});
+
+  async function fixture(response:unknown|"PENDING",html=readyForm(),status=200):Promise<Page>{
+    const page=await browser.newPage();
+    await page.route("https://jobs.ashbyhq.com/**",async route=>{
+      const request=route.request();
+      if(isAshbySubmissionRequest(request)){
+        if(response==="PENDING")return new Promise<void>(()=>undefined);
+        await route.fulfill({status,contentType:"application/json",body:JSON.stringify(response)});return;
+      }
+      await route.fulfill({status:200,contentType:"text/html",body:html});
+    });
+    await page.goto("https://jobs.ashbyhq.com/fixture/job");return page;
+  }
+
+  it("accepts only FormSubmitSuccess for the application and every survey",async()=>{
+    const page=await fixture(success(2));const result=await new AshbyAdapter({submissionTimeoutMs:300})
+      .finalizeOnce(page,"ashby:public-applicant-submit");
+    expect(result).toMatchObject({interactionAttempted:true,outcome:"ACCEPTED",confirmationStatePresent:true});
+    expect(result.providerSubmissionReferenceHash).toMatch(/^[0-9a-f]{64}$/);await page.close();
+  });
+
+  it.each([
+    ["GraphQL error",{errors:[{message:"PRIVATE_SENTINEL applicant@example.test"}],data:null}],
+    ["provider application validation",success(0,{__typename:"FormRender",id:"private-id"})],
+    ["provider survey validation",{data:{submitMultipleFormsAction:{applicationFormResult:{__typename:"FormSubmitSuccess",_:true},
+      surveyFormResults:[{__typename:"FormRender",id:"private-id"}],messages:{blockMessageForCandidateHtml:null}}}}],
+  ])("classifies %s as rejected without leaking provider content",async(_label,response)=>{
+    const page=await fixture(response);const result=await new AshbyAdapter({submissionTimeoutMs:300})
+      .finalizeOnce(page,"ashby:public-applicant-submit");
+    expect(result.outcome).toBe("REJECTED");expect(JSON.stringify(result)).not.toContain("PRIVATE_SENTINEL").not.toContain("private-id");
+    await page.close();
+  });
+
+  it.each([
+    ["missing submit action result",{data:{submitMultipleFormsAction:null}}],
+    ["unknown response union",success(0,{__typename:"FutureProviderState",privateValue:"PRIVATE_SENTINEL"})],
+    ["HTTP 200 without provider data",{}],
+  ])("keeps %s indeterminate",async(_label,response)=>{
+    const page=await fixture(response);const result=await new AshbyAdapter({submissionTimeoutMs:300})
+      .finalizeOnce(page,"ashby:public-applicant-submit");
+    expect(result.outcome).toBe("INDETERMINATE");expect(JSON.stringify(result)).not.toContain("PRIVATE_SENTINEL");await page.close();
+  });
+
+  it("classifies one unresolved final operation as processing timeout",async()=>{
+    const page=await fixture("PENDING");const result=await new AshbyAdapter({submissionTimeoutMs:80})
+      .finalizeOnce(page,"ashby:public-applicant-submit");
+    expect(result.outcome).toBe("PROCESSING_TIMEOUT");await page.close();
+  });
+
+  it.each([
+    ["missing finalization control",`<form data-ashby-application-form><input required value="ready"></form>`,"MISSING"],
+    ["ambiguous finalization control",readyForm(`<button>Submit</button><button>Submit</button>`),"AMBIGUOUS"],
+    ["CAPTCHA",readyForm()+`<iframe src="https://captcha.example/challenge"></iframe>`,"DISABLED"],
+    ["authentication",readyForm()+`<input type="password">`,"DISABLED"],
+    ["required text missing",readyForm(undefined,`<input id="required-name" required value="">`),"DISABLED"],
+    ["required resume missing",readyForm(undefined,`<input id="required-resume" type="file" required>`),"DISABLED"],
+  ])("refuses before interaction for %s",async(_label,html,expected)=>{
+    const page=await fixture(success(0),html);const adapter=new AshbyAdapter({submissionTimeoutMs:100});
+    expect(await adapter.inspectSubmissionControl(page,"ashby:public-applicant-submit")).toBe(expected);
+    expect((await adapter.finalizeOnce(page,"ashby:public-applicant-submit")).interactionAttempted).toBe(false);
+    expect(await page.evaluate(()=>(window as typeof window&{submitRequests?:number}).submitRequests??0)).toBe(0);await page.close();
+  });
+
+  it("recognizes bounded provider-owned attachment state for a required resume",async()=>{
+    const page=await fixture(success(0),readyForm(undefined,`<fieldset data-upload-state="attached">
+      <input id="required-resume" type="file" required></fieldset>`));
+    const adapter=new AshbyAdapter({submissionTimeoutMs:300});
+    expect(await adapter.inspectSubmissionControl(page,"ashby:public-applicant-submit")).toBe("READY");
+    expect((await adapter.finalizeOnce(page,"ashby:public-applicant-submit")).outcome).toBe("ACCEPTED");await page.close();
+  });
+
+  it("allows unanswered optional context while never filling or uploading anything",async()=>{
+    const page=await fixture(success(0),readyForm(undefined,`<input id="optional-context" value="">`));
+    const result=await new AshbyAdapter({submissionTimeoutMs:300}).finalizeOnce(page,"ashby:public-applicant-submit");
+    expect(result.outcome).toBe("ACCEPTED");expect(await page.locator("#optional-context").inputValue()).toBe("");
+    expect(await page.locator("#resume").evaluate((input:HTMLInputElement)=>input.files?.length??0)).toBe(0);await page.close();
+  });
+
+  it("recognizes only the exact Ashby host, endpoint, method, and operation",()=>{
+    const request=(operation:string,host="jobs.ashbyhq.com",method="POST")=>({url:()=>`https://${host}/api/non-user-graphql?op=${operation}`,
+      method:()=>method,postDataJSON:()=>({operationName:operation,variables:{private:"PRIVATE_SENTINEL"}})});
+    expect(isAshbySubmissionRequest(request(ASHBY_SUBMISSION_OPERATION) as never)).toBe(true);
+    expect(isAshbySubmissionRequest(request("ApiSetFormValue") as never)).toBe(false);
+    expect(isAshbySubmissionRequest(request(ASHBY_SUBMISSION_OPERATION,"evil.example") as never)).toBe(false);
+    expect(isAshbySubmissionRequest(request(ASHBY_SUBMISSION_OPERATION,"jobs.ashbyhq.com","GET") as never)).toBe(false);
+  });
+});
+
+function success(surveys:number,applicationFormResult:unknown={__typename:"FormSubmitSuccess",_:true}){return {data:{submitMultipleFormsAction:{
+  applicationFormResult,surveyFormResults:Array.from({length:surveys},()=>({__typename:"FormSubmitSuccess",_:true})),
+  messages:{blockMessageForCandidateHtml:null}}}};}
+
+function readyForm(buttons=`<button type="button">Submit Application</button>`,extra=""){return `<form data-ashby-application-form>
+  <input id="name" required value="prepared"><input id="resume" type="file"><input id="optional" value="">${extra}
+  <div class="ashby-application-form-submit-button">${buttons}</div>
+  <script>window.submitRequests=0;document.querySelector('.ashby-application-form-submit-button')?.addEventListener('click',()=>{
+    window.submitRequests++;void fetch('/api/non-user-graphql?op=${ASHBY_SUBMISSION_OPERATION}',{method:'POST',headers:{'content-type':'application/json'},
+      body:JSON.stringify({operationName:'${ASHBY_SUBMISSION_OPERATION}',variables:{sanitized:true}})});});</script></form>`;}
