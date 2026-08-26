@@ -147,3 +147,9 @@ interface SubmissionProviderVerificationRepository extends JpaRepository<Submiss
     Optional<SubmissionProviderVerification> findByResult_Id(Long resultId);
     Optional<SubmissionProviderVerification> findByVerificationKey(String verificationKey);
 }
+
+interface PreparationHumanResponseRepository extends JpaRepository<PreparationHumanResponse,Long> {
+    List<PreparationHumanResponse> findByApplicationIdOrderByCreatedAtAscIdAsc(Long applicationId);
+    List<PreparationHumanResponse> findByApplicationIdAndSessionIdAndSnapshotIdOrderByCreatedAtAscIdAsc(
+        Long applicationId,Long sessionId,Long snapshotId);
+}

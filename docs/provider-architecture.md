@@ -55,6 +55,23 @@ a new Core abstraction. A new provider should not require coordinator changes
 unless it demonstrates a genuinely new generic capability that the current
 capability model cannot represent safely.
 
+The durable user workflow is:
+
+```text
+Approved Application → Preparation Coordinator → authorized deterministic steps
+→ Human Input Requests → Resume → separate Material Authorization when required
+→ Provider Verification → Manual Review → READY_FOR_SUBMISSION
+→ separate Submission Authorization
+```
+
+Coordinator state is reconstructed from durable sessions, observations,
+approvals, field results, material verification, reviews, and lineage-bound user
+responses; a process-local checkpoint is never required for correctness.
+Provider adapters do not own user decisions, and user decisions do not own
+provider mechanics. Current response rows are application/session/snapshot
+scoped; a future authenticated-user foreign key can be added at that ownership
+seam without changing Job/Application or provider logic.
+
 Backend material authorization follows the same boundary. Generic services
 validate application/session/snapshot/approval/plan/material lineage, digest,
 one-use limits, permission isolation, and immutable external-control identity.

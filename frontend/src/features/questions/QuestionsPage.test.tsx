@@ -31,6 +31,10 @@ describe("QuestionsPage", () => {
     vi.mocked(api.getPreparationApproval).mockReset();
     vi.mocked(api.approvePreparation).mockReset();
     vi.mocked(api.revokePreparationApproval).mockReset();
+    vi.mocked(api.getPreparationWorkflow).mockReset();
+    vi.mocked(api.savePreparationResponse).mockReset();
+    vi.mocked(api.approvePreparationResponse).mockReset();
+    vi.mocked(api.revokePreparationResponse).mockReset();
     vi.mocked(getApplications).mockReset();
     vi.mocked(getApplicationAutomation).mockReset();
     vi.mocked(getApplicationPreparation).mockReset();
@@ -54,6 +58,18 @@ describe("QuestionsPage", () => {
       snapshotId: 3, canonicalKeys: [], questions: [] });
     vi.mocked(api.getPreparationPlan).mockResolvedValue({ applicationId:7,snapshotId:3,snapshotFingerprint:"fp",items:[],summary:{totalActiveObservedInputs:0,requiredCount:0,optionalCount:0,readyRequired:0,blockedRequired:0,optionalUnresolved:0,intentionallyUnmapped:0,automationReady:true,blockers:[]} });
     vi.mocked(api.getPreparationApproval).mockResolvedValue({applicationId:7,schemaVersion:"1",currentPlanHash:"a".repeat(64),status:"NONE",integrity:null,executable:false,approvalId:null,version:null,sessionId:null,snapshotId:3,snapshotFingerprint:"fp",approvedPlanHash:null,approvalSource:null,approvedAt:null,revokedAt:null,items:[]});
+  });
+  it("shows a concise human-input workflow and keeps technical lineage collapsed",async()=>{
+    vi.mocked(api.getPreparationWorkflow).mockResolvedValue({applicationId:7,company:"FutureFit AI",role:"Software Engineer",state:"WAITING_FOR_USER_INPUT",totalRequirements:7,readyCount:3,completedCount:3,needsInputCount:1,waitingMaterialCount:1,waitingVerificationCount:0,blockers:[],manualReviewComplete:false,readyForSubmission:false,nextAction:"NONE",humanRequests:[{requirementId:"work-auth",category:"CONTEXTUAL_DECISION",question:"Are you authorized to work in this location?",expectedAnswerType:"BOOLEAN",required:true,reason:"Explicit decision required",reusableAllowed:false}],responses:[],advanced:{sessionId:33,snapshotId:40,snapshotFingerprint:"a".repeat(64),preparationApprovalId:28}});
+    const saved:api.PreparationWorkflow={...(await api.getPreparationWorkflow(7))!,humanRequests:[],needsInputCount:0,state:"WAITING_FOR_MATERIAL",nextAction:"MATERIAL_UPLOAD_AUTHORIZATION_REQUIRED",responses:[{id:9,requirementId:"work-auth",category:"CONTEXTUAL_DECISION",expectedAnswerType:"BOOLEAN",answerScope:"APPLICATION_ONLY",status:"APPROVED",userConfirmed:true,createdAt:"2026-08-26T00:00:00Z",approvedAt:"2026-08-26T00:00:00Z",revokedAt:null}]};
+    vi.mocked(api.savePreparationResponse).mockResolvedValue(saved);const user=userEvent.setup();render(<MemoryRouter><QuestionsPage/></MemoryRouter>);await screen.findByRole("option",{name:/github — engineer/i});await user.selectOptions(screen.getByLabelText(/^application/i),"7");
+    expect(await screen.findByRole("heading",{name:"CareerOS preparation"})).toBeVisible();expect(screen.getByText("FutureFit AI — Software Engineer")).toBeVisible();expect(screen.getByText(/1 questions/i)).toBeVisible();expect(screen.queryByText(/work-auth/i)).not.toBeInTheDocument();expect(screen.getByText(/session 33.*snapshot 40/i)).not.toBeVisible();
+    await user.selectOptions(screen.getByLabelText(/authorized to work/i),"Yes");await user.click(screen.getByRole("button",{name:"Save and continue"}));
+    expect(api.savePreparationResponse).toHaveBeenCalledWith(7,{requirementId:"work-auth",answer:"Yes",answerScope:"APPLICATION_ONLY",userConfirmed:true});expect(await screen.findByText(/upload permission is required/i)).toBeVisible();const advanced=screen.getByText("Advanced preparation details").closest("details")!;expect(advanced).not.toHaveAttribute("open");expect(screen.getByText(/nothing has been submitted/i)).toBeVisible();
+  });
+  it("offers reusable scope only for an authoritatively reusable request",async()=>{
+    const workflow:api.PreparationWorkflow={applicationId:7,company:"FutureFit AI",role:"Software Engineer",state:"WAITING_FOR_USER_INPUT",totalRequirements:1,readyCount:0,completedCount:0,needsInputCount:1,waitingMaterialCount:0,waitingVerificationCount:0,blockers:[],manualReviewComplete:false,readyForSubmission:false,nextAction:"NONE",humanRequests:[{requirementId:"phone-control",category:"KNOWN_DETERMINISTIC_PREFERENCE",question:"Phone number",expectedAnswerType:"TEXT",required:true,reason:"Explicit confirmation required",reusableAllowed:true}],responses:[],advanced:{sessionId:33,snapshotId:40,snapshotFingerprint:"a".repeat(64),preparationApprovalId:28}};
+    vi.mocked(api.getPreparationWorkflow).mockResolvedValue(workflow);vi.mocked(api.savePreparationResponse).mockResolvedValue({...workflow,humanRequests:[],needsInputCount:0,state:"READY_FOR_REVIEW"});const user=userEvent.setup();render(<MemoryRouter><QuestionsPage/></MemoryRouter>);await screen.findByRole("option",{name:/github — engineer/i});await user.selectOptions(screen.getByLabelText(/^application/i),"7");await user.type(await screen.findByLabelText(/phone number/i),"555-0100");await user.click(screen.getByLabelText(/remember this explicitly approved answer/i));await user.click(screen.getByRole("button",{name:"Save and continue"}));expect(api.savePreparationResponse).toHaveBeenCalledWith(7,{requirementId:"phone-control",answer:"555-0100",answerScope:"REUSABLE_WITH_EXPLICIT_APPROVAL",userConfirmed:true});
   });
   it("makes READY_FOR_REVIEW a concise manual-review workflow with technical details collapsed",async()=>{
     vi.mocked(getApplicationAutomation).mockResolvedValue({id:1,applicationId:7,state:"APPROVED_FOR_PREP",submissionMode:"PREPARE_ONLY",atsType:"ASHBY",unresolvedRequiredCount:0,needsReviewCount:0,blockerCount:0,blockReason:null,approvedForPrepAt:"2026-08-20T12:00:00Z",readyForReviewAt:null,approvedToSubmitAt:null,updatedAt:"2026-08-20T12:00:00Z"});

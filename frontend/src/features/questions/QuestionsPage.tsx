@@ -13,7 +13,8 @@ import { addTemplates, answerQuestion, createManualQuestion, getQuestions,
   confirmQuestionMapping, revokeQuestionMapping, type MappingReview,
   intentionallyUnmapQuestion, getPreparationPlan, type PreparationPlan, type MappingReviewItem, type Question, type Template } from "./questionsApi";
 import { approvePreparation, getPreparationApproval, revokePreparationApproval,
-  type PreparationApproval } from "./questionsApi";
+  getPreparationWorkflow,savePreparationResponse,approvePreparationResponse,revokePreparationResponse,
+  type PreparationApproval,type PreparationWorkflow } from "./questionsApi";
 
 const humanize = (value: string) => value.toLowerCase().replaceAll("_", " ")
   .replace(/\b\w/g, (character) => character.toUpperCase());
@@ -40,6 +41,7 @@ export default function QuestionsPage() {
   const [preparation,setPreparation]=useState<ApplicationPreparation|null>(null);
   const [completion,setCompletion]=useState<PreparationCompletion|null>(null);
   const [uploadStatus,setUploadStatus]=useState<ResumeUploadStatus|null>(null);
+  const [workflow,setWorkflow]=useState<PreparationWorkflow|null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -89,6 +91,10 @@ export default function QuestionsPage() {
     return()=>{cancelled=true;};
   },[targetId]);
 
+  useEffect(()=>{let cancelled=false;if(!targetId)return;Promise.resolve(getPreparationWorkflow(targetId))
+    .then(value=>{if(!cancelled)setWorkflow(value);}).catch(()=>{if(!cancelled)setWorkflow(null);});
+    return()=>{cancelled=true;};},[targetId]);
+
   const reload = () => getQuestions(focusedId).then(setQuestions);
   const reloadPlan = () => targetId ? Promise.all([getPreparationPlan(targetId).then(setPlan),getPreparationApproval(targetId).then(setApproval)]).then(()=>undefined) : Promise.resolve();
   const replace = (updated: Question) => setQuestions((current) =>
@@ -110,10 +116,16 @@ export default function QuestionsPage() {
       <p>Review preparation questions. Nothing here submits an application.</p></header>
     {error && <p role="alert">{error}</p>}
     <label>Application <select value={targetId ?? ""}
-      onChange={(event) => { setTargetId(Number(event.target.value) || null); setMappingReview(null); setPlan(null); setApproval(null); setPreparation(null); setCompletion(null); setUploadStatus(null); }}>
+      onChange={(event) => { setTargetId(Number(event.target.value) || null); setMappingReview(null); setPlan(null); setApproval(null); setPreparation(null); setCompletion(null); setUploadStatus(null); setWorkflow(null); }}>
       <option value="">Choose an application</option>{applications.map((application) =>
         <option key={application.id} value={application.id}>{application.companyName ?? "No company"} — {application.positionTitle} (Application {application.id})</option>)}
     </select></label>
+
+    {targetId&&workflow&&<PreparationWorkflowSection workflow={workflow} onSave={async(requirementId,answer,answerScope)=>{
+      setWorkflow(await savePreparationResponse(targetId,{requirementId,answer,answerScope,userConfirmed:true}));
+      await Promise.all([reload(),reloadPlan()]);
+    }} onApprove={async responseId=>setWorkflow(await approvePreparationResponse(targetId,responseId))}
+      onRevoke={async responseId=>setWorkflow(await revokePreparationResponse(targetId,responseId))} />}
 
     {readyForReview&&plan&&mappingReview&&<ManualReviewSummary completion={completion}
       plan={plan} review={mappingReview} permission={automation[targetId!]} uploadStatus={uploadStatus} />}
@@ -182,6 +194,27 @@ export default function QuestionsPage() {
       </section>)}
     </details>
   </main>;
+}
+
+function PreparationWorkflowSection({workflow,onSave,onApprove,onRevoke}:{workflow:PreparationWorkflow;
+  onSave:(requirementId:string,answer:string,answerScope:"APPLICATION_ONLY"|"REUSABLE_WITH_EXPLICIT_APPROVAL")=>Promise<void>;onApprove:(responseId:number)=>Promise<void>;
+  onRevoke:(responseId:number)=>Promise<void>}){
+  const [values,setValues]=useState<Record<string,string>>({});const [reusable,setReusable]=useState<Record<string,boolean>>({});const [busy,setBusy]=useState(false);const [error,setError]=useState("");
+  return <section className="preparation-workflow" aria-labelledby="preparation-workflow-heading">
+    <h2 id="preparation-workflow-heading">CareerOS preparation</h2><h3>{workflow.company??"Application"} — {workflow.role}</h3>
+    <p><strong>{humanize(workflow.state)}</strong></p><p>✓ {workflow.readyCount} items ready · ✓ {workflow.completedCount} deterministic items completed</p>
+    {workflow.humanRequests.length>0&&<div><h3>Needs your input</h3><p>{workflow.humanRequests.length} questions</p>
+      {workflow.humanRequests.map(request=><form key={request.requirementId} onSubmit={event=>{event.preventDefault();setBusy(true);setError("");void onSave(request.requirementId,values[request.requirementId]??"",reusable[request.requirementId]?"REUSABLE_WITH_EXPLICIT_APPROVAL":"APPLICATION_ONLY").catch(caught=>setError(caught instanceof Error?caught.message:"Response could not be saved.")).finally(()=>setBusy(false));}}>
+        <label>{request.question}{request.required?" *":""}{request.expectedAnswerType==="BOOLEAN"?<select required value={values[request.requirementId]??""} onChange={event=>setValues(current=>({...current,[request.requirementId]:event.target.value}))}><option value="">Choose an answer</option><option value="Yes">Yes</option><option value="No">No</option></select>:<textarea required value={values[request.requirementId]??""} onChange={event=>setValues(current=>({...current,[request.requirementId]:event.target.value}))}/>}</label>
+        {request.reusableAllowed&&<label><input type="checkbox" checked={reusable[request.requirementId]??false} onChange={event=>setReusable(current=>({...current,[request.requirementId]:event.target.checked}))}/> Remember this explicitly approved answer for future matching questions</label>}
+        <p>{request.reason}</p><button disabled={busy} type="submit">Save and continue</button></form>)}</div>}
+    {workflow.responses.filter(response=>response.status==="DRAFT").map(response=><div key={response.id}><p>A written response is saved and still needs your approval.</p><button disabled={busy} onClick={()=>void onApprove(response.id)}>Approve written response</button><button disabled={busy} onClick={()=>void onRevoke(response.id)}>Discard response</button></div>)}
+    {workflow.nextAction==="MATERIAL_UPLOAD_AUTHORIZATION_REQUIRED"&&<div><h3>Resume</h3><p>CareerOS has your approved resume. Upload permission is required.</p></div>}
+    {workflow.state==="READY_FOR_REVIEW"&&<div><h3>Ready for final review</h3><p>Required information is complete. Nothing has been submitted.</p></div>}
+    {workflow.readyForSubmission&&<div><h3>Ready to submit</h3><p>Nothing has been submitted. Separate submission authorization is required.</p></div>}
+    {!workflow.readyForSubmission&&workflow.state!=="READY_FOR_REVIEW"&&<p><strong>Nothing has been submitted.</strong></p>}
+    {error&&<p role="alert">{error}</p>}<details><summary>Advanced preparation details</summary>{workflow.advanced&&<p>Session {workflow.advanced.sessionId} · Snapshot {workflow.advanced.snapshotId}</p>}</details>
+  </section>;
 }
 
 function ManualReviewSummary({completion,plan,review,permission,uploadStatus}:{completion:PreparationCompletion;
