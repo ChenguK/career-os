@@ -17,7 +17,7 @@ public final class PreparationWorkflowDtos {
     public record RunView(Long applicationId,String company,String role,WorkflowState state,int totalRequirements,
         int readyCount,int completedCount,int needsInputCount,int waitingMaterialCount,int waitingVerificationCount,
         List<String> blockers,boolean manualReviewComplete,boolean readyForSubmission,NextAction nextAction,
-        List<HumanRequest> humanRequests,List<HumanResponse> responses,Advanced advanced){}
+        List<HumanRequest> humanRequests,List<HumanRequest> optionalRequests,List<HumanResponse> responses,Advanced advanced){}
     public record Advanced(Long sessionId,Long snapshotId,String snapshotFingerprint,Long preparationApprovalId){}
     public record SaveResponseRequest(@NotBlank @Size(max=500) String requirementId,
         @NotBlank @Size(max=10000) String answer,@NotNull PreparationHumanResponse.Scope answerScope,

@@ -72,6 +72,12 @@ provider mechanics. Current response rows are application/session/snapshot
 scoped; a future authenticated-user foreign key can be added at that ownership
 seam without changing Job/Application or provider logic.
 
+A generated review package and a completed human review are different facts.
+CareerOS records explicit manual-review completion against the same immutable
+application/session/snapshot/approval lineage. Only that confirmation can move
+the user workflow from `READY_FOR_REVIEW` to `READY_FOR_SUBMISSION`; it never
+creates submission authorization or submits an application.
+
 Backend material authorization follows the same boundary. Generic services
 validate application/session/snapshot/approval/plan/material lineage, digest,
 one-use limits, permission isolation, and immutable external-control identity.

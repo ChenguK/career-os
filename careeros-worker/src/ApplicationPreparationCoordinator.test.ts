@@ -82,6 +82,21 @@ describe("provider-neutral application preparation coordinator",()=>{
       expect.objectContaining({id:"name"}));
   });
 
+  it("runs a realistic human-in-the-loop application to submission readiness without submitting",async()=>{
+    const coordinator=new ApplicationPreparationCoordinator(new AtsAdapterRegistry([new AshbyAdapter()]));
+    const initial=[requirement("name","KNOWN_PROFILE_VALUE"),requirement("email","KNOWN_PROFILE_VALUE"),
+      requirement("linkedin","KNOWN_PROFILE_VALUE"),requirement("portfolio","KNOWN_DETERMINISTIC_PREFERENCE",false),
+      requirement("resume","MATERIAL_REQUIREMENT",true,{controlType:"FILE",useAuthorized:false}),
+      requirement("work-auth","CONTEXTUAL_DECISION",true,{approvedValueAvailable:false,useAuthorized:false,deterministic:false}),
+      requirement("sponsorship","CONTEXTUAL_DECISION",true,{approvedValueAvailable:false,useAuthorized:false,deterministic:false}),
+      requirement("why-role","CUSTOM_WRITTEN_RESPONSE",true,{approvedValueAvailable:false,useAuthorized:false,deterministic:false}),
+      requirement("relocation","OPTIONAL_UNANSWERED",false,{approvedValueAvailable:false,useAuthorized:false,deterministic:false})];
+    const firstExecutor=executor();const first=await coordinator.coordinate({normalizedFormUrl:"https://jobs.ashbyhq.com/fixture/end-to-end",lineage,requirements:initial},firstExecutor);expect(first.state).toBe("WAITING_FOR_USER_INPUT");expect(first.humanInputRequests.map(value=>value.requirementId)).toEqual(["relocation","sponsorship","why-role","work-auth"]);expect(firstExecutor.execute).toHaveBeenCalledTimes(4);
+    const answered=initial.map(value=>["work-auth","sponsorship","why-role"].includes(value.id)?{...value,approvedValueAvailable:true,useAuthorized:true,deterministic:true}:value);const secondExecutor=executor();const second=await coordinator.coordinate({normalizedFormUrl:"https://jobs.ashbyhq.com/fixture/end-to-end",lineage,requirements:answered,previousCheckpoint:first},secondExecutor);expect(second.state).toBe("WAITING_FOR_MATERIAL");expect(secondExecutor.execute).toHaveBeenCalledTimes(3);expect(secondExecutor.execute).not.toHaveBeenCalledWith("ASHBY","FIELD_PREPARATION",expect.objectContaining({id:"name"}));
+    const pending=answered.map(value=>value.id==="resume"?{...value,state:"PROVIDER_VERIFICATION_PENDING" as const}:value);const third=await coordinator.coordinate({normalizedFormUrl:"https://jobs.ashbyhq.com/fixture/end-to-end",lineage,requirements:pending,previousCheckpoint:second},executor());expect(third.state).toBe("WAITING_FOR_PROVIDER_VERIFICATION");
+    const attached=pending.map(value=>value.id==="resume"?{...value,state:"SATISFIED" as const}:value);const review=await coordinator.coordinate({normalizedFormUrl:"https://jobs.ashbyhq.com/fixture/end-to-end",lineage,requirements:attached,previousCheckpoint:third},executor());expect(review.state).toBe("READY_FOR_REVIEW");const ready=await coordinator.coordinate({normalizedFormUrl:"https://jobs.ashbyhq.com/fixture/end-to-end",lineage,requirements:attached,manualReviewApproved:true,previousCheckpoint:review},executor());expect(ready.state).toBe("READY_FOR_SUBMISSION");expect(ready.safeBlockers).toEqual([]);
+  });
+
   it("handles different Greenhouse and Generic HTML identities through the same coordinator",async()=>{
     const greenhouse=new GreenhouseAdapter();
     const generic=new GenericHtmlAdapter();

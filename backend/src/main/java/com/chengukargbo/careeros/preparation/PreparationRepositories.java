@@ -63,6 +63,10 @@ interface PreparationReviewRepository extends JpaRepository<PreparationReview, L
     Optional<PreparationReview> findBySessionId(Long sessionId);
 }
 
+interface PreparationManualReviewCompletionRepository extends JpaRepository<PreparationManualReviewCompletion,Long> {
+    Optional<PreparationManualReviewCompletion> findBySessionId(Long sessionId);
+}
+
 interface ApprovedMaterialPlanRepository extends JpaRepository<ApprovedMaterialPlan,Long> {
     Optional<ApprovedMaterialPlan> findBySessionId(Long sessionId);
 }

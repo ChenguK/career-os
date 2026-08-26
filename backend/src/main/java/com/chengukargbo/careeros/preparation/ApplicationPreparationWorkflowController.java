@@ -14,4 +14,5 @@ public class ApplicationPreparationWorkflowController {
         @Valid @RequestBody PreparationWorkflowDtos.SaveResponseRequest request){return service.save(applicationId,request);}
     @PostMapping("/responses/{responseId}/approve") PreparationWorkflowDtos.RunView approve(@PathVariable Long applicationId,@PathVariable Long responseId){return service.approve(applicationId,responseId);}
     @PostMapping("/responses/{responseId}/revoke") PreparationWorkflowDtos.RunView revoke(@PathVariable Long applicationId,@PathVariable Long responseId){return service.revoke(applicationId,responseId);}
+    @PostMapping("/review/complete") PreparationWorkflowDtos.RunView completeReview(@PathVariable Long applicationId){return service.completeReview(applicationId);}
 }
