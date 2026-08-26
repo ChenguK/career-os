@@ -5,6 +5,32 @@ generic evidence, lifecycle state, and the submission boundary. Provider
 adapters own provider DOM details, transport protocols, API semantics, and
 verification mechanics.
 
+The scaling model is:
+
+```text
+CareerOS Core
+    ↓
+Application Preparation Coordinator
+    ↓
+Capability Registry
+    ↓
+Provider Adapter
+    ├── Observation
+    ├── Field Preparation
+    ├── Material Upload
+    ├── Provider Verification
+    ├── Draft Persistence (optional)
+    └── Submission (separately authorized)
+```
+
+The coordinator consumes immutable preparation lineage and provider-neutral
+requirements. It can execute only deterministic steps for which an existing
+authorization is represented, carries completed requirement identities in a
+bounded resumable checkpoint, and emits bounded human-input requests for
+contextual or written responses. Application-only answers and answers reusable
+with explicit approval remain distinct; answering once never silently creates a
+global reusable answer. Preparation readiness never grants submission authority.
+
 Worker orchestration selects one adapter at the edge and dispatches through its
 explicit, optional capabilities: observation, field preparation, single-file
 upload, provider verification, draft persistence, and submission. Upload never
@@ -23,6 +49,11 @@ registry entry, sanitized fixtures, and provider tests. Core changes are
 appropriate only when a provider reveals a genuinely new reusable capability.
 Provider diagnostics must remain bounded and allowlisted; raw payload or
 response persistence is not an extension mechanism.
+
+A provider-specific implementation detail is not, by itself, justification for
+a new Core abstraction. A new provider should not require coordinator changes
+unless it demonstrates a genuinely new generic capability that the current
+capability model cannot represent safely.
 
 Backend material authorization follows the same boundary. Generic services
 validate application/session/snapshot/approval/plan/material lineage, digest,
