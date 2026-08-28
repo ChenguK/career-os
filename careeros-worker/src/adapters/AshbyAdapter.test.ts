@@ -399,6 +399,147 @@ describe("AshbyAdapter", () => {
     await missing.close();
   });
 
+  it.each([
+    ["optional", false],
+    ["required", true],
+  ])("observes a provider-identified %s Ashby searchable select", async (_kind, required) => {
+    const page = await fixture(`<form data-ashby-application-form>
+      <div class="ashby-application-form-field-entry"><div
+        data-field-path="custom_location" data-field-entry-id="entry-location"
+        ${required ? 'aria-required="true"' : ""}>
+        <label>Sanitized question</label><div class="ashby-application-form-input-autocomplete">
+          <input type="text" role="combobox" aria-autocomplete="list"
+            aria-haspopup="listbox" aria-expanded="false">
+        </div>
+      </div></div>
+    </form>`);
+    const observation = await adapter.collectObservation(page);
+    expect(observation.questions).toEqual([{
+      externalQuestionId: "custom_location", questionText: "Sanitized question",
+      answerType: "SINGLE_SELECT", required, pageKey: "application",
+      displayOrder: 0, options: [],
+    }]);
+    await page.close();
+  });
+
+  it("distinguishes multiple searchable selects by provider field path, not wording or order", async () => {
+    const page = await fixture(`<form data-ashby-application-form>
+      <div class="ashby-application-form-field-entry"><div data-field-path="first_path" data-field-entry-id="entry-1">
+        <label>Same sanitized wording</label><input type="text" role="combobox" aria-autocomplete="list" aria-haspopup="listbox">
+      </div></div>
+      <div class="ashby-application-form-field-entry"><div data-field-path="second_path" data-field-entry-id="entry-2">
+        <label>Same sanitized wording</label><input type="text" role="combobox" aria-autocomplete="list" aria-haspopup="listbox">
+      </div></div>
+    </form>`);
+    expect((await adapter.collectObservation(page)).questions.map(question =>
+      question.externalQuestionId)).toEqual(["first_path", "second_path"]);
+    await page.close();
+  });
+
+  it("fails specifically when an Ashby searchable select has no provider field owner", async () => {
+    const page = await fixture(`<form data-ashby-application-form>
+      <div class="ashby-application-form-field-entry"><label>Sanitized question</label>
+        <input type="text" role="combobox" aria-autocomplete="list" aria-haspopup="listbox">
+      </div>
+    </form>`);
+    await expect(adapter.collectObservation(page)).rejects.toMatchObject({
+      code: "ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING",
+    });
+    await page.close();
+  });
+
+  it("fails specifically when an Ashby searchable-select field path is blank", async () => {
+    const page = await fixture(`<form data-ashby-application-form>
+      <div class="ashby-application-form-field-entry"><div data-field-path="  " data-field-entry-id="entry-location">
+        <label>Sanitized question</label><input type="text" role="combobox"
+          aria-autocomplete="list" aria-haspopup="listbox">
+      </div></div>
+    </form>`);
+    await expect(adapter.collectObservation(page)).rejects.toMatchObject({
+      code: "ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING",
+    });
+    await page.close();
+  });
+
+  it("fails when a searchable-select field path is duplicated elsewhere in the application root", async () => {
+    const page = await fixture(`<form data-ashby-application-form>
+      <div class="ashby-application-form-field-entry"><div data-field-path="shared_path" data-field-entry-id="entry-location">
+        <label>Sanitized question</label><input type="text" role="combobox"
+          aria-autocomplete="list" aria-haspopup="listbox">
+      </div></div>
+      <div data-field-path="shared_path" data-field-entry-id="entry-other"></div>
+    </form>`);
+    await expect(adapter.collectObservation(page)).rejects.toMatchObject({
+      code: "ASHBY_SEARCHABLE_SELECT_IDENTITY_AMBIGUOUS",
+    });
+    await page.close();
+  });
+
+  it("fails specifically when nested Ashby field owners make searchable identity ambiguous", async () => {
+    const page = await fixture(`<form data-ashby-application-form>
+      <div class="ashby-application-form-field-entry"><div data-field-path="outer" data-field-entry-id="entry-outer">
+        <div data-field-path="inner" data-field-entry-id="entry-inner"><label>Sanitized question</label>
+          <input type="text" role="combobox" aria-autocomplete="list" aria-haspopup="listbox">
+        </div>
+      </div></div>
+    </form>`);
+    await expect(adapter.collectObservation(page)).rejects.toMatchObject({
+      code: "ASHBY_SEARCHABLE_SELECT_IDENTITY_AMBIGUOUS",
+    });
+    await page.close();
+  });
+
+  it("rejects section/form identity as a searchable-select field identity", async () => {
+    const page = await fixture(`<form id="form-level" data-ashby-application-form>
+      <section id="section-level"><div class="ashby-application-form-field-entry">
+        <label>Sanitized question</label><input type="text" role="combobox"
+          aria-autocomplete="list" aria-haspopup="listbox">
+      </div></section>
+    </form>`);
+    await expect(adapter.collectObservation(page)).rejects.toMatchObject({
+      code: "ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING",
+    });
+    await page.close();
+  });
+
+  it("keeps an internal combobox under an existing provider group from becoming an independent question", async () => {
+    const page = await fixture(`<form data-ashby-application-form>
+      <div data-field-id="existing-provider-field"><label>Sanitized question</label>
+        <input type="text" role="combobox" aria-autocomplete="list" aria-haspopup="listbox">
+      </div>
+    </form>`);
+    const questions = (await adapter.collectObservation(page)).questions;
+    expect(questions.map(question => [question.externalQuestionId, question.answerType]))
+      .toEqual([["existing-provider-field", "TEXT"]]);
+    await page.close();
+  });
+
+  it("preserves stronger wrapper identity for a searchable control", async () => {
+    const page = await fixture(`<form data-ashby-application-form>
+      <div class="ashby-application-form-field-entry"><div data-field-id="stronger-id"
+        data-field-path="fallback-path" data-field-entry-id="entry-location">
+        <label>Sanitized question</label><input type="text" role="combobox"
+          aria-autocomplete="list" aria-haspopup="listbox">
+      </div></div>
+    </form>`);
+    const [question] = (await adapter.collectObservation(page)).questions;
+    expect([question?.externalQuestionId, question?.answerType])
+      .toEqual(["stronger-id", "SINGLE_SELECT"]);
+    await page.close();
+  });
+
+  it("does not classify an unrelated direct-id combobox as an Ashby searchable select", async () => {
+    const page = await fixture(`<form data-ashby-application-form>
+      <label for="ordinary-control">Sanitized question</label>
+      <input id="ordinary-control" type="text" role="combobox"
+        aria-autocomplete="list" aria-haspopup="listbox">
+    </form>`);
+    const [question] = (await adapter.collectObservation(page)).questions;
+    expect([question?.externalQuestionId, question?.answerType])
+      .toEqual(["ordinary-control", "TEXT"]);
+    await page.close();
+  });
+
   it("prepares exact approved fields while auditing skips and safe failures", async () => {
     const fill = vi.fn().mockResolvedValue(undefined);
     const check = vi.fn().mockRejectedValue(new Error("private browser detail"));

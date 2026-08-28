@@ -11,6 +11,8 @@ export const ASHBY_FORM_OPEN_TIMEOUT_MS = 10_000;
 
 export type AshbyFailureCode = "ASHBY_FORM_ENTRY_NOT_FOUND" | "ASHBY_FORM_NOT_OPENED" |
   "ASHBY_APPLICATION_ROOT_NOT_FOUND" | "ASHBY_STABLE_FIELD_ID_MISSING" |
+  "ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING" |
+  "ASHBY_SEARCHABLE_SELECT_IDENTITY_AMBIGUOUS" |
   "ASHBY_UNSUPPORTED_LAYOUT" | "ASHBY_OBSERVATION_PERSIST_FAILED";
 
 export class AshbyFormOpeningError extends Error {
@@ -202,6 +204,31 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
         return { entry, checkbox, questionText, buttons };
       }).filter((widget): widget is NonNullable<typeof widget> => widget !== null);
       const yesNoControls = new Set(yesNoWidgets.map(widget => widget.checkbox));
+      const isSearchableSelect = (control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement) =>
+        control instanceof HTMLInputElement && control.type.toLowerCase() === "text"
+          && control.getAttribute("role") === "combobox"
+          && control.getAttribute("aria-autocomplete") === "list"
+          && control.getAttribute("aria-haspopup") === "listbox"
+          && control.closest(".ashby-application-form-field-entry") !== null;
+      const searchableOwner = (control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement) => {
+        const entry = control.closest<HTMLElement>(".ashby-application-form-field-entry");
+        if (!entry) throw new Error("ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING");
+        const owners = Array.from(entry.querySelectorAll<HTMLElement>(
+          "[data-field-path][data-field-entry-id]",
+        )).filter(owner => owner.contains(control));
+        if (owners.length === 0) throw new Error("ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING");
+        if (owners.length > 1) throw new Error("ASHBY_SEARCHABLE_SELECT_IDENTITY_AMBIGUOUS");
+        const owner = owners[0]!;
+        const path = owner.dataset.fieldPath?.trim();
+        const fieldEntryId = owner.dataset.fieldEntryId?.trim();
+        if (!path || !fieldEntryId) throw new Error("ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING");
+        const matchingPaths = Array.from(root.querySelectorAll<HTMLElement>("[data-field-path]"))
+          .filter(candidate => candidate.dataset.fieldPath?.trim() === path);
+        if (matchingPaths.length !== 1) {
+          throw new Error("ASHBY_SEARCHABLE_SELECT_IDENTITY_AMBIGUOUS");
+        }
+        return { owner, path };
+      };
       const candidates = Array.from(root.querySelectorAll<HTMLElement>(
         '[data-field-id], [data-question-id], .ashby-application-form-field, fieldset',
       )).filter((candidate, index, all) =>
@@ -213,8 +240,18 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
         .filter(group => group.controls.length > 0);
       const assigned = new Set(groups.flatMap(group => group.controls));
       const nativeGroups = new Map<string, typeof controls>();
+      const searchablePaths = new Set<string>();
       controls.filter(control => !assigned.has(control)
         && !yesNoControls.has(control as HTMLInputElement)).forEach(control => {
+        if (isSearchableSelect(control)) {
+          const { owner, path } = searchableOwner(control);
+          if (searchablePaths.has(path)) {
+            throw new Error("ASHBY_SEARCHABLE_SELECT_IDENTITY_AMBIGUOUS");
+          }
+          searchablePaths.add(path);
+          groups.push({ container: owner, controls: [control] });
+          return;
+        }
         const key = control.name || control.id;
         if (!key) throw new Error("ASHBY_STABLE_FIELD_ID_MISSING");
         nativeGroups.set(key, [...(nativeGroups.get(key) ?? []), control]);
@@ -226,7 +263,8 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
       const orderedQuestions = groups.map(({ container, controls: groupControls }) => {
         const first = groupControls[0]!;
         const externalQuestionId = container?.dataset.fieldId
-          ?? container?.dataset.questionId ?? (first.name || first.id);
+          ?? container?.dataset.questionId ?? container?.dataset.fieldPath
+          ?? (first.name || first.id);
         if (!externalQuestionId) throw new Error("ASHBY_STABLE_FIELD_ID_MISSING");
         const labelNode = container?.querySelector('legend, [data-testid="field-label"], label');
         const questionText = labelNode?.textContent?.trim() || labelFor(first);
@@ -236,7 +274,8 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
           .map(control => control.type.toLowerCase());
 
         let answerType: RawQuestion["answerType"] = "TEXT";
-        if (first instanceof HTMLSelectElement) answerType = first.multiple ? "MULTI_SELECT" : "SINGLE_SELECT";
+        if (isSearchableSelect(first)) answerType = "SINGLE_SELECT";
+        else if (first instanceof HTMLSelectElement) answerType = first.multiple ? "MULTI_SELECT" : "SINGLE_SELECT";
         else if (inputTypes.length > 0 && inputTypes.every(type => type === "radio")) answerType = "SINGLE_SELECT";
         else if (inputTypes.length > 0 && inputTypes.every(type => type === "checkbox")) answerType = groupControls.length > 1 ? "MULTI_SELECT" : "BOOLEAN";
         else if (inputTypes.includes("number")) answerType = "NUMBER";
@@ -249,7 +288,8 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
             label: option.textContent?.trim() ?? option.value,
             displayOrder: index,
           }));
-        } else if (answerType === "SINGLE_SELECT" || answerType === "MULTI_SELECT") {
+        } else if ((answerType === "SINGLE_SELECT" || answerType === "MULTI_SELECT")
+          && !isSearchableSelect(first)) {
           let hasLabelDerivedRadioValue = false;
           options = groupControls.map((control, index) => {
             const input = control as HTMLInputElement;
@@ -304,6 +344,8 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
       const code = (["ASHBY_APPLICATION_ROOT_NOT_FOUND", "ASHBY_STABLE_FIELD_ID_MISSING",
+        "ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING",
+        "ASHBY_SEARCHABLE_SELECT_IDENTITY_AMBIGUOUS",
         "ASHBY_UNSUPPORTED_LAYOUT"] as AshbyFailureCode[]).find(value => message.includes(value));
       const resolvedCode = code ?? "ASHBY_UNSUPPORTED_LAYOUT";
       throw new AshbyFormOpeningError(resolvedCode,
