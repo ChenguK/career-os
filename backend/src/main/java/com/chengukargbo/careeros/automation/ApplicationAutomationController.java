@@ -7,6 +7,7 @@ public class ApplicationAutomationController {private final ApplicationAutomatio
  @PostMapping("/mark-ready") Response markReady(@PathVariable Long applicationId){return service.markReady(applicationId);}
  @PostMapping("/approve-submit") Response approveSubmit(@PathVariable Long applicationId){return service.approveSubmit(applicationId);}
  @PostMapping("/revoke") Response revoke(@PathVariable Long applicationId){return service.revoke(applicationId);}
+ @PostMapping("/reconcile") Response reconcile(@PathVariable Long applicationId){return service.reconcile(applicationId);}
  @PutMapping("/ats-type") Response ats(@PathVariable Long applicationId,@RequestBody AtsRequest request){return service.setAts(applicationId,request.atsType());}
  @GetMapping("/history") List<HistoryResponse> history(@PathVariable Long applicationId){return service.history(applicationId);}
 }

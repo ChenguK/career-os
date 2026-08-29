@@ -17,6 +17,8 @@ import com.chengukargbo.careeros.applications.history.*;
 import com.chengukargbo.careeros.jobs.*;
 import com.chengukargbo.careeros.automation.ApplicationAutomationService;
 import com.chengukargbo.careeros.materials.CareerMaterialService;
+import com.chengukargbo.careeros.materials.CareerMaterial;
+import com.chengukargbo.careeros.automation.PreparationReadinessChanged;
 import com.chengukargbo.careeros.applications.lock.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -28,6 +30,7 @@ class ApplicationLifecycleServiceTest {
     @Mock CareerMaterialService materialService;
     @Mock ApplicationLockService lockService;
     @Mock ApplicationLockGuard lockGuard;
+    @Mock org.springframework.context.ApplicationEventPublisher events;
     @InjectMocks ApplicationService service;
 
     @Test void manualAndImportCreationAssignTrustedSources() {
@@ -58,6 +61,19 @@ class ApplicationLifecycleServiceTest {
         verify(historyService).recordTransition(application, ApplicationStatus.SAVED,
             ApplicationTransitionSource.USER);
         assertThat(application.getPhoneScreenAt()).isNull();
+    }
+
+    @Test void changingTheSelectedResumePublishesReadinessReconciliation() {
+        Application application = application(ApplicationStatus.SAVED);
+        CareerMaterial material = mock(CareerMaterial.class);
+        when(applicationRepository.findById(7L)).thenReturn(Optional.of(application));
+        when(applicationRepository.saveAndFlush(application)).thenReturn(application);
+        when(materialService.requireOwnedActive(1L)).thenReturn(material);
+        ApplicationRequest selected = new ApplicationRequest(5L, ApplicationStatus.SAVED,
+            null, 1L, false, null, null, null, null, null, null, null, null,
+            null, null, null, null, null, null, "old");
+        service.update(7L, selected);
+        verify(events).publishEvent(PreparationReadinessChanged.application(7L));
     }
 
     @Test void genericUserEditingCannotCreateAppliedWithoutCoordination() {

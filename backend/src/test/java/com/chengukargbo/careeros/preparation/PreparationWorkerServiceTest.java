@@ -23,12 +23,14 @@ class PreparationWorkerServiceTest {
         mock(PreparationSessionEventRepository.class);
     private final FormObservationService observations = mock(FormObservationService.class);
     private final FormObservationSnapshotRepository snapshots = mock(FormObservationSnapshotRepository.class);
+    private final org.springframework.context.ApplicationEventPublisher readinessEvents =
+        mock(org.springframework.context.ApplicationEventPublisher.class);
     private PreparationWorkerService service;
     private ApplicationPreparationSession session;
 
     @BeforeEach
     void setUp() {
-        service = new PreparationWorkerService(sessions, events, observations, snapshots);
+        service = new PreparationWorkerService(sessions, events, observations, snapshots, readinessEvents);
         Application application = mock(Application.class);
         when(application.getId()).thenReturn(12L);
         ApplicationFormTarget target = new ApplicationFormTarget(

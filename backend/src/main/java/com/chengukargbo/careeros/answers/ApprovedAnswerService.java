@@ -6,6 +6,8 @@ import java.util.Locale;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.context.ApplicationEventPublisher;
+import com.chengukargbo.careeros.automation.PreparationReadinessChanged;
 
 import com.chengukargbo.careeros.answers.dto.ApprovedAnswerRequest;
 import com.chengukargbo.careeros.answers.dto.ApprovedAnswerResponse;
@@ -22,13 +24,16 @@ public class ApprovedAnswerService {
 
     private final ApprovedAnswerRepository answerRepository;
     private final ApplicantProfileRepository profileRepository;
+    private final ApplicationEventPublisher events;
 
     public ApprovedAnswerService(
         ApprovedAnswerRepository answerRepository,
-        ApplicantProfileRepository profileRepository
+        ApplicantProfileRepository profileRepository,
+        ApplicationEventPublisher events
     ) {
         this.answerRepository = answerRepository;
         this.profileRepository = profileRepository;
+        this.events = events;
     }
 
     @Transactional(readOnly = true)
@@ -48,7 +53,9 @@ public class ApprovedAnswerService {
             values.numberValue(), values.classification(), values.reusable(),
             values.answerSource(), values.profileField(), values.notes()
         );
-        return response(answerRepository.saveAndFlush(answer), currentProfile());
+        ApprovedAnswerResponse response = response(answerRepository.saveAndFlush(answer), currentProfile());
+        changed();
+        return response;
     }
 
     public ApprovedAnswerResponse update(
@@ -63,7 +70,9 @@ public class ApprovedAnswerService {
             values.numberValue(), values.classification(), values.reusable(),
             values.answerSource(), values.profileField(), values.notes()
         );
-        return response(answerRepository.saveAndFlush(answer), currentProfile());
+        ApprovedAnswerResponse response = response(answerRepository.saveAndFlush(answer), currentProfile());
+        changed();
+        return response;
     }
 
     public ApprovedAnswerResponse approve(Long id) {
@@ -81,19 +90,29 @@ public class ApprovedAnswerService {
             );
         }
         answer.approve();
-        return response(answerRepository.saveAndFlush(answer), profile);
+        ApprovedAnswerResponse response = response(answerRepository.saveAndFlush(answer), profile);
+        changed();
+        return response;
     }
 
     public ApprovedAnswerResponse revoke(Long id) {
         ApprovedAnswer answer = findEntity(id);
         answer.revokeApproval();
-        return response(
+        ApprovedAnswerResponse response = response(
             answerRepository.saveAndFlush(answer), currentProfile()
         );
+        changed();
+        return response;
     }
 
     public void delete(Long id) {
         answerRepository.delete(findEntity(id));
+        answerRepository.flush();
+        changed();
+    }
+
+    private void changed() {
+        events.publishEvent(PreparationReadinessChanged.allApplications());
     }
 
     private ApprovedAnswer findEntity(Long id) {

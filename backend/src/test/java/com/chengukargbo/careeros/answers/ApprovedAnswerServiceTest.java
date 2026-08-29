@@ -26,17 +26,19 @@ import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import com.chengukargbo.careeros.jobs.RemoteType;
 import com.chengukargbo.careeros.profile.ApplicantProfile;
 import com.chengukargbo.careeros.profile.ApplicantProfileRepository;
+import org.springframework.context.ApplicationEventPublisher;
 
 @ExtendWith(MockitoExtension.class)
 class ApprovedAnswerServiceTest {
 
     @Mock ApprovedAnswerRepository answerRepository;
     @Mock ApplicantProfileRepository profileRepository;
+    @Mock ApplicationEventPublisher events;
     private ApprovedAnswerService service;
 
     @BeforeEach
     void setUp() {
-        service = new ApprovedAnswerService(answerRepository, profileRepository);
+        service = new ApprovedAnswerService(answerRepository, profileRepository, events);
         lenient().when(profileRepository.findByProfileKey("PRIMARY"))
             .thenReturn(Optional.empty());
     }

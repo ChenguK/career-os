@@ -13,6 +13,7 @@ import com.chengukargbo.careeros.jobs.RemoteType;import com.chengukargbo.careero
 class CareerMaterialServiceTest {
  @Mock CareerMaterialRepository materials; @Mock ApplicantProfileRepository profiles;
  @Mock ApplicationRepository applications; @Mock CareerMaterialStorage storage;
+ @Mock org.springframework.context.ApplicationEventPublisher events;
  @InjectMocks CareerMaterialService service; ApplicantProfile profile;
  @BeforeEach void setup() throws Exception {
   profile=new ApplicantProfile("Ada","Lovelace",null,"ada@example.com",null,null,null,null,null,null,null,null,null,RemoteType.UNKNOWN,null,"USD",null,null);

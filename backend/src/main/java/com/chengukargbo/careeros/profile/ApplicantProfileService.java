@@ -2,6 +2,8 @@ package com.chengukargbo.careeros.profile;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.context.ApplicationEventPublisher;
+import com.chengukargbo.careeros.automation.PreparationReadinessChanged;
 
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import com.chengukargbo.careeros.jobs.RemoteType;
@@ -13,11 +15,14 @@ import com.chengukargbo.careeros.profile.dto.ApplicantProfileResponse;
 public class ApplicantProfileService {
 
     private final ApplicantProfileRepository profileRepository;
+    private final ApplicationEventPublisher events;
 
     public ApplicantProfileService(
-        ApplicantProfileRepository profileRepository
+        ApplicantProfileRepository profileRepository,
+        ApplicationEventPublisher events
     ) {
         this.profileRepository = profileRepository;
+        this.events = events;
     }
 
     @Transactional(readOnly = true)
@@ -39,9 +44,11 @@ public class ApplicantProfileService {
             update(profile, request);
         }
 
-        return ApplicantProfileResponse.from(
+        ApplicantProfileResponse response = ApplicantProfileResponse.from(
             profileRepository.saveAndFlush(profile)
         );
+        events.publishEvent(PreparationReadinessChanged.allApplications());
+        return response;
     }
 
     public ApplicantProfileResponse verifyCurrent() {
@@ -51,9 +58,11 @@ public class ApplicantProfileService {
                 "Save the applicant profile before verifying it"
             ));
         profile.verify();
-        return ApplicantProfileResponse.from(
+        ApplicantProfileResponse response = ApplicantProfileResponse.from(
             profileRepository.saveAndFlush(profile)
         );
+        events.publishEvent(PreparationReadinessChanged.allApplications());
+        return response;
     }
 
     private ApplicantProfile create(ApplicantProfileRequest request) {

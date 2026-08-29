@@ -6,6 +6,8 @@ import java.util.zip.ZipInputStream;
 import java.security.MessageDigest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.context.ApplicationEventPublisher;
+import com.chengukargbo.careeros.automation.PreparationReadinessChanged;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.chengukargbo.careeros.applications.ApplicationRepository;
@@ -20,10 +22,13 @@ public class CareerMaterialService {
     private static final String DOCX="application/vnd.openxmlformats-officedocument.wordprocessingml.document";
     private final CareerMaterialRepository materials; private final ApplicantProfileRepository profiles;
     private final ApplicationRepository applications; private final CareerMaterialStorage storage;
+    private final ApplicationEventPublisher events;
 
     public CareerMaterialService(CareerMaterialRepository materials, ApplicantProfileRepository profiles,
-        ApplicationRepository applications, CareerMaterialStorage storage) {
+        ApplicationRepository applications, CareerMaterialStorage storage,
+        ApplicationEventPublisher events) {
         this.materials=materials; this.profiles=profiles; this.applications=applications; this.storage=storage;
+        this.events=events;
     }
 
     @Transactional(readOnly=true) public List<Response> list(){ApplicantProfile p=profile();
@@ -51,17 +56,18 @@ public class CareerMaterialService {
 
     public Response setDefault(Long id){ApplicantProfile p=profile();CareerMaterial m=owned(id,p);
         if(!m.isActive()) throw new BusinessValidationException("Only an active resume can be the profile default");
-        p.setDefaultResumeMaterial(m); profiles.saveAndFlush(p); return response(m,p);}
+        p.setDefaultResumeMaterial(m); profiles.saveAndFlush(p); changed(); return response(m,p);}
 
     public Response deactivate(Long id){ApplicantProfile p=profile();CareerMaterial m=owned(id,p);m.deactivate();
         if(p.getDefaultResumeMaterial()!=null&&p.getDefaultResumeMaterial().getId().equals(id))p.setDefaultResumeMaterial(null);
-        materials.save(m);profiles.saveAndFlush(p);return response(m,p);}
+        materials.save(m);profiles.saveAndFlush(p);changed();return response(m,p);}
 
     public void delete(Long id){ApplicantProfile p=profile();CareerMaterial m=owned(id,p);
         if(applications.existsByResumeMaterialId(id))throw new BusinessValidationException("Resume is referenced by an application and must be archived instead");
         if(p.getDefaultResumeMaterial()!=null&&p.getDefaultResumeMaterial().getId().equals(id))p.setDefaultResumeMaterial(null);
         profiles.saveAndFlush(p);materials.delete(m);
         try{storage.delete(m.getStorageKey());}catch(IOException ex){throw new BusinessValidationException("Resume file could not be removed");}
+        changed();
     }
 
     @Transactional(readOnly=true) public Download download(Long id){ApplicantProfile p=profile();CareerMaterial m=owned(id,p);
@@ -89,5 +95,6 @@ public class CareerMaterialService {
     private String limited(String value,int max,String label){if(value!=null&&value.length()>max)throw new BusinessValidationException(label+" must not exceed "+max+" characters");return value;}
     private String sha256(byte[] bytes){try{return java.util.HexFormat.of().formatHex(
         MessageDigest.getInstance("SHA-256").digest(bytes));}catch(Exception ex){throw new IllegalStateException("SHA-256 is unavailable",ex);}}
+    private void changed(){events.publishEvent(PreparationReadinessChanged.allApplications());}
     public record Download(byte[] content,String mimeType,String filename){}
 }

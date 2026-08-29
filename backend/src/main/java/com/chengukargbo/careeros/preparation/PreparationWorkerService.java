@@ -2,6 +2,8 @@ package com.chengukargbo.careeros.preparation;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.context.ApplicationEventPublisher;
+import com.chengukargbo.careeros.automation.PreparationReadinessChanged;
 
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import com.chengukargbo.careeros.preparation.ObservationDtos.*;
@@ -15,17 +17,20 @@ public class PreparationWorkerService {
     private final PreparationSessionEventRepository events;
     private final FormObservationService observations;
     private final FormObservationSnapshotRepository snapshots;
+    private final ApplicationEventPublisher readinessEvents;
 
     public PreparationWorkerService(
         ApplicationPreparationSessionRepository sessions,
         PreparationSessionEventRepository events,
         FormObservationService observations,
-        FormObservationSnapshotRepository snapshots
+        FormObservationSnapshotRepository snapshots,
+        ApplicationEventPublisher readinessEvents
     ) {
         this.sessions = sessions;
         this.events = events;
         this.observations = observations;
         this.snapshots = snapshots;
+        this.readinessEvents = readinessEvents;
     }
 
     public Response opening(Long applicationId, Long sessionId) {
@@ -60,6 +65,7 @@ public class PreparationWorkerService {
         ));
         transition(session, () -> session.waitForUser(snapshot.fingerprint()), EventType.WAITING_FOR_USER,
             "Question observation complete; waiting for user review", false);
+        readinessEvents.publishEvent(PreparationReadinessChanged.application(applicationId));
         return snapshot;
     }
 

@@ -36,6 +36,9 @@ class ApplicantProfileServiceTest {
     @Mock
     private ApplicationRepository applicationRepository;
 
+    @Mock
+    private org.springframework.context.ApplicationEventPublisher events;
+
     @InjectMocks
     private ApplicantProfileService profileService;
 

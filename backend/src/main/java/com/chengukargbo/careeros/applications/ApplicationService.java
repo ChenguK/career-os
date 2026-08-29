@@ -4,6 +4,7 @@ import java.util.List;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.context.ApplicationEventPublisher;
 
 import com.chengukargbo.careeros.applications.dto.ApplicationRequest;
 import com.chengukargbo.careeros.applications.dto.ApplicationResponse;
@@ -14,6 +15,7 @@ import com.chengukargbo.careeros.jobs.JobOpportunityRepository;
 import com.chengukargbo.careeros.applications.history.ApplicationStatusHistoryService;
 import com.chengukargbo.careeros.applications.history.ApplicationTransitionSource;
 import com.chengukargbo.careeros.automation.ApplicationAutomationService;
+import com.chengukargbo.careeros.automation.PreparationReadinessChanged;
 import com.chengukargbo.careeros.materials.CareerMaterial;
 import com.chengukargbo.careeros.materials.CareerMaterialService;
 import com.chengukargbo.careeros.applications.lock.ApplicationLockService;
@@ -30,6 +32,7 @@ public class ApplicationService {
     private final CareerMaterialService materialService;
     private final ApplicationLockService lockService;
     private final ApplicationLockGuard lockGuard;
+    private final ApplicationEventPublisher events;
 
     public ApplicationService(
         ApplicationRepository applicationRepository,
@@ -38,7 +41,8 @@ public class ApplicationService {
         ApplicationAutomationService automationService,
         CareerMaterialService materialService,
         ApplicationLockService lockService,
-        ApplicationLockGuard lockGuard
+        ApplicationLockGuard lockGuard,
+        ApplicationEventPublisher events
     ) {
         this.applicationRepository = applicationRepository;
         this.jobRepository = jobRepository;
@@ -47,6 +51,7 @@ public class ApplicationService {
         this.materialService = materialService;
         this.lockService = lockService;
         this.lockGuard = lockGuard;
+        this.events = events;
     }
 
     public ApplicationResponse create(
@@ -141,6 +146,9 @@ public class ApplicationService {
         }
         Long currentMaterialId = application.getResumeMaterial() == null
             ? null : application.getResumeMaterial().getId();
+        boolean materialChanged = !java.util.Objects.equals(
+            currentMaterialId, request.resumeMaterialId()
+        );
         String requestedLegacyResume = normalize(request.resumeVersion());
         if (!java.util.Objects.equals(currentMaterialId, request.resumeMaterialId())
             || (currentMaterialId == null
@@ -188,6 +196,9 @@ public class ApplicationService {
             applicationRepository.saveAndFlush(application);
         historyService.recordTransition(saved, previousStatus,
             ApplicationTransitionSource.USER);
+        if (materialChanged) {
+            events.publishEvent(PreparationReadinessChanged.application(id));
+        }
 
         return ApplicationResponse.from(saved);
     }
