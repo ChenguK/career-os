@@ -213,17 +213,32 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
       const searchableOwner = (control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement) => {
         const entry = control.closest<HTMLElement>(".ashby-application-form-field-entry");
         if (!entry) throw new Error("ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING");
-        const owners = Array.from(entry.querySelectorAll<HTMLElement>(
-          "[data-field-path][data-field-entry-id]",
-        )).filter(owner => owner.contains(control));
+        const isProviderFieldOwner = (owner: HTMLElement) => {
+          if (owner === root || owner.tagName === "FORM" || owner.tagName === "SECTION") return false;
+          if (!owner.dataset.fieldPath?.trim() || !owner.dataset.fieldEntryId?.trim()) return false;
+          if (owner === entry || entry.contains(owner)) return true;
+          return owner.contains(entry)
+            && owner.querySelectorAll(".ashby-application-form-field-entry").length === 1;
+        };
+        const owners: HTMLElement[] = [];
+        let candidate: HTMLElement | null = control;
+        while (candidate && candidate !== root) {
+          if (isProviderFieldOwner(candidate)) owners.push(candidate);
+          candidate = candidate.parentElement;
+        }
         if (owners.length === 0) throw new Error("ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING");
         if (owners.length > 1) throw new Error("ASHBY_SEARCHABLE_SELECT_IDENTITY_AMBIGUOUS");
         const owner = owners[0]!;
         const path = owner.dataset.fieldPath?.trim();
         const fieldEntryId = owner.dataset.fieldEntryId?.trim();
         if (!path || !fieldEntryId) throw new Error("ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING");
-        const matchingPaths = Array.from(root.querySelectorAll<HTMLElement>("[data-field-path]"))
-          .filter(candidate => candidate.dataset.fieldPath?.trim() === path);
+        const matchingPaths = Array.from(root.querySelectorAll<HTMLElement>(
+          "[data-field-path][data-field-entry-id]",
+        )).filter(pathOwner => pathOwner.dataset.fieldPath?.trim() === path
+          && pathOwner !== root && pathOwner.tagName !== "FORM" && pathOwner.tagName !== "SECTION"
+          && (pathOwner.classList.contains("ashby-application-form-field-entry")
+            || pathOwner.closest(".ashby-application-form-field-entry") !== null
+            || pathOwner.querySelectorAll(".ashby-application-form-field-entry").length === 1));
         if (matchingPaths.length !== 1) {
           throw new Error("ASHBY_SEARCHABLE_SELECT_IDENTITY_AMBIGUOUS");
         }
