@@ -124,8 +124,10 @@ public class MaterialUploadAuthorizationService {
         if(session.getState()!=SessionState.READY_FOR_REVIEW)
             throw ineligible("SESSION_NOT_READY_FOR_REVIEW","Session is not ready for manual-review continuation");
 
-        PreparationExecutionAuthorization execution=executions.findBySessionIdAndResult(session.getId(),
+        PreparationExecutionAuthorization execution=executions.findFirstBySessionIdAndResultOrderByOccurredAtDescIdDesc(session.getId(),
             PreparationExecutionAuthorization.Result.AUTHORIZED).orElseThrow(()->ineligible("EXECUTION_IDENTITY_MISSING","Authorized historical execution not found"));
+        if(execution.getBegunAt()==null&&!execution.isLegacyAuthorization())
+            throw ineligible("EXECUTION_NOT_BEGUN","Approved field plan has not begun authorized execution");
         PreparationApproval approval=approvals.findById(execution.getAuthorizedApprovalId())
             .orElseThrow(()->ineligible("APPROVAL_MISSING","Preparation approval not found"));
         PreparationApproval latest=approvals.findFirstByApplicationIdOrderByVersionNumberDescIdDesc(applicationId)

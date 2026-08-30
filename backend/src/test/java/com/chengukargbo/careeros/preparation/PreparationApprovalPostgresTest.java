@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import jakarta.persistence.EntityManager;
 import com.chengukargbo.careeros.preparation.QuestionMappingEnums.MappingState;
 
 @SpringBootTest
@@ -17,6 +18,7 @@ class PreparationApprovalPostgresTest {
     @Autowired JdbcTemplate jdbc; @Autowired PreparationApprovalService service;
     @Autowired PreparationExecutionService execution;
     @Autowired ApprovedFieldPlanService fieldPlans; @Autowired PreparationCompletionService completion;
+    @Autowired EntityManager entityManager;
     @MockitoBean AtsPreparationPlanService plans;
     @Test void immutableApprovalAndRevocationCommitThroughPostgresWithoutTouchingQuestionAnswers(){Fixture fixture=createFixture();try{when(plans.get(fixture.applicationId())).thenReturn(plan(fixture,"Sanitized Approved Value"));String hash=service.currentPlanHash(fixture.applicationId());var approved=service.approve(fixture.applicationId(),new PreparationApprovalDtos.ApproveRequest(hash,true));assertThat(approved.status()).isEqualTo(PreparationApprovalDtos.Status.CURRENT);assertThat(approved.approvedPlanHash()).matches("[0-9a-f]{64}");assertThat(jdbc.queryForObject("select count(*) from preparation_approvals where application_id=? and session_id=? and snapshot_id=? and plan_hash=?",Integer.class,fixture.applicationId(),fixture.sessionId(),fixture.snapshotId(),hash)).isEqualTo(1);assertThat(jdbc.queryForObject("select count(*) from preparation_approval_items where approval_id=?",Integer.class,approved.approvalId())).isEqualTo(2);assertThat(jdbc.queryForMap("select proposed_answer,approved_answer from application_questions where id=?",fixture.questionId())).containsEntry("proposed_answer",null).containsEntry("approved_answer",null);
         when(plans.get(fixture.applicationId())).thenReturn(plan(fixture,"Changed Sanitized Value"));assertThat(service.status(fixture.applicationId()).status()).isEqualTo(PreparationApprovalDtos.Status.STALE);assertThat(jdbc.queryForObject("select count(*) from preparation_approval_items where approval_id=?",Integer.class,approved.approvalId())).isEqualTo(2);assertThat(service.revoke(fixture.applicationId()).status()).isEqualTo(PreparationApprovalDtos.Status.REVOKED);assertThat(jdbc.queryForObject("select count(*) from preparation_approval_revocations where approval_id=?",Integer.class,approved.approvalId())).isEqualTo(1);
@@ -34,17 +36,24 @@ class PreparationApprovalPostgresTest {
         assertThat(contract.fields()).singleElement().satisfies(field->{assertThat(field.externalId()).isEqualTo("sanitized-name");assertThat(field.canonicalKey()).isEqualTo("full_name");assertThat(field.textValue()).isEqualTo("Sanitized Approved Value");assertThat(field.source()).isEqualTo(ApprovedFieldPlan.ValueSource.PREPARATION_APPROVAL);});
         assertThat(jdbc.queryForObject("select external_id from approved_field_plan_items where plan_id in(select id from approved_field_plans where session_id=?)",String.class,fixture.sessionId())).isEqualTo("sanitized-name");
         assertThat(contract.intentionallyUnmappedOptionalIds()).containsExactly("sanitized-optional");
+        assertThat(contract.authorizationStatus()).isEqualTo(PreparationExecutionDtos.AuthorizationStatus.CURRENT);
+        assertThat(contract.expiresAt()).isAfter(contract.authorizedAt());
         assertThat(contract.uploadAuthorized()).isFalse();assertThat(contract.submissionMode()).isEqualTo("PREPARE_ONLY");
         assertThat(jdbc.queryForObject("select state from application_preparation_sessions where id=?",String.class,fixture.sessionId())).isEqualTo("PREPARING_FIELDS");
         assertThat(jdbc.queryForObject("select count(*) from preparation_execution_authorizations where session_id=? and result='AUTHORIZED'",Integer.class,fixture.sessionId())).isEqualTo(1);
         assertThat(execution.authorize(fixture.applicationId(),request).planHash()).isEqualTo(hash);
         assertThat(jdbc.queryForObject("select count(*) from preparation_execution_authorizations where session_id=? and result='AUTHORIZED'",Integer.class,fixture.sessionId())).isEqualTo(1);
+        var begun=execution.begin(fixture.applicationId(),contract.executionAuthorizationId(),new PreparationExecutionDtos.BeginRequest(fixture.sessionId(),approved.approvalId(),hash));
+        assertThat(begun.status()).isEqualTo(PreparationExecutionDtos.AuthorizationStatus.CONSUMED);
+        assertThat(begun.begunAt()).isNotNull();
+        assertThatThrownBy(()->execution.begin(fixture.applicationId(),contract.executionAuthorizationId(),new PreparationExecutionDtos.BeginRequest(fixture.sessionId(),approved.approvalId(),hash))).hasMessageContaining("already consumed");
         assertThat(jdbc.queryForMap("select proposed_answer,approved_answer from application_questions where id=?",fixture.questionId())).containsEntry("proposed_answer",null).containsEntry("approved_answer",null);
     }finally{deleteFixture(fixture);}}
     @Test void authorizedPreparedResultsCompleteIdempotentlyIntoDurableManualReview(){Fixture fixture=createFixture();try{
         when(plans.get(fixture.applicationId())).thenReturn(plan(fixture,"Sanitized Approved Value"));
         String hash=service.currentPlanHash(fixture.applicationId());var approved=service.approve(fixture.applicationId(),new PreparationApprovalDtos.ApproveRequest(hash,true));
         var contract=execution.authorize(fixture.applicationId(),new PreparationExecutionDtos.ResumeRequest(fixture.sessionId(),approved.approvalId(),hash));
+        execution.begin(fixture.applicationId(),contract.executionAuthorizationId(),new PreparationExecutionDtos.BeginRequest(fixture.sessionId(),approved.approvalId(),hash));
         var field=contract.fields().getFirst();fieldPlans.record(fixture.applicationId(),fixture.sessionId(),new FieldPreparationDtos.ResultsRequest(List.of(new FieldPreparationDtos.ResultInput(field.id(),FieldPreparationResult.Outcome.PREPARED,null,java.time.OffsetDateTime.now()))));
         var request=new PreparationCompletionDtos.CompleteRequest(fixture.sessionId(),approved.approvalId(),contract.executionAuthorizationId(),contract.approvedFieldPlanId(),hash,1,false,"PREPARE_ONLY");
         var eligibility=completion.eligibility(fixture.applicationId(),fixture.sessionId());assertThat(eligibility.eligible()).isTrue();assertThat(eligibility.alreadyCompleted()).isFalse();assertThat(eligibility.plannedCount()).isEqualTo(1);assertThat(eligibility.preparedCount()).isEqualTo(1);
@@ -54,11 +63,63 @@ class PreparationApprovalPostgresTest {
         var repeated=completion.complete(fixture.applicationId(),fixture.sessionId(),contract.approvedFieldPlanId(),request);assertThat(repeated.state()).isEqualTo(completed.state());assertThat(repeated.approvedFieldPlanId()).isEqualTo(completed.approvedFieldPlanId());assertThat(repeated.completedAt().toInstant()).isEqualTo(completed.completedAt().toInstant());
         assertThat(jdbc.queryForObject("select state from application_preparation_sessions where id=?",String.class,fixture.sessionId())).isEqualTo("READY_FOR_REVIEW");
         assertThat(service.status(fixture.applicationId()).status()).isEqualTo(PreparationApprovalDtos.Status.EXECUTED);assertThat(service.status(fixture.applicationId()).integrity()).isEqualTo(PreparationApprovalDtos.Integrity.MATCHING);assertThat(service.status(fixture.applicationId()).executable()).isFalse();
-        assertThatThrownBy(()->execution.authorize(fixture.applicationId(),new PreparationExecutionDtos.ResumeRequest(fixture.sessionId(),approved.approvalId(),hash))).hasMessageContaining("not executing");
+        assertThatThrownBy(()->execution.authorize(fixture.applicationId(),new PreparationExecutionDtos.ResumeRequest(fixture.sessionId(),approved.approvalId(),hash))).hasMessageContaining("already consumed");
         assertThat(jdbc.queryForObject("select count(*) from preparation_execution_authorizations where session_id=? and result='AUTHORIZED'",Integer.class,fixture.sessionId())).isEqualTo(1);
         assertThat(jdbc.queryForObject("select count(*) from preparation_session_events where session_id=? and event_type='FIELD_PREPARATION_READY_FOR_REVIEW'",Integer.class,fixture.sessionId())).isEqualTo(1);
         assertThat(jdbc.queryForObject("select count(*) from preparation_session_events where session_id=? and safe_user_message like '%Sanitized Approved Value%'",Integer.class,fixture.sessionId())).isZero();
         assertThat(jdbc.queryForObject("select state from application_automation where application_id=?",String.class,fixture.applicationId())).isEqualTo("APPROVED_FOR_PREP");
+    }finally{deleteFixture(fixture);}}
+    @Test void expiredAuthorizationRecoversSessionAndRequiresANewImmutableAuthorization(){Fixture fixture=createFixture();try{
+        when(plans.get(fixture.applicationId())).thenReturn(plan(fixture,"Sanitized Approved Value"));
+        String hash=service.currentPlanHash(fixture.applicationId());var approved=service.approve(fixture.applicationId(),new PreparationApprovalDtos.ApproveRequest(hash,true));
+        var first=execution.authorize(fixture.applicationId(),new PreparationExecutionDtos.ResumeRequest(fixture.sessionId(),approved.approvalId(),hash));
+        jdbc.update("update preparation_execution_authorizations set occurred_at=now()-interval '10 minutes',expires_at=now()-interval '5 minutes' where id=?",first.executionAuthorizationId());entityManager.clear();
+        assertThat(execution.status(fixture.applicationId(),first.executionAuthorizationId()).status()).isEqualTo(PreparationExecutionDtos.AuthorizationStatus.EXPIRED);
+        assertThatThrownBy(()->execution.begin(fixture.applicationId(),first.executionAuthorizationId(),new PreparationExecutionDtos.BeginRequest(fixture.sessionId(),approved.approvalId(),hash))).hasMessageContaining("expired");
+        assertThat(jdbc.queryForObject("select state from application_preparation_sessions where id=?",String.class,fixture.sessionId())).isEqualTo("WAITING_FOR_USER");
+        assertThat(jdbc.queryForObject("select begun_at from preparation_execution_authorizations where id=?",java.time.OffsetDateTime.class,first.executionAuthorizationId())).isNull();
+        assertThat(jdbc.queryForObject("select count(*) from approved_field_plans where session_id=?",Integer.class,fixture.sessionId())).isEqualTo(1);
+        var fresh=execution.authorize(fixture.applicationId(),new PreparationExecutionDtos.ResumeRequest(fixture.sessionId(),approved.approvalId(),hash));
+        assertThat(fresh.executionAuthorizationId()).isNotEqualTo(first.executionAuthorizationId());
+        assertThat(jdbc.queryForObject("select count(*) from preparation_execution_authorizations where session_id=? and result='AUTHORIZED'",Integer.class,fixture.sessionId())).isEqualTo(2);
+        assertThat(jdbc.queryForObject("select state from application_preparation_sessions where id=?",String.class,fixture.sessionId())).isEqualTo("PREPARING_FIELDS");
+    }finally{deleteFixture(fixture);}}
+    @Test void expirationAfterAtomicBeginDoesNotInterruptTheSingleBoundedExecution(){Fixture fixture=createFixture();try{
+        when(plans.get(fixture.applicationId())).thenReturn(plan(fixture,"Sanitized Approved Value"));
+        String hash=service.currentPlanHash(fixture.applicationId());var approved=service.approve(fixture.applicationId(),new PreparationApprovalDtos.ApproveRequest(hash,true));
+        var contract=execution.authorize(fixture.applicationId(),new PreparationExecutionDtos.ResumeRequest(fixture.sessionId(),approved.approvalId(),hash));
+        execution.begin(fixture.applicationId(),contract.executionAuthorizationId(),new PreparationExecutionDtos.BeginRequest(fixture.sessionId(),approved.approvalId(),hash));
+        jdbc.update("update preparation_execution_authorizations set occurred_at=now()-interval '10 minutes',expires_at=now()-interval '5 minutes',begun_at=now()-interval '9 minutes' where id=?",contract.executionAuthorizationId());entityManager.clear();
+        var field=contract.fields().getFirst();fieldPlans.record(fixture.applicationId(),fixture.sessionId(),new FieldPreparationDtos.ResultsRequest(List.of(new FieldPreparationDtos.ResultInput(field.id(),FieldPreparationResult.Outcome.PREPARED,null,java.time.OffsetDateTime.now()))));
+        var request=new PreparationCompletionDtos.CompleteRequest(fixture.sessionId(),approved.approvalId(),contract.executionAuthorizationId(),contract.approvedFieldPlanId(),hash,1,false,"PREPARE_ONLY");
+        assertThat(completion.complete(fixture.applicationId(),fixture.sessionId(),contract.approvedFieldPlanId(),request).state()).isEqualTo("READY_FOR_REVIEW");
+        assertThat(execution.status(fixture.applicationId(),contract.executionAuthorizationId()).status()).isEqualTo(PreparationExecutionDtos.AuthorizationStatus.CONSUMED);
+    }finally{deleteFixture(fixture);}}
+    @Test void revokedOrDriftedApprovalCannotCrossTheBeginBoundary(){Fixture revoked=createFixture();try{
+        when(plans.get(revoked.applicationId())).thenReturn(plan(revoked,"Sanitized Approved Value"));
+        String hash=service.currentPlanHash(revoked.applicationId());var approved=service.approve(revoked.applicationId(),new PreparationApprovalDtos.ApproveRequest(hash,true));
+        var contract=execution.authorize(revoked.applicationId(),new PreparationExecutionDtos.ResumeRequest(revoked.sessionId(),approved.approvalId(),hash));service.revoke(revoked.applicationId());
+        assertThatThrownBy(()->execution.begin(revoked.applicationId(),contract.executionAuthorizationId(),new PreparationExecutionDtos.BeginRequest(revoked.sessionId(),approved.approvalId(),hash))).hasMessageContaining("no longer current");
+        assertThat(jdbc.queryForObject("select begun_at from preparation_execution_authorizations where id=?",java.time.OffsetDateTime.class,contract.executionAuthorizationId())).isNull();
+        assertThat(jdbc.queryForObject("select state from application_preparation_sessions where id=?",String.class,revoked.sessionId())).isEqualTo("WAITING_FOR_USER");
+    }finally{deleteFixture(revoked);}
+        Fixture drifted=createFixture();try{
+        when(plans.get(drifted.applicationId())).thenReturn(plan(drifted,"Sanitized Approved Value"));
+        String hash=service.currentPlanHash(drifted.applicationId());var approved=service.approve(drifted.applicationId(),new PreparationApprovalDtos.ApproveRequest(hash,true));
+        var contract=execution.authorize(drifted.applicationId(),new PreparationExecutionDtos.ResumeRequest(drifted.sessionId(),approved.approvalId(),hash));when(plans.get(drifted.applicationId())).thenReturn(plan(drifted,"Changed Sanitized Value"));
+        assertThatThrownBy(()->execution.begin(drifted.applicationId(),contract.executionAuthorizationId(),new PreparationExecutionDtos.BeginRequest(drifted.sessionId(),approved.approvalId(),hash))).hasMessageContaining("no longer current");
+        assertThat(jdbc.queryForObject("select begun_at from preparation_execution_authorizations where id=?",java.time.OffsetDateTime.class,contract.executionAuthorizationId())).isNull();
+        assertThat(jdbc.queryForObject("select state from application_preparation_sessions where id=?",String.class,drifted.sessionId())).isEqualTo("WAITING_FOR_USER");
+    }finally{deleteFixture(drifted);}}
+    @Test void historicalAuthorizationRemainsReadableAndNonExecutable(){Fixture fixture=createFixture();try{
+        when(plans.get(fixture.applicationId())).thenReturn(plan(fixture,"Sanitized Approved Value"));
+        String hash=service.currentPlanHash(fixture.applicationId());var approved=service.approve(fixture.applicationId(),new PreparationApprovalDtos.ApproveRequest(hash,true));
+        var contract=execution.authorize(fixture.applicationId(),new PreparationExecutionDtos.ResumeRequest(fixture.sessionId(),approved.approvalId(),hash));
+        jdbc.update("update preparation_execution_authorizations set expires_at=occurred_at,legacy_authorization=true where id=?",contract.executionAuthorizationId());entityManager.clear();
+        var historical=execution.status(fixture.applicationId(),contract.executionAuthorizationId());
+        assertThat(historical.status()).isEqualTo(PreparationExecutionDtos.AuthorizationStatus.INACTIVE);
+        assertThat(historical.executable()).isFalse();
+        assertThat(jdbc.queryForObject("select result from preparation_execution_authorizations where id=?",String.class,contract.executionAuthorizationId())).isEqualTo("AUTHORIZED");
     }finally{deleteFixture(fixture);}}
     private Response plan(Fixture f,String value){var items=List.of(new Item(ItemKind.QUESTION,"sanitized-name","Name",true,"TEXT","full_name",MappingState.CONFIRMED,"DERIVED_VERIFIED_VALUE",ItemStatus.READY,false,value,null,null,"Ready",0),new Item(ItemKind.QUESTION,"sanitized-optional","Optional",false,"BOOLEAN",null,MappingState.INTENTIONALLY_UNMAPPED,"NO_TRUSTED_ANSWER",ItemStatus.INTENTIONALLY_UNMAPPED,false,null,null,null,"Untouched",1));return new Response(f.applicationId(),f.snapshotId(),"a".repeat(64),items,new Summary(2,1,1,1,0,1,1,true,List.of()));}
     private Fixture createFixture(){Long job=jdbc.queryForObject("insert into job_opportunities(position_title,remote_type,salary_currency,priority,created_at,updated_at) values('Approval fixture','REMOTE','USD',3,now(),now()) returning id",Long.class);Long app=jdbc.queryForObject("insert into applications(job_opportunity_id,status,cover_letter_needed,created_at,updated_at) values(?,'SAVED',false,now(),now()) returning id",Long.class,job);jdbc.update("insert into application_automation(application_id,state,submission_mode,ats_type,approved_for_prep_at,created_at,updated_at) values(?,'APPROVED_FOR_PREP','PREPARE_ONLY','ASHBY',now(),now(),now())",app);Long target=jdbc.queryForObject("insert into application_form_targets(application_id,normalized_form_url,identity_source,last_confirmed_at,created_at,updated_at) values(?,'https://example.test/approval','USER',now(),now(),now()) returning id",Long.class,app);Long session=jdbc.queryForObject("insert into application_preparation_sessions(application_id,form_target_id,state,started_at,last_progress_at,current_page,checkpoint,checkpoint_snapshot_hash,resume_state,paused_at,created_at,updated_at) values(?,?,'WAITING_FOR_USER',now(),now(),'application','questions-reviewed',repeat('a',64),'PREPARING_FIELDS',now(),now(),now()) returning id",Long.class,app,target);Long snapshot=jdbc.queryForObject("insert into form_observation_snapshots(form_target_id,preparation_session_id,sequence_number,snapshot_fingerprint,observed_at,created_at) values(?,?,1,repeat('a',64),now(),now()) returning id",Long.class,target,session);Long question=jdbc.queryForObject("insert into application_questions(application_id,external_question_key,canonical_question_key,question_text,answer_type,required,classification,status,source,created_at,updated_at) values(?,'sanitized-name','full_name','Name','TEXT',true,'VERIFIED_REUSABLE','UNANSWERED','ATS',now(),now()) returning id",Long.class,app);return new Fixture(job,app,target,session,snapshot,question);}

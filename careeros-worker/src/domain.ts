@@ -92,12 +92,20 @@ export interface PreparationExecutionContract {
   executionAuthorizationId:number; approvedFieldPlanId:number;
   approvalVersion: number; schemaVersion: string; planHash: string;
   snapshotId: number; snapshotFingerprint: string; normalizedFormUrl: string;
-  authorizedAt: string; expectedExecutableFieldCount: number; fields: ApprovedFieldPlanItem[];
+  authorizedAt: string; expiresAt:string; authorizationStatus:"CURRENT";
+  expectedExecutableFieldCount: number; fields: ApprovedFieldPlanItem[];
   intentionallyUnmappedOptionalIds: string[];
   materials: { externalId: string; required: boolean; materialId: number | null;
     materialType: string | null; fileSize: number | null;
     materialUpdatedAt: string | null }[];
   uploadAuthorized: false; submissionMode: "PREPARE_ONLY";
+}
+export interface PreparationExecutionAuthorization {
+  authorizationId:number;applicationId:number;sessionId:number;snapshotId:number;
+  preparationApprovalId:number;planHash:string;issuedAt:string;expiresAt:string;
+  begunAt:string|null;status:"CURRENT"|"EXPIRED"|"CONSUMED"|"REVOKED"|"DRIFTED"|"INACTIVE";
+  executable:boolean;uploadAuthorized:false;contextualAnswerAuthorized:false;
+  submissionAuthorized:false;submissionMode:"PREPARE_ONLY";
 }
 export interface PreparationCompletion {
   applicationId:number; sessionId:number; preparationApprovalId:number; approvalVersion:number;

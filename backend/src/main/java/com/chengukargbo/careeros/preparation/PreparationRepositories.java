@@ -92,7 +92,7 @@ interface PreparationApprovalRevocationRepository extends JpaRepository<Preparat
 }
 
 interface PreparationExecutionAuthorizationRepository extends JpaRepository<PreparationExecutionAuthorization,Long> {
-    Optional<PreparationExecutionAuthorization> findBySessionIdAndResult(Long sessionId, PreparationExecutionAuthorization.Result result);
+    Optional<PreparationExecutionAuthorization> findFirstBySessionIdAndResultOrderByOccurredAtDescIdDesc(Long sessionId, PreparationExecutionAuthorization.Result result);
     List<PreparationExecutionAuthorization> findByApplicationIdOrderByOccurredAtDescIdDesc(Long applicationId);
 }
 

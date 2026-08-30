@@ -16,14 +16,26 @@ class PreparationExecutionAuthorization {
     @Enumerated(EnumType.STRING) @Column(nullable=false,length=20) private Result result;
     @Column(name="refusal_reason",length=50) private String refusalReason;
     @Column(name="occurred_at",nullable=false) private OffsetDateTime occurredAt;
+    @Column(name="expires_at",nullable=false,updatable=false) private OffsetDateTime expiresAt;
+    @Column(name="begun_at") private OffsetDateTime begunAt;
+    @Column(name="legacy_authorization",nullable=false,updatable=false) private boolean legacyAuthorization;
     protected PreparationExecutionAuthorization(){}
     PreparationExecutionAuthorization(Long app,Long session,Long requested,Long authorized,
         String hash,Result result,String reason){applicationId=app;sessionId=session;
         requestedApprovalId=requested;authorizedApprovalId=authorized;requestedPlanHash=hash;
-        this.result=result;refusalReason=reason;occurredAt=OffsetDateTime.now();}
+        this.result=result;refusalReason=reason;occurredAt=OffsetDateTime.now();expiresAt=occurredAt;
+        legacyAuthorization=true;}
+    PreparationExecutionAuthorization(Long app,Long session,Long requested,Long authorized,
+        String hash,Result result,String reason,OffsetDateTime occurredAt,OffsetDateTime expiresAt){applicationId=app;sessionId=session;
+        requestedApprovalId=requested;authorizedApprovalId=authorized;requestedPlanHash=hash;
+        this.result=result;refusalReason=reason;this.occurredAt=occurredAt;this.expiresAt=expiresAt;}
     Long getId(){return id;} Long getApplicationId(){return applicationId;} Long getSessionId(){return sessionId;}
     Long getRequestedApprovalId(){return requestedApprovalId;} Long getAuthorizedApprovalId(){return authorizedApprovalId;}
     String getRequestedPlanHash(){return requestedPlanHash;}
     Result getResult(){return result;} String getRefusalReason(){return refusalReason;}
     OffsetDateTime getOccurredAt(){return occurredAt;}
+    OffsetDateTime getExpiresAt(){return expiresAt;} OffsetDateTime getBegunAt(){return begunAt;}
+    boolean isLegacyAuthorization(){return legacyAuthorization;}
+    boolean expiredAt(OffsetDateTime now){return legacyAuthorization||!now.isBefore(expiresAt);}
+    void begin(OffsetDateTime now){if(begunAt!=null)throw new IllegalStateException("Execution authorization was already consumed");begunAt=now;}
 }

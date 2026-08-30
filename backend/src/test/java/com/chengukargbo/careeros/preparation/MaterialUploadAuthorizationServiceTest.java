@@ -53,8 +53,9 @@ class MaterialUploadAuthorizationServiceTest {
   when(target.getId()).thenReturn(1L);when(target.getNormalizedFormUrl()).thenReturn("https://jobs.ashbyhq.com/example/requisition");
   when(target.getExternalFormKey()).thenReturn("ashby:example:requisition");
   when(execution.getId()).thenReturn(27L);when(execution.getAuthorizedApprovalId()).thenReturn(28L);when(execution.getRequestedApprovalId()).thenReturn(28L);
+  when(execution.isLegacyAuthorization()).thenReturn(true);
   when(execution.getApplicationId()).thenReturn(9L);when(execution.getSessionId()).thenReturn(33L);when(execution.getRequestedPlanHash()).thenReturn("b".repeat(64));
-  when(executions.findBySessionIdAndResult(33L,PreparationExecutionAuthorization.Result.AUTHORIZED)).thenReturn(Optional.of(execution));
+  when(executions.findFirstBySessionIdAndResultOrderByOccurredAtDescIdDesc(33L,PreparationExecutionAuthorization.Result.AUTHORIZED)).thenReturn(Optional.of(execution));
   when(approval.getId()).thenReturn(28L);when(approval.getApplication()).thenReturn(app);when(approval.getSession()).thenReturn(session);
   when(approval.getSnapshot()).thenReturn(snapshot);when(approval.getSnapshotFingerprint()).thenReturn("a".repeat(64));
   when(approval.getPlanHash()).thenReturn("b".repeat(64));when(approval.getVersionNumber()).thenReturn(3);when(approval.getItems()).thenReturn(List.of(upload));

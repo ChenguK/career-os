@@ -11,6 +11,7 @@ class PreparationExecutionAuditService {
     PreparationExecutionAuditService(PreparationExecutionAuthorizationRepository repository){this.repository=repository;}
     @Transactional(propagation=Propagation.REQUIRES_NEW)
     void refused(Long app,Long session,Long approval,String hash,String reason){
-        repository.saveAndFlush(new PreparationExecutionAuthorization(app,session,approval,null,hash,Result.REFUSED,reason));
+        var now=java.time.OffsetDateTime.now();
+        repository.saveAndFlush(new PreparationExecutionAuthorization(app,session,approval,null,hash,Result.REFUSED,reason,now,now.plusMinutes(5)));
     }
 }

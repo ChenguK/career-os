@@ -43,7 +43,7 @@ public class PreparationCompletionService {
     public Eligibility eligibility(Long applicationId,Long sessionId){
         ApplicationPreparationSession session=readSession(applicationId,sessionId);
         ApprovedFieldPlan plan=plans.findBySessionId(sessionId).orElse(null);
-        PreparationExecutionAuthorization authorization=authorizations.findBySessionIdAndResult(
+        PreparationExecutionAuthorization authorization=authorizations.findFirstBySessionIdAndResultOrderByOccurredAtDescIdDesc(
             sessionId,PreparationExecutionAuthorization.Result.AUTHORIZED).orElse(null);
         PreparationApproval approval=authorization==null?null:approvals.findById(
             authorization.getAuthorizedApprovalId()).orElse(null);
@@ -75,7 +75,7 @@ public class PreparationCompletionService {
         if(session.getState()!=SessionState.READY_FOR_REVIEW)fail("Preparation is not ready for manual review");
         ApprovedFieldPlan plan=plans.findById(planId).orElseThrow(()->error("Approved field plan not found"));
         if(!plan.getSession().getId().equals(sessionId))fail("Approved field plan does not belong to the preparation session");
-        PreparationExecutionAuthorization authorization=authorizations.findBySessionIdAndResult(sessionId,PreparationExecutionAuthorization.Result.AUTHORIZED).orElseThrow(()->error("Authorized execution not found"));
+        PreparationExecutionAuthorization authorization=authorizations.findFirstBySessionIdAndResultOrderByOccurredAtDescIdDesc(sessionId,PreparationExecutionAuthorization.Result.AUTHORIZED).orElseThrow(()->error("Authorized execution not found"));
         PreparationApproval approval=approvals.findById(authorization.getAuthorizedApprovalId()).orElseThrow(()->error("Preparation approval not found"));
         CompleteRequest identity=new CompleteRequest(sessionId,approval.getId(),authorization.getId(),planId,
             authorization.getRequestedPlanHash(),executable(approval).size(),false,"PREPARE_ONLY");
@@ -91,9 +91,10 @@ public class PreparationCompletionService {
         if(permission.state()!=State.APPROVED_FOR_PREP&&permission.state()!=State.NEEDS_ANSWERS&&permission.state()!=State.READY_FOR_REVIEW)fail("Application automation permission does not allow preparation review");
         if(request.uploadAuthorized())fail("Preparation completion cannot authorize upload");
         PreparationExecutionAuthorization authorization=authorizations.findById(request.executionAuthorizationId()).orElseThrow(()->error("Execution authorization not found"));
-        PreparationExecutionAuthorization authorizedForSession=authorizations.findBySessionIdAndResult(session.getId(),PreparationExecutionAuthorization.Result.AUTHORIZED).orElseThrow(()->error("Authorized execution not found for preparation session"));
+        PreparationExecutionAuthorization authorizedForSession=authorizations.findFirstBySessionIdAndResultOrderByOccurredAtDescIdDesc(session.getId(),PreparationExecutionAuthorization.Result.AUTHORIZED).orElseThrow(()->error("Authorized execution not found for preparation session"));
         if(!Objects.equals(authorizedForSession.getId(),authorization.getId()))fail("Execution authorization is not the successful authorization for this session");
         if(authorization.getResult()!=PreparationExecutionAuthorization.Result.AUTHORIZED||!Objects.equals(authorization.getApplicationId(),applicationId)||!Objects.equals(authorization.getSessionId(),session.getId())||!Objects.equals(authorization.getRequestedApprovalId(),request.preparationApprovalId())||!Objects.equals(authorization.getAuthorizedApprovalId(),request.preparationApprovalId())||!Objects.equals(authorization.getRequestedPlanHash(),request.planHash()))fail("Execution authorization identity does not match completion request");
+        if(authorization.getBegunAt()==null&&!authorization.isLegacyAuthorization())fail("Execution authorization has not begun");
         PreparationApproval approval=approvals.findById(request.preparationApprovalId()).orElseThrow(()->error("Preparation approval not found"));
         if(!approval.getApplication().getId().equals(applicationId)||!approval.getSession().getId().equals(session.getId())||!approval.getPlanHash().equals(request.planHash())||!approval.getSnapshotFingerprint().equals(approval.getSnapshot().getSnapshotFingerprint()))fail("Preparation approval identity does not match authorized execution");
         ApprovedFieldPlan plan=plans.findById(planId).orElseThrow(()->error("Approved field plan not found"));

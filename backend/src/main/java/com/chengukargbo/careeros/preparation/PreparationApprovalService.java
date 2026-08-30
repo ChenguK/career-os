@@ -36,10 +36,13 @@ public class PreparationApprovalService {
             &&latest.getSession().getId().equals(current.session().getId())
             &&latest.getSnapshot().getId().equals(current.snapshot().getId())
             &&latest.getSnapshotFingerprint().equals(current.snapshot().getSnapshotFingerprint());
-        boolean executed=executions.findBySessionIdAndResult(latest.getSession().getId(),
-            PreparationExecutionAuthorization.Result.AUTHORIZED).filter(value->latest.getId().equals(value.getAuthorizedApprovalId())).isPresent();
+        var execution=executions.findFirstBySessionIdAndResultOrderByOccurredAtDescIdDesc(latest.getSession().getId(),
+            PreparationExecutionAuthorization.Result.AUTHORIZED).filter(value->latest.getId().equals(value.getAuthorizedApprovalId())).orElse(null);
+        boolean executed=execution!=null&&(execution.getBegunAt()!=null||execution.isLegacyAuthorization());
+        boolean pending=execution!=null&&execution.getBegunAt()==null&&!execution.isLegacyAuthorization();
         Status state=revoked!=null?Status.REVOKED:!matching?Status.STALE:executed?Status.EXECUTED:
-            latest.getSession().getState()==SessionState.WAITING_FOR_USER?Status.CURRENT:Status.INACTIVE;
+            latest.getSession().getState()==SessionState.WAITING_FOR_USER||
+                (pending&&latest.getSession().getState()==SessionState.PREPARING_FIELDS)?Status.CURRENT:Status.INACTIVE;
         return response(latest,current,state,revoked==null?null:revoked.getRevokedAt());
     }
 
@@ -62,6 +65,10 @@ public class PreparationApprovalService {
     @Transactional(readOnly=true)
     public ExecutionApproval requireCurrentForExecution(Long applicationId,Long sessionId,
         Long approvalId,String suppliedHash){
+        return requireCurrentForExecution(applicationId,sessionId,approvalId,suppliedHash,true);
+    }
+    public ExecutionApproval requireCurrentForExecution(Long applicationId,Long sessionId,
+        Long approvalId,String suppliedHash,boolean requireWaiting){
         var latest=approvals.findFirstByApplicationIdOrderByVersionNumberDescIdDesc(applicationId)
             .orElseThrow(()->new ExecutionGateException("APPROVAL_NOT_FOUND","A current preparation approval is required"));
         if(!latest.getId().equals(approvalId)||!latest.getSession().getId().equals(sessionId))
@@ -71,7 +78,7 @@ public class PreparationApprovalService {
         if(!latest.getPlanHash().equals(suppliedHash))
             throw new ExecutionGateException("PLAN_HASH_MISMATCH","Preparation approval hash does not match");
         Contract current;
-        try{current=contract(applicationId,true,true);}catch(RuntimeException exception){
+        try{current=contract(applicationId,true,requireWaiting);}catch(RuntimeException exception){
             throw new ExecutionGateException("AUTHORITATIVE_PLAN_STALE","Preparation approval is no longer current");
         }
         if(!current.session().getId().equals(sessionId)||!latest.getPlanHash().equals(current.hash())

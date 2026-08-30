@@ -119,8 +119,10 @@ public class SubmissionService {
         ApplicationPreparationSession session=sessions.findFirstByApplicationIdOrderByCreatedAtDescIdDesc(applicationId)
             .orElseThrow(()->ineligible("SESSION_MISSING","Preparation session not found"));
         if(session.getState()!=PreparationEnums.SessionState.READY_FOR_REVIEW)throw ineligible("SESSION_NOT_READY","Preparation session is not ready for review");
-        PreparationExecutionAuthorization execution=executions.findBySessionIdAndResult(session.getId(),PreparationExecutionAuthorization.Result.AUTHORIZED)
+        PreparationExecutionAuthorization execution=executions.findFirstBySessionIdAndResultOrderByOccurredAtDescIdDesc(session.getId(),PreparationExecutionAuthorization.Result.AUTHORIZED)
             .orElseThrow(()->ineligible("EXECUTION_MISSING","Authorized preparation execution not found"));
+        if(execution.getBegunAt()==null&&!execution.isLegacyAuthorization())
+            throw ineligible("EXECUTION_NOT_BEGUN","Preparation execution has not begun");
         PreparationApproval approval=approvals.findById(execution.getAuthorizedApprovalId()).orElseThrow(()->ineligible("APPROVAL_MISSING","Preparation approval not found"));
         PreparationApproval latestApproval=approvals.findFirstByApplicationIdOrderByVersionNumberDescIdDesc(applicationId).orElseThrow();
         if(!latestApproval.getId().equals(approval.getId())||revocations.existsByApprovalId(approval.getId())

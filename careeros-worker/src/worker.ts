@@ -179,6 +179,11 @@ export async function runApplication(applicationId: number,
         "Approved execution contract failed worker safety validation", false);
       throw error;
     }
+    const begun=await dependencies.client.beginPreparationExecution(applicationId,contract);
+    if(begun.status!=="CONSUMED"||begun.executable||begun.uploadAuthorized!==false||
+      begun.contextualAnswerAuthorized!==false||begun.submissionAuthorized!==false||
+      begun.submissionMode!=="PREPARE_ONLY")
+      throw new Error("Preparation execution did not cross the approved single-use begin boundary");
     const registry=adapterRegistry(dependencies);
     const adapter = registry.resolve(new URL(contract.normalizedFormUrl));
     const fieldPreparation=registry.capability(adapter,"fieldPreparation");
@@ -244,6 +249,8 @@ function validateExecutionContract(applicationId:number,identity:ExecutionIdenti
     contract.fields.some(field=>field.source!=="PREPARATION_APPROVAL"||
       !field.canonicalKey?.trim()))
     throw new Error("Backend execution contract is incomplete or contains mutable authority");
+  if(contract.authorizationStatus!=="CURRENT"||!Number.isFinite(Date.parse(contract.expiresAt)))
+    throw new Error("Preparation execution authorization is inactive or malformed");
   if(contract.fields.some(field=>!field.externalId?.trim()))
     throw new Error("EXECUTABLE_FIELD_EXTERNAL_ID_MISSING");
   if(!Number.isSafeInteger(contract.expectedExecutableFieldCount)||

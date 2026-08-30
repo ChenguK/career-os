@@ -32,7 +32,11 @@ class ApplicationPreparationControllerTest {
         String hash="a".repeat(64);
         when(execution.authorize(eq(12L),any())).thenReturn(new PreparationExecutionDtos.Contract(
             12L,7L,4L,8L,9L,1,"1",hash,3L,"b".repeat(64),"https://example.test/form",
-            OffsetDateTime.now(),0,List.of(),List.of(),List.of(),false,"PREPARE_ONLY"));
+            OffsetDateTime.now(),OffsetDateTime.now().plusMinutes(5),
+            PreparationExecutionDtos.AuthorizationStatus.CURRENT,0,List.of(),List.of(),List.of(),false,"PREPARE_ONLY"));
+        when(execution.begin(eq(12L),eq(8L),any())).thenReturn(new PreparationExecutionDtos.AuthorizationResponse(
+            8L,12L,7L,3L,4L,hash,OffsetDateTime.now(),OffsetDateTime.now().plusMinutes(5),
+            OffsetDateTime.now(),PreparationExecutionDtos.AuthorizationStatus.CONSUMED,false,false,false,false,"PREPARE_ONLY"));
         when(service.events(12L)).thenReturn(List.of(new Event(
             1L, 5L, EventType.SESSION_INITIALIZED,
             OffsetDateTime.parse("2026-08-18T12:00:00Z"), false,
@@ -52,6 +56,9 @@ class ApplicationPreparationControllerTest {
         mockMvc.perform(post("/api/applications/12/preparation/resume")
             .contentType("application/json").content("{\"sessionId\":7,\"preparationApprovalId\":4,\"planHash\":\""+hash+"\"}"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.uploadAuthorized").value(false));
+        mockMvc.perform(post("/api/applications/12/preparation/execution-authorizations/8/begin")
+            .contentType("application/json").content("{\"sessionId\":7,\"preparationApprovalId\":4,\"planHash\":\""+hash+"\"}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CONSUMED"));
         mockMvc.perform(get("/api/applications/12/preparation/events"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$[0].eventType")

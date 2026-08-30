@@ -14,6 +14,12 @@ describe("CareerOsClient", () => {
 
     await client.getPreparation(12);
     await client.resumeWithApproval(12,{sessionId:7,preparationApprovalId:4,planHash:"a".repeat(64)});
+    await client.beginPreparationExecution(12,{applicationId:12,sessionId:7,preparationApprovalId:4,
+      executionAuthorizationId:5,approvedFieldPlanId:6,approvalVersion:1,schemaVersion:"1",
+      planHash:"a".repeat(64),snapshotId:3,snapshotFingerprint:"b".repeat(64),
+      normalizedFormUrl:"https://jobs.ashbyhq.com/acme/job-1",authorizedAt:"2026-08-18T20:00:00Z",
+      expiresAt:"2099-01-01T00:00:00Z",authorizationStatus:"CURRENT",expectedExecutableFieldCount:0,
+      fields:[],intentionallyUnmappedOptionalIds:[],materials:[],uploadAuthorized:false,submissionMode:"PREPARE_ONLY"});
     await client.markOpening(12, 7);
     await client.markCollectingQuestions(12, 7);
     await client.recordObservations(12, 7, {
@@ -40,7 +46,7 @@ describe("CareerOsClient", () => {
     await client.completeFieldPreparation(12,{applicationId:12,sessionId:7,preparationApprovalId:4,
       executionAuthorizationId:5,approvedFieldPlanId:6,approvalVersion:1,schemaVersion:"1",
       planHash:"a".repeat(64),snapshotId:3,snapshotFingerprint:"b".repeat(64),
-      normalizedFormUrl:"https://jobs.ashbyhq.com/acme/job-1",authorizedAt:"2026-08-18T20:00:00Z",
+      normalizedFormUrl:"https://jobs.ashbyhq.com/acme/job-1",authorizedAt:"2026-08-18T20:00:00Z",expiresAt:"2099-01-01T00:00:00Z",authorizationStatus:"CURRENT",
       expectedExecutableFieldCount:0,fields:[],intentionallyUnmappedOptionalIds:[],materials:[],
       uploadAuthorized:false,submissionMode:"PREPARE_ONLY"});
     await client.pause(12, 7, { currentPage: "application",
@@ -51,6 +57,7 @@ describe("CareerOsClient", () => {
     expect(request.mock.calls.map(([url]) => url)).toEqual([
       "http://127.0.0.1:8080/api/applications/12/preparation",
       "http://127.0.0.1:8080/api/applications/12/preparation/resume",
+      "http://127.0.0.1:8080/api/applications/12/preparation/execution-authorizations/5/begin",
       "http://127.0.0.1:8080/api/applications/12/preparation/sessions/7/opening",
       "http://127.0.0.1:8080/api/applications/12/preparation/sessions/7/collecting-questions",
       "http://127.0.0.1:8080/api/applications/12/preparation/sessions/7/observations",
@@ -61,7 +68,7 @@ describe("CareerOsClient", () => {
       "http://127.0.0.1:8080/api/applications/12/preparation/sessions/7/pause",
       "http://127.0.0.1:8080/api/applications/12/preparation/sessions/7/review",
     ]);
-    expect(request.mock.calls[4][1]).toEqual(expect.objectContaining({
+    expect(request.mock.calls[5][1]).toEqual(expect.objectContaining({
       method: "POST", body: JSON.stringify({
         identity: { normalizedFormUrl: "https://jobs.ashbyhq.com/acme/job-1",
           externalRequisitionId: "job-1", externalFormKey: "ashby:acme:job-1" },
@@ -81,7 +88,7 @@ describe("CareerOsClient", () => {
           acceptTypes: ".pdf", displayOrder: 0, pageKey: "application" }],
       }),
     }));
-    expect(request.mock.calls[5][1]).toEqual(expect.objectContaining({
+    expect(request.mock.calls[6][1]).toEqual(expect.objectContaining({
       body: JSON.stringify({ safeUserMessage: "Inspection failed", retryable: true,
         failureCode: "ASHBY_APPLICATION_ROOT_NOT_FOUND" }),
     }));

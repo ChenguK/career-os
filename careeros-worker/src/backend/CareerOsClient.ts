@@ -10,6 +10,7 @@ import type {
   ApplicationAutomation,
   ObservationSnapshot,
   PreparationExecutionContract,
+  PreparationExecutionAuthorization,
   PreparationCompletion,
   ResumeUploadExecutionContract,
   ResumeUploadResult,
@@ -36,6 +37,15 @@ export class CareerOsClient {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(identity),
     }) as Promise<PreparationExecutionContract>;
+  }
+
+  beginPreparationExecution(applicationId:number,contract:PreparationExecutionContract):Promise<PreparationExecutionAuthorization>{
+    return this.call(`/api/applications/${applicationId}/preparation/execution-authorizations/${contract.executionAuthorizationId}/begin`,{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+        sessionId:contract.sessionId,preparationApprovalId:contract.preparationApprovalId,
+        planHash:contract.planHash,
+      }),
+    }) as Promise<PreparationExecutionAuthorization>;
   }
 
   getLock(applicationId: number): Promise<ApplicationLock> {

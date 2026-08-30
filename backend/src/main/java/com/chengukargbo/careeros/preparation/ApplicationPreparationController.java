@@ -38,6 +38,19 @@ public class ApplicationPreparationController {
         return execution.authorize(applicationId,request);
     }
 
+    @PostMapping("/execution-authorizations/{authorizationId}/begin")
+    PreparationExecutionDtos.AuthorizationResponse begin(@PathVariable Long applicationId,
+        @PathVariable Long authorizationId,
+        @jakarta.validation.Valid @RequestBody PreparationExecutionDtos.BeginRequest request) {
+        return execution.begin(applicationId, authorizationId, request);
+    }
+
+    @GetMapping("/execution-authorizations/{authorizationId}")
+    PreparationExecutionDtos.AuthorizationResponse authorization(@PathVariable Long applicationId,
+        @PathVariable Long authorizationId) {
+        return execution.status(applicationId, authorizationId);
+    }
+
     @GetMapping
     Response get(@PathVariable Long applicationId) {
         return service.get(applicationId);

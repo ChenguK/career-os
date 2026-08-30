@@ -54,7 +54,7 @@ class MaterialUploadAuthorizationPostgresTest {
                 values(?,'UPLOAD','_systemfield_resume',true,'UPLOAD_RESUME','APPLICATION_SELECTION','READY',false,
                   ?,'RESUME',?,?,?,3)
                 """,approval,material,storageKey,bytes.length,version);
-            Long execution=jdbc.queryForObject("insert into preparation_execution_authorizations(application_id,session_id,requested_approval_id,authorized_approval_id,requested_plan_hash,result,occurred_at) values(?,?,?,?,repeat('b',64),'AUTHORIZED',now()) returning id",Long.class,application,session,approval,approval);
+            Long execution=jdbc.queryForObject("insert into preparation_execution_authorizations(application_id,session_id,requested_approval_id,authorized_approval_id,requested_plan_hash,result,occurred_at,expires_at,legacy_authorization) values(?,?,?,?,repeat('b',64),'AUTHORIZED',now(),now(),true) returning id",Long.class,application,session,approval,approval);
             Long plan=jdbc.queryForObject("insert into approved_field_plans(session_id,generated_at,created_at) values(?,now(),now()) returning id",Long.class,session);
             for(int index=0;index<3;index++){
                 Long item=jdbc.queryForObject("insert into approved_field_plan_items(plan_id,canonical_key,answer_type,text_value,value_source,source_record_id,source_verified_at,display_order,external_id) values(?,?,'TEXT','sanitized','PREPARATION_APPROVAL',?,now(),?,?) returning id",Long.class,plan,"field_"+index,approval,index,"external_"+index);

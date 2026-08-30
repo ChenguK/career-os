@@ -1,6 +1,7 @@
 package com.chengukargbo.careeros.preparation;
 
 import static com.chengukargbo.careeros.preparation.PreparationExecutionDtos.*;
+import java.time.OffsetDateTime;
 import java.util.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -15,6 +16,7 @@ import jakarta.persistence.EntityManager;
 
 @Service
 public class PreparationExecutionService {
+    static final long AUTHORIZATION_TTL_MINUTES = 5;
     private final PreparationApprovalService approvalService;
     private final PreparationApprovalRepository approvals;
     private final ApplicationPreparationSessionRepository sessions;
@@ -46,18 +48,23 @@ public class PreparationExecutionService {
 
     protected Contract authorizeTransaction(Long applicationId,ResumeRequest request){
         var lockedSession=session(applicationId,request.sessionId());
-        var prior=authorizations.findBySessionIdAndResult(request.sessionId(),
+        var prior=authorizations.findFirstBySessionIdAndResultOrderByOccurredAtDescIdDesc(request.sessionId(),
             PreparationExecutionAuthorization.Result.AUTHORIZED).orElse(null);
         if(prior!=null){
-            if(!Objects.equals(prior.getAuthorizedApprovalId(),request.preparationApprovalId()))
+            if(prior.getBegunAt()!=null)
+                throw new ExecutionGateException("EXECUTION_ALREADY_BEGUN","Preparation execution authorization was already consumed");
+            if(!prior.expiredAt(OffsetDateTime.now())){
+              if(!Objects.equals(prior.getAuthorizedApprovalId(),request.preparationApprovalId()))
                 throw new ExecutionGateException("DUPLICATE_EXECUTION","Preparation session already has a different execution authorization");
-            PreparationApproval approval=approvals.findById(request.preparationApprovalId())
+              PreparationApproval approval=approvals.findById(request.preparationApprovalId())
                 .orElseThrow(()->new ExecutionGateException("APPROVAL_NOT_FOUND","Preparation approval is unavailable"));
-            if(!approval.getPlanHash().equals(request.planHash()))
+              if(!approval.getPlanHash().equals(request.planHash()))
                 throw new ExecutionGateException("PLAN_HASH_MISMATCH","Preparation approval hash does not match");
-            if(lockedSession.getState()!=SessionState.PREPARING_FIELDS)
+              if(lockedSession.getState()!=SessionState.PREPARING_FIELDS)
                 throw new ExecutionGateException("SESSION_NOT_EXECUTABLE","Preparation session is not executing fields");
-            return contract(approval,fieldPlans.get(applicationId,lockedSession.getId()),prior);
+              return contract(approval,fieldPlans.get(applicationId,lockedSession.getId()),prior);
+            }
+            recoverUnavailable(lockedSession,"Preparation execution authorization expired before execution began");
         }
         locks.requireLiveInteraction(applicationId);
         State permission=automation.get(applicationId).state();
@@ -72,14 +79,72 @@ public class PreparationExecutionService {
             throw new ExecutionGateException("SESSION_NOT_WAITING",exception.getMessage());}
         sessions.saveAndFlush(session);
         var plan=fieldPlans.createFromApproval(applicationId,session.getId(),verified.approval());
+        OffsetDateTime issuedAt=OffsetDateTime.now();
         var authorization=authorizations.saveAndFlush(new PreparationExecutionAuthorization(applicationId,session.getId(),
             request.preparationApprovalId(),request.preparationApprovalId(),request.planHash(),
-            PreparationExecutionAuthorization.Result.AUTHORIZED,null));
+            PreparationExecutionAuthorization.Result.AUTHORIZED,null,issuedAt,
+            issuedAt.plusMinutes(AUTHORIZATION_TTL_MINUTES)));
         events.save(new PreparationSessionEvent(session,EventType.SESSION_RESUMED,false,
             "Preparation resumed using a current approved execution contract",session.getCurrentPage(),
             session.getCurrentQuestion()));
         entityManager.flush();
         return contract(verified.approval(),plan,authorization);
+    }
+
+    public AuthorizationResponse begin(Long applicationId,Long authorizationId,BeginRequest request){
+        try{
+            BeginOutcome outcome=transaction.execute(status->beginTransaction(applicationId,authorizationId,request));
+            if(outcome.failure()!=null)throw outcome.failure();
+            return outcome.response();
+        }catch(ExecutionGateException exception){audit.refused(applicationId,request.sessionId(),
+            request.preparationApprovalId(),request.planHash(),exception.reason());throw exception;}
+        catch(BusinessValidationException exception){audit.refused(applicationId,request.sessionId(),
+            request.preparationApprovalId(),request.planHash(),"EXECUTION_NOT_PERMITTED");throw exception;}
+    }
+
+    private BeginOutcome beginTransaction(Long applicationId,Long authorizationId,BeginRequest request){
+        var session=session(applicationId,request.sessionId());
+        var authorization=authorizations.findById(authorizationId)
+            .orElseThrow(()->new ExecutionGateException("AUTHORIZATION_NOT_FOUND","Preparation execution authorization is unavailable"));
+        validateIdentity(applicationId,authorization,request);
+        if(authorization.getBegunAt()!=null)
+            throw new ExecutionGateException("EXECUTION_ALREADY_BEGUN","Preparation execution authorization was already consumed");
+        OffsetDateTime now=OffsetDateTime.now();
+        if(authorization.expiredAt(now)){
+            recoverUnavailable(session,"Preparation execution authorization expired before execution began");
+            return new BeginOutcome(null,new ExecutionGateException("EXECUTION_AUTHORIZATION_EXPIRED",
+                "Preparation execution authorization expired before execution began"));
+        }
+        if(session.getState()!=SessionState.PREPARING_FIELDS)
+            throw new ExecutionGateException("SESSION_NOT_EXECUTABLE","Preparation session is not executing fields");
+        PreparationApprovalDtos.Response approvalState=approvalService.status(applicationId);
+        if(approvalState.status()!=PreparationApprovalDtos.Status.CURRENT||
+            approvalState.integrity()!=PreparationApprovalDtos.Integrity.MATCHING||!approvalState.executable()){
+            recoverUnavailable(session,"Preparation approval changed before execution began");
+            String reason=approvalState.status()==PreparationApprovalDtos.Status.REVOKED
+                ?"APPROVAL_REVOKED":"AUTHORITATIVE_PLAN_STALE";
+            return new BeginOutcome(null,new ExecutionGateException(reason,
+                "Preparation approval is no longer current for execution"));
+        }
+        approvalService.requireCurrentForExecution(applicationId,request.sessionId(),
+            request.preparationApprovalId(),request.planHash(),false);
+        authorization.begin(now);authorizations.saveAndFlush(authorization);
+        return new BeginOutcome(response(authorization,AuthorizationStatus.CONSUMED,false),null);
+    }
+
+    public AuthorizationResponse status(Long applicationId,Long authorizationId){
+        var authorization=authorizations.findById(authorizationId)
+            .orElseThrow(()->new ExecutionGateException("AUTHORIZATION_NOT_FOUND","Preparation execution authorization is unavailable"));
+        if(!authorization.getApplicationId().equals(applicationId))
+            throw new ExecutionGateException("AUTHORIZATION_IDENTITY_MISMATCH","Preparation execution authorization identity does not match");
+        PreparationApprovalDtos.Response approval=approvalService.status(applicationId);
+        AuthorizationStatus state=authorization.getResult()!=PreparationExecutionAuthorization.Result.AUTHORIZED||authorization.isLegacyAuthorization()
+            ?AuthorizationStatus.INACTIVE:authorization.getBegunAt()!=null?AuthorizationStatus.CONSUMED:
+            authorization.expiredAt(OffsetDateTime.now())?AuthorizationStatus.EXPIRED:
+            approval.status()==PreparationApprovalDtos.Status.REVOKED?AuthorizationStatus.REVOKED:
+            approval.status()!=PreparationApprovalDtos.Status.CURRENT||approval.integrity()!=PreparationApprovalDtos.Integrity.MATCHING
+                ?AuthorizationStatus.DRIFTED:AuthorizationStatus.CURRENT;
+        return response(authorization,state,state==AuthorizationStatus.CURRENT);
     }
 
     private ApplicationPreparationSession session(Long app,Long id){return sessions.findForExecution(id,app)
@@ -102,6 +167,27 @@ public class PreparationExecutionService {
             authorization.getId(),plan.id(),
             approval.getVersionNumber(),approval.getSchemaVersion(),approval.getPlanHash(),approval.getSnapshot().getId(),
             approval.getSnapshotFingerprint(),approval.getSession().getFormTarget().getNormalizedFormUrl(),
-            authorization.getOccurredAt(),expectedExecutableFieldCount,plan.fields(),unmapped,materials,false,"PREPARE_ONLY");
+            authorization.getOccurredAt(),authorization.getExpiresAt(),AuthorizationStatus.CURRENT,
+            expectedExecutableFieldCount,plan.fields(),unmapped,materials,false,"PREPARE_ONLY");
     }
+
+    private void validateIdentity(Long applicationId,PreparationExecutionAuthorization authorization,BeginRequest request){
+        if(authorization.getResult()!=PreparationExecutionAuthorization.Result.AUTHORIZED||
+            !authorization.getApplicationId().equals(applicationId)||!authorization.getSessionId().equals(request.sessionId())||
+            !Objects.equals(authorization.getAuthorizedApprovalId(),request.preparationApprovalId())||
+            !authorization.getRequestedPlanHash().equals(request.planHash()))
+            throw new ExecutionGateException("AUTHORIZATION_IDENTITY_MISMATCH","Preparation execution authorization identity does not match");
+    }
+    private void recoverUnavailable(ApplicationPreparationSession session,String message){
+        if(session.getState()==SessionState.PREPARING_FIELDS){session.executionAuthorizationExpired();sessions.saveAndFlush(session);
+            events.save(new PreparationSessionEvent(session,EventType.SESSION_PAUSED,true,
+                message,session.getCurrentPage(),null));}
+    }
+    private AuthorizationResponse response(PreparationExecutionAuthorization value,AuthorizationStatus status,boolean executable){
+        PreparationApproval approval=approvals.findById(value.getAuthorizedApprovalId()).orElse(null);
+        return new AuthorizationResponse(value.getId(),value.getApplicationId(),value.getSessionId(),
+            approval==null?null:approval.getSnapshot().getId(),value.getAuthorizedApprovalId(),value.getRequestedPlanHash(),
+            value.getOccurredAt(),value.getExpiresAt(),value.getBegunAt(),status,executable,false,false,false,"PREPARE_ONLY");
+    }
+    private record BeginOutcome(AuthorizationResponse response,ExecutionGateException failure){}
 }
