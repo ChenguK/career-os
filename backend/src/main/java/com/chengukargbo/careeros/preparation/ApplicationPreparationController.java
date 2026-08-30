@@ -12,12 +12,14 @@ public class ApplicationPreparationController {
     private final ApplicationPreparationService service;
     private final PreparationExecutionService execution;
     private final PreparationExecutionAttemptService attempts;
+    private final LegacyPreparationExecutionReconciliationService legacyReconciliations;
 
     public ApplicationPreparationController(ApplicationPreparationService service,PreparationExecutionService execution,
-        PreparationExecutionAttemptService attempts) {
+        PreparationExecutionAttemptService attempts,LegacyPreparationExecutionReconciliationService legacyReconciliations) {
         this.service = service;
         this.execution=execution;
         this.attempts=attempts;
+        this.legacyReconciliations=legacyReconciliations;
     }
 
     @PostMapping("/initialize")
@@ -73,6 +75,15 @@ public class ApplicationPreparationController {
     @GetMapping("/execution-authorizations/{authorizationId}/evidence")
     PreparationExecutionAttemptDtos.EvidenceResponse executionEvidence(@PathVariable Long applicationId,
         @PathVariable Long authorizationId){return attempts.evidence(applicationId,authorizationId);}
+
+    @PostMapping("/execution-authorizations/{authorizationId}/legacy-reconciliation")
+    LegacyPreparationExecutionReconciliationDtos.Response reconcileLegacyExecution(@PathVariable Long applicationId,
+        @PathVariable Long authorizationId,@jakarta.validation.Valid @RequestBody LegacyPreparationExecutionReconciliationDtos.Request request){
+        return legacyReconciliations.reconcile(applicationId,authorizationId,request);}
+
+    @GetMapping("/execution-authorizations/{authorizationId}/legacy-reconciliation")
+    LegacyPreparationExecutionReconciliationDtos.Response legacyReconciliation(@PathVariable Long applicationId,
+        @PathVariable Long authorizationId){return legacyReconciliations.get(applicationId,authorizationId);}
 
     @GetMapping
     Response get(@PathVariable Long applicationId) {

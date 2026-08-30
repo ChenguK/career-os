@@ -9,11 +9,12 @@ public final class PreparationEnums {
 
     public enum SessionState {
         INITIALIZED, OPENING, COLLECTING_QUESTIONS, WAITING_FOR_USER,
-        PREPARING_FIELDS, READY_FOR_REVIEW, FAILED, CANCELLED;
+        PREPARING_FIELDS, READY_FOR_REVIEW, FAILED, CANCELLED,
+        ABANDONED_UNCERTAIN;
 
         public boolean active() {
             return this != READY_FOR_REVIEW && this != FAILED
-                && this != CANCELLED;
+                && this != CANCELLED && this != ABANDONED_UNCERTAIN;
         }
     }
 
@@ -38,6 +39,7 @@ public final class PreparationEnums {
         WAITING_FOR_USER, FIELD_PLAN_CREATED, FIELD_PREPARATION_COMPLETED,
         FIELD_PREPARATION_READY_FOR_REVIEW,
         FIELD_PREPARATION_FAILED, REVIEW_GENERATED, SESSION_PAUSED,
-        SESSION_RESUMED, SESSION_FAILED
+        SESSION_RESUMED, SESSION_FAILED,
+        LEGACY_EXECUTION_ABANDONED_UNCERTAIN
     }
 }

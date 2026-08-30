@@ -117,3 +117,12 @@ boundary marker is committed before adapter construction or browser launch.
 Recovery decisions use this durable evidence and never infer safety merely from
 the absence of field results. Pre-V37 authorizations have incomplete historical
 execution evidence and cannot be recovered automatically.
+
+An eligible pre-V37 consumed authorization can be closed only through an
+explicit provider-neutral legacy reconciliation. The append-only
+`LEGACY_EXECUTION_ABANDONED_UNCERTAIN` record preserves the consumed
+authorization, original `begunAt`, approval, plan, and any field results. It
+creates no execution attempt and makes no claim about whether provider
+interaction occurred. The historical session becomes terminal, and any later
+execution requires a new session with its own session-bound observation,
+approval, and authorization.

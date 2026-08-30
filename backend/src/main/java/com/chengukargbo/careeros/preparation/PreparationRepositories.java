@@ -111,6 +111,10 @@ interface PreparationExecutionAttemptEventRepository extends JpaRepository<Prepa
     Optional<PreparationExecutionAttemptEvent> findByAttemptIdAndEventType(Long attemptId,PreparationExecutionAttemptEvent.Type type);
 }
 
+interface LegacyPreparationExecutionReconciliationRepository extends JpaRepository<LegacyPreparationExecutionReconciliation,Long> {
+    Optional<LegacyPreparationExecutionReconciliation> findByExecutionAuthorizationId(Long authorizationId);
+}
+
 interface TextRestorationAuthorizationRepository extends JpaRepository<TextRestorationAuthorization,Long> {
     List<TextRestorationAuthorization> findByApplicationIdOrderByIssuedAtDescIdDesc(Long applicationId);
 }
@@ -152,6 +156,7 @@ interface TextRestorationResultRepository extends JpaRepository<TextRestorationR
 interface SubmissionAuthorizationRepository extends JpaRepository<SubmissionAuthorization,Long> {
     List<SubmissionAuthorization> findByApplication_IdOrderByIssuedAtDescIdDesc(Long applicationId);
     List<SubmissionAuthorization> findBySession_IdOrderByIssuedAtDescIdDesc(Long sessionId);
+    boolean existsBySession_Id(Long sessionId);
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from SubmissionAuthorization a where a.id=:id")
     Optional<SubmissionAuthorization> findForUpdate(@Param("id") Long id);
@@ -160,6 +165,7 @@ interface SubmissionAuthorizationRepository extends JpaRepository<SubmissionAuth
 interface SubmissionAttemptResultRepository extends JpaRepository<SubmissionAttemptResult,Long> {
     Optional<SubmissionAttemptResult> findByAuthorization_Id(Long authorizationId);
     List<SubmissionAttemptResult> findByApplicationIdOrderByOccurredAtDescIdDesc(Long applicationId);
+    boolean existsByApplicationIdAndStatus(Long applicationId,SubmissionAttemptResult.Status status);
 }
 
 interface SubmissionProviderVerificationRepository extends JpaRepository<SubmissionProviderVerification,Long> {

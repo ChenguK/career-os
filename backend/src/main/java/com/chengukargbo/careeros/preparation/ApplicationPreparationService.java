@@ -100,7 +100,8 @@ public class ApplicationPreparationService {
         }
         ApplicationPreparationSession previous = latest(applicationId);
         if (previous == null || (previous.getState() != SessionState.FAILED
-            && previous.getState() != SessionState.CANCELLED)) {
+            && previous.getState() != SessionState.CANCELLED
+            && previous.getState() != SessionState.ABANDONED_UNCERTAIN)) {
             throw new BusinessValidationException(
                 "Only a failed or cancelled preparation session can be retried"
             );

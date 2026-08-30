@@ -91,6 +91,12 @@ public class ApplicationPreparationSession {
         pauseFrom(SessionState.PREPARING_FIELDS, SessionState.PREPARING_FIELDS,
             currentPage, currentQuestion, checkpoint, checkpointSnapshotHash);
     }
+    void abandonUncertainLegacyExecution() {
+        if (state != SessionState.PREPARING_FIELDS)
+            throw new IllegalStateException("Only a stranded field-preparation session can be abandoned");
+        state = SessionState.ABANDONED_UNCERTAIN;
+        completedAt = lastProgressAt = OffsetDateTime.now();
+    }
     private void pauseFrom(SessionState expected, SessionState resume,
         String page, String question, String value, String snapshotHash) {
         if (state != expected) throw new IllegalStateException("Preparation session cannot pause from " + state);
