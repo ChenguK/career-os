@@ -21,7 +21,7 @@ public class SubmissionService {
     private final PreparationApprovalRevocationRepository revocations;private final PreparationExecutionAuthorizationRepository executions;
     private final ApprovedFieldPlanRepository plans;private final ApprovedFieldPlanItemRepository planItems;
     private final FieldPreparationResultRepository fieldResults;private final MaterialUploadResultRepository uploadResults;
-    private final MaterialUploadProviderVerificationRepository uploadVerifications;private final SubmissionAuthorizationRepository authorizations;
+    private final MaterialUploadProviderVerificationRepository uploadVerifications;private final MaterialUploadRetentionVerificationRepository retentionVerifications;private final SubmissionAuthorizationRepository authorizations;
     private final SubmissionAttemptResultRepository results;private final SubmissionProviderVerificationRepository verifications;
     private final ApplicationLockGuard lockGuard;private final ApplicationLockService locks;
     private final ApplicationAutomationService automation;private final QuestionReadinessService questionReadiness;
@@ -30,14 +30,14 @@ public class SubmissionService {
         FormObservationSnapshotRepository snapshots,PreparationApprovalRepository approvals,
         PreparationApprovalRevocationRepository revocations,PreparationExecutionAuthorizationRepository executions,
         ApprovedFieldPlanRepository plans,ApprovedFieldPlanItemRepository planItems,FieldPreparationResultRepository fieldResults,
-        MaterialUploadResultRepository uploadResults,MaterialUploadProviderVerificationRepository uploadVerifications,
+        MaterialUploadResultRepository uploadResults,MaterialUploadProviderVerificationRepository uploadVerifications,MaterialUploadRetentionVerificationRepository retentionVerifications,
         SubmissionAuthorizationRepository authorizations,SubmissionAttemptResultRepository results,
         SubmissionProviderVerificationRepository verifications,ApplicationLockGuard lockGuard,ApplicationLockService locks,
         ApplicationAutomationService automation,QuestionReadinessService questionReadiness,
         SubmissionProviderPolicyRegistry providerPolicies,ApplicationStatusHistoryService statusHistory) {
         this.applications=applications;this.sessions=sessions;this.snapshots=snapshots;this.approvals=approvals;
         this.revocations=revocations;this.executions=executions;this.plans=plans;this.planItems=planItems;
-        this.fieldResults=fieldResults;this.uploadResults=uploadResults;this.uploadVerifications=uploadVerifications;
+        this.fieldResults=fieldResults;this.uploadResults=uploadResults;this.uploadVerifications=uploadVerifications;this.retentionVerifications=retentionVerifications;
         this.authorizations=authorizations;this.results=results;this.verifications=verifications;this.lockGuard=lockGuard;
         this.locks=locks;this.automation=automation;this.questionReadiness=questionReadiness;
         this.providerPolicies=providerPolicies;this.statusHistory=statusHistory;
@@ -158,10 +158,13 @@ public class SubmissionService {
         var uploads=uploadResults.findByApplicationIdOrderByOccurredAtDescIdDesc(applicationId);int accepted=0;
         for(var item:required){boolean match=uploads.stream().anyMatch(result->Objects.equals(result.getSnapshotId(),approval.getSnapshot().getId())
             &&Objects.equals(result.getMaterialId(),item.getMaterialId())&&Objects.equals(result.getExternalId(),item.getExternalId())
-            &&uploadVerifications.findByUploadResultId(result.getId()).map(v->v.getOutcome()==MaterialUploadProviderVerification.Outcome.PROVIDER_ACCEPTED).orElse(false));
+            &&retainedOrOriginallyAccepted(result));
             if(match)accepted++;}
         return accepted;
     }
+    private boolean retainedOrOriginallyAccepted(MaterialUploadResult result){var latest=retentionVerifications.findFirstByUploadResultIdOrderByObservedAtDescIdDesc(result.getId());
+        if(latest.isPresent())return latest.get().getOutcome()==MaterialUploadRetentionVerification.Outcome.ATTACHED_VERIFIED;
+        return uploadVerifications.findByUploadResultId(result.getId()).map(v->v.getOutcome()==MaterialUploadProviderVerification.Outcome.PROVIDER_ACCEPTED).orElse(false);}
     private SubmissionAuthorization requireExecution(Long applicationId,Long sessionId,Long authorizationId){SubmissionAuthorization value=requireCurrent(authorizationId);Validated current=validate(applicationId,null);
         if(!Objects.equals(value.getSessionId(),sessionId)||!same(value,current))throw error("Submission authorization identity no longer matches");return value;}
     private SubmissionAuthorization requireCurrent(Long id){SubmissionAuthorization value=authorizations.findById(id).orElseThrow(()->error("Submission authorization not found"));

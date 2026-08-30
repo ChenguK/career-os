@@ -19,6 +19,35 @@ export interface ExecutionIdentity {
   sessionId: number; preparationApprovalId: number; planHash: string;
 }
 export interface UploadExecutionIdentity {sessionId:number;authorizationId:number;}
+export interface RetentionVerificationIdentity {resultId:number;}
+
+export async function runMaterialRetentionVerification(applicationId:number,dependencies:WorkerDependencies,
+  identity:RetentionVerificationIdentity):Promise<string>{
+  const contract=await dependencies.client.getMaterialRetentionContract(applicationId,identity.resultId);
+  validateRetentionContract(applicationId,identity,contract);
+  const registry=adapterRegistry(dependencies),adapter=registry.resolve(new URL(contract.normalizedFormUrl));
+  if(adapter.provider!==contract.provider)throw new Error("Selected ATS adapter provider does not match retention contract");
+  const capability=registry.capability(adapter,"materialRetentionVerification");
+  let browser:Browser|undefined,context:BrowserContext|undefined;
+  try{browser=await (dependencies.launchBrowser??(()=>chromium.launch()))();context=await browser.newContext();
+    await context.route("**/*",async route=>{const request=route.request();if(request.isNavigationRequest()&&request.frame()===request.frame().page().mainFrame()){
+      let allowed=false;try{allowed=adapter.canHandle(new URL(request.url()));}catch{/* Invalid navigation is denied. */}if(!allowed){await route.abort("blockedbyclient");return;}}await route.continue();});
+    const page=await context.newPage();await page.goto(contract.normalizedFormUrl,{waitUntil:"domcontentloaded"});
+    if(!adapter.canHandle(new URL(page.url())))throw new Error("Retention form redirected outside the approved ATS");
+    await capability.openApplicationForm(page);const observation=await capability.inspectMaterialRetention(page,contract.externalId);
+    const observedAt=new Date().toISOString();const verificationKey=createHash("sha256")
+      .update(JSON.stringify({applicationId,resultId:identity.resultId,observedAt,...observation})).digest("hex");
+    await dependencies.client.recordMaterialRetention(applicationId,identity.resultId,{verificationKey,observedAt,...observation});
+    return adapter.provider;
+  }finally{await context?.close();await browser?.close();}
+}
+
+function validateRetentionContract(applicationId:number,identity:RetentionVerificationIdentity,
+  c:import("./domain.js").MaterialRetentionContract){if(c.applicationId!==applicationId||c.resultId!==identity.resultId
+    ||!c.provider?.trim()||!c.externalId?.trim()||c.expectedControlType!=="FILE"||c.readOnly!==true
+    ||c.materialFetchAuthorized!==false||c.uploadAuthorized!==false||c.textMutationAuthorized!==false
+    ||c.contextualAnswerAuthorized!==false||c.submissionAuthorized!==false)
+    throw new Error("Material retention contract exceeds read-only authority");}
 
 export async function runResumeUpload(applicationId:number,dependencies:WorkerDependencies,
   identity:UploadExecutionIdentity):Promise<string>{

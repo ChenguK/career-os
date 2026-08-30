@@ -48,6 +48,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
     fieldPreparation: this,
     singleFileUpload: this,
     providerVerification: this,
+    materialRetentionVerification:this,
     submission: this,
   };
   private readonly hydrationTimeoutMs: number;
@@ -432,6 +433,39 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
 
   inspectFileControl(page:Page,externalId:string){return this.inspectResumeUploadControl(page,externalId);}
 
+  async inspectMaterialRetention(page:Page,externalId:string){
+    const started=Date.now();
+    if(externalId!=="_systemfield_resume")return {outcome:"MISSING" as const,evidence:emptyRetention(0,Date.now()-started)};
+    const controls=page.locator(`input[type="file"][id="${escapeUploadIdentity(externalId)}"]`);
+    const count=await controls.count();
+    if(count===0)return {outcome:"MISSING" as const,evidence:emptyRetention(0,Date.now()-started)};
+    if(count>1)return {outcome:"AMBIGUOUS" as const,evidence:emptyRetention(Math.min(20,count),Date.now()-started)};
+    const evidence=await controls.evaluate((element:HTMLInputElement)=>{
+      const scope=(element.closest('[data-upload-state],[data-state],[data-testid],fieldset')
+        ??element.parentElement?.parentElement??element.parentElement) as HTMLElement|null;
+      const nodes=scope?[scope,...Array.from(scope.querySelectorAll<HTMLElement>('[data-upload-state],[data-state],[data-status]'))]:[];
+      const states=nodes.map(node=>`${node.dataset.uploadState??""} ${node.dataset.state??""} ${node.dataset.status??""}`).join(" ").toLowerCase();
+      const buttons=scope?Array.from(scope.querySelectorAll<HTMLElement>('button,[role="button"]')):[];
+      const action=(node:HTMLElement)=>`${node.dataset.action??""} ${node.dataset.testid??""} ${node.getAttribute("aria-label")??""}`.toLowerCase();
+      const remove=buttons.some(node=>/(?:^|[-_ ])(remove|delete|clear)(?:[-_ ]|$)/.test(action(node)));
+      const replace=buttons.some(node=>/(?:^|[-_ ])(replace|change)(?:[-_ ]|$)/.test(action(node)));
+      const attachment=/(uploaded|attached|complete|success)/.test(states);
+      const status=nodes.length>0||!!scope?.querySelector('[role="status"],[aria-live]');
+      const typed=(element.files?.length??0)>0||element.value.length>0;
+      return {candidateCount:1,controlConnected:element.isConnected,controlEnabled:!element.disabled,
+        rawControlNonEmpty:typed,attachmentIndicatorPresent:attachment,removeIndicatorPresent:remove,
+        replaceIndicatorPresent:replace,statusIndicatorPresent:status,typedFileStatePresent:typed,
+        requirementSatisfied:typed||attachment||remove||replace,observationDurationMs:0};
+    });
+    evidence.observationDurationMs=Math.min(60000,Date.now()-started);
+    if(evidence.requirementSatisfied&&(evidence.rawControlNonEmpty||evidence.attachmentIndicatorPresent
+      ||evidence.removeIndicatorPresent||evidence.replaceIndicatorPresent||evidence.typedFileStatePresent))
+      return {outcome:"ATTACHED_VERIFIED" as const,evidence};
+    if(evidence.controlConnected&&evidence.controlEnabled&&!evidence.requirementSatisfied)
+      return {outcome:"NOT_RETAINED" as const,evidence};
+    return {outcome:"INDETERMINATE" as const,evidence};
+  }
+
   async prepareSingleFile(page:Page,externalId:string,payload:SingleFilePayload){
     return this.prepareResumeUploadWithDiagnostic(page,externalId,payload);
   }
@@ -533,6 +567,10 @@ async function hasSubmissionBlocker(root:import("playwright").Locator,page:Page)
 }
 
 function escapeUploadIdentity(value:string):string{return value.replace(/\\/g,"\\\\").replace(/"/g,'\\"');}
+function emptyRetention(candidateCount:number,duration:number){return {candidateCount,controlConnected:false,controlEnabled:false,
+  rawControlNonEmpty:false,attachmentIndicatorPresent:false,removeIndicatorPresent:false,replaceIndicatorPresent:false,
+  statusIndicatorPresent:false,typedFileStatePresent:false,requirementSatisfied:false,
+  observationDurationMs:Math.min(60000,duration)};}
 
 function result(planItemId: number, outcome: FieldPreparationResult["outcome"],
   safeMessage: string | null, preparedAt: string | null = null): FieldPreparationResult {

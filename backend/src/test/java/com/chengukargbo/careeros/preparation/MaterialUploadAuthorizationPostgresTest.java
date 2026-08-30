@@ -21,6 +21,7 @@ class MaterialUploadAuthorizationPostgresTest {
     @Autowired ResumeUploadExecutionService executionService;
     @Autowired MaterialUploadProviderVerificationService providerVerification;
     @Autowired MaterialUploadTriggerDiagnosticService triggerDiagnostic;
+    @Autowired MaterialUploadRetentionVerificationService retentionVerification;
 
     @Test void verifiedHistoricalLineageCreatesOneDigestBoundUploadOnlyAuthorization() throws Exception {
         byte[] bytes="sanitized resume upload authorization fixture".getBytes();
@@ -120,6 +121,20 @@ class MaterialUploadAuthorizationPostgresTest {
             assertThat(jdbc.queryForMap("select outcome,application_id,session_id,snapshot_id,career_material_id from material_upload_provider_verifications where id=?",verification.id()))
                 .containsEntry("outcome","PROVIDER_ACCEPTED").containsEntry("application_id",application)
                 .containsEntry("session_id",session).containsEntry("snapshot_id",snapshot).containsEntry("career_material_id",material);
+            var attachedEvidence=new MaterialUploadRetentionVerificationDtos.Evidence(1,true,true,false,true,true,false,true,false,true,100);
+            var attached=retentionVerification.record(application,result.resultId(),new MaterialUploadRetentionVerificationDtos.Request(
+                "1".repeat(64),"ATTACHED_VERIFIED",OffsetDateTime.parse("2026-08-24T20:01:00Z"),attachedEvidence));
+            var replay=retentionVerification.record(application,result.resultId(),new MaterialUploadRetentionVerificationDtos.Request(
+                "1".repeat(64),"ATTACHED_VERIFIED",OffsetDateTime.parse("2026-08-24T20:01:00Z"),attachedEvidence));
+            assertThat(replay.id()).isEqualTo(attached.id());
+            assertThat(retentionVerification.status(application,result.resultId()).currentlySatisfied()).isTrue();
+            var absentEvidence=new MaterialUploadRetentionVerificationDtos.Evidence(1,true,true,false,false,false,false,false,false,false,100);
+            retentionVerification.record(application,result.resultId(),new MaterialUploadRetentionVerificationDtos.Request(
+                "2".repeat(64),"NOT_RETAINED",OffsetDateTime.parse("2026-08-24T20:02:00Z"),absentEvidence));
+            assertThat(retentionVerification.status(application,result.resultId()).currentlySatisfied()).isFalse();
+            assertThat(jdbc.queryForObject("select count(*) from material_upload_retention_verifications where upload_result_id=?",Integer.class,result.resultId())).isEqualTo(2);
+            assertThat(jdbc.queryForObject("select outcome from material_upload_provider_verifications where id=?",String.class,verification.id())).isEqualTo("PROVIDER_ACCEPTED");
+            assertThat(jdbc.queryForObject("select status from material_upload_results where id=?",String.class,result.resultId())).isEqualTo("INTERACTION_COMPLETED_PENDING_PROVIDER_VERIFICATION");
             var triggerRequest=new MaterialUploadTriggerDiagnosticDtos.Request("e".repeat(64),
                 OffsetDateTime.parse("2026-08-24T20:00:01Z"),"CONTROL_REPLACED",
                 java.util.List.of(new MaterialUploadTriggerDiagnosticDtos.Sample(1,"OBSERVATION_ENDED",1,false,null,false,true,false)),

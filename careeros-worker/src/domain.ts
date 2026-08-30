@@ -170,6 +170,16 @@ export interface UploadTriggerBoundaryDiagnostic {controlTransition:UploadContro
   controlSamples:UploadControlSample[];mutationCandidates:ProviderMutationCandidate[];
   timeline:UploadBoundaryTimelineEvent[];}
 export interface ResumeUploadResultResponse {resultId:number;authorizationId:number;status:string;interactionCount:number;}
+export type MaterialRetentionOutcome="ATTACHED_VERIFIED"|"NOT_RETAINED"|"INDETERMINATE"|"MISSING"|"AMBIGUOUS";
+export interface MaterialRetentionEvidence {candidateCount:number;controlConnected:boolean;controlEnabled:boolean;
+  rawControlNonEmpty:boolean;attachmentIndicatorPresent:boolean;removeIndicatorPresent:boolean;
+  replaceIndicatorPresent:boolean;statusIndicatorPresent:boolean;typedFileStatePresent:boolean;
+  requirementSatisfied:boolean;observationDurationMs:number;}
+export interface MaterialRetentionObservation {outcome:MaterialRetentionOutcome;evidence:MaterialRetentionEvidence;}
+export interface MaterialRetentionContract {applicationId:number;sessionId:number;snapshotId:number;resultId:number;
+  authorizationId:number;providerVerificationId:number;materialId:number;provider:string;normalizedFormUrl:string;
+  externalId:string;expectedControlType:"FILE";readOnly:true;materialFetchAuthorized:false;uploadAuthorized:false;
+  textMutationAuthorized:false;contextualAnswerAuthorized:false;submissionAuthorized:false;}
 export interface UploadProviderVerificationRequest {
   verificationKey:string;outcome:UploadProviderVerificationOutcome;observedAt:string;
   evidence:{relevantRequestCount:number;pendingRequestCount:number;completedRequestCount:number;

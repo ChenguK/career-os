@@ -16,6 +16,7 @@ import type {
   ResumeUploadExecutionContract,
   ResumeUploadResult,
   ResumeUploadResultResponse,
+  MaterialRetentionContract,MaterialRetentionObservation,
   UploadProviderVerificationRequest,UploadTriggerDiagnosticRequest,
   SubmissionExecutionContract,SubmissionResultResponse,
 } from "../domain.js";
@@ -188,6 +189,17 @@ export class CareerOsClient {
     try{return await this.call(path,init);}catch(first){
       try{return await this.call(path,init);}catch{throw first;}
     }
+  }
+
+  getMaterialRetentionContract(applicationId:number,resultId:number):Promise<MaterialRetentionContract>{
+    return this.call(`/api/applications/${applicationId}/manual-review/material-upload-results/${resultId}/retention-contract`) as Promise<MaterialRetentionContract>;
+  }
+
+  async recordMaterialRetention(applicationId:number,resultId:number,request:{verificationKey:string;outcome:string;
+    observedAt:string;evidence:MaterialRetentionObservation["evidence"]}){
+    const path=`/api/applications/${applicationId}/manual-review/material-upload-results/${resultId}/retention-verifications`;
+    const init={method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(request)};
+    try{return await this.call(path,init);}catch(first){try{return await this.call(path,init);}catch{throw first;}}
   }
 
   pause(applicationId: number, sessionId: number, checkpoint: {

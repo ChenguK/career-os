@@ -1,4 +1,4 @@
-import { defaultDependencies, runApplication, runResumeUpload, type ExecutionIdentity, type UploadExecutionIdentity, type WorkerDependencies } from "./worker.js";
+import { defaultDependencies, runApplication, runResumeUpload, runMaterialRetentionVerification, type ExecutionIdentity, type UploadExecutionIdentity, type WorkerDependencies } from "./worker.js";
 import { pathToFileURL } from "node:url";
 
 export async function startWorker(
@@ -12,6 +12,10 @@ export async function startWorker(
     throw new Error("CAREEROS_APPLICATION_ID must be a positive integer");
   }
   const baseUrl = environment.CAREEROS_API_URL ?? "http://127.0.0.1:8080";
+  const retentionResult=environment.CAREEROS_MATERIAL_RETENTION_RESULT_ID;
+  if(retentionResult){const resultId=Number(retentionResult);if(!Number.isSafeInteger(resultId)||resultId<=0)
+    throw new Error("Material retention verification identity is invalid");
+    await runMaterialRetentionVerification(applicationId,dependencies??defaultDependencies(baseUrl),{resultId});return "completed";}
   const uploadIdentity=readUploadIdentity(environment);
   if(uploadIdentity){await runResumeUpload(applicationId,dependencies??defaultDependencies(baseUrl),uploadIdentity);return "completed";}
   const executionIdentity=readExecutionIdentity(environment);
