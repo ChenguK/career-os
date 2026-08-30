@@ -1,0 +1,131 @@
+package com.chengukargbo.careeros.preparation;
+
+import static com.chengukargbo.careeros.preparation.PreparationExecutionAttemptDtos.*;
+import java.time.OffsetDateTime;
+import java.util.*;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import com.chengukargbo.careeros.preparation.PreparationApprovalService.ExecutionGateException;
+
+@Service
+@Transactional
+public class PreparationExecutionAttemptService {
+    private final PreparationExecutionAuthorizationRepository authorizations;
+    private final PreparationExecutionAttemptRepository attempts;
+    private final PreparationExecutionAttemptEventRepository events;
+    private final PreparationApprovalRepository approvals;
+    private final ApprovedFieldPlanRepository plans;
+    PreparationExecutionAttemptService(PreparationExecutionAuthorizationRepository authorizations,
+        PreparationExecutionAttemptRepository attempts,PreparationExecutionAttemptEventRepository events,
+        PreparationApprovalRepository approvals,ApprovedFieldPlanRepository plans){this.authorizations=authorizations;
+        this.attempts=attempts;this.events=events;this.approvals=approvals;this.plans=plans;}
+
+    public Response start(Long applicationId,Long authorizationId,StartRequest request){
+        PreparationExecutionAuthorization authorization=authorizations.findForAttempt(authorizationId)
+            .orElseThrow(()->error("EXECUTION_AUTHORIZATION_NOT_FOUND"));
+        validateAuthorization(applicationId,authorization,request);
+        PreparationExecutionAttempt existing=attempts.findByExecutionAuthorizationId(authorizationId).orElse(null);
+        if(existing!=null){validateAttempt(existing,request);return response(existing);}
+        PreparationApproval approval=approvals.findById(request.preparationApprovalId())
+            .orElseThrow(()->error("PREPARATION_APPROVAL_NOT_FOUND"));
+        ApprovedFieldPlan plan=plans.findById(request.fieldPlanId()).orElseThrow(()->error("FIELD_PLAN_NOT_FOUND"));
+        if(!approval.getApplication().getId().equals(applicationId)||!approval.getSession().getId().equals(request.sessionId())||
+            !approval.getSnapshot().getId().equals(request.snapshotId())||!approval.getPlanHash().equals(request.planHash())||
+            !plan.getSession().getId().equals(request.sessionId()))throw error("EXECUTION_ATTEMPT_LINEAGE_MISMATCH");
+        return response(attempts.saveAndFlush(new PreparationExecutionAttempt(applicationId,request.sessionId(),
+            request.snapshotId(),request.preparationApprovalId(),authorizationId,request.fieldPlanId(),request.planHash(),
+            OffsetDateTime.now())));
+    }
+
+    public Response providerStarted(Long applicationId,Long authorizationId,Long attemptId){
+        PreparationExecutionAttempt attempt=requireAttempt(applicationId,authorizationId,attemptId);
+        if(terminal(attempt)!=null)throw error("EXECUTION_ATTEMPT_TERMINAL");
+        var existing=events.findByAttemptIdAndEventType(attemptId,
+            PreparationExecutionAttemptEvent.Type.PROVIDER_INTERACTION_STARTED).orElse(null);
+        if(existing==null)events.saveAndFlush(new PreparationExecutionAttemptEvent(attempt,
+            PreparationExecutionAttemptEvent.Type.PROVIDER_INTERACTION_STARTED,OffsetDateTime.now(),null));
+        return response(attempt);
+    }
+
+    public Response terminal(Long applicationId,Long authorizationId,Long attemptId,TerminalRequest request){
+        PreparationExecutionAttempt attempt=requireAttempt(applicationId,authorizationId,attemptId);
+        boolean provider=providerEvent(attempt)!=null;
+        if(request.status()==TerminalStatus.FAILED_BEFORE_PROVIDER&&provider)
+            throw error("PROVIDER_INTERACTION_ALREADY_STARTED");
+        if((request.status()==TerminalStatus.FAILED_AFTER_PROVIDER||request.status()==TerminalStatus.COMPLETED)&&!provider)
+            throw error("PROVIDER_INTERACTION_NOT_STARTED");
+        String classification=normalize(request.safeFailureClassification());
+        if(classification!=null&&!classification.matches("^[A-Z][A-Z0-9_]{0,79}$"))
+            throw error("FAILURE_CLASSIFICATION_INVALID");
+        if(request.status()!=TerminalStatus.COMPLETED&&classification==null)
+            throw error("FAILURE_CLASSIFICATION_REQUIRED");
+        if(request.status()==TerminalStatus.COMPLETED&&classification!=null)
+            throw error("COMPLETED_ATTEMPT_CANNOT_HAVE_FAILURE");
+        PreparationExecutionAttemptEvent existing=terminal(attempt);
+        if(existing!=null){if(!existing.getEventType().name().equals(request.status().name())||
+            !Objects.equals(existing.getSafeFailureClassification(),classification))throw error("EXECUTION_ATTEMPT_ALREADY_TERMINAL");
+            return response(attempt);}
+        events.saveAndFlush(new PreparationExecutionAttemptEvent(attempt,
+            PreparationExecutionAttemptEvent.Type.valueOf(request.status().name()),OffsetDateTime.now(),classification));
+        return response(attempt);
+    }
+
+    @Transactional(readOnly=true)
+    public EvidenceResponse evidence(Long applicationId,Long authorizationId){
+        PreparationExecutionAuthorization authorization=authorizations.findById(authorizationId)
+            .orElseThrow(()->error("EXECUTION_AUTHORIZATION_NOT_FOUND"));
+        if(!authorization.getApplicationId().equals(applicationId))throw error("EXECUTION_AUTHORIZATION_IDENTITY_MISMATCH");
+        PreparationExecutionAttempt attempt=attempts.findByExecutionAuthorizationId(authorizationId).orElse(null);
+        boolean consumed=authorization.getBegunAt()!=null;
+        RecoveryEligibility eligibility;
+        if(authorization.isLegacyExecutionEvidence()||authorization.isLegacyAuthorization())eligibility=RecoveryEligibility.NOT_RECOVERABLE_LEGACY_UNKNOWN;
+        else if(!consumed)eligibility=RecoveryEligibility.NOT_RECOVERABLE_NOT_CONSUMED;
+        else if(attempt==null)eligibility=RecoveryEligibility.RECOVERABLE_NO_WORKER_ATTEMPT;
+        else eligibility=eligibility(attempt);
+        return new EvidenceResponse(authorizationId,consumed,authorization.isLegacyExecutionEvidence()||authorization.isLegacyAuthorization(),
+            attempt==null?null:attempt.getId(),eligibility,attempt==null?null:response(attempt));
+    }
+
+    private void validateAuthorization(Long applicationId,PreparationExecutionAuthorization authorization,StartRequest request){
+        if(authorization.getResult()!=PreparationExecutionAuthorization.Result.AUTHORIZED||authorization.getBegunAt()==null||
+            authorization.isLegacyExecutionEvidence()||!authorization.getApplicationId().equals(applicationId)||
+            !authorization.getSessionId().equals(request.sessionId())||
+            !Objects.equals(authorization.getAuthorizedApprovalId(),request.preparationApprovalId())||
+            !authorization.getRequestedPlanHash().equals(request.planHash()))throw error("EXECUTION_AUTHORIZATION_NOT_CONSUMED_CURRENT_CONTRACT");
+    }
+    private void validateAttempt(PreparationExecutionAttempt attempt,StartRequest request){
+        if(!attempt.getSessionId().equals(request.sessionId())||!attempt.getSnapshotId().equals(request.snapshotId())||
+            !attempt.getPreparationApprovalId().equals(request.preparationApprovalId())||
+            !attempt.getFieldPlanId().equals(request.fieldPlanId())||!attempt.getPlanHash().equals(request.planHash()))
+            throw error("EXECUTION_ATTEMPT_LINEAGE_MISMATCH");
+    }
+    private PreparationExecutionAttempt requireAttempt(Long app,Long authorization,Long attemptId){
+        PreparationExecutionAttempt attempt=attempts.findForUpdate(attemptId).orElseThrow(()->error("EXECUTION_ATTEMPT_NOT_FOUND"));
+        if(!attempt.getApplicationId().equals(app)||!attempt.getExecutionAuthorizationId().equals(authorization))
+            throw error("EXECUTION_ATTEMPT_LINEAGE_MISMATCH");return attempt;
+    }
+    private PreparationExecutionAttemptEvent providerEvent(PreparationExecutionAttempt attempt){return events.findByAttemptIdAndEventType(
+        attempt.getId(),PreparationExecutionAttemptEvent.Type.PROVIDER_INTERACTION_STARTED).orElse(null);}
+    private PreparationExecutionAttemptEvent terminal(PreparationExecutionAttempt attempt){return events.findByAttemptIdOrderByOccurredAtAscIdAsc(
+        attempt.getId()).stream().filter(e->e.getEventType()!=PreparationExecutionAttemptEvent.Type.PROVIDER_INTERACTION_STARTED).findFirst().orElse(null);}
+    private RecoveryEligibility eligibility(PreparationExecutionAttempt attempt){var terminal=terminal(attempt);
+        if(terminal!=null)return switch(terminal.getEventType()){
+            case FAILED_BEFORE_PROVIDER->RecoveryEligibility.RECOVERABLE_FAILED_BEFORE_PROVIDER;
+            case COMPLETED->RecoveryEligibility.NOT_RECOVERABLE_COMPLETED;
+            case FAILED_AFTER_PROVIDER->RecoveryEligibility.NOT_RECOVERABLE_PROVIDER_INTERACTION_STARTED;
+            default->throw new IllegalStateException("Unexpected execution attempt event");};
+        return providerEvent(attempt)!=null?RecoveryEligibility.NOT_RECOVERABLE_PROVIDER_INTERACTION_STARTED:
+            RecoveryEligibility.NOT_RECOVERABLE_WORKER_IN_PROGRESS;}
+    private Response response(PreparationExecutionAttempt attempt){List<PreparationExecutionAttemptEvent> values=
+        events.findByAttemptIdOrderByOccurredAtAscIdAsc(attempt.getId());
+        var provider=values.stream().filter(e->e.getEventType()==PreparationExecutionAttemptEvent.Type.PROVIDER_INTERACTION_STARTED).findFirst().orElse(null);
+        var terminal=values.stream().filter(e->e.getEventType()!=PreparationExecutionAttemptEvent.Type.PROVIDER_INTERACTION_STARTED).findFirst().orElse(null);
+        return new Response(attempt.getId(),attempt.getApplicationId(),attempt.getSessionId(),attempt.getSnapshotId(),
+            attempt.getPreparationApprovalId(),attempt.getExecutionAuthorizationId(),attempt.getFieldPlanId(),attempt.getPlanHash(),
+            attempt.getStartedAt(),provider==null?null:provider.getOccurredAt(),terminal==null?null:terminal.getOccurredAt(),
+            terminal==null?null:TerminalStatus.valueOf(terminal.getEventType().name()),terminal==null?null:terminal.getSafeFailureClassification(),
+            eligibility(attempt),values.stream().map(e->new Event(e.getEventType().name(),e.getOccurredAt(),e.getSafeFailureClassification())).toList());}
+    private String normalize(String value){if(value==null||value.isBlank())return null;return value.trim();}
+    private ExecutionGateException error(String reason){return new ExecutionGateException(reason,
+        "Preparation execution attempt evidence is unavailable or inconsistent");}
+}

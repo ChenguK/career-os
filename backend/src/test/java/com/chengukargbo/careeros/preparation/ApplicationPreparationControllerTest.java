@@ -21,6 +21,7 @@ class ApplicationPreparationControllerTest {
     @Autowired private MockMvc mockMvc;
     @MockitoBean private ApplicationPreparationService service;
     @MockitoBean private PreparationExecutionService execution;
+    @MockitoBean private PreparationExecutionAttemptService attempts;
 
     @Test
     void exposesCapabilitySessionActionsAndImmutableEvents() throws Exception {
@@ -37,6 +38,8 @@ class ApplicationPreparationControllerTest {
         when(execution.begin(eq(12L),eq(8L),any())).thenReturn(new PreparationExecutionDtos.AuthorizationResponse(
             8L,12L,7L,3L,4L,hash,OffsetDateTime.now(),OffsetDateTime.now().plusMinutes(5),
             OffsetDateTime.now(),PreparationExecutionDtos.AuthorizationStatus.CONSUMED,false,false,false,false,"PREPARE_ONLY"));
+        when(attempts.evidence(12L,8L)).thenReturn(new PreparationExecutionAttemptDtos.EvidenceResponse(
+            8L,true,true,null,PreparationExecutionAttemptDtos.RecoveryEligibility.NOT_RECOVERABLE_LEGACY_UNKNOWN,null));
         when(service.events(12L)).thenReturn(List.of(new Event(
             1L, 5L, EventType.SESSION_INITIALIZED,
             OffsetDateTime.parse("2026-08-18T12:00:00Z"), false,
@@ -59,6 +62,8 @@ class ApplicationPreparationControllerTest {
         mockMvc.perform(post("/api/applications/12/preparation/execution-authorizations/8/begin")
             .contentType("application/json").content("{\"sessionId\":7,\"preparationApprovalId\":4,\"planHash\":\""+hash+"\"}"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CONSUMED"));
+        mockMvc.perform(get("/api/applications/12/preparation/execution-authorizations/8/evidence"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.recoveryEligibility").value("NOT_RECOVERABLE_LEGACY_UNKNOWN"));
         mockMvc.perform(get("/api/applications/12/preparation/events"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$[0].eventType")

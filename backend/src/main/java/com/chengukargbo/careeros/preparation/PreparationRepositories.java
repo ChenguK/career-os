@@ -94,6 +94,21 @@ interface PreparationApprovalRevocationRepository extends JpaRepository<Preparat
 interface PreparationExecutionAuthorizationRepository extends JpaRepository<PreparationExecutionAuthorization,Long> {
     Optional<PreparationExecutionAuthorization> findFirstBySessionIdAndResultOrderByOccurredAtDescIdDesc(Long sessionId, PreparationExecutionAuthorization.Result result);
     List<PreparationExecutionAuthorization> findByApplicationIdOrderByOccurredAtDescIdDesc(Long applicationId);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from PreparationExecutionAuthorization a where a.id=:id")
+    Optional<PreparationExecutionAuthorization> findForAttempt(@Param("id") Long id);
+}
+
+interface PreparationExecutionAttemptRepository extends JpaRepository<PreparationExecutionAttempt,Long> {
+    Optional<PreparationExecutionAttempt> findByExecutionAuthorizationId(Long authorizationId);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from PreparationExecutionAttempt a where a.id=:id")
+    Optional<PreparationExecutionAttempt> findForUpdate(@Param("id") Long id);
+}
+
+interface PreparationExecutionAttemptEventRepository extends JpaRepository<PreparationExecutionAttemptEvent,Long> {
+    List<PreparationExecutionAttemptEvent> findByAttemptIdOrderByOccurredAtAscIdAsc(Long attemptId);
+    Optional<PreparationExecutionAttemptEvent> findByAttemptIdAndEventType(Long attemptId,PreparationExecutionAttemptEvent.Type type);
 }
 
 interface TextRestorationAuthorizationRepository extends JpaRepository<TextRestorationAuthorization,Long> {

@@ -107,6 +107,14 @@ export interface PreparationExecutionAuthorization {
   executable:boolean;uploadAuthorized:false;contextualAnswerAuthorized:false;
   submissionAuthorized:false;submissionMode:"PREPARE_ONLY";
 }
+export type PreparationExecutionTerminalStatus = "COMPLETED" | "FAILED_BEFORE_PROVIDER" | "FAILED_AFTER_PROVIDER";
+export interface PreparationExecutionAttempt {
+  attemptId:number;applicationId:number;sessionId:number;snapshotId:number;
+  preparationApprovalId:number;executionAuthorizationId:number;fieldPlanId:number;planHash:string;
+  workerStartedAt:string;providerInteractionStartedAt:string|null;terminalAt:string|null;
+  terminalStatus:PreparationExecutionTerminalStatus|null;safeFailureClassification:string|null;
+  recoveryEligibility:string;events:{type:string;occurredAt:string;safeFailureClassification:string|null}[];
+}
 export interface PreparationCompletion {
   applicationId:number; sessionId:number; preparationApprovalId:number; approvalVersion:number;
   executionAuthorizationId:number; approvedFieldPlanId:number; planHash:string; snapshotId:number;

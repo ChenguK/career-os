@@ -11,10 +11,13 @@ import com.chengukargbo.careeros.preparation.PreparationDtos.*;
 public class ApplicationPreparationController {
     private final ApplicationPreparationService service;
     private final PreparationExecutionService execution;
+    private final PreparationExecutionAttemptService attempts;
 
-    public ApplicationPreparationController(ApplicationPreparationService service,PreparationExecutionService execution) {
+    public ApplicationPreparationController(ApplicationPreparationService service,PreparationExecutionService execution,
+        PreparationExecutionAttemptService attempts) {
         this.service = service;
         this.execution=execution;
+        this.attempts=attempts;
     }
 
     @PostMapping("/initialize")
@@ -50,6 +53,26 @@ public class ApplicationPreparationController {
         @PathVariable Long authorizationId) {
         return execution.status(applicationId, authorizationId);
     }
+
+    /** Worker-internal boundary. User-facing orchestration grants the bounded run; the worker owns these calls. */
+    @PostMapping("/execution-authorizations/{authorizationId}/attempts")
+    PreparationExecutionAttemptDtos.Response startAttempt(@PathVariable Long applicationId,@PathVariable Long authorizationId,
+        @jakarta.validation.Valid @RequestBody PreparationExecutionAttemptDtos.StartRequest request){
+        return attempts.start(applicationId,authorizationId,request);
+    }
+
+    @PostMapping("/execution-authorizations/{authorizationId}/attempts/{attemptId}/provider-start")
+    PreparationExecutionAttemptDtos.Response providerStart(@PathVariable Long applicationId,@PathVariable Long authorizationId,
+        @PathVariable Long attemptId){return attempts.providerStarted(applicationId,authorizationId,attemptId);}
+
+    @PostMapping("/execution-authorizations/{authorizationId}/attempts/{attemptId}/terminal")
+    PreparationExecutionAttemptDtos.Response terminalAttempt(@PathVariable Long applicationId,@PathVariable Long authorizationId,
+        @PathVariable Long attemptId,@jakarta.validation.Valid @RequestBody PreparationExecutionAttemptDtos.TerminalRequest request){
+        return attempts.terminal(applicationId,authorizationId,attemptId,request);}
+
+    @GetMapping("/execution-authorizations/{authorizationId}/evidence")
+    PreparationExecutionAttemptDtos.EvidenceResponse executionEvidence(@PathVariable Long applicationId,
+        @PathVariable Long authorizationId){return attempts.evidence(applicationId,authorizationId);}
 
     @GetMapping
     Response get(@PathVariable Long applicationId) {

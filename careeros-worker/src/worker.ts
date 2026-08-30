@@ -184,20 +184,29 @@ export async function runApplication(applicationId: number,
       begun.contextualAnswerAuthorized!==false||begun.submissionAuthorized!==false||
       begun.submissionMode!=="PREPARE_ONLY")
       throw new Error("Preparation execution did not cross the approved single-use begin boundary");
-    const registry=adapterRegistry(dependencies);
-    const adapter = registry.resolve(new URL(contract.normalizedFormUrl));
-    const fieldPreparation=registry.capability(adapter,"fieldPreparation");
+    const attempt=await dependencies.client.startPreparationExecutionAttempt(applicationId,contract);
+    try{await dependencies.client.markPreparationProviderStarted(applicationId,
+      contract.executionAuthorizationId,attempt.attemptId);}
+    catch(error){
+      await dependencies.client.finishPreparationExecutionAttempt(applicationId,
+        contract.executionAuthorizationId,attempt.attemptId,"FAILED_BEFORE_PROVIDER","PROVIDER_BOUNDARY_PERSIST_FAILED");
+      throw new Error("Preparation provider boundary evidence could not be persisted",{cause:error});
+    }
+    let adapter:AtsAdapter|undefined;
     let browser: Browser | undefined;
     let context: BrowserContext | undefined;
     let results: import("./domain.js").FieldPreparationResult[] | undefined;
     try {
+      const registry=adapterRegistry(dependencies);
+      adapter=registry.resolve(new URL(contract.normalizedFormUrl));
+      const fieldPreparation=registry.capability(adapter,"fieldPreparation");
       browser = await (dependencies.launchBrowser ?? (() => chromium.launch()))();
       context = await browser.newContext();
       await context.route("**/*", async route => {
         const request = route.request();
         if (request.isNavigationRequest() && request.frame() === request.frame().page().mainFrame()) {
           let allowed: boolean;
-          try { allowed = adapter.canHandle(new URL(request.url())); } catch { allowed = false; }
+          try { allowed = adapter!.canHandle(new URL(request.url())); } catch { allowed = false; }
           if (!allowed) { await route.abort("blockedbyclient"); return; }
         }
         await route.continue();
@@ -214,6 +223,9 @@ export async function runApplication(applicationId: number,
       results = await fieldPreparation.prepareFields(page, contract.fields);
       await dependencies.client.recordFieldResults(applicationId, contract.sessionId, results);
     } catch (error) {
+      try{await dependencies.client.finishPreparationExecutionAttempt(applicationId,
+        contract.executionAuthorizationId,attempt.attemptId,"FAILED_AFTER_PROVIDER","PREPARATION_EXECUTION_FAILED");}
+      catch{/* Preserve the original bounded execution failure. */}
       const failureCode=providerFailureCode(error);
       if(failureCode)await dependencies.client.markFailed(applicationId,contract.sessionId,
         safeInspectionFailureMessage(error),true,failureCode);
@@ -225,10 +237,15 @@ export async function runApplication(applicationId: number,
       await browser?.close();
     }
     if(results?.every(result=>result.outcome==="PREPARED")){
+      await dependencies.client.finishPreparationExecutionAttempt(applicationId,
+        contract.executionAuthorizationId,attempt.attemptId,"COMPLETED",null);
       try{await dependencies.client.completeFieldPreparation(applicationId,contract);}
       catch(error){throw new Error("Approved fields were persisted but manual review completion failed",{cause:error});}
+    }else if(results){
+      await dependencies.client.finishPreparationExecutionAttempt(applicationId,
+        contract.executionAuthorizationId,attempt.attemptId,"FAILED_AFTER_PROVIDER","FIELD_RESULTS_NOT_ALL_PREPARED");
     }
-    return adapter.provider;
+    return adapter!.provider;
   } else {
     throw new Error("Preparation must be explicitly resumed before worker execution");
   }

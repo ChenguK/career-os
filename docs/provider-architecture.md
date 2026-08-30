@@ -107,3 +107,13 @@ submission is intentionally absent. Greenhouse's employer Job Board submission
 API requires employer credentials and is not an applicant-side CareerOS path.
 Generic HTML also omits submission because an arbitrary submit control cannot
 provide a provider-owned, deterministic acceptance contract.
+
+Preparation execution permission covers one bounded run. The user-facing
+workflow creates a short-lived authorization; the worker—not the UI or an
+operator—owns the internal `/begin` transition. After begin, CareerOS persists
+provider-neutral execution evidence in this order: worker attempt started,
+provider-interaction boundary crossed, and terminal outcome. The provider
+boundary marker is committed before adapter construction or browser launch.
+Recovery decisions use this durable evidence and never infer safety merely from
+the absence of field results. Pre-V37 authorizations have incomplete historical
+execution evidence and cannot be recovered automatically.

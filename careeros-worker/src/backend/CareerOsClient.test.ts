@@ -103,6 +103,28 @@ describe("CareerOsClient", () => {
       .getPreparation(1)).rejects.toThrow("Session is stale");
   });
 
+  it("records provider-neutral preparation execution boundaries through worker-owned APIs",async()=>{
+    const request=vi.fn().mockImplementation(async()=>new Response(JSON.stringify({attemptId:9}),
+      {status:200,headers:{"Content-Type":"application/json"}}));
+    const client=new CareerOsClient("http://localhost",request);
+    const contract={applicationId:12,sessionId:7,preparationApprovalId:4,executionAuthorizationId:5,
+      approvedFieldPlanId:6,approvalVersion:1,schemaVersion:"1",planHash:"a".repeat(64),snapshotId:3,
+      snapshotFingerprint:"b".repeat(64),normalizedFormUrl:"https://example.test/form",
+      authorizedAt:"2026-08-18T20:00:00Z",expiresAt:"2099-01-01T00:00:00Z",authorizationStatus:"CURRENT" as const,
+      expectedExecutableFieldCount:0,fields:[],intentionallyUnmappedOptionalIds:[],materials:[],
+      uploadAuthorized:false as const,submissionMode:"PREPARE_ONLY" as const};
+    await client.startPreparationExecutionAttempt(12,contract);
+    await client.markPreparationProviderStarted(12,5,9);
+    await client.finishPreparationExecutionAttempt(12,5,9,"FAILED_AFTER_PROVIDER","BOUNDED_FAILURE");
+    expect(request.mock.calls.map(([url])=>url)).toEqual([
+      "http://localhost/api/applications/12/preparation/execution-authorizations/5/attempts",
+      "http://localhost/api/applications/12/preparation/execution-authorizations/5/attempts/9/provider-start",
+      "http://localhost/api/applications/12/preparation/execution-authorizations/5/attempts/9/terminal",
+    ]);
+    expect(request.mock.calls[2]?.[1]).toEqual(expect.objectContaining({body:JSON.stringify({
+      status:"FAILED_AFTER_PROVIDER",safeFailureClassification:"BOUNDED_FAILURE"})}));
+  });
+
   it("retries only the idempotent provider-verification POST with the identical request",async()=>{
     const request=vi.fn().mockResolvedValueOnce(new Response("unavailable",{status:503}))
       .mockResolvedValueOnce(new Response(JSON.stringify({id:81}),{status:200,headers:{"Content-Type":"application/json"}}));

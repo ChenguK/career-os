@@ -5,6 +5,12 @@ import { AshbyFormOpeningError } from "./adapters/AshbyAdapter.js";
 import type { CareerOsClient } from "./backend/CareerOsClient.js";
 import { runApplication } from "./worker.js";
 
+const executionEvidence=()=>({
+  startPreparationExecutionAttempt:vi.fn().mockResolvedValue({attemptId:6}),
+  markPreparationProviderStarted:vi.fn().mockResolvedValue({attemptId:6}),
+  finishPreparationExecutionAttempt:vi.fn().mockResolvedValue({attemptId:6}),
+});
+
 describe("runApplication", () => {
   it("inspects an initialized session and records observations before stopping", async () => {
     const formUrl = "https://jobs.ashbyhq.com/acme/job-1";
@@ -83,7 +89,7 @@ describe("runApplication", () => {
     const client = { getPreparation: vi.fn().mockResolvedValue({ capability: "FIELD_PREPARATION",
       session: { id: 7, applicationId: 12, state: "PREPARING_FIELDS",
         normalizedFormUrl: "https://jobs.ashbyhq.com/acme/1" } }),
-      resumeWithApproval: vi.fn().mockResolvedValue(contract), beginPreparationExecution: vi.fn().mockResolvedValue({status:"CONSUMED",executable:false,uploadAuthorized:false,contextualAnswerAuthorized:false,submissionAuthorized:false,submissionMode:"PREPARE_ONLY"}), recordFieldResults: vi.fn(),completeFieldPreparation:vi.fn(),
+      resumeWithApproval: vi.fn().mockResolvedValue(contract), beginPreparationExecution: vi.fn().mockResolvedValue({status:"CONSUMED",executable:false,uploadAuthorized:false,contextualAnswerAuthorized:false,submissionAuthorized:false,submissionMode:"PREPARE_ONLY"}),...executionEvidence(), recordFieldResults: vi.fn(),completeFieldPreparation:vi.fn(),
       markFailed: vi.fn() } as unknown as CareerOsClient;
 
     await runApplication(12,{client,adapters:[adapter],launchBrowser:async()=>browser as never},
@@ -94,6 +100,16 @@ describe("runApplication", () => {
       .toBeLessThan(vi.mocked(adapter.prepareFields).mock.invocationCallOrder[0] ?? 0);
     expect(client.recordFieldResults).toHaveBeenCalledWith(12,7,results);
     expect(client.completeFieldPreparation).toHaveBeenCalledWith(12,contract);
+    expect(client.beginPreparationExecution).toHaveBeenCalledOnce();
+    expect(client.startPreparationExecutionAttempt).toHaveBeenCalledOnce();
+    expect(client.markPreparationProviderStarted).toHaveBeenCalledOnce();
+    expect(client.finishPreparationExecutionAttempt).toHaveBeenCalledWith(12,4,6,"COMPLETED",null);
+    expect(vi.mocked(client.beginPreparationExecution).mock.invocationCallOrder[0])
+      .toBeLessThan(vi.mocked(client.startPreparationExecutionAttempt).mock.invocationCallOrder[0] ?? 0);
+    expect(vi.mocked(client.startPreparationExecutionAttempt).mock.invocationCallOrder[0])
+      .toBeLessThan(vi.mocked(client.markPreparationProviderStarted).mock.invocationCallOrder[0] ?? 0);
+    expect(vi.mocked(client.markPreparationProviderStarted).mock.invocationCallOrder[0])
+      .toBeLessThan(vi.mocked(adapter.openApplicationForm).mock.invocationCallOrder[0] ?? 0);
     expect(context.close).toHaveBeenCalledOnce();
     expect(browser.close).toHaveBeenCalledOnce();
   });
@@ -128,7 +144,7 @@ describe("runApplication", () => {
     const browser={newContext:vi.fn().mockResolvedValue(context),close:vi.fn()};
     const client={getPreparation:vi.fn().mockResolvedValue({capability:"FIELD_PREPARATION",
       session:{id:7,applicationId:12,state:"PREPARING_FIELDS",normalizedFormUrl:url}}),
-      resumeWithApproval:vi.fn().mockResolvedValue(contract),beginPreparationExecution:vi.fn().mockResolvedValue({status:"CONSUMED",executable:false,uploadAuthorized:false,contextualAnswerAuthorized:false,submissionAuthorized:false,submissionMode:"PREPARE_ONLY"}),markFailed:vi.fn(),
+      resumeWithApproval:vi.fn().mockResolvedValue(contract),beginPreparationExecution:vi.fn().mockResolvedValue({status:"CONSUMED",executable:false,uploadAuthorized:false,contextualAnswerAuthorized:false,submissionAuthorized:false,submissionMode:"PREPARE_ONLY"}),...executionEvidence(),markFailed:vi.fn(),
       recordFieldResults:vi.fn()} as unknown as CareerOsClient;
     await expect(runApplication(12,{client,adapters:[adapter],launchBrowser:async()=>browser as never},
       {sessionId:7,preparationApprovalId:23,planHash:hash}))
@@ -172,6 +188,46 @@ describe("runApplication", () => {
     expect(client.markFailed).not.toHaveBeenCalled();
   });
 
+  it("starts no provider when durable worker-start evidence cannot be persisted",async()=>{
+    const createAdapters=vi.fn(),launchBrowser=vi.fn(),hash="a".repeat(64);
+    const contract={applicationId:12,sessionId:7,preparationApprovalId:3,executionAuthorizationId:4,
+      approvedFieldPlanId:5,approvalVersion:1,schemaVersion:"1",planHash:hash,snapshotId:6,
+      snapshotFingerprint:"b".repeat(64),normalizedFormUrl:"https://jobs.ashbyhq.com/acme/1",
+      authorizedAt:"2026-08-18T19:00:00Z",expiresAt:"2099-01-01T00:00:00Z",authorizationStatus:"CURRENT" as const,
+      expectedExecutableFieldCount:0,fields:[],intentionallyUnmappedOptionalIds:[],materials:[],
+      uploadAuthorized:false as const,submissionMode:"PREPARE_ONLY" as const};
+    const client={getPreparation:vi.fn().mockResolvedValue({capability:"FIELD_PREPARATION",
+      session:{id:7,applicationId:12,state:"PREPARING_FIELDS",normalizedFormUrl:contract.normalizedFormUrl}}),
+      resumeWithApproval:vi.fn().mockResolvedValue(contract),
+      beginPreparationExecution:vi.fn().mockResolvedValue({status:"CONSUMED",executable:false,uploadAuthorized:false,contextualAnswerAuthorized:false,submissionAuthorized:false,submissionMode:"PREPARE_ONLY"}),
+      startPreparationExecutionAttempt:vi.fn().mockRejectedValue(new Error("attempt unavailable"))} as unknown as CareerOsClient;
+    await expect(runApplication(12,{client,createAdapters,launchBrowser},
+      {sessionId:7,preparationApprovalId:3,planHash:hash})).rejects.toThrow("attempt unavailable");
+    expect(createAdapters).not.toHaveBeenCalled();expect(launchBrowser).not.toHaveBeenCalled();
+  });
+
+  it("records a pre-provider terminal failure when provider-boundary evidence cannot persist",async()=>{
+    const createAdapters=vi.fn(),launchBrowser=vi.fn(),hash="a".repeat(64);
+    const contract={applicationId:12,sessionId:7,preparationApprovalId:3,executionAuthorizationId:4,
+      approvedFieldPlanId:5,approvalVersion:1,schemaVersion:"1",planHash:hash,snapshotId:6,
+      snapshotFingerprint:"b".repeat(64),normalizedFormUrl:"https://jobs.ashbyhq.com/acme/1",
+      authorizedAt:"2026-08-18T19:00:00Z",expiresAt:"2099-01-01T00:00:00Z",authorizationStatus:"CURRENT" as const,
+      expectedExecutableFieldCount:0,fields:[],intentionallyUnmappedOptionalIds:[],materials:[],
+      uploadAuthorized:false as const,submissionMode:"PREPARE_ONLY" as const};
+    const finish=vi.fn().mockResolvedValue({attemptId:6});
+    const client={getPreparation:vi.fn().mockResolvedValue({capability:"FIELD_PREPARATION",
+      session:{id:7,applicationId:12,state:"PREPARING_FIELDS",normalizedFormUrl:contract.normalizedFormUrl}}),
+      resumeWithApproval:vi.fn().mockResolvedValue(contract),
+      beginPreparationExecution:vi.fn().mockResolvedValue({status:"CONSUMED",executable:false,uploadAuthorized:false,contextualAnswerAuthorized:false,submissionAuthorized:false,submissionMode:"PREPARE_ONLY"}),
+      startPreparationExecutionAttempt:vi.fn().mockResolvedValue({attemptId:6}),
+      markPreparationProviderStarted:vi.fn().mockRejectedValue(new Error("provider evidence unavailable")),
+      finishPreparationExecutionAttempt:finish} as unknown as CareerOsClient;
+    await expect(runApplication(12,{client,createAdapters,launchBrowser},
+      {sessionId:7,preparationApprovalId:3,planHash:hash})).rejects.toThrow("boundary evidence");
+    expect(finish).toHaveBeenCalledWith(12,4,6,"FAILED_BEFORE_PROVIDER","PROVIDER_BOUNDARY_PERSIST_FAILED");
+    expect(createAdapters).not.toHaveBeenCalled();expect(launchBrowser).not.toHaveBeenCalled();
+  });
+
   it("rejects an approved field contract without frozen ATS external identity", async()=>{
     const createAdapters=vi.fn();const launchBrowser=vi.fn();const hash="a".repeat(64);
     const contract={applicationId:12,sessionId:7,preparationApprovalId:3,executionAuthorizationId:4,approvedFieldPlanId:5,
@@ -186,7 +242,7 @@ describe("runApplication", () => {
     const client={getPreparation:vi.fn().mockResolvedValue({capability:"FIELD_PREPARATION",
       session:{id:7,applicationId:12,state:"WAITING_FOR_USER",
         normalizedFormUrl:"https://jobs.ashbyhq.com/acme/1"}}),
-      resumeWithApproval:vi.fn().mockResolvedValue(contract),beginPreparationExecution:vi.fn().mockResolvedValue({status:"CONSUMED",executable:false,uploadAuthorized:false,contextualAnswerAuthorized:false,submissionAuthorized:false,submissionMode:"PREPARE_ONLY"}),markFailed:vi.fn()} as unknown as CareerOsClient;
+      resumeWithApproval:vi.fn().mockResolvedValue(contract),beginPreparationExecution:vi.fn().mockResolvedValue({status:"CONSUMED",executable:false,uploadAuthorized:false,contextualAnswerAuthorized:false,submissionAuthorized:false,submissionMode:"PREPARE_ONLY"}),...executionEvidence(),markFailed:vi.fn()} as unknown as CareerOsClient;
     await expect(runApplication(12,{client,createAdapters,launchBrowser},
       {sessionId:7,preparationApprovalId:3,planHash:hash}))
       .rejects.toThrow("EXECUTABLE_FIELD_EXTERNAL_ID_MISSING");
@@ -222,7 +278,7 @@ describe("runApplication", () => {
     const client={getPreparation:vi.fn().mockResolvedValue({capability:"FIELD_PREPARATION",
       session:{id:7,applicationId:12,state:"WAITING_FOR_USER",
         normalizedFormUrl:"https://jobs.ashbyhq.com/acme/1"}}),
-      resumeWithApproval:vi.fn().mockResolvedValue(contract),beginPreparationExecution:vi.fn().mockResolvedValue({status:"CONSUMED",executable:false,uploadAuthorized:false,contextualAnswerAuthorized:false,submissionAuthorized:false,submissionMode:"PREPARE_ONLY"}),markFailed:vi.fn()} as unknown as CareerOsClient;
+      resumeWithApproval:vi.fn().mockResolvedValue(contract),beginPreparationExecution:vi.fn().mockResolvedValue({status:"CONSUMED",executable:false,uploadAuthorized:false,contextualAnswerAuthorized:false,submissionAuthorized:false,submissionMode:"PREPARE_ONLY"}),...executionEvidence(),markFailed:vi.fn()} as unknown as CareerOsClient;
     await expect(runApplication(12,{client,createAdapters,launchBrowser},
       {sessionId:7,preparationApprovalId:23,planHash:hash})).rejects.toThrow(reason);
     expect(createAdapters).not.toHaveBeenCalled();expect(launchBrowser).not.toHaveBeenCalled();
@@ -357,7 +413,7 @@ describe("runApplication", () => {
     const terminal=[{planItemId:1,outcome,safeMessage:"Safe result",preparedAt:null}];
     const adapter:AtsAdapter={provider:"ASHBY",canHandle:()=>true,openApplicationForm:vi.fn(),inspectIdentity:vi.fn(),collectObservation:vi.fn(),prepareFields:vi.fn().mockResolvedValue(terminal)};
     const page={goto:vi.fn(),url:()=>url},context={route:vi.fn(),newPage:vi.fn().mockResolvedValue(page),close:vi.fn()},browser={newContext:vi.fn().mockResolvedValue(context),close:vi.fn()};
-    const client={getPreparation:vi.fn().mockResolvedValue({capability:"FIELD_PREPARATION",session:{id:7,applicationId:12,state:"PREPARING_FIELDS",normalizedFormUrl:url}}),resumeWithApproval:vi.fn().mockResolvedValue(contract),beginPreparationExecution:vi.fn().mockResolvedValue({status:"CONSUMED",executable:false,uploadAuthorized:false,contextualAnswerAuthorized:false,submissionAuthorized:false,submissionMode:"PREPARE_ONLY"}),recordFieldResults:vi.fn(),completeFieldPreparation:vi.fn(),markFailed:vi.fn()} as unknown as CareerOsClient;
+    const client={getPreparation:vi.fn().mockResolvedValue({capability:"FIELD_PREPARATION",session:{id:7,applicationId:12,state:"PREPARING_FIELDS",normalizedFormUrl:url}}),resumeWithApproval:vi.fn().mockResolvedValue(contract),beginPreparationExecution:vi.fn().mockResolvedValue({status:"CONSUMED",executable:false,uploadAuthorized:false,contextualAnswerAuthorized:false,submissionAuthorized:false,submissionMode:"PREPARE_ONLY"}),...executionEvidence(),recordFieldResults:vi.fn(),completeFieldPreparation:vi.fn(),markFailed:vi.fn()} as unknown as CareerOsClient;
     await runApplication(12,{client,adapters:[adapter],launchBrowser:async()=>browser as never},{sessionId:7,preparationApprovalId:3,planHash:hash});
     expect(client.recordFieldResults).toHaveBeenCalledOnce();expect(client.completeFieldPreparation).not.toHaveBeenCalled();expect(context.close).toHaveBeenCalledOnce();expect(browser.close).toHaveBeenCalledOnce();
   });
@@ -369,7 +425,7 @@ describe("runApplication", () => {
     const terminal=[{planItemId:1,outcome:"PREPARED" as const,safeMessage:null,preparedAt:"2026-08-18T19:01:00Z"}];
     const adapter:AtsAdapter={provider:"ASHBY",canHandle:()=>true,openApplicationForm:vi.fn(),inspectIdentity:vi.fn(),collectObservation:vi.fn(),prepareFields:vi.fn().mockResolvedValue(terminal)};
     const page={goto:vi.fn(),url:()=>url},context={route:vi.fn(),newPage:vi.fn().mockResolvedValue(page),close:vi.fn()},browser={newContext:vi.fn().mockResolvedValue(context),close:vi.fn()},launchBrowser=vi.fn().mockResolvedValue(browser);
-    const client={getPreparation:vi.fn().mockResolvedValue({capability:"FIELD_PREPARATION",session:{id:7,applicationId:12,state:"PREPARING_FIELDS",normalizedFormUrl:url}}),resumeWithApproval:vi.fn().mockResolvedValue(contract),beginPreparationExecution:vi.fn().mockResolvedValue({status:"CONSUMED",executable:false,uploadAuthorized:false,contextualAnswerAuthorized:false,submissionAuthorized:false,submissionMode:"PREPARE_ONLY"}),recordFieldResults:vi.fn(),completeFieldPreparation:vi.fn().mockRejectedValue(new Error("completion refused")),markFailed:vi.fn()} as unknown as CareerOsClient;
+    const client={getPreparation:vi.fn().mockResolvedValue({capability:"FIELD_PREPARATION",session:{id:7,applicationId:12,state:"PREPARING_FIELDS",normalizedFormUrl:url}}),resumeWithApproval:vi.fn().mockResolvedValue(contract),beginPreparationExecution:vi.fn().mockResolvedValue({status:"CONSUMED",executable:false,uploadAuthorized:false,contextualAnswerAuthorized:false,submissionAuthorized:false,submissionMode:"PREPARE_ONLY"}),...executionEvidence(),recordFieldResults:vi.fn(),completeFieldPreparation:vi.fn().mockRejectedValue(new Error("completion refused")),markFailed:vi.fn()} as unknown as CareerOsClient;
     await expect(runApplication(12,{client,adapters:[adapter],launchBrowser:launchBrowser as never},{sessionId:7,preparationApprovalId:3,planHash:hash})).rejects.toThrow("manual review completion failed");
     expect(adapter.prepareFields).toHaveBeenCalledOnce();expect(client.recordFieldResults).toHaveBeenCalledOnce();expect(client.completeFieldPreparation).toHaveBeenCalledOnce();expect(launchBrowser).toHaveBeenCalledOnce();expect(client.markFailed).not.toHaveBeenCalled();expect(context.close).toHaveBeenCalledOnce();expect(browser.close).toHaveBeenCalledOnce();
   });
@@ -379,7 +435,7 @@ describe("runApplication", () => {
     const contract={applicationId:12,sessionId:7,preparationApprovalId:3,executionAuthorizationId:4,approvedFieldPlanId:5,approvalVersion:1,schemaVersion:"1",planHash:hash,snapshotId:6,snapshotFingerprint:"b".repeat(64),normalizedFormUrl:url,authorizedAt:"2026-08-18T19:00:00Z",expiresAt:"2099-01-01T00:00:00Z",authorizationStatus:"CURRENT",expectedExecutableFieldCount:1,fields,intentionallyUnmappedOptionalIds:[],materials:[],uploadAuthorized:false as const,submissionMode:"PREPARE_ONLY" as const};
     const adapter:AtsAdapter={provider:"ASHBY",canHandle:()=>true,openApplicationForm:vi.fn(),inspectIdentity:vi.fn(),collectObservation:vi.fn(),prepareFields:vi.fn().mockResolvedValue([{planItemId:1,outcome:"PREPARED",safeMessage:null,preparedAt:"2026-08-18T19:01:00Z"}])};
     const page={goto:vi.fn(),url:()=>url},context={route:vi.fn(),newPage:vi.fn().mockResolvedValue(page),close:vi.fn()},browser={newContext:vi.fn().mockResolvedValue(context),close:vi.fn()};
-    const client={getPreparation:vi.fn().mockResolvedValue({capability:"FIELD_PREPARATION",session:{id:7,applicationId:12,state:"PREPARING_FIELDS",normalizedFormUrl:url}}),resumeWithApproval:vi.fn().mockResolvedValue(contract),beginPreparationExecution:vi.fn().mockResolvedValue({status:"CONSUMED",executable:false,uploadAuthorized:false,contextualAnswerAuthorized:false,submissionAuthorized:false,submissionMode:"PREPARE_ONLY"}),recordFieldResults:vi.fn().mockRejectedValue(new Error("persistence failed")),completeFieldPreparation:vi.fn(),markFailed:vi.fn()} as unknown as CareerOsClient;
+    const client={getPreparation:vi.fn().mockResolvedValue({capability:"FIELD_PREPARATION",session:{id:7,applicationId:12,state:"PREPARING_FIELDS",normalizedFormUrl:url}}),resumeWithApproval:vi.fn().mockResolvedValue(contract),beginPreparationExecution:vi.fn().mockResolvedValue({status:"CONSUMED",executable:false,uploadAuthorized:false,contextualAnswerAuthorized:false,submissionAuthorized:false,submissionMode:"PREPARE_ONLY"}),...executionEvidence(),recordFieldResults:vi.fn().mockRejectedValue(new Error("persistence failed")),completeFieldPreparation:vi.fn(),markFailed:vi.fn()} as unknown as CareerOsClient;
     await expect(runApplication(12,{client,adapters:[adapter],launchBrowser:async()=>browser as never},{sessionId:7,preparationApprovalId:3,planHash:hash})).rejects.toThrow("field preparation failed");
     expect(client.completeFieldPreparation).not.toHaveBeenCalled();expect(adapter.prepareFields).toHaveBeenCalledOnce();expect(context.close).toHaveBeenCalledOnce();expect(browser.close).toHaveBeenCalledOnce();
   });

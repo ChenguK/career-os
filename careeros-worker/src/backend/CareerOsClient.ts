@@ -11,6 +11,7 @@ import type {
   ObservationSnapshot,
   PreparationExecutionContract,
   PreparationExecutionAuthorization,
+  PreparationExecutionAttempt,PreparationExecutionTerminalStatus,
   PreparationCompletion,
   ResumeUploadExecutionContract,
   ResumeUploadResult,
@@ -46,6 +47,27 @@ export class CareerOsClient {
         planHash:contract.planHash,
       }),
     }) as Promise<PreparationExecutionAuthorization>;
+  }
+
+  startPreparationExecutionAttempt(applicationId:number,contract:PreparationExecutionContract):Promise<PreparationExecutionAttempt>{
+    return this.call(`/api/applications/${applicationId}/preparation/execution-authorizations/${contract.executionAuthorizationId}/attempts`,{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+        sessionId:contract.sessionId,snapshotId:contract.snapshotId,
+        preparationApprovalId:contract.preparationApprovalId,fieldPlanId:contract.approvedFieldPlanId,
+        planHash:contract.planHash,
+      }),
+    }) as Promise<PreparationExecutionAttempt>;
+  }
+
+  markPreparationProviderStarted(applicationId:number,authorizationId:number,attemptId:number):Promise<PreparationExecutionAttempt>{
+    return this.call(`/api/applications/${applicationId}/preparation/execution-authorizations/${authorizationId}/attempts/${attemptId}/provider-start`,{method:"POST"}) as Promise<PreparationExecutionAttempt>;
+  }
+
+  finishPreparationExecutionAttempt(applicationId:number,authorizationId:number,attemptId:number,
+    status:PreparationExecutionTerminalStatus,safeFailureClassification:string|null):Promise<PreparationExecutionAttempt>{
+    return this.call(`/api/applications/${applicationId}/preparation/execution-authorizations/${authorizationId}/attempts/${attemptId}/terminal`,{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({status,safeFailureClassification}),
+    }) as Promise<PreparationExecutionAttempt>;
   }
 
   getLock(applicationId: number): Promise<ApplicationLock> {
