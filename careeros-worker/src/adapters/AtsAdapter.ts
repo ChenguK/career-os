@@ -4,7 +4,8 @@ import type { ApprovedFieldPlanItem, FieldPreparationResult, FormIdentity, FormO
   ResumeUploadAttempt, ResumeUploadDiagnostic, ResumeUploadResult } from "../domain.js";
 
 export type AtsCapability = "OBSERVATION" | "FIELD_PREPARATION" | "SINGLE_FILE_UPLOAD" |
-  "PROVIDER_VERIFICATION" | "MATERIAL_RETENTION_VERIFICATION" | "DRAFT_PERSISTENCE" | "SUBMISSION";
+  "PROVIDER_VERIFICATION" | "MATERIAL_RETENTION_VERIFICATION" | "REQUIRED_STATE_VERIFICATION" |
+  "HUMAN_CHALLENGE" | "DRAFT_PERSISTENCE" | "SUBMISSION";
 
 export interface ObservationCapability {
   openApplicationForm(page: Page): Promise<void>;
@@ -33,6 +34,15 @@ export interface MaterialRetentionVerificationCapability {
   openApplicationForm(page:Page):Promise<void>;
   inspectMaterialRetention(page:Page,externalId:string):Promise<MaterialRetentionObservation>;
 }
+export type HumanChallengeState="NO_HUMAN_CHALLENGE"|"HUMAN_CHALLENGE_PRESENT"|
+  "HUMAN_CHALLENGE_CLEARED"|"HUMAN_CHALLENGE_STATE_INDETERMINATE";
+export interface HumanChallengeCapability { inspectHumanChallenge(page:Page):Promise<HumanChallengeState> }
+export interface RequiredControlState { externalId:string;required:boolean;satisfied:boolean;kind:"FIELD"|"MATERIAL" }
+export interface RequiredStateVerification { controls:RequiredControlState[];optionalUnansweredIds:string[];
+  finalizationState:"READY"|"BLOCKED"|"DISABLED"|"MISSING"|"AMBIGUOUS"|"INDETERMINATE" }
+export interface RequiredStateVerificationCapability {
+  inspectRequiredState(page:Page,requiredExternalIds:readonly string[],optionalExternalIds:readonly string[]):Promise<RequiredStateVerification>;
+}
 
 export interface DraftPersistenceCapability { readonly draftPersistenceSupported: true }
 export type SubmissionControlState = "READY"|"MISSING"|"AMBIGUOUS"|"DISABLED";
@@ -52,6 +62,8 @@ export interface AtsCapabilities {
   singleFileUpload?: SingleFileUploadCapability;
   providerVerification?: ProviderVerificationCapability;
   materialRetentionVerification?:MaterialRetentionVerificationCapability;
+  requiredStateVerification?:RequiredStateVerificationCapability;
+  humanChallenge?:HumanChallengeCapability;
   draftPersistence?: DraftPersistenceCapability;
   submission?: SubmissionCapability;
 }
@@ -82,6 +94,8 @@ export function declaredCapabilities(adapter: AtsAdapter): ReadonlySet<AtsCapabi
     ...(c?.singleFileUpload ? ["SINGLE_FILE_UPLOAD" as const] : []),
     ...(c?.providerVerification ? ["PROVIDER_VERIFICATION" as const] : []),
     ...(c?.materialRetentionVerification ? ["MATERIAL_RETENTION_VERIFICATION" as const] : []),
+    ...(c?.requiredStateVerification ? ["REQUIRED_STATE_VERIFICATION" as const] : []),
+    ...(c?.humanChallenge ? ["HUMAN_CHALLENGE" as const] : []),
     ...(c?.draftPersistence ? ["DRAFT_PERSISTENCE" as const] : []),
     ...(c?.submission ? ["SUBMISSION" as const] : []),
   ]);

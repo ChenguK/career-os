@@ -1,0 +1,51 @@
+import type {Browser,Page} from "playwright";
+import type {AtsAdapter,HumanChallengeState,RequiredStateVerification} from "./adapters/AtsAdapter.js";
+import {AtsAdapterRegistry} from "./adapters/AtsAdapterRegistry.js";
+
+export type ContinuousSessionState="INITIALIZED"|"RESTORING_TEXT"|"UPLOADING_MATERIAL"|
+  "VERIFYING_REQUIRED_STATE"|"WAITING_FOR_HUMAN_CHALLENGE"|"READY_FOR_HUMAN_FINAL_REVIEW"|
+  "FAILED"|"CANCELLED"|"TIMED_OUT";
+export interface ContinuousSessionOutcome {state:ContinuousSessionState;provider:string;
+  required:RequiredStateVerification;challenge:HumanChallengeState;browserCount:1;contextCount:1}
+export interface ContinuousSessionOptions {
+  normalizedFormUrl:string;adapters:readonly AtsAdapter[];launchHeadedBrowser:()=>Promise<Browser>;
+  requiredExternalIds:readonly string[];optionalExternalIds:readonly string[];
+  executeTextRestoration:(page:Page)=>Promise<void>;executeSingleFileUpload:(page:Page)=>Promise<void>;
+  waitForContinue:(message:string,signal:AbortSignal)=>Promise<"CONTINUE"|"CANCEL">;
+  waitTimeoutMs?:number;onState?:(state:ContinuousSessionState)=>void;
+}
+
+/** Provider-neutral orchestration only. Capability grants remain independently validated by the callbacks. */
+export async function runContinuousSupervisedApplicationSession(o:ContinuousSessionOptions):Promise<ContinuousSessionOutcome>{
+  const timeout=o.waitTimeoutMs??15*60_000;if(timeout<=0)throw new Error("Supervised wait timeout must be positive");
+  const url=new URL(o.normalizedFormUrl),registry=new AtsAdapterRegistry(o.adapters),adapter=registry.resolve(url);
+  const open=registry.capability(adapter,"observation"),required=registry.capability(adapter,"requiredStateVerification");
+  const challenge=registry.capability(adapter,"humanChallenge");let browser:Browser|undefined,context:Awaited<ReturnType<Browser["newContext"]>>|undefined;
+  let state:ContinuousSessionState="INITIALIZED",terminalWait=false;const set=(next:ContinuousSessionState)=>{state=next;o.onState?.(next);};
+  try{browser=await o.launchHeadedBrowser();context=await browser.newContext();await context.route("**/*",async route=>{
+    const request=route.request();if(request.isNavigationRequest()&&request.frame()===request.frame().page().mainFrame()){
+      let allowed=false;try{allowed=adapter.canHandle(new URL(request.url()));}catch{/* deny */}if(!allowed){await route.abort("blockedbyclient");return;}}
+    await route.continue();});const page=await context.newPage();await page.goto(url.toString(),{waitUntil:"domcontentloaded"});
+    if(!adapter.canHandle(new URL(page.url())))throw new Error("Supervised form redirected outside approved provider");await open.openApplicationForm(page);
+    set("RESTORING_TEXT");await o.executeTextRestoration(page);
+    set("UPLOADING_MATERIAL");await o.executeSingleFileUpload(page);
+    set("VERIFYING_REQUIRED_STATE");let observed=await required.inspectRequiredState(page,o.requiredExternalIds,o.optionalExternalIds);
+    if(!complete(observed,o.requiredExternalIds))throw new Error("Required application state is not satisfied");
+    let challengeState=await challenge.inspectHumanChallenge(page);
+    while(challengeState==="HUMAN_CHALLENGE_PRESENT"){
+      set("WAITING_FOR_HUMAN_CHALLENGE");const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),timeout);
+      let signal:"CONTINUE"|"CANCEL";try{signal=await o.waitForContinue("Complete the verification in the open application window, then choose Continue.",controller.signal);}
+      catch(error){if(controller.signal.aborted){terminalWait=true;set("TIMED_OUT");throw new Error("Supervised human verification timed out",{cause:error});}throw error;}finally{clearTimeout(timer);}
+      if(signal==="CANCEL"){terminalWait=true;set("CANCELLED");throw new Error("Supervised human verification was cancelled");}
+      challengeState=await challenge.inspectHumanChallenge(page);
+    }
+    if(challengeState==="HUMAN_CHALLENGE_STATE_INDETERMINATE")throw new Error("Human verification state is indeterminate");
+    observed=await required.inspectRequiredState(page,o.requiredExternalIds,o.optionalExternalIds);
+    if(!complete(observed,o.requiredExternalIds))throw new Error("Required application state changed after human verification");
+    set("READY_FOR_HUMAN_FINAL_REVIEW");return {state,provider:adapter.provider,required:observed,challenge:challengeState,browserCount:1,contextCount:1};
+  }catch(error){if(!terminalWait)set("FAILED");throw error;}finally{await context?.close();await browser?.close();}}
+
+function complete(value:RequiredStateVerification,expected:readonly string[]):boolean{
+  return value.controls.length===expected.length&&new Set(value.controls.map(c=>c.externalId)).size===expected.length&&
+    expected.every(id=>value.controls.some(c=>c.externalId===id&&c.required&&c.satisfied));
+}

@@ -1,5 +1,6 @@
 import { defaultDependencies, runApplication, runResumeUpload, runMaterialRetentionVerification, type ExecutionIdentity, type UploadExecutionIdentity, type WorkerDependencies } from "./worker.js";
 import { pathToFileURL } from "node:url";
+import {runContinuousSupervisedPreparation,type ContinuousExecutionIdentity} from "./continuousSessionWorker.js";
 
 export async function startWorker(
   environment: NodeJS.ProcessEnv = process.env,
@@ -12,6 +13,8 @@ export async function startWorker(
     throw new Error("CAREEROS_APPLICATION_ID must be a positive integer");
   }
   const baseUrl = environment.CAREEROS_API_URL ?? "http://127.0.0.1:8080";
+  if(environment.CAREEROS_CONTINUOUS_SUPERVISED==="true"){
+    await runContinuousSupervisedPreparation(applicationId,dependencies??defaultDependencies(baseUrl),readContinuousIdentity(environment));return "completed";}
   const retentionResult=environment.CAREEROS_MATERIAL_RETENTION_RESULT_ID;
   if(retentionResult){const resultId=Number(retentionResult);if(!Number.isSafeInteger(resultId)||resultId<=0)
     throw new Error("Material retention verification identity is invalid");
@@ -21,6 +24,15 @@ export async function startWorker(
   const executionIdentity=readExecutionIdentity(environment);
   await runApplication(applicationId, dependencies ?? defaultDependencies(baseUrl), executionIdentity);
   return "completed";
+}
+
+function readContinuousIdentity(e:NodeJS.ProcessEnv):ContinuousExecutionIdentity{
+  const positive=(name:string)=>{const value=Number(e[name]);if(!Number.isSafeInteger(value)||value<=0)throw new Error(`${name} must be a positive integer`);return value;};
+  const planHash=e.CAREEROS_APPROVED_PLAN_HASH;if(!planHash?.match(/^[0-9a-f]{64}$/))throw new Error("CAREEROS_APPROVED_PLAN_HASH is invalid");
+  return {sessionId:positive("CAREEROS_SESSION_ID"),snapshotId:positive("CAREEROS_SNAPSHOT_ID"),
+    preparationApprovalId:positive("CAREEROS_PREPARATION_APPROVAL_ID"),executionAuthorizationId:positive("CAREEROS_EXECUTION_AUTHORIZATION_ID"),
+    approvedFieldPlanId:positive("CAREEROS_APPROVED_FIELD_PLAN_ID"),careerMaterialId:positive("CAREEROS_CAREER_MATERIAL_ID"),planHash,
+    optionalExternalIds:(e.CAREEROS_OPTIONAL_EXTERNAL_IDS??"").split(",").map(value=>value.trim()).filter(Boolean)};
 }
 
 function readUploadIdentity(environment:NodeJS.ProcessEnv):UploadExecutionIdentity|undefined{

@@ -15,6 +15,8 @@ export class GenericHtmlAdapter implements AtsAdapter {
     observation: this,
     fieldPreparation: this,
     singleFileUpload: this,
+    requiredStateVerification:this,
+    humanChallenge:this,
   };
 
   canHandle(url: URL): boolean {
@@ -108,6 +110,14 @@ export class GenericHtmlAdapter implements AtsAdapter {
         safeMessage: "The provider did not complete the authorized file interaction" },
       diagnostic: indeterminateDiagnostic(await locator.count()) };
     }
+  }
+
+  async inspectHumanChallenge(){return "NO_HUMAN_CHALLENGE" as const;}
+  async inspectRequiredState(page:Page,requiredIds:readonly string[],optionalIds:readonly string[]){
+    const controls=[];for(const externalId of requiredIds){const locator=exactLocator(page,externalId);const count=await locator.count();let satisfied=false,kind:"FIELD"|"MATERIAL"="FIELD";
+      if(count===1){satisfied=await locator.evaluate((element:HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement)=>{if(element instanceof HTMLInputElement&&element.type==="file")return (element.files?.length??0)>0;if(element instanceof HTMLInputElement&&(element.type==="checkbox"||element.type==="radio"))return element.checked;return element.value.trim().length>0;});kind=await locator.evaluate((element:HTMLInputElement)=>element instanceof HTMLInputElement&&element.type==="file"?"MATERIAL":"FIELD");}controls.push({externalId,required:true,satisfied,kind});}
+    const optionalUnansweredIds=[];for(const id of optionalIds){const locator=exactLocator(page,id);if(await locator.count()!==1||!await locator.evaluate((element:HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement)=>element.value.trim().length>0))optionalUnansweredIds.push(id);}
+    return {controls,optionalUnansweredIds,finalizationState:"INDETERMINATE" as const};
   }
 }
 

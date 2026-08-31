@@ -19,6 +19,7 @@ import type {
   MaterialRetentionContract,MaterialRetentionObservation,
   UploadProviderVerificationRequest,UploadTriggerDiagnosticRequest,
   SubmissionExecutionContract,SubmissionResultResponse,
+  TextRestorationExecutionContract,TextRestorationAuthorizationResponse,
 } from "../domain.js";
 
 export class CareerOsClient {
@@ -135,6 +136,11 @@ export class CareerOsClient {
       method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sessionId}),
     }) as Promise<ResumeUploadExecutionContract>;
   }
+  authorizeTextRestoration(applicationId:number,request:{sessionId:number;preparationApprovalId:number;approvedFieldPlanId:number;acknowledged:true}):Promise<TextRestorationAuthorizationResponse>{return this.call(`/api/applications/${applicationId}/manual-review/text-restoration-authorizations`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(request)}) as Promise<TextRestorationAuthorizationResponse>;}
+  getTextRestorationContract(applicationId:number,sessionId:number,authorizationId:number):Promise<TextRestorationExecutionContract>{return this.call(`/api/applications/${applicationId}/manual-review/text-restoration-authorizations/${authorizationId}/execution-contract`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sessionId})}) as Promise<TextRestorationExecutionContract>;}
+  beginTextRestoration(applicationId:number,sessionId:number,authorizationId:number):Promise<TextRestorationExecutionContract>{return this.call(`/api/applications/${applicationId}/manual-review/text-restoration-authorizations/${authorizationId}/interaction`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sessionId})}) as Promise<TextRestorationExecutionContract>;}
+  recordTextRestorationResults(applicationId:number,sessionId:number,authorizationId:number,results:{externalId:string;canonicalKey:string;outcome:string;safeReason:string|null}[]){return this.call(`/api/applications/${applicationId}/manual-review/text-restoration-authorizations/${authorizationId}/results`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sessionId,results})});}
+  authorizeResumeUpload(applicationId:number,request:{sessionId:number;snapshotId:number;preparationApprovalId:number;executionAuthorizationId:number;approvedFieldPlanId:number;careerMaterialId:number;expectedPlanHash:string;acknowledged:true}){return this.call(`/api/applications/${applicationId}/manual-review/resume-upload-authorizations`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(request)}) as Promise<{authorizationId:number;status:string;externalId:string}>;}
 
   async getAuthorizedMaterial(applicationId:number,authorizationId:number,capability:string):Promise<Uint8Array>{
     const response=await this.request(`${this.baseUrl}/api/applications/${applicationId}/manual-review/resume-upload-authorizations/${authorizationId}/material`,{

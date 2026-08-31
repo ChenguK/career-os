@@ -87,7 +87,7 @@ export async function runResumeUpload(applicationId:number,dependencies:WorkerDe
   }finally{await context?.close();await browser?.close();}
 }
 
-function triggerDiagnosticRequest(resultId:number,diagnostic:import("./domain.js").ResumeUploadDiagnostic){
+export function triggerDiagnosticRequest(resultId:number,diagnostic:import("./domain.js").ResumeUploadDiagnostic){
   const boundary=diagnostic.triggerBoundary;if(!boundary)throw new Error("Resume upload trigger diagnostics are missing");
   const observedAt=new Date().toISOString();
   const samples=boundary.controlSamples.map(sample=>({sequence:sample.sequence,phase:sample.point,
@@ -105,7 +105,7 @@ function triggerDiagnosticRequest(resultId:number,diagnostic:import("./domain.js
   return {diagnosticKey,...evidence};
 }
 
-function verificationRequest(resultId:number,diagnostic:import("./domain.js").ResumeUploadDiagnostic){
+export function verificationRequest(resultId:number,diagnostic:import("./domain.js").ResumeUploadDiagnostic){
   const completed=diagnostic.network.filter(item=>item.state==="COMPLETED").length;
   const failed=diagnostic.network.filter(item=>item.state==="FAILED").length;
   const widget={candidateCount:diagnostic.widget.candidateCount,attachmentPresent:diagnostic.widget.attachmentPresent,

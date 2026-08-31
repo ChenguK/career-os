@@ -53,6 +53,7 @@ public class TextRestorationAuthorization {
     public boolean isRefillAuthorized(){return refillAuthorized;} public boolean isUploadAuthorized(){return uploadAuthorized;}
     public boolean isContextualAnswerAuthorized(){return contextualAnswerAuthorized;} public boolean isSubmissionAuthorized(){return submissionAuthorized;}
     public List<TextRestorationAuthorizationItem> getItems(){return List.copyOf(items);}
+    public String getNormalizedFormUrl(){return session.getFormTarget().getNormalizedFormUrl();}
 }
 
 @Entity @Immutable @Table(name="text_restoration_authorization_items")

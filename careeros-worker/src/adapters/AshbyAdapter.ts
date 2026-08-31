@@ -49,6 +49,8 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
     singleFileUpload: this,
     providerVerification: this,
     materialRetentionVerification:this,
+    requiredStateVerification:this,
+    humanChallenge:this,
     submission: this,
   };
   private readonly hydrationTimeoutMs: number;
@@ -464,6 +466,30 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
     if(evidence.controlConnected&&evidence.controlEnabled&&!evidence.requirementSatisfied)
       return {outcome:"NOT_RETAINED" as const,evidence};
     return {outcome:"INDETERMINATE" as const,evidence};
+  }
+
+  async inspectHumanChallenge(page:Page){
+    const challenge=page.locator('iframe[title*="challenge" i],iframe[title*="captcha" i],textarea[name="g-recaptcha-response"],textarea[name="h-captcha-response"]');
+    const count=await challenge.count();if(count===0)return "NO_HUMAN_CHALLENGE" as const;
+    const visible=await challenge.evaluateAll(nodes=>nodes.some(node=>{
+      const element=node as HTMLElement;const style=getComputedStyle(element);return style.display!=="none"&&style.visibility!=="hidden";
+    })).catch(()=>false);
+    return visible?"HUMAN_CHALLENGE_PRESENT" as const:"HUMAN_CHALLENGE_CLEARED" as const;
+  }
+
+  async inspectRequiredState(page:Page,requiredIds:readonly string[],optionalIds:readonly string[]){
+    const controls=[];for(const externalId of requiredIds){
+      if(externalId==="_systemfield_resume"){const retention=await this.inspectMaterialRetention(page,externalId);controls.push({externalId,required:true,satisfied:retention.outcome==="ATTACHED_VERIFIED",kind:"MATERIAL" as const});continue;}
+      const locator=page.locator(buildAshbyExactIdentitySelector(externalId));const count=await locator.count();let satisfied=false;
+      if(count===1)satisfied=await locator.evaluate((element:HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement)=>{
+        if(element instanceof HTMLInputElement&&(element.type==="checkbox"||element.type==="radio"))return element.checked;
+        return element.value.trim().length>0;}).catch(()=>false);
+      controls.push({externalId,required:true,satisfied,kind:"FIELD" as const});
+    }
+    const optionalUnansweredIds=[];for(const id of optionalIds){const locator=page.locator(buildAshbyExactIdentitySelector(id));if(await locator.count()!==1){optionalUnansweredIds.push(id);continue;}
+      const answered=await locator.evaluate((element:HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement)=>element instanceof HTMLInputElement&&(element.type==="checkbox"||element.type==="radio")?element.checked:element.value.trim().length>0).catch(()=>false);if(!answered)optionalUnansweredIds.push(id);}
+    const finalizationState=await this.inspectSubmissionControl(page,"ashby:public-applicant-submit");
+    return {controls,optionalUnansweredIds,finalizationState};
   }
 
   async prepareSingleFile(page:Page,externalId:string,payload:SingleFilePayload){

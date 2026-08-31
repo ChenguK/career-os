@@ -157,6 +157,7 @@ interface MaterialUploadTriggerDiagnosticRepository extends JpaRepository<Materi
 
 interface TextRestorationResultRepository extends JpaRepository<TextRestorationResult,Long> {
     List<TextRestorationResult> findByAuthorizationIdOrderByIdAsc(Long authorizationId);
+    boolean existsByAuthorizationId(Long authorizationId);
 }
 
 interface SubmissionAuthorizationRepository extends JpaRepository<SubmissionAuthorization,Long> {

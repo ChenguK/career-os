@@ -52,14 +52,15 @@ public class TextRestorationAuthorizationService {
         ApprovedFieldPlan plan=plans.findById(request.approvedFieldPlanId()).orElseThrow(()->error("Approved field plan not found"));
         if(!plan.getSession().getId().equals(session.getId()))throw error("Approved field plan identity is invalid");
         var fields=items.findByPlanIdOrderByDisplayOrderAscIdAsc(plan.getId());
-        if(fields.size()!=3||results.findByPlanItemPlanIdOrderByPlanItemDisplayOrderAscIdAsc(plan.getId()).size()!=3)
+        var terminal=results.findByPlanItemPlanIdOrderByPlanItemDisplayOrderAscIdAsc(plan.getId());
+        if(fields.isEmpty()||terminal.size()!=fields.size())
             throw error("Historical field preparation is incomplete");
         var externalIds=new HashSet<String>();
         for(var field:fields){if(field.getValueSource()!=ApprovedFieldPlan.ValueSource.PREPARATION_APPROVAL
             ||!approval.getId().equals(field.getSourceRecordId())||field.getExternalId()==null
             ||!externalIds.add(field.getExternalId())||field.getAnswerType()!=com.chengukargbo.careeros.answers.AnswerType.TEXT
             ||field.getTextValue()==null)throw error("Approved field plan contains an unauthorized restoration item");}
-        if(results.findByPlanItemPlanIdOrderByPlanItemDisplayOrderAscIdAsc(plan.getId()).stream()
+        if(terminal.stream()
             .anyMatch(r->r.getOutcome()!=FieldPreparationResult.Outcome.PREPARED))throw error("Only historically PREPARED fields may be restored");
         OffsetDateTime issued=OffsetDateTime.now();
         TextRestorationAuthorization authorization=new TextRestorationAuthorization(application,session,snapshot,

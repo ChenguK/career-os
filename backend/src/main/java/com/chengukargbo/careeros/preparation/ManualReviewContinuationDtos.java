@@ -2,8 +2,7 @@ package com.chengukargbo.careeros.preparation;
 
 import java.time.OffsetDateTime;
 import java.util.List;
-import jakarta.validation.constraints.AssertTrue;
-import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.*;
 
 public final class ManualReviewContinuationDtos {
     private ManualReviewContinuationDtos(){}
@@ -11,6 +10,15 @@ public final class ManualReviewContinuationDtos {
         @NotNull Long preparationApprovalId,@NotNull Long approvedFieldPlanId,
         @AssertTrue(message="Explicit restoration acknowledgement is required") boolean acknowledged){}
     public record RestorationItem(String externalId,String canonicalKey,String inputType){}
+    public record RestorationExecutionItem(String externalId,String canonicalKey,String inputType,String approvedValue){}
+    public record RestorationExecutionContract(Long authorizationId,Long applicationId,Long sessionId,
+        String normalizedFormUrl,int expectedFieldCount,String status,boolean refillAuthorized,
+        boolean uploadAuthorized,boolean contextualAnswerAuthorized,boolean submissionAuthorized,
+        List<RestorationExecutionItem> items){}
+    public record BeginRestorationRequest(@NotNull Long sessionId){}
+    public record RestorationResultRequest(@NotBlank String externalId,@NotBlank String canonicalKey,
+        @NotBlank String outcome,String safeReason){}
+    public record RecordRestorationResultsRequest(@NotNull Long sessionId,@NotNull @Size(min=1) List<RestorationResultRequest> results){}
     public record TextRestorationResponse(Long id,Long applicationId,Long sessionId,Long snapshotId,
         String snapshotFingerprint,Long preparationApprovalId,int approvalVersion,String approvedPlanHash,
         Long approvedFieldPlanId,int expectedFieldCount,String status,String operation,
