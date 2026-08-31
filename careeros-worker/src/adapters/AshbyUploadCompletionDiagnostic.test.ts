@@ -45,7 +45,7 @@ describe("Ashby same-session upload completion diagnostic",()=>{
   expect(ashbyUploadOperation(request("ApiCreateFileUploadHandle","evil.example") as never)).toBeNull();
  });
 
- it("confirms typed file association only from the bounded provider result union",()=>{
+ it("confirms the historical typed File response only at the exact target",()=>{
   expect(ashbyTypedFileAssociationConfirmed({data:{setFormValueToFile:{sections:[{fieldEntries:[{
    field:"_systemfield_resume",fieldValue:{__typename:"File",id:"PRIVATE_SENTINEL",filename:"private.pdf"}}]}]}}})).toBe(true);
   expect(ashbyTypedFileAssociationConfirmed({errors:[{message:"PRIVATE_SENTINEL"}],data:{setFormValueToFile:{sections:[]}}})).toBe(false);
@@ -85,12 +85,13 @@ describe("Ashby same-session upload completion diagnostic",()=>{
   const handle=classifyHandleResponse({data:{fileUploadHandle:{handle:"PRIVATE_HANDLE",url:"https://storage.example/upload",
    fields:JSON.stringify({token:"PRIVATE_TOKEN"})}}});
   expect(handle).toMatchObject({errorsPresent:false,handlePresent:true,targetPresent:true,metadataPresent:true});
-  const accepted=classifyAssociationResponse({data:{setFormValueToFile:{__typename:"FormRender",sections:[{fieldEntries:[{field:"_systemfield_resume",fieldValue:{__typename:"File",id:"PRIVATE_FILE"}}]}]}}},"_systemfield_resume");
+  const accepted=classifyAssociationResponse({data:{setFormValueToFile:{sections:[{fieldEntries:[{field:"_systemfield_resume",
+   fieldValue:{id:"PRIVATE_FILE",filename:"PRIVATE_FILENAME"}}]}]}}},"_systemfield_resume");
   expect(accepted).toEqual({errorsPresent:false,targetCorrelated:true,typedFileAtTarget:true});
   expect(JSON.stringify({handlePresent:handle.handlePresent,targetPresent:handle.targetPresent,metadataPresent:handle.metadataPresent,...accepted})).not.toContain("PRIVATE_");
  });
 
- it("rejects provider errors and keeps wrong-field or missing typed file indeterminate",()=>{
+ it("recognizes only the current exact File-fragment shape and keeps all other association responses unaccepted",()=>{
   expect(classifyHandleResponse({errors:[{message:"PRIVATE"}],data:{fileUploadHandle:{handle:"x"}}}).errorsPresent).toBe(true);
   expect(classifyHandleResponse({data:{fileUploadHandle:{handle:"x",url:"https://storage.example/upload",fields:"not-json"}}}).metadataPresent).toBe(false);
   expect(classifyHandleResponse({data:{fileUploadHandle:{handle:"x",fields:"{}"}}}).targetPresent).toBe(false);
@@ -98,17 +99,27 @@ describe("Ashby same-session upload completion diagnostic",()=>{
    handlePresent:false,targetPresent:false,metadataPresent:false,targetUrl:null});
   expect(classifyAssociationResponse({errors:[{message:"PRIVATE"}]},"_systemfield_resume").errorsPresent).toBe(true);
   expect(classifyAssociationResponse({data:{setFormValueToFile:{__typename:"FormRenderError"}}},"_systemfield_resume").errorsPresent).toBe(true);
-  const wrong={data:{setFormValueToFile:{sections:[{fieldEntries:[{field:"other",fieldValue:{__typename:"File"}}]}]}}};
+  expect(classifyAssociationResponse({data:{setFormValueToFile:{formErrors:[{message:"PRIVATE"}],sections:[]}}},"_systemfield_resume").errorsPresent).toBe(true);
+  expect(classifyAssociationResponse({data:{setFormValueToFile:{errorMessages:["PRIVATE"],sections:[]}}},"_systemfield_resume").errorsPresent).toBe(true);
+  const wrong={data:{setFormValueToFile:{sections:[{fieldEntries:[{field:"other",fieldValue:{id:"PRIVATE",filename:"PRIVATE"}}]}]}}};
   expect(classifyAssociationResponse(wrong,"_systemfield_resume").typedFileAtTarget).toBe(false);
-  const missing={data:{setFormValueToFile:{sections:[{fieldEntries:[{field:"_systemfield_resume",fieldValue:{__typename:"String"}}]}]}}};
+  const missing={data:{setFormValueToFile:{sections:[{fieldEntries:[{field:"_systemfield_resume",fieldValue:null}]}]}}};
   expect(classifyAssociationResponse(missing,"_systemfield_resume").typedFileAtTarget).toBe(false);
+  const unrelated={data:{setFormValueToFile:{sections:[{fieldEntries:[{field:"_systemfield_resume",
+   fieldValue:{__typename:"JSONBox",id:"PRIVATE",filename:"PRIVATE",value:"PRIVATE"}}]}]}}};
+  expect(classifyAssociationResponse(unrelated,"_systemfield_resume").typedFileAtTarget).toBe(false);
+  expect(classifyAssociationResponse({data:{setFormValueToFile:{sections:"unknown"}}},"_systemfield_resume")).toEqual({
+   errorsPresent:false,targetCorrelated:false,typedFileAtTarget:false});
+  const historical={data:{setFormValueToFile:{sections:[{fieldEntries:[{fieldPath:"_systemfield_resume",
+   fieldValue:{__typename:"File",id:"PRIVATE",filename:"PRIVATE"}}]}]}}};
+  expect(classifyAssociationResponse(historical,"_systemfield_resume").typedFileAtTarget).toBe(true);
  });
 
  it("accepts the current public-client alias, external fetch transfer, and exact FormRender association",async()=>{
   const page=await browser.newPage();await page.route("https://jobs.ashbyhq.com/**",async route=>{const request=route.request();if(request.url().includes("graphql")){
     const operation=(request.postDataJSON() as {operationName:string}).operationName;
     const body=operation==="ApiCreateFileUploadHandle"?{data:{fileUploadHandle:{handle:"PRIVATE",url:"https://storage.example/upload",fields:JSON.stringify({key:"PRIVATE"})}}}:
-      {data:{setFormValueToFile:{__typename:"FormRender",sections:[{fieldEntries:[{field:"_systemfield_resume",fieldValue:{__typename:"File",id:"PRIVATE"}}]}]}}};
+      {data:{setFormValueToFile:{sections:[{fieldEntries:[{field:"_systemfield_resume",fieldValue:{id:"PRIVATE",filename:"PRIVATE"}}]}]}}};
     await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(body)});return;}if(request.url().includes("storage-upload")){await route.fulfill({status:200,body:""});return;}
     await route.fulfill({status:200,contentType:"text/html",body:`<form data-ashby-application-form><div><input type="file" id="_systemfield_resume"></div><script>
     document.querySelector('input').addEventListener('change',async()=>{await fetch('/api/non-user-graphql',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({operationName:'ApiCreateFileUploadHandle'})});await fetch('https://storage.example/upload',{method:'POST',body:new FormData()});await fetch('/api/non-user-graphql',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({operationName:'ApiUnrelatedMutation'})});await fetch('/api/non-user-graphql',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({operationName:'ApiSetFormValueToFile',variables:{path:'_systemfield_resume'}})});});</script></form>`});});
@@ -123,7 +134,7 @@ describe("Ashby same-session upload completion diagnostic",()=>{
   const page=await browser.newPage();await page.route("https://jobs.ashbyhq.com/**",async route=>{const request=route.request();if(request.url().includes("graphql")){
    const operation=(request.postDataJSON() as {operationName:string}).operationName;
    const body=operation==="ApiCreateFileUploadHandle"?{data:{fileUploadHandle:{handle:"PRIVATE",url:"https://storage.example/upload",fields:"{}"}}}:
-    {data:{setFormValueToFile:{__typename:"FormRender",sections:[{fieldEntries:[{field:"_systemfield_resume",fieldValue:{__typename:"File",id:"PRIVATE"}}]}]}}};
+    {data:{setFormValueToFile:{sections:[{fieldEntries:[{field:"_systemfield_resume",fieldValue:{id:"PRIVATE",filename:"PRIVATE"}}]}]}}};
    await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(body)});return;}
    await route.fulfill({status:200,contentType:"text/html",body:`<form data-ashby-application-form><input type="file" id="_systemfield_resume"><script>
    document.querySelector('input').addEventListener('change',async()=>{await fetch('/api/non-user-graphql',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({operationName:'ApiCreateFileUploadHandle'})});await fetch('https://storage.example/upload',{method:'POST',body:new FormData()});await fetch('/api/non-user-graphql',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({operationName:'ApiSetFormValueToFile',variables:{path:'_systemfield_resume'}})});});</script></form>`});});

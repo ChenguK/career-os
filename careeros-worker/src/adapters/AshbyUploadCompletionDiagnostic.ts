@@ -121,11 +121,17 @@ export function classifyHandleResponse(body:unknown){const errors=hasErrors(body
   const metadataPresent=hasUploadMetadata(root);return {errorsPresent:errors,handlePresent:handlePresent&&!errors,
     targetPresent:targetUrl!==null,metadataPresent,targetUrl};}
 export function classifyAssociationResponse(body:unknown,externalId:string){const errors=hasErrors(body);const root=findObjectByKey(body,"setFormValueToFile");
-  const formError=containsType(root,/error/i);const entries=findObjects(root,value=>identity(value)===externalId);
-  const typed=entries.some(entry=>containsType(entry,/^File$/));return {errorsPresent:errors||formError,targetCorrelated:entries.length===1,typedFileAtTarget:entries.length===1&&typed};}
+  const formError=containsType(root,/error/i)||hasReturnedFormErrors(root);const entries=findObjects(root,value=>identity(value)===externalId);
+  const attached=entries.some(entry=>isReturnedSingleFile(entry.fieldValue));return {errorsPresent:errors||formError,
+    targetCorrelated:entries.length===1,typedFileAtTarget:entries.length===1&&attached};}
 function requestTargetsExternalId(request:Pick<Request,"postDataJSON">,externalId:string){try{const body=request.postDataJSON() as {variables?:unknown};return findObjects(body.variables,value=>identity(value)===externalId).length===1;}catch{return false;}}
 function identity(value:Record<string,unknown>){for(const key of ["fieldPath","externalId","fieldId","path","questionId","field"]){if(value[key]!==undefined)return value[key];}return null;}
 function hasErrors(body:unknown){return body!==null&&typeof body==="object"&&Array.isArray((body as {errors?:unknown}).errors)&&((body as {errors:unknown[]}).errors).length>0;}
+function hasReturnedFormErrors(value:unknown){let found=false;walk(value,item=>{for(const key of ["formErrors","errorMessages"]){const errors=item[key];
+  if(Array.isArray(errors)&&errors.length>0||typeof errors==="string"&&errors.length>0){found=true;return;}}});return found;}
+function isReturnedSingleFile(value:unknown){if(value===null||typeof value!=="object"||Array.isArray(value))return false;
+  const file=value as Record<string,unknown>;return (file.__typename===undefined||file.__typename==="File")
+    &&typeof file.id==="string"&&file.id.length>0&&typeof file.filename==="string"&&file.filename.length>0;}
 function containsType(value:unknown,pattern:RegExp):boolean{return findObjects(value,item=>typeof item.__typename==="string"&&pattern.test(item.__typename)).length>0;}
 function findObjectByKey(value:unknown,key:string):Record<string,unknown>|null{let found:Record<string,unknown>|null=null;walk(value,(item)=>{const candidate=item[key];if(!found&&candidate&&typeof candidate==="object"&&!Array.isArray(candidate))found=candidate as Record<string,unknown>;});return found;}
 function findString(value:unknown,keys:string[]):string|null{let found:string|null=null;walk(value,item=>{for(const key of keys)if(!found&&typeof item[key]==="string"&&(item[key] as string).length>0)found=item[key] as string;});return found;}
