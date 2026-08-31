@@ -78,6 +78,8 @@ describe("ApplicantProfilePage", () => {
     expect(screen.getByText("Professional Links")).toBeInTheDocument();
     expect(screen.getByText("Work Preferences")).toBeInTheDocument();
     expect(screen.getByText("Application Defaults")).toBeInTheDocument();
+    expect(screen.getByLabelText("Cover Letter Instructions")).toBeInTheDocument();
+    expect(screen.getByLabelText("Application narrative policy")).toHaveValue("ASK_ME");
     expect(screen.getByLabelText("First name")).toHaveValue("Chengu");
     expect(screen.getByLabelText("Preferred work arrangement"))
       .toHaveValue("REMOTE");

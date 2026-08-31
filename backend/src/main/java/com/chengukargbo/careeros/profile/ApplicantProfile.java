@@ -25,6 +25,10 @@ import jakarta.persistence.Table;
 @Table(name = "applicant_profiles")
 public class ApplicantProfile {
 
+    public enum NarrativePolicy {
+        ALWAYS_WHEN_AVAILABLE, ONLY_WHEN_PROVIDER_REQUIRED, ASK_ME, NEVER
+    }
+
     // V1 has one local owner. A future authenticated owner ID replaces this
     // lookup key without coupling profile ownership to jobs or applications.
     public static final String PRIMARY_PROFILE_KEY = "PRIMARY";
@@ -75,6 +79,13 @@ public class ApplicantProfile {
     @Column(name = "default_resume_version", length = 100)
     private String defaultResumeVersion;
 
+    @Column(name = "cover_letter_instructions", columnDefinition = "TEXT")
+    private String coverLetterInstructions;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "narrative_policy", nullable = false, length = 40)
+    private NarrativePolicy narrativePolicy;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "default_resume_material_id")
     private CareerMaterial defaultResumeMaterial;
@@ -110,6 +121,15 @@ public class ApplicantProfile {
     protected ApplicantProfile() {
     }
 
+    public ApplicantProfile(String firstName,String lastName,String preferredName,String email,String phone,
+        String city,String stateRegion,String country,String postalCode,String portfolioUrl,String githubUrl,
+        String linkedinUrl,String defaultResumeVersion,RemoteType preferredWorkArrangement,BigDecimal minimumSalary,
+        String salaryCurrency,Boolean willingToRelocate,Boolean willingToTravel) {
+        this(firstName,lastName,preferredName,email,phone,city,stateRegion,country,postalCode,portfolioUrl,githubUrl,
+            linkedinUrl,defaultResumeVersion,preferredWorkArrangement,minimumSalary,salaryCurrency,willingToRelocate,
+            willingToTravel,null,NarrativePolicy.ASK_ME);
+    }
+
     public ApplicantProfile(
         String firstName,
         String lastName,
@@ -128,7 +148,9 @@ public class ApplicantProfile {
         BigDecimal minimumSalary,
         String salaryCurrency,
         Boolean willingToRelocate,
-        Boolean willingToTravel
+        Boolean willingToTravel,
+        String coverLetterInstructions,
+        NarrativePolicy narrativePolicy
     ) {
         profileKey = PRIMARY_PROFILE_KEY;
         apply(
@@ -136,7 +158,7 @@ public class ApplicantProfile {
             stateRegion, country, postalCode, portfolioUrl, githubUrl,
             linkedinUrl, defaultResumeVersion, preferredWorkArrangement,
             minimumSalary, salaryCurrency, willingToRelocate,
-            willingToTravel
+            willingToTravel, coverLetterInstructions, narrativePolicy
         );
     }
 
@@ -158,26 +180,37 @@ public class ApplicantProfile {
         BigDecimal minimumSalary,
         String salaryCurrency,
         Boolean willingToRelocate,
-        Boolean willingToTravel
+        Boolean willingToTravel,
+        String coverLetterInstructions,
+        NarrativePolicy narrativePolicy
     ) {
         boolean changed = !sameValues(
             firstName, lastName, preferredName, email, phone, city,
             stateRegion, country, postalCode, portfolioUrl, githubUrl,
             linkedinUrl, defaultResumeVersion, preferredWorkArrangement,
             minimumSalary, salaryCurrency, willingToRelocate,
-            willingToTravel
+            willingToTravel, coverLetterInstructions, narrativePolicy
         );
         apply(
             firstName, lastName, preferredName, email, phone, city,
             stateRegion, country, postalCode, portfolioUrl, githubUrl,
             linkedinUrl, defaultResumeVersion, preferredWorkArrangement,
             minimumSalary, salaryCurrency, willingToRelocate,
-            willingToTravel
+            willingToTravel, coverLetterInstructions, narrativePolicy
         );
         if (changed) {
             verified = false;
             lastVerifiedAt = null;
         }
+    }
+
+    public void update(String firstName,String lastName,String preferredName,String email,String phone,
+        String city,String stateRegion,String country,String postalCode,String portfolioUrl,String githubUrl,
+        String linkedinUrl,String defaultResumeVersion,RemoteType preferredWorkArrangement,BigDecimal minimumSalary,
+        String salaryCurrency,Boolean willingToRelocate,Boolean willingToTravel) {
+        update(firstName,lastName,preferredName,email,phone,city,stateRegion,country,postalCode,portfolioUrl,githubUrl,
+            linkedinUrl,defaultResumeVersion,preferredWorkArrangement,minimumSalary,salaryCurrency,willingToRelocate,
+            willingToTravel,coverLetterInstructions,narrativePolicy);
     }
 
     public void verify() {
@@ -196,7 +229,8 @@ public class ApplicantProfile {
         String linkedinUrl, String defaultResumeVersion,
         RemoteType preferredWorkArrangement, BigDecimal minimumSalary,
         String salaryCurrency, Boolean willingToRelocate,
-        Boolean willingToTravel
+        Boolean willingToTravel, String coverLetterInstructions,
+        NarrativePolicy narrativePolicy
     ) {
         this.firstName = firstName;
         this.lastName = lastName;
@@ -216,6 +250,8 @@ public class ApplicantProfile {
         this.salaryCurrency = salaryCurrency;
         this.willingToRelocate = willingToRelocate;
         this.willingToTravel = willingToTravel;
+        this.coverLetterInstructions = coverLetterInstructions;
+        this.narrativePolicy = narrativePolicy == null ? NarrativePolicy.ASK_ME : narrativePolicy;
     }
 
     private boolean sameValues(
@@ -225,7 +261,8 @@ public class ApplicantProfile {
         String linkedinUrl, String defaultResumeVersion,
         RemoteType preferredWorkArrangement, BigDecimal minimumSalary,
         String salaryCurrency, Boolean willingToRelocate,
-        Boolean willingToTravel
+        Boolean willingToTravel, String coverLetterInstructions,
+        NarrativePolicy narrativePolicy
     ) {
         return Objects.equals(this.firstName, firstName)
             && Objects.equals(this.lastName, lastName)
@@ -244,7 +281,9 @@ public class ApplicantProfile {
             && sameDecimal(this.minimumSalary, minimumSalary)
             && Objects.equals(this.salaryCurrency, salaryCurrency)
             && Objects.equals(this.willingToRelocate, willingToRelocate)
-            && Objects.equals(this.willingToTravel, willingToTravel);
+            && Objects.equals(this.willingToTravel, willingToTravel)
+            && Objects.equals(this.coverLetterInstructions, coverLetterInstructions)
+            && this.narrativePolicy == narrativePolicy;
     }
 
     private boolean sameDecimal(BigDecimal first, BigDecimal second) {
@@ -280,6 +319,8 @@ public class ApplicantProfile {
     public String getGithubUrl() { return githubUrl; }
     public String getLinkedinUrl() { return linkedinUrl; }
     public String getDefaultResumeVersion() { return defaultResumeVersion; }
+    public String getCoverLetterInstructions() { return coverLetterInstructions; }
+    public NarrativePolicy getNarrativePolicy() { return narrativePolicy; }
     public CareerMaterial getDefaultResumeMaterial() { return defaultResumeMaterial; }
     public RemoteType getPreferredWorkArrangement() {
         return preferredWorkArrangement;

@@ -2,6 +2,7 @@ import type {Browser,Page} from "playwright";
 import type {AtsAdapter,HumanChallengeState,RequiredStateVerification} from "./adapters/AtsAdapter.js";
 import {AtsAdapterRegistry} from "./adapters/AtsAdapterRegistry.js";
 import type {MaterialSatisfactionState} from "./MaterialSatisfactionPolicy.js";
+import {deriveHumanActionRequest,type HumanActionRequest} from "./HumanActionRequest.js";
 
 export type ContinuousSessionState="INITIALIZED"|"RESTORING_TEXT"|"UPLOADING_MATERIAL"|
   "VERIFYING_REQUIRED_STATE"|"WAITING_FOR_HUMAN_CHALLENGE"|"READY_FOR_HUMAN_FINAL_REVIEW"|
@@ -15,6 +16,10 @@ export interface ContinuousSessionOptions {
   requiredExternalIds:readonly string[];optionalExternalIds:readonly string[];
   executeTextRestoration:(page:Page)=>Promise<void>;executeSingleFileUpload:(page:Page)=>Promise<void|MaterialSatisfaction>;
   waitForContinue:(message:string,signal:AbortSignal)=>Promise<"CONTINUE"|"CANCEL">;
+  waitForHumanAction?:(request:HumanActionRequest,signal:AbortSignal)=>Promise<"CONTINUE"|"CANCEL">;
+  waitForOrientation?:(remainingMs:number,signal:AbortSignal)=>Promise<void>;
+  scheduleHumanTimeout?:(abort:()=>void,timeoutMs:number)=>()=>void;
+  holdForFinalReview?:boolean;generatedNarrativeNeedsReview?:boolean;
   waitTimeoutMs?:number;onState?:(state:ContinuousSessionState)=>void;
 }
 
@@ -38,16 +43,25 @@ export async function runContinuousSupervisedApplicationSession(o:ContinuousSess
     if(!complete(observed,o.requiredExternalIds,materialSatisfaction,material?.externalId))throw new Error("Required application state is not satisfied");
     let challengeState=await challenge.inspectHumanChallenge(page);
     while(challengeState==="HUMAN_CHALLENGE_PRESENT"){
-      set("WAITING_FOR_HUMAN_CHALLENGE");const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),timeout);
-      let signal:"CONTINUE"|"CANCEL";try{signal=await o.waitForContinue("Complete the verification in the open application window, then choose Continue.",controller.signal);}
-      catch(error){if(controller.signal.aborted){terminalWait=true;set("TIMED_OUT");throw new Error("Supervised human verification timed out",{cause:error});}throw error;}finally{clearTimeout(timer);}
+      set("WAITING_FOR_HUMAN_CHALLENGE");const request=deriveHumanActionRequest({challengePresent:true,
+        requiredMaterialNeedsHumanVerification:false,optionalMaterialNeedsHumanVerification:false,
+        generatedNarrativeNeedsReview:!!o.generatedNarrativeNeedsReview,requiredFieldsNeedReview:true,finalReview:false},timeout);
+      let signal:"CONTINUE"|"CANCEL";try{signal=await protectedHumanWait(o,request);}
+      catch(error){if(error instanceof Error&&error.message.includes("timed out")){terminalWait=true;set("TIMED_OUT");}throw error;}
       if(signal==="CANCEL"){terminalWait=true;set("CANCELLED");throw new Error("Supervised human verification was cancelled");}
       challengeState=await challenge.inspectHumanChallenge(page);
     }
     if(challengeState==="HUMAN_CHALLENGE_STATE_INDETERMINATE")throw new Error("Human verification state is indeterminate");
     observed=await required.inspectRequiredState(page,o.requiredExternalIds,o.optionalExternalIds);
     if(!complete(observed,o.requiredExternalIds,materialSatisfaction,material?.externalId))throw new Error("Required application state changed after human verification");
-    set("READY_FOR_HUMAN_FINAL_REVIEW");return {state,provider:adapter.provider,required:observed,challenge:challengeState,browserCount:1,contextCount:1,materialSatisfaction};
+    set("READY_FOR_HUMAN_FINAL_REVIEW");
+    if(o.holdForFinalReview){const request=deriveHumanActionRequest({challengePresent:false,requiredMaterialNeedsHumanVerification:false,
+      optionalMaterialNeedsHumanVerification:false,generatedNarrativeNeedsReview:!!o.generatedNarrativeNeedsReview,
+      requiredFieldsNeedReview:true,finalReview:true},timeout);const action=await protectedHumanWait(o,request);
+      if(action==="CANCEL"){terminalWait=true;set("CANCELLED");throw new Error("Supervised final review was cancelled");}
+      observed=await required.inspectRequiredState(page,o.requiredExternalIds,o.optionalExternalIds);
+      if(!complete(observed,o.requiredExternalIds,materialSatisfaction,material?.externalId))throw new Error("Required application state changed after final review");}
+    return {state,provider:adapter.provider,required:observed,challenge:challengeState,browserCount:1,contextCount:1,materialSatisfaction};
   }catch(error){if(!terminalWait)set("FAILED");throw error;}finally{await context?.close();await browser?.close();}}
 
 function complete(value:RequiredStateVerification,expected:readonly string[],material:MaterialSatisfactionState,materialExternalId?:string):boolean{
@@ -55,3 +69,17 @@ function complete(value:RequiredStateVerification,expected:readonly string[],mat
     expected.every(id=>value.controls.some(c=>c.externalId===id&&c.required&&(c.satisfied||
       c.kind==="MATERIAL"&&c.externalId===materialExternalId&&material==="PROVISIONALLY_SATISFIED_FOR_SUBMISSION")));
 }
+
+async function protectedHumanWait(o:ContinuousSessionOptions,request:HumanActionRequest):Promise<"CONTINUE"|"CANCEL">{
+  if(request.overallTimeoutMs<request.orientationPeriodMs)throw new Error("Supervised timeout is shorter than protected orientation period");
+  const controller=new AbortController(),started=Date.now();
+  const cancelTimer=o.scheduleHumanTimeout?.(()=>controller.abort(),request.overallTimeoutMs)??defaultTimeout(()=>controller.abort(),request.overallTimeoutMs);
+  try{const action=await (o.waitForHumanAction?.(request,controller.signal)??o.waitForContinue(request.explanation,controller.signal));
+    if(action==="CANCEL")return action;const remaining=Math.max(0,request.orientationPeriodMs-(Date.now()-started));
+    if(remaining>0)await (o.waitForOrientation?.(remaining,controller.signal)??delay(remaining,controller.signal));return action;
+  }catch(error){if(controller.signal.aborted)throw new Error("Supervised human verification timed out",{cause:error});throw error;
+  }finally{cancelTimer();}
+}
+function defaultTimeout(callback:()=>void,ms:number):()=>void{const timer=setTimeout(callback,ms);return()=>clearTimeout(timer);}
+function delay(ms:number,signal:AbortSignal):Promise<void>{return new Promise((resolve,reject)=>{const timer=setTimeout(resolve,ms);
+  signal.addEventListener("abort",()=>{clearTimeout(timer);reject(new Error("aborted"));},{once:true});});}

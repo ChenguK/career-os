@@ -3,6 +3,7 @@ package com.chengukargbo.careeros.profile.dto;
 import java.math.BigDecimal;
 
 import com.chengukargbo.careeros.jobs.RemoteType;
+import com.chengukargbo.careeros.profile.ApplicantProfile.NarrativePolicy;
 
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
@@ -69,6 +70,19 @@ public record ApplicantProfileRequest(
     String salaryCurrency,
 
     Boolean willingToRelocate,
-    Boolean willingToTravel
+    Boolean willingToTravel,
+
+    @Size(max = 12000, message = "Cover Letter Instructions must not exceed 12000 characters")
+    String coverLetterInstructions,
+
+    NarrativePolicy narrativePolicy
 ) {
+    public ApplicantProfileRequest(String firstName,String lastName,String preferredName,String email,String phone,
+        String city,String stateRegion,String country,String postalCode,String portfolioUrl,String githubUrl,
+        String linkedinUrl,String defaultResumeVersion,RemoteType preferredWorkArrangement,BigDecimal minimumSalary,
+        String salaryCurrency,Boolean willingToRelocate,Boolean willingToTravel) {
+        this(firstName,lastName,preferredName,email,phone,city,stateRegion,country,postalCode,portfolioUrl,githubUrl,
+            linkedinUrl,defaultResumeVersion,preferredWorkArrangement,minimumSalary,salaryCurrency,willingToRelocate,
+            willingToTravel,null,NarrativePolicy.ASK_ME);
+    }
 }

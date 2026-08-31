@@ -22,11 +22,15 @@ export interface ApplicantProfile {
   salaryCurrency: string;
   willingToRelocate: boolean | null;
   willingToTravel: boolean | null;
+  coverLetterInstructions?: string | null;
+  narrativePolicy?: NarrativePolicy;
   verified: boolean;
   lastVerifiedAt: string | null;
   createdAt: string | null;
   updatedAt: string | null;
 }
+
+export type NarrativePolicy = "ALWAYS_WHEN_AVAILABLE" | "ONLY_WHEN_PROVIDER_REQUIRED" | "ASK_ME" | "NEVER";
 
 export interface ApplicantProfileInput {
   firstName: string;
@@ -47,6 +51,8 @@ export interface ApplicantProfileInput {
   salaryCurrency: string;
   willingToRelocate: boolean | null;
   willingToTravel: boolean | null;
+  coverLetterInstructions: string;
+  narrativePolicy: NarrativePolicy;
 }
 
 export const emptyApplicantProfileInput: ApplicantProfileInput = {
@@ -68,6 +74,8 @@ export const emptyApplicantProfileInput: ApplicantProfileInput = {
   salaryCurrency: "USD",
   willingToRelocate: null,
   willingToTravel: null,
+  coverLetterInstructions: "",
+  narrativePolicy: "ASK_ME",
 };
 
 export function profileToInput(
@@ -92,5 +100,7 @@ export function profileToInput(
     salaryCurrency: profile.salaryCurrency,
     willingToRelocate: profile.willingToRelocate,
     willingToTravel: profile.willingToTravel,
+    coverLetterInstructions: profile.coverLetterInstructions ?? "",
+    narrativePolicy: profile.narrativePolicy ?? "ASK_ME",
   };
 }

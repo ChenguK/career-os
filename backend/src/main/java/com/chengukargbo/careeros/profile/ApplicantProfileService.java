@@ -84,7 +84,9 @@ public class ApplicantProfileService {
             request.minimumSalary(),
             currency(request.salaryCurrency()),
             request.willingToRelocate(),
-            request.willingToTravel()
+            request.willingToTravel(),
+            normalize(request.coverLetterInstructions()),
+            policy(request.narrativePolicy())
         );
     }
 
@@ -110,12 +112,18 @@ public class ApplicantProfileService {
             request.minimumSalary(),
             currency(request.salaryCurrency()),
             request.willingToRelocate(),
-            request.willingToTravel()
+            request.willingToTravel(),
+            normalize(request.coverLetterInstructions()),
+            policy(request.narrativePolicy())
         );
     }
 
     private RemoteType arrangement(RemoteType value) {
         return value == null ? RemoteType.UNKNOWN : value;
+    }
+
+    private ApplicantProfile.NarrativePolicy policy(ApplicantProfile.NarrativePolicy value) {
+        return value == null ? ApplicantProfile.NarrativePolicy.ASK_ME : value;
     }
 
     private String currency(String value) {

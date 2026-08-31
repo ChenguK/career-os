@@ -48,6 +48,7 @@ import { readDashboardHandoff } from "../types/dashboardHandoff";
 import type { TrackerEditorFocus } from "../components/TrackerRecordEditor";
 import { getCareerMaterials } from "../../profile/api/careerMaterialsApi";
 import type { CareerMaterial } from "../../profile/types/careerMaterial";
+import NarrativeReviewPanel from "../components/NarrativeReviewPanel";
 
 export default function ApplicationsPage() {
   const location = useLocation();
@@ -663,7 +664,7 @@ export default function ApplicationsPage() {
       )}
 
       {editingRecord ? (
-        <TrackerRecordEditor
+        <><TrackerRecordEditor
           key={`tracker-record-${editingRecord.jobOpportunityId}-${editingRecord.applicationId ?? "job-only"}`}
           row={editingRecord}
           companies={companies}
@@ -678,7 +679,7 @@ export default function ApplicationsPage() {
           }}
           initialFocus={editorFocus}
           resumeMaterials={resumeMaterials}
-        />
+        />{editingRecord.applicationId!==null&&<NarrativeReviewPanel applicationId={editingRecord.applicationId}/>}</>
       ) : (
         <ApplicationForm
           key={`create-application-${creatingForJobId ?? "new"}`}

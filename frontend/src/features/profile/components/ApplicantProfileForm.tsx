@@ -23,7 +23,7 @@ export default function ApplicantProfileForm({
   const [error, setError] = useState("");
 
   function handleChange(
-    event: ChangeEvent<HTMLInputElement | HTMLSelectElement>,
+    event: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>,
   ) {
     const { name, value } = event.target;
     setForm((current) => ({
@@ -175,6 +175,19 @@ export default function ApplicantProfileForm({
             maxLength={100} />
         </label>
         <p className="field-help">Kept for existing records and spreadsheet compatibility. Choose the real default résumé in Career Materials.</p>
+        <label>Application narrative policy
+          <select name="narrativePolicy" value={form.narrativePolicy} onChange={handleChange}>
+            <option value="ALWAYS_WHEN_AVAILABLE">Always when available</option>
+            <option value="ONLY_WHEN_PROVIDER_REQUIRED">Only when employer required</option>
+            <option value="ASK_ME">Ask me</option>
+            <option value="NEVER">Never for optional fields</option>
+          </select>
+        </label>
+        <label>Cover Letter Instructions
+          <textarea name="coverLetterInstructions" value={form.coverLetterInstructions}
+            onChange={handleChange} maxLength={12000} rows={12} />
+        </label>
+        <p className="field-help">CareerOS uses these instructions when drafting job-specific cover letters and application narratives.</p>
       </fieldset>
 
       {error && <p role="alert">{error}</p>}

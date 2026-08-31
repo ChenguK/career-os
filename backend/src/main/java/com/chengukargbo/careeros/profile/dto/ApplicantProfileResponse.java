@@ -5,6 +5,7 @@ import java.time.OffsetDateTime;
 
 import com.chengukargbo.careeros.jobs.RemoteType;
 import com.chengukargbo.careeros.profile.ApplicantProfile;
+import com.chengukargbo.careeros.profile.ApplicantProfile.NarrativePolicy;
 
 public record ApplicantProfileResponse(
     boolean exists,
@@ -28,6 +29,8 @@ public record ApplicantProfileResponse(
     String salaryCurrency,
     Boolean willingToRelocate,
     Boolean willingToTravel,
+    String coverLetterInstructions,
+    NarrativePolicy narrativePolicy,
     boolean verified,
     OffsetDateTime lastVerifiedAt,
     OffsetDateTime createdAt,
@@ -41,12 +44,12 @@ public record ApplicantProfileResponse(
         OffsetDateTime createdAt,OffsetDateTime updatedAt){this(exists,id,firstName,lastName,preferredName,
             email,phone,city,stateRegion,country,postalCode,portfolioUrl,githubUrl,linkedinUrl,
             defaultResumeVersion,null,preferredWorkArrangement,minimumSalary,salaryCurrency,
-            willingToRelocate,willingToTravel,verified,lastVerifiedAt,createdAt,updatedAt);}
+            willingToRelocate,willingToTravel,null,NarrativePolicy.ASK_ME,verified,lastVerifiedAt,createdAt,updatedAt);}
     public static ApplicantProfileResponse empty() {
         return new ApplicantProfileResponse(
             false, null, null, null, null, null, null, null, null, null,
             null, null, null, null, null, null, RemoteType.UNKNOWN, null, "USD",
-            null, null, false, null, null, null
+            null, null, null, NarrativePolicy.ASK_ME, false, null, null, null
         );
     }
 
@@ -73,6 +76,8 @@ public record ApplicantProfileResponse(
             profile.getSalaryCurrency(),
             profile.getWillingToRelocate(),
             profile.getWillingToTravel(),
+            profile.getCoverLetterInstructions(),
+            profile.getNarrativePolicy(),
             profile.isVerified(),
             profile.getLastVerifiedAt(),
             profile.getCreatedAt(),
