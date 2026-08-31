@@ -1,0 +1,20 @@
+package com.chengukargbo.careeros.humanreview;
+
+import java.util.List;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
+import com.chengukargbo.careeros.handoff.HumanActionRequest.Category;
+
+@RestController @RequestMapping("/api")
+public class HumanReviewController {
+    record Availability(String decision) {} record QueueTask(Long batchId,Category category,String explanation,String externalControlId,Long preparationSessionId) {} record HandBack(boolean conditionSatisfied,boolean finalReviewAcknowledged) {}
+    private final HumanReviewService service; public HumanReviewController(HumanReviewService service){this.service=service;}
+    @PostMapping("/automation-batches") @ResponseStatus(HttpStatus.CREATED) public AutomationBatch createBatch(){return service.createBatch();}
+    @PostMapping("/automation-batches/{id}/availability") public AutomationBatch availability(@PathVariable Long id,@RequestBody Availability body){return service.availability(id,body.decision());}
+    @GetMapping("/applications/{applicationId}/human-review") public List<HumanReviewService.TaskView> details(@PathVariable Long applicationId){return service.details(applicationId);}
+    @PostMapping("/applications/{applicationId}/human-review") @ResponseStatus(HttpStatus.CREATED) public HumanReviewService.TaskView queue(@PathVariable Long applicationId,@RequestBody QueueTask body){return service.queue(applicationId,body.batchId(),body.category(),body.explanation(),body.externalControlId(),body.preparationSessionId());}
+    @PostMapping("/applications/{applicationId}/human-review/{taskId}/start") public HumanReviewService.TaskView start(@PathVariable Long applicationId,@PathVariable Long taskId){return service.start(applicationId,taskId);}
+    @PostMapping("/applications/{applicationId}/human-review/{taskId}/save-for-later") public HumanReviewService.TaskView save(@PathVariable Long applicationId,@PathVariable Long taskId){return service.saveForLater(applicationId,taskId);}
+    @PostMapping("/applications/{applicationId}/human-review/{taskId}/technical-failure") public HumanReviewService.TaskView failure(@PathVariable Long applicationId,@PathVariable Long taskId){return service.technicalFailure(applicationId,taskId);}
+    @PostMapping("/applications/{applicationId}/human-review/{taskId}/hand-back") public HumanReviewService.TaskView handBack(@PathVariable Long applicationId,@PathVariable Long taskId,@RequestBody HandBack body){return service.handBack(applicationId,taskId,body.conditionSatisfied(),body.finalReviewAcknowledged());}
+}

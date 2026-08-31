@@ -85,7 +85,8 @@ public class ApplicationTrackerQueryEngine {
         ApplicationTrackerResponse row,
         ApplicationTrackerQuery query
     ) {
-        return matchesSearch(row, query.search())
+        return (!Boolean.TRUE.equals(query.needsMe()) || row.pendingHumanReviewCount() > 0)
+            && matchesSearch(row, query.search())
             && matchesStatuses(row, query.statuses())
             && (query.priorities().isEmpty()
                 || query.priorities().contains(row.priority()))

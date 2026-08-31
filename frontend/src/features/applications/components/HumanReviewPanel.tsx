@@ -1,0 +1,6 @@
+import {useEffect,useState} from "react";
+import {getHumanReviewTasks,startHumanReviewTask,type HumanReviewTask} from "../api/applicationsApi";
+export default function HumanReviewPanel({applicationId,onClose}:{applicationId:number;onClose:()=>void}){const [tasks,setTasks]=useState<HumanReviewTask[]>([]),[error,setError]=useState("");
+ useEffect(()=>{void getHumanReviewTasks(applicationId).then(setTasks).catch(e=>setError(e instanceof Error?e.message:"Could not load tasks."));},[applicationId]);
+ async function start(task:HumanReviewTask){try{const next=await startHumanReviewTask(applicationId,task.id);setTasks(current=>current.map(t=>t.id===next.id?next:t));}catch(e){setError(e instanceof Error?e.message:"Could not start task.");}}
+ return <section role="dialog" aria-labelledby="human-review-heading"><h2 id="human-review-heading">Human Review</h2><p>Review task details before starting. A fresh safe browser session will be reconstructed when needed; no old browser is assumed to persist.</p>{error&&<p role="alert">{error}</p>}<ul>{tasks.map(task=><li key={task.id}><strong>{task.compactStatus}</strong> — {task.explanation} <button onClick={()=>void start(task)}>{task.state==="IN_PROGRESS"?"Resume":"Start"}</button></li>)}</ul>{!tasks.length&&!error&&<p>No queued tasks.</p>}<button onClick={onClose}>Close</button></section>}

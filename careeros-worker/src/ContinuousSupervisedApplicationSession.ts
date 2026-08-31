@@ -17,15 +17,13 @@ export interface ContinuousSessionOptions {
   executeTextRestoration:(page:Page)=>Promise<void>;executeSingleFileUpload:(page:Page)=>Promise<void|MaterialSatisfaction>;
   waitForContinue:(message:string,signal:AbortSignal)=>Promise<"CONTINUE"|"CANCEL">;
   waitForHumanAction?:(request:HumanActionRequest,signal:AbortSignal)=>Promise<"CONTINUE"|"CANCEL">;
-  waitForOrientation?:(remainingMs:number,signal:AbortSignal)=>Promise<void>;
-  scheduleHumanTimeout?:(abort:()=>void,timeoutMs:number)=>()=>void;
   holdForFinalReview?:boolean;generatedNarrativeNeedsReview?:boolean;
+  /** @deprecated Human completion is untimed. Retained only for source compatibility. */
   waitTimeoutMs?:number;onState?:(state:ContinuousSessionState)=>void;
 }
 
 /** Provider-neutral orchestration only. Capability grants remain independently validated by the callbacks. */
 export async function runContinuousSupervisedApplicationSession(o:ContinuousSessionOptions):Promise<ContinuousSessionOutcome>{
-  const timeout=o.waitTimeoutMs??15*60_000;if(timeout<=0)throw new Error("Supervised wait timeout must be positive");
   const url=new URL(o.normalizedFormUrl),registry=new AtsAdapterRegistry(o.adapters),adapter=registry.resolve(url);
   const open=registry.capability(adapter,"observation"),required=registry.capability(adapter,"requiredStateVerification");
   const challenge=registry.capability(adapter,"humanChallenge");let browser:Browser|undefined,context:Awaited<ReturnType<Browser["newContext"]>>|undefined;
@@ -45,9 +43,8 @@ export async function runContinuousSupervisedApplicationSession(o:ContinuousSess
     while(challengeState==="HUMAN_CHALLENGE_PRESENT"){
       set("WAITING_FOR_HUMAN_CHALLENGE");const request=deriveHumanActionRequest({challengePresent:true,
         requiredMaterialNeedsHumanVerification:false,optionalMaterialNeedsHumanVerification:false,
-        generatedNarrativeNeedsReview:!!o.generatedNarrativeNeedsReview,requiredFieldsNeedReview:true,finalReview:false},timeout);
-      let signal:"CONTINUE"|"CANCEL";try{signal=await protectedHumanWait(o,request);}
-      catch(error){if(error instanceof Error&&error.message.includes("timed out")){terminalWait=true;set("TIMED_OUT");}throw error;}
+        generatedNarrativeNeedsReview:!!o.generatedNarrativeNeedsReview,requiredFieldsNeedReview:true,finalReview:false});
+      const signal=await untimedHumanWait(o,request);
       if(signal==="CANCEL"){terminalWait=true;set("CANCELLED");throw new Error("Supervised human verification was cancelled");}
       challengeState=await challenge.inspectHumanChallenge(page);
     }
@@ -57,7 +54,7 @@ export async function runContinuousSupervisedApplicationSession(o:ContinuousSess
     set("READY_FOR_HUMAN_FINAL_REVIEW");
     if(o.holdForFinalReview){const request=deriveHumanActionRequest({challengePresent:false,requiredMaterialNeedsHumanVerification:false,
       optionalMaterialNeedsHumanVerification:false,generatedNarrativeNeedsReview:!!o.generatedNarrativeNeedsReview,
-      requiredFieldsNeedReview:true,finalReview:true},timeout);const action=await protectedHumanWait(o,request);
+      requiredFieldsNeedReview:true,finalReview:true});const action=await untimedHumanWait(o,request);
       if(action==="CANCEL"){terminalWait=true;set("CANCELLED");throw new Error("Supervised final review was cancelled");}
       observed=await required.inspectRequiredState(page,o.requiredExternalIds,o.optionalExternalIds);
       if(!complete(observed,o.requiredExternalIds,materialSatisfaction,material?.externalId))throw new Error("Required application state changed after final review");}
@@ -70,16 +67,7 @@ function complete(value:RequiredStateVerification,expected:readonly string[],mat
       c.kind==="MATERIAL"&&c.externalId===materialExternalId&&material==="PROVISIONALLY_SATISFIED_FOR_SUBMISSION")));
 }
 
-async function protectedHumanWait(o:ContinuousSessionOptions,request:HumanActionRequest):Promise<"CONTINUE"|"CANCEL">{
-  if(request.overallTimeoutMs<request.orientationPeriodMs)throw new Error("Supervised timeout is shorter than protected orientation period");
-  const controller=new AbortController(),started=Date.now();
-  const cancelTimer=o.scheduleHumanTimeout?.(()=>controller.abort(),request.overallTimeoutMs)??defaultTimeout(()=>controller.abort(),request.overallTimeoutMs);
-  try{const action=await (o.waitForHumanAction?.(request,controller.signal)??o.waitForContinue(request.explanation,controller.signal));
-    if(action==="CANCEL")return action;const remaining=Math.max(0,request.orientationPeriodMs-(Date.now()-started));
-    if(remaining>0)await (o.waitForOrientation?.(remaining,controller.signal)??delay(remaining,controller.signal));return action;
-  }catch(error){if(controller.signal.aborted)throw new Error("Supervised human verification timed out",{cause:error});throw error;
-  }finally{cancelTimer();}
+async function untimedHumanWait(o:ContinuousSessionOptions,request:HumanActionRequest):Promise<"CONTINUE"|"CANCEL">{
+  const controller=new AbortController();
+  return o.waitForHumanAction?.(request,controller.signal)??o.waitForContinue(request.explanation,controller.signal);
 }
-function defaultTimeout(callback:()=>void,ms:number):()=>void{const timer=setTimeout(callback,ms);return()=>clearTimeout(timer);}
-function delay(ms:number,signal:AbortSignal):Promise<void>{return new Promise((resolve,reject)=>{const timer=setTimeout(resolve,ms);
-  signal.addEventListener("abort",()=>{clearTimeout(timer);reject(new Error("aborted"));},{once:true});});}

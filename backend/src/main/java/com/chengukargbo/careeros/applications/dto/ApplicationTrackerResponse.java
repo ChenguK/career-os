@@ -61,7 +61,10 @@ public record ApplicationTrackerResponse(
     OffsetDateTime applicationUpdatedAt,
     State automationState,
     OffsetDateTime statusDate,
-    ApplicationLockState lockState
+    ApplicationLockState lockState,
+    String humanReviewStatus,
+    String humanReviewDetail,
+    long pendingHumanReviewCount
 ) {
 
     public ApplicationTrackerResponse(Long jobOpportunityId,Long companyId,String companyName,
@@ -85,14 +88,14 @@ public record ApplicationTrackerResponse(
             applicationId == null ? null : State.NOT_APPROVED,
             applicationId == null ? jobCreatedAt : resolveStatusDate(status, applicationDate,
                 phoneScreenAt, interviewOneAt, interviewTwoAt, offerAt, rejectedAt,
-                applicationCreatedAt, null), applicationId == null ? null : ApplicationLockState.NOT_SUBMITTED);}
+                applicationCreatedAt, null), applicationId == null ? null : ApplicationLockState.NOT_SUBMITTED,null,null,0);}
 
     public static ApplicationTrackerResponse from(
         JobOpportunity job,
         Application application
     ) {
         return from(job, application, application == null ? null : State.NOT_APPROVED, null,
-            application == null ? null : ApplicationLockState.NOT_SUBMITTED);
+            application == null ? null : ApplicationLockState.NOT_SUBMITTED,null,null,0);
     }
 
     public static ApplicationTrackerResponse from(
@@ -101,6 +104,11 @@ public record ApplicationTrackerResponse(
         State automationState,
         OffsetDateTime historyFallback,
         ApplicationLockState lockState
+    ) { return from(job,application,automationState,historyFallback,lockState,null,null,0); }
+
+    public static ApplicationTrackerResponse from(
+        JobOpportunity job, Application application, State automationState, OffsetDateTime historyFallback,
+        ApplicationLockState lockState, String humanReviewStatus, String humanReviewDetail, long pendingHumanReviewCount
     ) {
         Company company = job.getCompany();
 
@@ -165,7 +173,7 @@ public record ApplicationTrackerResponse(
                 application.getStatus(), application.getApplicationDate(), application.getPhoneScreenAt(),
                 application.getInterviewOneAt(), application.getInterviewTwoAt(), application.getOfferAt(),
                 application.getRejectedAt(), application.getCreatedAt(), historyFallback),
-            application == null ? null : lockState
+            application == null ? null : lockState,humanReviewStatus,humanReviewDetail,pendingHumanReviewCount
         );
     }
 

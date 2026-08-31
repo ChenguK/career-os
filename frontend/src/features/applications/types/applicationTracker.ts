@@ -52,6 +52,9 @@ export interface ApplicationTrackerRow {
     "READY_FOR_REVIEW" | "APPROVED_TO_SUBMIT" | "BLOCKED" | null;
   statusDate?: string | null;
   lockState?: "NOT_SUBMITTED" | "SUBMITTED" | "ARCHIVED" | "TESTING" | null;
+  humanReviewStatus?: "CAPTCHA" | "QUESTION" | "REVIEW" | "MANUAL" | null;
+  humanReviewDetail?: string | null;
+  pendingHumanReviewCount?: number;
 }
 
 export type ApplicationTrackerSort =
@@ -85,6 +88,7 @@ export interface ApplicationTrackerQuery {
   direction?: "asc" | "desc";
   page?: number;
   size?: number;
+  needsMe?: boolean;
 }
 
 export interface ApplicationTrackerPage {

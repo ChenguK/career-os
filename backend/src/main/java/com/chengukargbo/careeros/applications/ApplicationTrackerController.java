@@ -55,7 +55,8 @@ public class ApplicationTrackerController {
         @RequestParam(defaultValue = "priority") String sort,
         @RequestParam(defaultValue = "asc") String direction,
         @RequestParam(defaultValue = "0") int page,
-        @RequestParam(defaultValue = "25") int size
+        @RequestParam(defaultValue = "25") int size,
+        @RequestParam(defaultValue = "false") boolean needsMe
     ) {
         return trackerService.findAll(new ApplicationTrackerQuery(
             search,
@@ -72,7 +73,8 @@ public class ApplicationTrackerController {
             sort,
             direction,
             page,
-            size
+            size,
+            needsMe
         ));
     }
 

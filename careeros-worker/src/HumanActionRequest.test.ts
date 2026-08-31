@@ -5,7 +5,7 @@ describe("human action checklist",()=>{
   it("shows only applicable CAPTCHA and review actions",()=>{const value=deriveHumanActionRequest({challengePresent:true,
     requiredMaterialNeedsHumanVerification:false,optionalMaterialNeedsHumanVerification:false,
     generatedNarrativeNeedsReview:false,requiredFieldsNeedReview:true,finalReview:false});
-    expect(value.category).toBe("COMPLETE_HUMAN_CHALLENGE");expect(value.orientationPeriodMs).toBe(30000);
+    expect(value.category).toBe("COMPLETE_HUMAN_CHALLENGE");expect(value.completionTimer).toBeNull();
     expect(value.checklist.join(" ")).toContain("CAPTCHA");expect(value.checklist.join(" ")).not.toContain("attachment");});
   it("does not invent CAPTCHA, resume, or narrative tasks at final review",()=>{const value=deriveHumanActionRequest({challengePresent:false,
     requiredMaterialNeedsHumanVerification:false,optionalMaterialNeedsHumanVerification:false,

@@ -6,12 +6,12 @@ export type HumanRevalidation="HUMAN_CHALLENGE_CLEARED"|"REQUIRED_FIELDS_SATISFI
   "PROVIDER_STATE_CHANGED";
 export interface HumanActionRequest {category:HumanActionCategory;heading:"Action needed in the open application";
   explanation:string;checklist:readonly string[];revalidateAfterContinue:readonly HumanRevalidation[];
-  providerBrowserMustRemainOpen:true;orientationPeriodMs:30000;overallTimeoutMs:number;}
+  providerBrowserMustRemainOpen:true;completionTimer:null;}
 export interface HumanActionState {challengePresent:boolean;requiredMaterialNeedsHumanVerification:boolean;
   optionalMaterialNeedsHumanVerification:boolean;generatedNarrativeNeedsReview:boolean;
   requiredFieldsNeedReview:boolean;finalReview:boolean;}
 
-export function deriveHumanActionRequest(state:HumanActionState,overallTimeoutMs=15*60_000):HumanActionRequest{
+export function deriveHumanActionRequest(state:HumanActionState):HumanActionRequest{
   const checklist:string[]=[],revalidate:HumanRevalidation[]=[];let category:HumanActionCategory;
   if(state.challengePresent){category="COMPLETE_HUMAN_CHALLENGE";checklist.push("Complete the CAPTCHA or verification challenge.");revalidate.push("HUMAN_CHALLENGE_CLEARED");}
   else if(state.requiredMaterialNeedsHumanVerification){category="VERIFY_REQUIRED_MATERIAL";checklist.push("Check whether the required attachment appears on the application.");revalidate.push("MATERIAL_OBSERVATION_RECORDED");}
@@ -25,5 +25,5 @@ export function deriveHumanActionRequest(state:HumanActionState,overallTimeoutMs
   return {category,heading:"Action needed in the open application",explanation:state.finalReview
     ?"CareerOS has completed the authorized preparation steps. Review the application in the open browser. Nothing has been submitted."
     :"CareerOS is waiting while you complete the applicable step in the open provider browser.",checklist,
-    revalidateAfterContinue:revalidate,providerBrowserMustRemainOpen:true,orientationPeriodMs:30000,overallTimeoutMs};
+    revalidateAfterContinue:revalidate,providerBrowserMustRemainOpen:true,completionTimer:null};
 }

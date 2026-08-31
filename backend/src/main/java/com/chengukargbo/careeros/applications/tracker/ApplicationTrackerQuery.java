@@ -21,7 +21,8 @@ public record ApplicationTrackerQuery(
     String sort,
     String direction,
     int page,
-    int size
+    int size,
+    Boolean needsMe
 ) {
 
     public static final int DEFAULT_SIZE = 25;
@@ -41,6 +42,13 @@ public record ApplicationTrackerQuery(
         page = Math.max(page, 0);
         size = size < 1 ? DEFAULT_SIZE : Math.min(size, MAX_SIZE);
     }
+
+    public ApplicationTrackerQuery(String search,List<ApplicationStatus> statuses,List<Short> priorities,
+        List<RemoteType> remoteTypes,Long companyId,LocalDate applicationDateFrom,LocalDate applicationDateTo,
+        LocalDate datePostedFrom,LocalDate datePostedTo,LocalDate followUpDateFrom,LocalDate followUpDateTo,
+        String sort,String direction,int page,int size){this(search,statuses,priorities,remoteTypes,companyId,
+        applicationDateFrom,applicationDateTo,datePostedFrom,datePostedTo,followUpDateFrom,followUpDateTo,
+        sort,direction,page,size,false);}
 
     private static String normalize(String value) {
         if (value == null) {

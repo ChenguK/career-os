@@ -49,6 +49,7 @@ import type { TrackerEditorFocus } from "../components/TrackerRecordEditor";
 import { getCareerMaterials } from "../../profile/api/careerMaterialsApi";
 import type { CareerMaterial } from "../../profile/types/careerMaterial";
 import NarrativeReviewPanel from "../components/NarrativeReviewPanel";
+import HumanReviewPanel from "../components/HumanReviewPanel";
 
 export default function ApplicationsPage() {
   const location = useLocation();
@@ -74,6 +75,8 @@ export default function ApplicationsPage() {
   const [priorityFilter, setPriorityFilter] = useState("");
   const [remoteTypeFilter, setRemoteTypeFilter] = useState("");
   const [companyFilter, setCompanyFilter] = useState("");
+  const [needsMe, setNeedsMe] = useState(false);
+  const [humanReviewApplicationId,setHumanReviewApplicationId]=useState<number|null>(null);
   const [sortField, setSortField] =
     useState<ApplicationTrackerSort>("priority");
   const [sortDirection, setSortDirection] =
@@ -253,6 +256,7 @@ export default function ApplicationsPage() {
       direction: sortDirection,
       page: trackerPage,
       size: 25,
+      needsMe,
     }),
     [
       companyFilter,
@@ -263,6 +267,7 @@ export default function ApplicationsPage() {
       sortField,
       statusFilter,
       trackerPage,
+      needsMe,
     ],
   );
 
@@ -272,6 +277,7 @@ export default function ApplicationsPage() {
     priorityFilter ||
     remoteTypeFilter ||
     companyFilter ||
+    needsMe ||
     sortField !== "priority" ||
     sortDirection !== "asc",
   );
@@ -401,6 +407,7 @@ export default function ApplicationsPage() {
     setPriorityFilter("");
     setRemoteTypeFilter("");
     setCompanyFilter("");
+    setNeedsMe(false);
     setSortField("priority");
     setSortDirection("asc");
     setTrackerPage(0);
@@ -821,6 +828,8 @@ export default function ApplicationsPage() {
             </select>
           </label>
 
+          <label className="checkbox-field"><input type="checkbox" checked={needsMe} onChange={event=>{setNeedsMe(event.target.checked);resetPage();}}/>Needs Me</label>
+
           <label>
             Sort by
             <select
@@ -895,8 +904,14 @@ export default function ApplicationsPage() {
           onDelete={handleDelete}
           onAddApplication={handleAddApplication}
           onMarkApplied={setManualSubmissionRow}
+          onHumanReview={setHumanReviewApplicationId}
         />
       )}
+
+      {humanReviewApplicationId!==null&&<HumanReviewPanel
+        applicationId={humanReviewApplicationId}
+        onClose={()=>setHumanReviewApplicationId(null)}
+      />}
 
       {manualSubmissionRow && <ManualSubmissionDialog
         row={manualSubmissionRow}

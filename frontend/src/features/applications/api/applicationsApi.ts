@@ -61,6 +61,10 @@ export function automationAction(id: number, action: "approve-prep" | "mark-read
 export function setApplicationAtsType(id: number, atsType: ApplicationAutomation["atsType"]): Promise<ApplicationAutomation> {
   return apiRequest<ApplicationAutomation>(`/api/applications/${id}/automation/ats-type`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ atsType }) });
 }
+export interface HumanReviewTask {id:number;applicationId:number;batchId:number|null;category:string;compactStatus:"CAPTCHA"|"QUESTION"|"REVIEW"|"MANUAL";explanation:string;state:"PENDING"|"IN_PROGRESS"|"RESOLVED";externalControlId:string|null;preparationSessionId:number|null}
+export const getHumanReviewTasks=(applicationId:number)=>apiRequest<HumanReviewTask[]>(`/api/applications/${applicationId}/human-review`);
+export const startHumanReviewTask=(applicationId:number,taskId:number)=>apiRequest<HumanReviewTask>(`/api/applications/${applicationId}/human-review/${taskId}/start`,{method:"POST"});
+export const saveHumanReviewTask=(applicationId:number,taskId:number)=>apiRequest<HumanReviewTask>(`/api/applications/${applicationId}/human-review/${taskId}/save-for-later`,{method:"POST"});
 
 export type PreparationCapability = "NONE" | "SESSION_ONLY" | "INSPECTION" |
   "FIELD_PREPARATION" | "READY_FOR_REVIEW";
@@ -174,6 +178,7 @@ function trackerParameters(
     datePostedTo: query.datePostedTo,
     followUpDateFrom: query.followUpDateFrom,
     followUpDateTo: query.followUpDateTo,
+    needsMe: query.needsMe ? true : undefined,
     sort: query.sort,
     direction: query.direction,
     ...(includePagination

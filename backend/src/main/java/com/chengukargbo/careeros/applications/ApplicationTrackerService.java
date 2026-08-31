@@ -18,6 +18,8 @@ import com.chengukargbo.careeros.jobs.JobOpportunityRepository;
 import com.chengukargbo.careeros.automation.ApplicationAutomationService;
 import com.chengukargbo.careeros.applications.history.ApplicationStatusHistoryService;
 import com.chengukargbo.careeros.applications.lock.ApplicationLockGuard;
+import com.chengukargbo.careeros.humanreview.HumanReviewService;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @Service
 @Transactional(readOnly = true)
@@ -29,14 +31,16 @@ public class ApplicationTrackerService {
     private final ApplicationAutomationService automationService;
     private final ApplicationStatusHistoryService statusHistoryService;
     private final ApplicationLockGuard lockGuard;
+    private final HumanReviewService humanReviewService;
 
+    @Autowired
     public ApplicationTrackerService(
         JobOpportunityRepository jobRepository,
         ApplicationRepository applicationRepository,
         ApplicationTrackerQueryEngine queryEngine,
         ApplicationAutomationService automationService,
         ApplicationStatusHistoryService statusHistoryService,
-        ApplicationLockGuard lockGuard
+        ApplicationLockGuard lockGuard, HumanReviewService humanReviewService
     ) {
         this.jobRepository = jobRepository;
         this.applicationRepository = applicationRepository;
@@ -44,6 +48,13 @@ public class ApplicationTrackerService {
         this.automationService = automationService;
         this.statusHistoryService = statusHistoryService;
         this.lockGuard = lockGuard;
+        this.humanReviewService = humanReviewService;
+    }
+
+    public ApplicationTrackerService(JobOpportunityRepository jobs,ApplicationRepository applications,
+        ApplicationTrackerQueryEngine engine,ApplicationAutomationService automation,
+        ApplicationStatusHistoryService history,ApplicationLockGuard locks) {
+        this(jobs,applications,engine,automation,history,locks,null);
     }
 
     public List<ApplicationTrackerResponse> findAll() {
@@ -88,12 +99,13 @@ public class ApplicationTrackerService {
 
     private ApplicationTrackerResponse trackerResponse(JobOpportunity job, Application application) {
         if (application == null) return ApplicationTrackerResponse.from(job, null);
+        var human = humanReviewService == null ? HumanReviewService.Summary.empty() : humanReviewService.summary(application.getId());
         return ApplicationTrackerResponse.from(
             job,
             application,
             automationService.findExistingState(application.getId()),
             statusHistoryService.latestEventForStatus(application.getId(), application.getStatus()),
-            lockGuard.state(application.getId())
+            lockGuard.state(application.getId()),human.compactStatus(),human.detail(),human.pendingCount()
         );
     }
 }

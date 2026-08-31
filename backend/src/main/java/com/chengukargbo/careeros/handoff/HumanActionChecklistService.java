@@ -22,7 +22,6 @@ public class HumanActionChecklistService {
         if(state.finalReview())items.add("Review the prepared application. Nothing has been submitted.");
         items.add("Return to CareerOS and choose Continue.");
         if(state.finalReview())checks.add(Revalidation.FINAL_REVIEW_ACKNOWLEDGED);
-        return new HumanActionRequest(category,"Action needed in the open application",items,checks,true,
-            HumanActionRequest.MINIMUM_ORIENTATION,HumanActionRequest.DEFAULT_OVERALL_TIMEOUT);
+        return new HumanActionRequest(category,"Action needed in the open application",items,checks,true,null);
     }
 }
