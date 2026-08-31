@@ -63,10 +63,13 @@ public class MaterialUploadProviderVerificationService {
         var outcome=parse(request.outcome());
         if(outcome==MaterialUploadProviderVerification.Outcome.PROVIDER_PROCESSING_TIMEOUT&&(!e.timedOut()||e.pendingRequestCount()==0))
             throw error("Provider timeout evidence is inconsistent");
-        if(outcome==MaterialUploadProviderVerification.Outcome.PROVIDER_ACCEPTED&&!e.widget().successState())
+        boolean contractAccepted=e.uploadHandleCreated()&&e.uploadTargetPresent()&&e.directTransferAttempted()
+            &&e.directTransferSucceeded()&&!e.directTransferFailed()&&e.fileAssociationRecognized()
+            &&e.targetFieldCorrelated()&&e.fileValueAttached()&&!e.providerErrorsPresent();
+        if(outcome==MaterialUploadProviderVerification.Outcome.PROVIDER_ACCEPTED&&!e.widget().successState()&&!contractAccepted)
             throw error("Provider acceptance evidence is inconsistent");
         if(outcome==MaterialUploadProviderVerification.Outcome.PROVIDER_REJECTED
-            &&!e.widget().errorState()&&e.failedRequestCount()==0)throw error("Provider rejection evidence is inconsistent");
+            &&!e.widget().errorState()&&e.failedRequestCount()==0&&!e.directTransferFailed()&&!e.providerErrorsPresent())throw error("Provider rejection evidence is inconsistent");
     }
     private MaterialUploadProviderVerification.Outcome parse(String value){try{return MaterialUploadProviderVerification.Outcome.valueOf(value);}
         catch(IllegalArgumentException exception){throw error("Unsupported provider verification outcome");}}
@@ -80,11 +83,18 @@ public class MaterialUploadProviderVerificationService {
             &&value.isRemoveControlPresent()==w.removeControlPresent()&&value.isReplaceControlPresent()==w.replaceControlPresent()
             &&value.isStatusRolePresent()==w.statusRolePresent()&&value.isProgressPresent()==w.progressPresent()
             &&value.isSuccessState()==w.successState()&&value.isErrorState()==w.errorState()
-            &&value.isAdditionalActionPresent()==w.additionalActionPresent();}
+            &&value.isAdditionalActionPresent()==w.additionalActionPresent()
+            &&value.isUploadHandleCreated()==e.uploadHandleCreated()&&value.isUploadTargetPresent()==e.uploadTargetPresent()
+            &&value.isDirectTransferAttempted()==e.directTransferAttempted()&&value.isDirectTransferSucceeded()==e.directTransferSucceeded()
+            &&value.isDirectTransferFailed()==e.directTransferFailed()&&value.getDirectTransferDurationMs()==e.directTransferDurationMs()
+            &&value.isFileAssociationRecognized()==e.fileAssociationRecognized()&&value.isTargetFieldCorrelated()==e.targetFieldCorrelated()
+            &&value.isFileValueAttached()==e.fileValueAttached()&&value.isProviderErrorsPresent()==e.providerErrorsPresent();}
     private Response response(MaterialUploadProviderVerification v){var evidence=new Evidence(v.getRelevantRequestCount(),v.getPendingRequestCount(),
         v.getCompletedRequestCount(),v.getFailedRequestCount(),v.isTimedOut(),v.getObservationDurationMs(),new Widget(v.getCandidateCount(),
         v.isAttachmentPresent(),v.isRemoveControlPresent(),v.isReplaceControlPresent(),v.isStatusRolePresent(),v.isProgressPresent(),
-        v.isSuccessState(),v.isErrorState(),v.isAdditionalActionPresent()),v.isUploadHandleCreated(),v.isFileValueAttached());return new Response(v.getId(),v.getResultId(),v.getAuthorizationId(),
+        v.isSuccessState(),v.isErrorState(),v.isAdditionalActionPresent()),v.isUploadHandleCreated(),v.isUploadTargetPresent(),
+        v.isDirectTransferAttempted(),v.isDirectTransferSucceeded(),v.isDirectTransferFailed(),v.getDirectTransferDurationMs(),
+        v.isFileAssociationRecognized(),v.isTargetFieldCorrelated(),v.isFileValueAttached(),v.isProviderErrorsPresent());return new Response(v.getId(),v.getResultId(),v.getAuthorizationId(),
         v.getApplicationId(),v.getSessionId(),v.getSnapshotId(),v.getMaterialId(),v.getProvider(),v.getExternalId(),v.getOutcome().name(),
         v.getVerificationKey(),v.getObservedAt(),evidence,v.getCreatedAt());}
     private String summary(MaterialUploadProviderVerification.Outcome outcome){return switch(outcome){

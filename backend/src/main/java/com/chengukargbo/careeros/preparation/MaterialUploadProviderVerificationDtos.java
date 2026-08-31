@@ -12,7 +12,10 @@ public final class MaterialUploadProviderVerificationDtos {
     public record Evidence(@Min(0) @Max(20) int relevantRequestCount,@Min(0) @Max(20) int pendingRequestCount,
         @Min(0) @Max(20) int completedRequestCount,@Min(0) @Max(20) int failedRequestCount,
         boolean timedOut,@Min(0) @Max(60000) int observationDurationMs,@NotNull @Valid Widget widget,
-        boolean uploadHandleCreated,boolean fileValueAttached){}
+        boolean uploadHandleCreated,boolean uploadTargetPresent,boolean directTransferAttempted,
+        boolean directTransferSucceeded,boolean directTransferFailed,@Min(0) @Max(60000) int directTransferDurationMs,
+        boolean fileAssociationRecognized,boolean targetFieldCorrelated,boolean fileValueAttached,
+        boolean providerErrorsPresent){}
     public record Request(@NotBlank @Pattern(regexp="^[0-9a-f]{64}$") String verificationKey,
         @NotBlank String outcome,@NotNull OffsetDateTime observedAt,@NotNull @Valid Evidence evidence){}
     public record Response(Long id,Long resultId,Long authorizationId,Long applicationId,Long sessionId,

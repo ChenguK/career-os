@@ -91,7 +91,8 @@ class SyntheticMaterialUploadProviderPostgresTest {
                 new ResumeUploadExecutionDtos.ResultRequest(
                     "INTERACTION_COMPLETED_PENDING_PROVIDER_VERIFICATION", true, "Verification pending"));
             var widget = new MaterialUploadProviderVerificationDtos.Widget(1, true, true, false, true, false, false, false, false);
-            var evidence = new MaterialUploadProviderVerificationDtos.Evidence(0, 0, 0, 0, false, 100, widget, false, false);
+            var evidence = new MaterialUploadProviderVerificationDtos.Evidence(0, 0, 0, 0, false, 100, widget,
+                false,false,false,false,false,0,false,false,false,false);
             var verification = verifications.record(application, result.resultId(),
                 new MaterialUploadProviderVerificationDtos.Request("c".repeat(64),
                     "PROVIDER_STATE_INDETERMINATE", OffsetDateTime.parse("2026-08-24T20:00:00Z"), evidence));

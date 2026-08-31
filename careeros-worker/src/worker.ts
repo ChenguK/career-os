@@ -116,7 +116,11 @@ export function verificationRequest(resultId:number,diagnostic:import("./domain.
   const evidence={relevantRequestCount:completed+failed+diagnostic.pendingRequestCount,
     pendingRequestCount:diagnostic.pendingRequestCount,completedRequestCount:completed,failedRequestCount:failed,
     timedOut:diagnostic.timedOut,observationDurationMs:Math.min(60000,diagnostic.observationDurationMs),widget,
-    uploadHandleCreated:diagnostic.uploadHandleCreated===true,fileValueAttached:diagnostic.fileValueAttached===true};
+    uploadHandleCreated:diagnostic.uploadHandleCreated===true,uploadTargetPresent:diagnostic.uploadTargetPresent===true,
+    directTransferAttempted:diagnostic.directTransferAttempted===true,directTransferSucceeded:diagnostic.directTransferSucceeded===true,
+    directTransferFailed:diagnostic.directTransferFailed===true,directTransferDurationMs:Math.min(60000,diagnostic.directTransferDurationMs??0),
+    fileAssociationRecognized:diagnostic.fileAssociationRecognized===true,targetFieldCorrelated:diagnostic.targetFieldCorrelated===true,
+    fileValueAttached:diagnostic.fileValueAttached===true,providerErrorsPresent:diagnostic.providerErrorsPresent===true};
   const observedAt=new Date().toISOString();
   const verificationKey=createHash("sha256").update(JSON.stringify({resultId,outcome:diagnostic.outcome,observedAt,evidence})).digest("hex");
   return {verificationKey,outcome:diagnostic.outcome,observedAt,evidence};

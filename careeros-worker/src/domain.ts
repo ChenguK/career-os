@@ -157,6 +157,8 @@ export interface ResumeUploadDiagnostic {
   outcome:UploadProviderVerificationOutcome;network:UploadNetworkObservation[];
   widget:UploadWidgetObservation;timedOut:boolean;observationDurationMs:number;pendingRequestCount:number;
   uploadHandleCreated?:boolean;fileValueAttached?:boolean;
+  uploadTargetPresent?:boolean;directTransferAttempted?:boolean;directTransferSucceeded?:boolean;directTransferFailed?:boolean;directTransferDurationMs?:number;fileAssociationRecognized?:boolean;
+  targetFieldCorrelated?:boolean;providerErrorsPresent?:boolean;
   triggerBoundary?:UploadTriggerBoundaryDiagnostic;
 }
 export type UploadControlTransition="CONTROL_STABLE"|"CONTROL_REPLACED"|
@@ -191,7 +193,9 @@ export interface UploadProviderVerificationRequest {
   verificationKey:string;outcome:UploadProviderVerificationOutcome;observedAt:string;
   evidence:{relevantRequestCount:number;pendingRequestCount:number;completedRequestCount:number;
     failedRequestCount:number;timedOut:boolean;observationDurationMs:number;
-    widget:Omit<UploadWidgetObservation,"enabled">;uploadHandleCreated:boolean;fileValueAttached:boolean};
+    widget:Omit<UploadWidgetObservation,"enabled">;uploadHandleCreated:boolean;uploadTargetPresent:boolean;
+    directTransferAttempted:boolean;directTransferSucceeded:boolean;directTransferFailed:boolean;directTransferDurationMs:number;
+    fileAssociationRecognized:boolean;targetFieldCorrelated:boolean;fileValueAttached:boolean;providerErrorsPresent:boolean};
 }
 
 export interface SubmissionExecutionContract {

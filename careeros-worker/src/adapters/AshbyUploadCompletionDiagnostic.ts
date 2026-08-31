@@ -13,8 +13,11 @@ export async function observeAshbyUploadCompletion(page:Page,input:Locator,
   const started=new WeakMap<Request,{sequence:number;at:number}>();
   const candidates=new Map<Request,{sequence:number;at:number;phase:AshbyMutationCandidate["phase"]}>();
   const network:UploadNetworkObservation[]=[];let sequence=0,pendingCount=0,interactionStarted=false;
-  let uploadHandleCreated=false,fileValueAttached=false;
-  const fileAssociationRequests=new WeakSet<Request>(),classificationTasks:Promise<void>[]=[];
+  let uploadHandleCreated=false,uploadTargetPresent=false,fileValueAttached=false,fileAssociationRecognized=false;
+  let targetFieldCorrelated=false,providerErrorsPresent=false,handleSeen=false;
+  const handleRequests=new WeakSet<Request>(),fileAssociationRequests=new WeakSet<Request>(),classificationTasks:Promise<void>[]=[];
+  const transferRequests=new Map<Request,{at:number;url:string;state:"PENDING"|"COMPLETED"|"FAILED";status:number|null;durationMs:number}>();
+  let uploadTargetUrl:string|null=null;
   const mutationCandidates:AshbyMutationCandidate[]=[];const timeline:UploadBoundaryTimelineEvent[]=[];let candidateSequence=0;
   let timelineSequence=0,phase:AshbyMutationCandidate["phase"]="BEFORE_INPUT";
   const timelineEvent=(type:UploadBoundaryTimelineEvent["type"])=>{
@@ -28,27 +31,34 @@ export async function observeAshbyUploadCompletion(page:Page,input:Locator,
   });
   await installControlBoundary(page,input,binding);timelineEvent("BEFORE_FILE_INTERACTION");
   const onRequest=(request:Request)=>{const operation=ashbyUploadOperation(request);
-    if(operation==="ApiCreateFileUploadHandle")uploadHandleCreated=true;
-    if(operation==="ApiSetFormValueToFile")fileAssociationRequests.add(request);
-    if(interactionStarted&&isLikelyUploadRequest(request)
+    if(operation==="ApiCreateFileUploadHandle"){handleSeen=true;handleRequests.add(request);}
+    if(operation==="ApiSetFormValueToFile"){fileAssociationRecognized=true;fileAssociationRequests.add(request);
+      if(requestTargetsExternalId(request,"_systemfield_resume"))targetFieldCorrelated=true;}
+    if(interactionStarted&&handleSeen&&operation===null&&isPotentialStorageMutation(request))transferRequests.set(request,{at:Date.now(),url:request.url(),state:"PENDING",status:null,durationMs:0});
+    if(interactionStarted&&(operation!==null||isLikelyUploadRequest(request))
     &&sequence<MAX_RELEVANT_REQUESTS){started.set(request,{sequence:++sequence,at:Date.now()});pendingCount++;
       timelineEvent("CLASSIFIED_UPLOAD_REQUEST_STARTED");return;}
     if(interactionStarted&&isAshbyMutationCandidate(request)&&candidateSequence<MAX_MUTATION_CANDIDATES){
       candidates.set(request,{sequence:++candidateSequence,at:Date.now(),phase});
       timelineEvent("UNCLASSIFIED_ASHBY_MUTATION_STARTED");}};
   const onResponse=(response:import("playwright").Response)=>{const value=started.get(response.request());
+    if(handleRequests.has(response.request()))classificationTasks.push(response.json()
+      .then(body=>{const evidence=classifyHandleResponse(body);providerErrorsPresent||=evidence.errorsPresent;
+        uploadHandleCreated=evidence.handlePresent;uploadTargetPresent=evidence.targetPresent&&evidence.metadataPresent;
+        uploadTargetUrl=evidence.targetUrl;}).catch(()=>{providerErrorsPresent=true;}));
     if(fileAssociationRequests.has(response.request()))classificationTasks.push(response.json()
-      .then(body=>{if(response.status()>=200&&response.status()<300&&ashbyTypedFileAssociationConfirmed(body))fileValueAttached=true;})
+      .then(body=>{const evidence=classifyAssociationResponse(body,"_systemfield_resume");providerErrorsPresent||=evidence.errorsPresent;
+        targetFieldCorrelated&&=evidence.targetCorrelated;fileValueAttached=evidence.typedFileAtTarget;})
       .catch(()=>undefined));
     if(value){started.delete(response.request());pendingCount--;
       network.push(observation(response.request(),value,"COMPLETED",response.status()));timelineEvent("REQUEST_COMPLETED");}
     const candidate=candidates.get(response.request());if(candidate){candidates.delete(response.request());
       mutationCandidates.push(candidateObservation(response.request(),candidate,"COMPLETED",response.status()));
-      timelineEvent("REQUEST_COMPLETED");}};
+      timelineEvent("REQUEST_COMPLETED");}const transfer=transferRequests.get(response.request());if(transfer){transfer.state="COMPLETED";transfer.status=response.status();transfer.durationMs=Math.min(60000,Date.now()-transfer.at);}};
   const onFailed=(request:Request)=>{const value=started.get(request);
     if(value){started.delete(request);pendingCount--;network.push(observation(request,value,"FAILED",null));timelineEvent("REQUEST_FAILED");}
     const candidate=candidates.get(request);if(candidate){candidates.delete(request);
-      mutationCandidates.push(candidateObservation(request,candidate,"FAILED",null));timelineEvent("REQUEST_FAILED");}};
+      mutationCandidates.push(candidateObservation(request,candidate,"FAILED",null));timelineEvent("REQUEST_FAILED");}const transfer=transferRequests.get(request);if(transfer?.state==="PENDING"){transfer.state="FAILED";transfer.durationMs=Math.min(60000,Date.now()-transfer.at);}};
   page.on("request",onRequest);page.on("response",onResponse);page.on("requestfailed",onFailed);
   const began=Date.now();
   try{
@@ -58,22 +68,30 @@ export async function observeAshbyUploadCompletion(page:Page,input:Locator,
     while(Date.now()-began<timeoutMs){
       const next=await inspectUploadWidget(input),nextSignature=JSON.stringify(next);
       if(nextSignature!==signature){signature=nextSignature;lastChange=Date.now();widget=next;}
-      if(widget.successState||widget.errorState){await Promise.allSettled(classificationTasks);return withClassifications(await finish(page,outcome(widget,network,false),network,widget,false,began,
-        pendingCount,finalCandidates(candidates,mutationCandidates),timeline),uploadHandleCreated,fileValueAttached);}
+      if(widget.successState||widget.errorState){await Promise.allSettled(classificationTasks);return withClassifications(await finish(page,providerOutcome(widget,network,false,pendingCount,contractEvidence()),network,widget,false,began,
+        pendingCount,finalCandidates(candidates,mutationCandidates),timeline),contractEvidence());}
       const requestsStarted=sequence>0,requestsFinished=network.length===sequence;
       if(requestsFinished&&requestsStarted&&Date.now()-lastChange>=SETTLE_MS)
-        {await Promise.allSettled(classificationTasks);return withClassifications(await finish(page,outcome(widget,network,false),network,widget,false,began,pendingCount,
-          finalCandidates(candidates,mutationCandidates),timeline),uploadHandleCreated,fileValueAttached);}
+        {await Promise.allSettled(classificationTasks);const evidence=contractEvidence();if(evidence.accepted||evidence.rejected||Date.now()-lastChange>=SETTLE_MS*4)
+          return withClassifications(await finish(page,providerOutcome(widget,network,false,pendingCount,evidence),network,widget,false,began,pendingCount,
+          finalCandidates(candidates,mutationCandidates),timeline),evidence);}
       await page.waitForTimeout(Math.min(POLL_MS,Math.max(1,timeoutMs-(Date.now()-began))));
     }
     widget=await inspectUploadWidget(input);
-    await Promise.allSettled(classificationTasks);return withClassifications(await finish(page,outcome(widget,network,true,pendingCount),network,widget,true,began,pendingCount,
-      finalCandidates(candidates,mutationCandidates),timeline),uploadHandleCreated,fileValueAttached);
+    await Promise.allSettled(classificationTasks);const evidence=contractEvidence();return withClassifications(await finish(page,providerOutcome(widget,network,true,pendingCount,evidence),network,widget,true,began,pendingCount,
+      finalCandidates(candidates,mutationCandidates),timeline),evidence);
   }finally{
     page.off("request",onRequest);page.off("response",onResponse);page.off("requestfailed",onFailed);
     await cleanupControlBoundary(page).catch(()=>undefined);
     pendingCount=0;
   }
+  function contractEvidence(){const matching=[...transferRequests.values()].filter(item=>matchesUploadTarget(item.url,uploadTargetUrl));
+    const directTransferSucceeded=matching.some(item=>item.state==="COMPLETED"&&(item.status??0)>=200&&(item.status??0)<300);
+    const transferFailed=matching.some(item=>item.state==="FAILED"||(item.status??0)>=400);
+    return {uploadHandleCreated,uploadTargetPresent,directTransferAttempted:matching.length>0,directTransferSucceeded,directTransferFailed:transferFailed,directTransferDurationMs:Math.max(0,...matching.map(item=>item.durationMs)),fileAssociationRecognized,targetFieldCorrelated,
+      fileValueAttached,providerErrorsPresent,accepted:uploadHandleCreated&&uploadTargetPresent&&directTransferSucceeded&&
+        fileAssociationRecognized&&targetFieldCorrelated&&fileValueAttached&&!providerErrorsPresent,
+      rejected:providerErrorsPresent||transferFailed};}
 }
 
 export function ashbyUploadOperation(request:Pick<Request,"url"|"method"|"postDataJSON">):
@@ -84,21 +102,40 @@ export function ashbyUploadOperation(request:Pick<Request,"url"|"method"|"postDa
     ||body.operationName==="ApiSetFormValueToFile"?body.operationName:null;}catch{return null;}
 }
 
-export function ashbyTypedFileAssociationConfirmed(body:unknown):boolean{
-  if(body===null||typeof body!=="object")return false;const value=body as {errors?:unknown;data?:{setFormValueToFile?:unknown}};
-  if(Array.isArray(value.errors)&&value.errors.length>0)return false;
-  const render=value.data?.setFormValueToFile;if(render===null||typeof render!=="object")return false;
-  const sections=(render as {sections?:unknown}).sections;if(!Array.isArray(sections))return false;
-  return sections.some(section=>Array.isArray((section as {fieldEntries?:unknown})?.fieldEntries)
-    &&((section as {fieldEntries:unknown[]}).fieldEntries).some(entry=>{
-      const fieldValue=(entry as {fieldValue?:unknown})?.fieldValue;
-      return fieldValue!==null&&typeof fieldValue==="object"&&(fieldValue as {__typename?:unknown}).__typename==="File";
-    }));
+export function ashbyTypedFileAssociationConfirmed(body:unknown,externalId="_systemfield_resume"):boolean{
+  return classifyAssociationResponse(body,externalId).typedFileAtTarget;
 }
 
-function withClassifications(value:ResumeUploadDiagnostic,uploadHandleCreated:boolean,fileValueAttached:boolean):ResumeUploadDiagnostic{
-  return {...value,uploadHandleCreated,fileValueAttached};
+type ContractEvidence={uploadHandleCreated:boolean;uploadTargetPresent:boolean;directTransferAttempted:boolean;directTransferSucceeded:boolean;directTransferFailed:boolean;directTransferDurationMs:number;
+  fileAssociationRecognized:boolean;targetFieldCorrelated:boolean;fileValueAttached:boolean;providerErrorsPresent:boolean;
+  accepted:boolean;rejected:boolean};
+function withClassifications(value:ResumeUploadDiagnostic,e:ContractEvidence):ResumeUploadDiagnostic{
+  return {...value,uploadHandleCreated:e.uploadHandleCreated,uploadTargetPresent:e.uploadTargetPresent,
+    directTransferAttempted:e.directTransferAttempted,directTransferSucceeded:e.directTransferSucceeded,directTransferFailed:e.directTransferFailed,directTransferDurationMs:e.directTransferDurationMs,fileAssociationRecognized:e.fileAssociationRecognized,
+    targetFieldCorrelated:e.targetFieldCorrelated,fileValueAttached:e.fileValueAttached,providerErrorsPresent:e.providerErrorsPresent};
 }
+
+export function classifyHandleResponse(body:unknown){const errors=hasErrors(body);const root=findObjectByKey(body,"fileUploadHandle")
+  ??findObjectByKey(body,"createFileUploadHandle");
+  const targetUrl=findString(root,["url","uploadUrl","targetUrl"]);const handlePresent=!!findString(root,["handle","uploadHandle","id"]);
+  const metadataPresent=hasUploadMetadata(root);return {errorsPresent:errors,handlePresent:handlePresent&&!errors,
+    targetPresent:targetUrl!==null,metadataPresent,targetUrl};}
+export function classifyAssociationResponse(body:unknown,externalId:string){const errors=hasErrors(body);const root=findObjectByKey(body,"setFormValueToFile");
+  const formError=containsType(root,/error/i);const entries=findObjects(root,value=>identity(value)===externalId);
+  const typed=entries.some(entry=>containsType(entry,/^File$/));return {errorsPresent:errors||formError,targetCorrelated:entries.length===1,typedFileAtTarget:entries.length===1&&typed};}
+function requestTargetsExternalId(request:Pick<Request,"postDataJSON">,externalId:string){try{const body=request.postDataJSON() as {variables?:unknown};return findObjects(body.variables,value=>identity(value)===externalId).length===1;}catch{return false;}}
+function identity(value:Record<string,unknown>){for(const key of ["fieldPath","externalId","fieldId","path","questionId","field"]){if(value[key]!==undefined)return value[key];}return null;}
+function hasErrors(body:unknown){return body!==null&&typeof body==="object"&&Array.isArray((body as {errors?:unknown}).errors)&&((body as {errors:unknown[]}).errors).length>0;}
+function containsType(value:unknown,pattern:RegExp):boolean{return findObjects(value,item=>typeof item.__typename==="string"&&pattern.test(item.__typename)).length>0;}
+function findObjectByKey(value:unknown,key:string):Record<string,unknown>|null{let found:Record<string,unknown>|null=null;walk(value,(item)=>{const candidate=item[key];if(!found&&candidate&&typeof candidate==="object"&&!Array.isArray(candidate))found=candidate as Record<string,unknown>;});return found;}
+function findString(value:unknown,keys:string[]):string|null{let found:string|null=null;walk(value,item=>{for(const key of keys)if(!found&&typeof item[key]==="string"&&(item[key] as string).length>0)found=item[key] as string;});return found;}
+function hasUploadMetadata(value:unknown){let found=false;walk(value,item=>{for(const key of ["fields","formFields","headers"]){const candidate=item[key];
+  if(candidate!==null&&typeof candidate==="object"&&!Array.isArray(candidate)){found=true;return;}if(typeof candidate==="string")try{const parsed=JSON.parse(candidate) as unknown;
+    if(parsed!==null&&typeof parsed==="object"&&!Array.isArray(parsed)){found=true;return;}}catch{/* invalid provider metadata */}}});return found;}
+function findObjects(value:unknown,predicate:(value:Record<string,unknown>)=>boolean){const found:Record<string,unknown>[]=[];walk(value,item=>{if(predicate(item))found.push(item);});return found;}
+function walk(value:unknown,visit:(value:Record<string,unknown>)=>void,seen=new Set<unknown>()){if(value===null||typeof value!=="object"||seen.has(value))return;seen.add(value);if(!Array.isArray(value))visit(value as Record<string,unknown>);for(const child of Object.values(value))walk(child,visit,seen);}
+function isPotentialStorageMutation(request:Request){try{new URL(request.url());}catch{return false;}return ["POST","PUT"].includes(request.method())&&["fetch","xhr"].includes(request.resourceType());}
+function matchesUploadTarget(requestUrl:string,targetUrl:string|null){if(!targetUrl)return false;try{const request=new URL(requestUrl),target=new URL(targetUrl);return request.origin===target.origin&&request.pathname===target.pathname;}catch{return false;}}
 
 function isLikelyUploadRequest(request:Request):boolean{
   let url:URL;try{url=new URL(request.url());}catch{return false;}
@@ -169,8 +206,8 @@ function emptyWidget(candidateCount:number):UploadWidgetObservation{return {cand
   attachmentPresent:false,removeControlPresent:false,replaceControlPresent:false,statusRolePresent:false,
   progressPresent:false,errorState:false,successState:false,additionalActionPresent:false};}
 
-function outcome(widget:UploadWidgetObservation,network:UploadNetworkObservation[],timedOut:boolean,pendingCount=0):UploadProviderVerificationOutcome{
-  if(widget.successState)return "PROVIDER_ACCEPTED";if(widget.errorState||network.some(item=>item.state==="FAILED"||(item.status??0)>=400))return "PROVIDER_REJECTED";
+function providerOutcome(widget:UploadWidgetObservation,network:UploadNetworkObservation[],timedOut:boolean,pendingCount:number,e:ContractEvidence):UploadProviderVerificationOutcome{
+  if(e.accepted||widget.successState)return "PROVIDER_ACCEPTED";if(e.rejected||widget.errorState||network.some(item=>item.state==="FAILED"||(item.status??0)>=400))return "PROVIDER_REJECTED";
   if(timedOut&&pendingCount>0)return "PROVIDER_PROCESSING_TIMEOUT";
   return "PROVIDER_STATE_INDETERMINATE";
 }

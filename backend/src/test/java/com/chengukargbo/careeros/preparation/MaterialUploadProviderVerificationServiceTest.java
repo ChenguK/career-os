@@ -51,9 +51,12 @@ class MaterialUploadProviderVerificationServiceTest {
   verify(verifications,never()).saveAndFlush(any());}
  @Test void privacySafeResponseContainsOnlyStructuredEvidence(){var response=service.record(9L,7L,request("PROVIDER_STATE_INDETERMINATE","2".repeat(64)));
   assertThat(response.toString()).doesNotContain("filename").doesNotContain("filesystem").doesNotContain("applicant");}
+ @Test void acceptsCompleteProviderContractWithoutVisibleWidgetState(){var widget=new Widget(1,false,false,false,false,false,false,false,false);
+  var evidence=new Evidence(3,0,3,0,false,420,widget,true,true,true,true,false,120,true,true,true,false);
+  assertThat(service.record(9L,7L,new Request("3".repeat(64),"PROVIDER_ACCEPTED",observed,evidence)).outcome()).isEqualTo("PROVIDER_ACCEPTED");}
  private void resetExisting(){when(verifications.findByVerificationKey(anyString())).thenReturn(Optional.empty());when(verifications.findByUploadResultId(7L)).thenReturn(Optional.empty());}
  private Request request(String outcome,String key){boolean accepted=outcome.equals("PROVIDER_ACCEPTED"),rejected=outcome.equals("PROVIDER_REJECTED"),timeout=outcome.equals("PROVIDER_PROCESSING_TIMEOUT");
   var widget=new Widget(1,accepted,accepted,false,true,timeout,accepted,rejected,false);
-  var evidence=new Evidence(timeout?1:rejected?1:0,timeout?1:0,0,rejected?1:0,timeout,100,widget,false,false);
+  var evidence=new Evidence(timeout?1:rejected?1:0,timeout?1:0,0,rejected?1:0,timeout,100,widget,false,false,false,false,false,0,false,false,false,false);
   return new Request(key,outcome,observed,evidence);}
 }

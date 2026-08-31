@@ -35,6 +35,14 @@ class MaterialUploadProviderVerification {
     @Column(name="additional_action_present",nullable=false) private boolean additionalActionPresent;
     @Column(name="upload_handle_created",nullable=false) private boolean uploadHandleCreated;
     @Column(name="file_value_attached",nullable=false) private boolean fileValueAttached;
+    @Column(name="upload_target_present",nullable=false) private boolean uploadTargetPresent;
+    @Column(name="direct_transfer_attempted",nullable=false) private boolean directTransferAttempted;
+    @Column(name="direct_transfer_succeeded",nullable=false) private boolean directTransferSucceeded;
+    @Column(name="direct_transfer_failed",nullable=false) private boolean directTransferFailed;
+    @Column(name="direct_transfer_duration_ms",nullable=false) private int directTransferDurationMs;
+    @Column(name="file_association_recognized",nullable=false) private boolean fileAssociationRecognized;
+    @Column(name="target_field_correlated",nullable=false) private boolean targetFieldCorrelated;
+    @Column(name="provider_errors_present",nullable=false) private boolean providerErrorsPresent;
     @Column(name="created_at",nullable=false,updatable=false) private OffsetDateTime createdAt;
     protected MaterialUploadProviderVerification(){}
     MaterialUploadProviderVerification(MaterialUploadResult result,MaterialUploadAuthorization authorization,
@@ -48,7 +56,11 @@ class MaterialUploadProviderVerification {
         removeControlPresent=widget.removeControlPresent();replaceControlPresent=widget.replaceControlPresent();
         statusRolePresent=widget.statusRolePresent();progressPresent=widget.progressPresent();successState=widget.successState();
         errorState=widget.errorState();additionalActionPresent=widget.additionalActionPresent();
-        uploadHandleCreated=evidence.uploadHandleCreated();fileValueAttached=evidence.fileValueAttached();createdAt=OffsetDateTime.now();}
+        uploadHandleCreated=evidence.uploadHandleCreated();uploadTargetPresent=evidence.uploadTargetPresent();
+        directTransferAttempted=evidence.directTransferAttempted();directTransferSucceeded=evidence.directTransferSucceeded();
+        directTransferFailed=evidence.directTransferFailed();directTransferDurationMs=evidence.directTransferDurationMs();
+        fileAssociationRecognized=evidence.fileAssociationRecognized();targetFieldCorrelated=evidence.targetFieldCorrelated();
+        fileValueAttached=evidence.fileValueAttached();providerErrorsPresent=evidence.providerErrorsPresent();createdAt=OffsetDateTime.now();}
     Long getId(){return id;} Long getResultId(){return uploadResult.getId();} Long getAuthorizationId(){return authorization.getId();}
     Long getApplicationId(){return applicationId;} Long getSessionId(){return sessionId;} Long getSnapshotId(){return snapshotId;}
     Long getMaterialId(){return materialId;} String getProvider(){return provider;} String getExternalId(){return externalId;}
@@ -62,4 +74,8 @@ class MaterialUploadProviderVerification {
     boolean isSuccessState(){return successState;} boolean isErrorState(){return errorState;}
     boolean isAdditionalActionPresent(){return additionalActionPresent;} OffsetDateTime getCreatedAt(){return createdAt;}
     boolean isUploadHandleCreated(){return uploadHandleCreated;} boolean isFileValueAttached(){return fileValueAttached;}
+    boolean isUploadTargetPresent(){return uploadTargetPresent;} boolean isDirectTransferAttempted(){return directTransferAttempted;}
+    boolean isDirectTransferSucceeded(){return directTransferSucceeded;} boolean isDirectTransferFailed(){return directTransferFailed;}
+    int getDirectTransferDurationMs(){return directTransferDurationMs;} boolean isFileAssociationRecognized(){return fileAssociationRecognized;}
+    boolean isTargetFieldCorrelated(){return targetFieldCorrelated;} boolean isProviderErrorsPresent(){return providerErrorsPresent;}
 }
