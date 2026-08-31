@@ -5,6 +5,7 @@ import type {WorkerDependencies} from "./worker.js";
 import {verificationRequest,triggerDiagnosticRequest} from "./worker.js";
 import {AtsAdapterRegistry} from "./adapters/AtsAdapterRegistry.js";
 import {runContinuousSupervisedApplicationSession} from "./ContinuousSupervisedApplicationSession.js";
+import {evaluateMaterialSatisfaction} from "./MaterialSatisfactionPolicy.js";
 
 export interface ContinuousExecutionIdentity {sessionId:number;snapshotId:number;preparationApprovalId:number;
   executionAuthorizationId:number;approvedFieldPlanId:number;careerMaterialId:number;planHash:string;
@@ -50,8 +51,9 @@ export async function runContinuousSupervisedPreparation(applicationId:number,de
       const persisted=await deps.client.recordResumeUploadResult(applicationId,authorization.authorizationId,attempt.result);
       await deps.client.recordResumeUploadProviderVerification(applicationId,persisted.resultId,verificationRequest(persisted.resultId,attempt.diagnostic));
       if(attempt.diagnostic.triggerBoundary)await deps.client.recordResumeUploadTriggerDiagnostic(applicationId,persisted.resultId,triggerDiagnosticRequest(persisted.resultId,attempt.diagnostic));
-      if(!attempt.result.interactionAttempted||attempt.result.status!=="INTERACTION_COMPLETED_PENDING_PROVIDER_VERIFICATION"||
-        attempt.diagnostic.outcome!=="PROVIDER_ACCEPTED")throw new Error("Resume upload was not deterministically accepted");},
+      const satisfaction=evaluateMaterialSatisfaction(true,attempt,contract.maximumUploadInteractions);
+      if(satisfaction==="NOT_SATISFIED")throw new Error("Resume upload did not satisfy required-material policy");
+      return {externalId:contract.externalId,state:satisfaction};},
     waitForContinue:async(message,signal)=>{stdout.write(`${message}\nType Continue or Cancel: `);const rl=createInterface({input:stdin,output:stdout});
       const abort=()=>rl.close();signal.addEventListener("abort",abort,{once:true});try{const answer=(await rl.question("")).trim().toLowerCase();return answer==="continue"?"CONTINUE":"CANCEL";}finally{signal.removeEventListener("abort",abort);rl.close();}},
     onState:state=>stdout.write(`CareerOS supervised state: ${state}\n`),waitTimeoutMs:15*60_000,

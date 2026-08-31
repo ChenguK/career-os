@@ -22,5 +22,5 @@ public final class MaterialUploadProviderVerificationDtos {
         Long snapshotId,Long materialId,String provider,String externalId,String outcome,String verificationKey,
         OffsetDateTime observedAt,Evidence evidence,OffsetDateTime createdAt){}
     public record Status(Long resultId,String interactionStatus,boolean interactionAttempted,
-        Long verificationId,String providerOutcome,String summary,OffsetDateTime observedAt){}
+        Long verificationId,String providerOutcome,String materialSatisfaction,String summary,OffsetDateTime observedAt){}
 }

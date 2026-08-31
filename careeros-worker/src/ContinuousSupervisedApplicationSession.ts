@@ -1,16 +1,19 @@
 import type {Browser,Page} from "playwright";
 import type {AtsAdapter,HumanChallengeState,RequiredStateVerification} from "./adapters/AtsAdapter.js";
 import {AtsAdapterRegistry} from "./adapters/AtsAdapterRegistry.js";
+import type {MaterialSatisfactionState} from "./MaterialSatisfactionPolicy.js";
 
 export type ContinuousSessionState="INITIALIZED"|"RESTORING_TEXT"|"UPLOADING_MATERIAL"|
   "VERIFYING_REQUIRED_STATE"|"WAITING_FOR_HUMAN_CHALLENGE"|"READY_FOR_HUMAN_FINAL_REVIEW"|
   "FAILED"|"CANCELLED"|"TIMED_OUT";
 export interface ContinuousSessionOutcome {state:ContinuousSessionState;provider:string;
-  required:RequiredStateVerification;challenge:HumanChallengeState;browserCount:1;contextCount:1}
+  required:RequiredStateVerification;challenge:HumanChallengeState;browserCount:1;contextCount:1;
+  materialSatisfaction:MaterialSatisfactionState}
+export interface MaterialSatisfaction {externalId:string;state:MaterialSatisfactionState}
 export interface ContinuousSessionOptions {
   normalizedFormUrl:string;adapters:readonly AtsAdapter[];launchHeadedBrowser:()=>Promise<Browser>;
   requiredExternalIds:readonly string[];optionalExternalIds:readonly string[];
-  executeTextRestoration:(page:Page)=>Promise<void>;executeSingleFileUpload:(page:Page)=>Promise<void>;
+  executeTextRestoration:(page:Page)=>Promise<void>;executeSingleFileUpload:(page:Page)=>Promise<void|MaterialSatisfaction>;
   waitForContinue:(message:string,signal:AbortSignal)=>Promise<"CONTINUE"|"CANCEL">;
   waitTimeoutMs?:number;onState?:(state:ContinuousSessionState)=>void;
 }
@@ -28,9 +31,11 @@ export async function runContinuousSupervisedApplicationSession(o:ContinuousSess
     await route.continue();});const page=await context.newPage();await page.goto(url.toString(),{waitUntil:"domcontentloaded"});
     if(!adapter.canHandle(new URL(page.url())))throw new Error("Supervised form redirected outside approved provider");await open.openApplicationForm(page);
     set("RESTORING_TEXT");await o.executeTextRestoration(page);
-    set("UPLOADING_MATERIAL");await o.executeSingleFileUpload(page);
+    set("UPLOADING_MATERIAL");const material=await o.executeSingleFileUpload(page);
+    const materialSatisfaction=material?.state??"VERIFIED_ATTACHED";
+    if(materialSatisfaction==="NOT_SATISFIED")throw new Error("Required material upload is not satisfied");
     set("VERIFYING_REQUIRED_STATE");let observed=await required.inspectRequiredState(page,o.requiredExternalIds,o.optionalExternalIds);
-    if(!complete(observed,o.requiredExternalIds))throw new Error("Required application state is not satisfied");
+    if(!complete(observed,o.requiredExternalIds,materialSatisfaction,material?.externalId))throw new Error("Required application state is not satisfied");
     let challengeState=await challenge.inspectHumanChallenge(page);
     while(challengeState==="HUMAN_CHALLENGE_PRESENT"){
       set("WAITING_FOR_HUMAN_CHALLENGE");const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),timeout);
@@ -41,11 +46,12 @@ export async function runContinuousSupervisedApplicationSession(o:ContinuousSess
     }
     if(challengeState==="HUMAN_CHALLENGE_STATE_INDETERMINATE")throw new Error("Human verification state is indeterminate");
     observed=await required.inspectRequiredState(page,o.requiredExternalIds,o.optionalExternalIds);
-    if(!complete(observed,o.requiredExternalIds))throw new Error("Required application state changed after human verification");
-    set("READY_FOR_HUMAN_FINAL_REVIEW");return {state,provider:adapter.provider,required:observed,challenge:challengeState,browserCount:1,contextCount:1};
+    if(!complete(observed,o.requiredExternalIds,materialSatisfaction,material?.externalId))throw new Error("Required application state changed after human verification");
+    set("READY_FOR_HUMAN_FINAL_REVIEW");return {state,provider:adapter.provider,required:observed,challenge:challengeState,browserCount:1,contextCount:1,materialSatisfaction};
   }catch(error){if(!terminalWait)set("FAILED");throw error;}finally{await context?.close();await browser?.close();}}
 
-function complete(value:RequiredStateVerification,expected:readonly string[]):boolean{
+function complete(value:RequiredStateVerification,expected:readonly string[],material:MaterialSatisfactionState,materialExternalId?:string):boolean{
   return value.controls.length===expected.length&&new Set(value.controls.map(c=>c.externalId)).size===expected.length&&
-    expected.every(id=>value.controls.some(c=>c.externalId===id&&c.required&&c.satisfied));
+    expected.every(id=>value.controls.some(c=>c.externalId===id&&c.required&&(c.satisfied||
+      c.kind==="MATERIAL"&&c.externalId===materialExternalId&&material==="PROVISIONALLY_SATISFIED_FOR_SUBMISSION")));
 }

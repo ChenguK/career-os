@@ -139,7 +139,7 @@ public class SubmissionService {
         var questions=questionReadiness.assess(applicationId);if(!questions.ready())throw ineligible("REQUIRED_QUESTIONS_UNRESOLVED","Required questions remain unresolved");
         int requiredMaterials=(int)approval.getItems().stream().filter(item->"UPLOAD".equals(item.getItemKind())&&item.isRequired()).count();
         int acceptedMaterials=acceptedRequiredMaterials(applicationId,approval);
-        if(acceptedMaterials!=requiredMaterials)throw ineligible("REQUIRED_MATERIALS_UNVERIFIED","Required material preparation is not deterministically provider-accepted");
+        if(acceptedMaterials!=requiredMaterials)throw ineligible("REQUIRED_MATERIALS_UNVERIFIED","Required material preparation is neither verified nor safely provisional for provider submission validation");
         SubmissionProviderPolicy.Descriptor provider;
         try{provider=providerPolicies.authorize(new SubmissionProviderPolicy.Context(permission.atsType(),session.getFormTarget(),snapshot));}
         catch(BusinessValidationException failure){throw ineligible("PROVIDER_SUBMISSION_UNSUPPORTED",failure.getMessage());}
@@ -158,13 +158,13 @@ public class SubmissionService {
         var uploads=uploadResults.findByApplicationIdOrderByOccurredAtDescIdDesc(applicationId);int accepted=0;
         for(var item:required){boolean match=uploads.stream().anyMatch(result->Objects.equals(result.getSnapshotId(),approval.getSnapshot().getId())
             &&Objects.equals(result.getMaterialId(),item.getMaterialId())&&Objects.equals(result.getExternalId(),item.getExternalId())
-            &&retainedOrOriginallyAccepted(result));
+            &&satisfiedForSubmission(result,true));
             if(match)accepted++;}
         return accepted;
     }
-    private boolean retainedOrOriginallyAccepted(MaterialUploadResult result){var latest=retentionVerifications.findFirstByUploadResultIdOrderByObservedAtDescIdDesc(result.getId());
+    private boolean satisfiedForSubmission(MaterialUploadResult result,boolean required){var latest=retentionVerifications.findFirstByUploadResultIdOrderByObservedAtDescIdDesc(result.getId());
         if(latest.isPresent())return latest.get().getOutcome()==MaterialUploadRetentionVerification.Outcome.ATTACHED_VERIFIED;
-        return uploadVerifications.findByUploadResultId(result.getId()).map(v->v.getOutcome()==MaterialUploadProviderVerification.Outcome.PROVIDER_ACCEPTED).orElse(false);}
+        return uploadVerifications.findByUploadResultId(result.getId()).map(v->RequiredMaterialSatisfactionPolicy.evaluate(required,result,v)!=RequiredMaterialSatisfactionPolicy.State.NOT_SATISFIED).orElse(false);}
     private SubmissionAuthorization requireExecution(Long applicationId,Long sessionId,Long authorizationId){SubmissionAuthorization value=requireCurrent(authorizationId);Validated current=validate(applicationId,null);
         if(!Objects.equals(value.getSessionId(),sessionId)||!same(value,current))throw error("Submission authorization identity no longer matches");return value;}
     private SubmissionAuthorization requireCurrent(Long id){SubmissionAuthorization value=authorizations.findById(id).orElseThrow(()->error("Submission authorization not found"));

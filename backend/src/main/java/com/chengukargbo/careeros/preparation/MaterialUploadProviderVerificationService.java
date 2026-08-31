@@ -35,13 +35,19 @@ public class MaterialUploadProviderVerificationService {
     @Transactional(readOnly=true)
     public Status status(Long applicationId){
         MaterialUploadResult result=results.findByApplicationIdOrderByOccurredAtDescIdDesc(applicationId).stream().findFirst().orElse(null);
-        if(result==null)return new Status(null,null,false,null,null,"No resume upload interaction has been recorded.",null);
+        if(result==null)return new Status(null,null,false,null,null,"NOT_SATISFIED","No resume upload interaction has been recorded.",null);
         var verification=verifications.findByUploadResultId(result.getId()).orElse(null);
+        var satisfaction=verification==null?RequiredMaterialSatisfactionPolicy.State.NOT_SATISFIED:
+            RequiredMaterialSatisfactionPolicy.evaluate(required(result),result,verification);
         return new Status(result.getId(),result.getStatus().name(),result.getInteractionCount()==1,
             verification==null?null:verification.getId(),verification==null?null:verification.getOutcome().name(),
-            verification==null?"Resume interaction completed; provider verification has not been recorded.":summary(verification.getOutcome()),
+            satisfaction.name(),verification==null?"Resume interaction completed; provider verification has not been recorded.":summary(verification.getOutcome(),satisfaction),
             verification==null?null:verification.getObservedAt());
     }
+
+    private boolean required(MaterialUploadResult result){var authorization=result.getAuthorization();if(authorization==null||authorization.getPreparationApproval()==null)return false;return authorization.getPreparationApproval().getItems().stream()
+        .anyMatch(item->"UPLOAD".equals(item.getItemKind())&&item.isRequired()
+            &&Objects.equals(item.getExternalId(),result.getExternalId())&&Objects.equals(item.getMaterialId(),result.getMaterialId()));}
 
     private void validateLineage(Long applicationId,MaterialUploadResult result,MaterialUploadAuthorization authorization){
         if(!Objects.equals(result.getApplicationId(),applicationId)||!Objects.equals(authorization.getApplicationId(),applicationId)
@@ -97,7 +103,7 @@ public class MaterialUploadProviderVerificationService {
         v.isFileAssociationRecognized(),v.isTargetFieldCorrelated(),v.isFileValueAttached(),v.isProviderErrorsPresent());return new Response(v.getId(),v.getResultId(),v.getAuthorizationId(),
         v.getApplicationId(),v.getSessionId(),v.getSnapshotId(),v.getMaterialId(),v.getProvider(),v.getExternalId(),v.getOutcome().name(),
         v.getVerificationKey(),v.getObservedAt(),evidence,v.getCreatedAt());}
-    private String summary(MaterialUploadProviderVerification.Outcome outcome){return switch(outcome){
+    private String summary(MaterialUploadProviderVerification.Outcome outcome,RequiredMaterialSatisfactionPolicy.State satisfaction){if(satisfaction==RequiredMaterialSatisfactionPolicy.State.PROVISIONALLY_SATISFIED_FOR_SUBMISSION)return "Resume upload completed. The provider will validate this required file when the application is submitted.";return switch(outcome){
         case PROVIDER_ACCEPTED->"Resume upload verified by the application provider.";
         case PROVIDER_REJECTED->"The application provider reported that the resume upload did not complete.";
         case PROVIDER_PROCESSING_TIMEOUT->"CareerOS could not confirm completion before the verification window ended.";

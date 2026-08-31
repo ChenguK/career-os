@@ -90,9 +90,9 @@ class SyntheticMaterialUploadProviderPostgresTest {
             var result = execution.record(application, authorized.authorizationId(),
                 new ResumeUploadExecutionDtos.ResultRequest(
                     "INTERACTION_COMPLETED_PENDING_PROVIDER_VERIFICATION", true, "Verification pending"));
-            var widget = new MaterialUploadProviderVerificationDtos.Widget(1, true, true, false, true, false, false, false, false);
-            var evidence = new MaterialUploadProviderVerificationDtos.Evidence(0, 0, 0, 0, false, 100, widget,
-                false,false,false,false,false,0,false,false,false,false);
+            var widget = new MaterialUploadProviderVerificationDtos.Widget(1, false, false, false, false, false, false, false, false);
+            var evidence = new MaterialUploadProviderVerificationDtos.Evidence(2, 0, 2, 0, false, 100, widget,
+                true,true,true,true,false,80,true,true,false,false);
             var verification = verifications.record(application, result.resultId(),
                 new MaterialUploadProviderVerificationDtos.Request("c".repeat(64),
                     "PROVIDER_STATE_INDETERMINATE", OffsetDateTime.parse("2026-08-24T20:00:00Z"), evidence));
@@ -116,6 +116,8 @@ class SyntheticMaterialUploadProviderPostgresTest {
                 .containsEntry("interaction_count", 1);
             assertThat(jdbc.queryForObject("select outcome from material_upload_provider_verifications where id=?", String.class, verification.id()))
                 .isEqualTo("PROVIDER_STATE_INDETERMINATE");
+            assertThat(verifications.status(application).materialSatisfaction()).isEqualTo("PROVISIONALLY_SATISFIED_FOR_SUBMISSION");
+            assertThat(verifications.status(application).providerOutcome()).isEqualTo("PROVIDER_STATE_INDETERMINATE");
             assertThat(jdbc.queryForMap("select provider,external_id,control_transition from material_upload_trigger_diagnostics where id=?", diagnostic.id()))
                 .containsEntry("provider", "SYNTHETIC_REST").containsEntry("external_id", "id:resume-native")
                 .containsEntry("control_transition", "CONTROL_STABLE");

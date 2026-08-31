@@ -107,6 +107,7 @@ export function getPreparationCompletion(applicationId:number,sessionId:number):
 }
 export interface ResumeUploadStatus {resultId:number|null;interactionStatus:string|null;interactionAttempted:boolean;
   verificationId:number|null;providerOutcome:"PROVIDER_ACCEPTED"|"PROVIDER_REJECTED"|"PROVIDER_PROCESSING_TIMEOUT"|"PROVIDER_STATE_INDETERMINATE"|null;
+  materialSatisfaction:"NOT_SATISFIED"|"PROVISIONALLY_SATISFIED_FOR_SUBMISSION"|"VERIFIED_ATTACHED"|"HUMAN_CONFIRMED";
   summary:string;observedAt:string|null;}
 export function getResumeUploadStatus(applicationId:number):Promise<ResumeUploadStatus>{
   return apiRequest<ResumeUploadStatus>(`/api/applications/${applicationId}/manual-review/resume-upload-status`);

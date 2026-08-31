@@ -74,6 +74,7 @@ public class MaterialUploadAuthorization {
     public Long getApplicationId(){return application.getId();} public Long getSessionId(){return session.getId();}
     public Long getSnapshotId(){return snapshot.getId();} public String getSnapshotFingerprint(){return snapshotFingerprint;}
     public Long getPreparationApprovalId(){return preparationApproval.getId();} public int getApprovalVersion(){return approvalVersion;}
+    PreparationApproval getPreparationApproval(){return preparationApproval;}
     public String getApprovedPlanHash(){return approvedPlanHash;} public Long getApprovalItemId(){return approvalItemId;}
     public Long getExecutionAuthorizationId(){return executionAuthorization.getId();}
     public Long getApprovedFieldPlanId(){return approvedFieldPlan.getId();} public Long getFormTargetId(){return formTarget.getId();}
