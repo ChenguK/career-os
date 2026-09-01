@@ -8,6 +8,7 @@ import { getApplications, getApplicationAutomation,
 import type { Application } from "../applications/types/application";
 import { getApprovedAnswers } from "../answers/api/approvedAnswersApi";
 import type { ApprovedAnswer } from "../answers/types/approvedAnswer";
+import ReusableAnswersTable from "./ReusableAnswersTable";
 import { addTemplates, answerQuestion, createManualQuestion, getQuestions,
   getTemplates, linkApprovedAnswer, questionAction, getQuestionMappings,
   confirmQuestionMapping, revokeQuestionMapping, type MappingReview,
@@ -114,9 +115,10 @@ export default function QuestionsPage() {
   }
 
   return <main className="questions-page">
-    <header><p>Career OS</p><h1>Application Questions</h1>
-      <p>Review preparation questions. Nothing here submits an application.</p></header>
+    <header><p>Career OS</p><h1>Questions &amp; Answers</h1>
+      <p>Manage reusable answers and application questions in one place. Nothing here submits an application.</p></header>
     {error && <p role="alert">{error}</p>}
+    <ReusableAnswersTable answers={answers} onChange={setAnswers}/>
     <label>Application <select value={targetId ?? ""}
       onChange={(event) => { setTargetId(Number(event.target.value) || null); setMappingReview(null); setPlan(null); setApproval(null); setPreparation(null); setCompletion(null); setUploadStatus(null); setWorkflow(null); }}>
       <option value="">Choose an application</option>{applications.map((application) =>
@@ -135,7 +137,7 @@ export default function QuestionsPage() {
     {readyForReview&&plan&&mappingReview&&<ManualReviewSummary completion={completion}
       plan={plan} review={mappingReview} permission={automation[targetId!]} uploadStatus={uploadStatus} />}
 
-    <details className="question-technical-details" open={!readyForReview}>
+    <details className="question-technical-details">
       <summary>{readyForReview?"Advanced mapping and preparation details":"Question preparation tools"}</summary>
 
     <section className="likely-questions"><h2>Add Likely Questions</h2>

@@ -12,7 +12,6 @@ import CompaniesPage from "./features/companies/pages/CompaniesPage";
 import JobsPage from "./features/jobs/pages/JobsPage";
 import ApplicantProfilePage from "./features/profile/pages/ApplicantProfilePage";
 import CareerMaterialsPage from "./features/profile/pages/CareerMaterialsPage";
-import ApprovedAnswersPage from "./features/answers/pages/ApprovedAnswersPage";
 import QuestionsPage from "./features/questions/QuestionsPage";
 
 export default function App() {
@@ -61,7 +60,7 @@ export default function App() {
 
         <Route
           path="approved-answers"
-          element={<ApprovedAnswersPage />}
+          element={<Navigate to="/questions" replace />}
         />
         <Route path="questions" element={<QuestionsPage />} />
 

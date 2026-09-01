@@ -20,6 +20,7 @@ public final class NarrativeDtos {
             value.getStatus(),value.getGeneratedAt(),value.getUpdatedAt());}
     }
     public record EditRequest(String text) {}
+    public record GenerateRequest(String externalControlId,String promptText,boolean providerRequired,String ephemeralJobDescription) {}
     public record SkipRequest(String externalControlId,boolean providerRequired,String reason) {}
     public record Readiness(boolean ready,String blocker,long policyRequiredCount,long satisfiedCount,long skippedCount) {}
 }

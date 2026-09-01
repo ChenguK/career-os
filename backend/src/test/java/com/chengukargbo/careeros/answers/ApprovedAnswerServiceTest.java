@@ -44,7 +44,7 @@ class ApprovedAnswerServiceTest {
     }
 
     @Test
-    void createsTypedAnswersUnapprovedAndNeverMarksThemUsed() {
+    void savingTypedReusableAnswersApprovesThemAndNeverMarksThemUsed() {
         stubSave();
         ApprovedAnswerResponse response = service.create(manual(
             "preferred_pronouns", AnswerType.TEXT, "they/them", null, null,
@@ -52,8 +52,8 @@ class ApprovedAnswerServiceTest {
         ));
         assertThat(response.canonicalKey()).isEqualTo("preferred_pronouns");
         assertThat(response.textValue()).isEqualTo("they/them");
-        assertThat(response.userApproved()).isFalse();
-        assertThat(response.effectiveReusable()).isFalse();
+        assertThat(response.userApproved()).isTrue();
+        assertThat(response.effectiveReusable()).isTrue();
         assertThat(response.lastUsedAt()).isNull();
     }
 
@@ -82,7 +82,7 @@ class ApprovedAnswerServiceTest {
     }
 
     @Test
-    void revokingAndSemanticEditingClearApproval() {
+    void explicitLegacyRevokeClearsApprovalButEditAndSaveEstablishesNewAuthority() {
         ApprovedAnswer answer = persisted(entity(manual(
             "preferred_pronouns", AnswerType.TEXT, "they/them", null, null,
             AnswerClassification.VERIFIED_REUSABLE, true
@@ -97,7 +97,7 @@ class ApprovedAnswerServiceTest {
             "preferred_pronouns", AnswerType.TEXT, "she/her", null, null,
             AnswerClassification.VERIFIED_REUSABLE, true
         );
-        assertThat(service.update(1L, edited).userApproved()).isFalse();
+        assertThat(service.update(1L, edited).userApproved()).isTrue();
     }
 
     @Test

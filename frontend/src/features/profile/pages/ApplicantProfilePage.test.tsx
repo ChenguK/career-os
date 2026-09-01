@@ -102,7 +102,7 @@ describe("ApplicantProfilePage", () => {
     expect(saveApplicantProfile).toHaveBeenCalledWith(expect.objectContaining({
       firstName: "Chengu", lastName: "Kargbo", email: "chengu@example.com",
     }));
-    expect(await screen.findByText(/Verify it before future autofill use/))
+    expect(await screen.findByText(/saved and verified for CareerOS use/))
       .toBeInTheDocument();
   });
 
@@ -118,17 +118,12 @@ describe("ApplicantProfilePage", () => {
     expect(screen.getByLabelText("First name")).toBeInvalid();
   });
 
-  it("marks only the current saved profile verified through explicit action", async () => {
-    const user = userEvent.setup();
+  it("does not expose a separate verification action", async () => {
     renderPage();
     await screen.findByLabelText("First name");
 
-    await user.click(screen.getByRole("button", {
-      name: "Verify current profile",
-    }));
-
-    expect(verifyApplicantProfile).toHaveBeenCalledTimes(1);
-    expect(await screen.findByText(/Verified Aug 18, 2026/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", {name: /Verify current profile/i})).not.toBeInTheDocument();
+    expect(verifyApplicantProfile).not.toHaveBeenCalled();
   });
 
   it("shows load and save errors without affecting other workflows", async () => {

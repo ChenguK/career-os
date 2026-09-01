@@ -23,9 +23,8 @@ describe("AppLayout", () => {
     expect(screen.getByRole("menuitem", { name: "Materials" })).toHaveAttribute("href", "/materials");
     fireEvent.keyDown(trigger, { key: "Escape" });
     expect(trigger).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByRole("link", { name: "Approved Answers" }))
-      .toHaveAttribute("href", "/approved-answers");
-    expect(screen.getByRole("link", { name: "Questions" }))
+    expect(screen.queryByRole("link", { name: "Approved Answers" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Questions & Answers" }))
       .toHaveAttribute("href", "/questions");
   });
 

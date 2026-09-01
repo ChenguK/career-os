@@ -74,6 +74,7 @@ public class ApprovedAnswer {
 
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
+    @Column(name="removed_at") private OffsetDateTime removedAt;
 
     protected ApprovedAnswer() {
     }
@@ -141,6 +142,7 @@ public class ApprovedAnswer {
         userApproved = false;
         approvedAt = null;
     }
+    public void removeAnswer(){revokeApproval();reusable=false;removedAt=OffsetDateTime.now();}
 
     private void apply(
         String canonicalKey, String representativeQuestion,
@@ -198,4 +200,5 @@ public class ApprovedAnswer {
     public String getNotes() { return notes; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public OffsetDateTime getUpdatedAt() { return updatedAt; }
+    public OffsetDateTime getRemovedAt(){return removedAt;}
 }

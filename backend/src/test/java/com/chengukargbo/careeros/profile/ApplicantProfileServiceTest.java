@@ -80,12 +80,12 @@ class ApplicantProfileServiceTest {
         assertThat(response.salaryCurrency()).isEqualTo("USD");
         assertThat(response.createdAt()).isNotNull();
         assertThat(response.updatedAt()).isNotNull();
-        assertThat(response.verified()).isFalse();
+        assertThat(response.verified()).isTrue();
         verify(profileRepository).findByProfileKey("PRIMARY");
     }
 
     @Test
-    void explicitVerificationIsSeparateFromOrdinaryProfileUpdates() {
+    void saveAtomicallyMakesTheExactUpdatedProfileAuthoritative() {
         ApplicantProfile profile = persisted(profile(request()));
         when(profileRepository.findByProfileKey("PRIMARY"))
             .thenReturn(Optional.of(profile));
@@ -106,8 +106,8 @@ class ApplicantProfileServiceTest {
         );
         ApplicantProfileResponse updated = profileService.save(changed);
 
-        assertThat(updated.verified()).isFalse();
-        assertThat(updated.lastVerifiedAt()).isNull();
+        assertThat(updated.verified()).isTrue();
+        assertThat(updated.lastVerifiedAt()).isNotNull();
         assertThat(updated.preferredName()).isEqualTo("CK");
     }
 

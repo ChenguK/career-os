@@ -1,0 +1,9 @@
+package com.chengukargbo.careeros.generation;
+import java.util.List;import com.chengukargbo.careeros.resume.StructuredResume;
+public record ApplicationGenerationContext(Long applicationId,Long profileId,java.time.OffsetDateTime profileVerifiedAt,
+ Long resumeMaterialId,String resumeDigest,StructuredResume resume,List<ReusableAnswer> approvedAnswers,
+ String jobContextFingerprint,BoundedJobContext jobContext,String coverLetterInstructions,List<String> generationRules,
+ String targetQuestion,boolean companySpecific,boolean applicationScoped){
+ public record ReusableAnswer(String canonicalKey,String question,String answer){}
+ public record BoundedJobContext(String company,String role,List<String> responsibilities,List<String> qualifications,List<String> technologies,List<String> companyFacts){}
+}

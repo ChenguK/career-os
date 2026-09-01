@@ -3,7 +3,6 @@ import { useEffect, useMemo, useState } from "react";
 import {
   getApplicantProfile,
   saveApplicantProfile,
-  verifyApplicantProfile,
 } from "../api/applicantProfileApi";
 import ApplicantProfileForm from "../components/ApplicantProfileForm";
 import type {
@@ -28,7 +27,6 @@ function formatDateTime(value: string): string {
 export default function ApplicantProfilePage() {
   const [profile, setProfile] = useState<ApplicantProfile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [isVerifying, setIsVerifying] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [materials,setMaterials]=useState<CareerMaterial[]>([]);
@@ -70,27 +68,8 @@ export default function ApplicantProfilePage() {
     setMessage("");
     const saved = await saveApplicantProfile(input);
     setProfile(saved);
-    setMessage(saved.verified
-      ? "Applicant profile saved. Existing verification remains current."
-      : "Applicant profile saved. Verify it before future autofill use.");
+    setMessage("Applicant profile saved and verified for CareerOS use.");
     return saved;
-  }
-
-  async function verify() {
-    setIsVerifying(true);
-    setError("");
-    setMessage("");
-    try {
-      const verified = await verifyApplicantProfile();
-      setProfile(verified);
-      setMessage("Applicant profile verified.");
-    } catch (caughtError) {
-      setError(caughtError instanceof Error
-        ? caughtError.message
-        : "Applicant profile could not be verified.");
-    } finally {
-      setIsVerifying(false);
-    }
   }
 
   if (isLoading) {
@@ -130,10 +109,7 @@ export default function ApplicantProfilePage() {
               safe for future autofill.
             </p>
           )}
-          <button type="button" onClick={() => void verify()}
-            disabled={isVerifying}>
-            {isVerifying ? "Verifying…" : "Verify current profile"}
-          </button>
+          <p>Saving confirms these values are accurate and authorizes CareerOS to use the exact saved version.</p>
         </section>
       )}
 

@@ -27,7 +27,7 @@ public class GeneratedApplicationResponse {
     @Column(name="updated_at",nullable=false) private OffsetDateTime updatedAt;
 
     protected GeneratedApplicationResponse() {}
-    GeneratedApplicationResponse(Application application,String externalControlId,String promptText,boolean providerRequired,
+    public GeneratedApplicationResponse(Application application,String externalControlId,String promptText,boolean providerRequired,
         boolean policyRequired,SemanticCategory semanticCategory,double confidence,String jobHash,String resumeHash,
         String profileHash,String instructionsHash,String text){this.application=application;this.externalControlId=externalControlId;
         this.promptText=promptText;this.providerRequired=providerRequired;this.policyRequired=policyRequired;

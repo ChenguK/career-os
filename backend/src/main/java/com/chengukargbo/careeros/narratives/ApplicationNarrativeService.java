@@ -10,16 +10,23 @@ import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import com.chengukargbo.careeros.narratives.NarrativeDtos.*;
 import com.chengukargbo.careeros.narratives.NarrativeEnums.*;
 import com.chengukargbo.careeros.profile.*;
+import com.chengukargbo.careeros.generation.*;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @Service @Transactional
 public class ApplicationNarrativeService {
     private final ApplicationRepository applications;private final ApplicantProfileRepository profiles;
     private final GeneratedApplicationResponseRepository responses;private final ApplicationNarrativeSkipRepository skips;
     private final NarrativeSemanticClassifier classifier;private final NarrativePolicyService policies;
+    private final ApplicationGenerationContextService generationContexts;
+    @Autowired
     public ApplicationNarrativeService(ApplicationRepository applications,ApplicantProfileRepository profiles,
         GeneratedApplicationResponseRepository responses,ApplicationNarrativeSkipRepository skips,
-        NarrativeSemanticClassifier classifier,NarrativePolicyService policies){this.applications=applications;this.profiles=profiles;
-        this.responses=responses;this.skips=skips;this.classifier=classifier;this.policies=policies;}
+        NarrativeSemanticClassifier classifier,NarrativePolicyService policies,ApplicationGenerationContextService generationContexts){this.applications=applications;this.profiles=profiles;
+        this.responses=responses;this.skips=skips;this.classifier=classifier;this.policies=policies;
+        this.generationContexts=generationContexts;}
+
+    public ApplicationNarrativeService(ApplicationRepository a,ApplicantProfileRepository p,GeneratedApplicationResponseRepository r,ApplicationNarrativeSkipRepository s,NarrativeSemanticClassifier c,NarrativePolicyService n){this(a,p,r,s,c,n,null);}
 
     @Transactional(readOnly=true) public ClassificationResponse classify(ClassificationRequest request){var c=classifier.classify(request.label(),request.prompt());
         var p=profiles.findByProfileKey(ApplicantProfile.PRIMARY_PROFILE_KEY).map(ApplicantProfile::getNarrativePolicy)
@@ -30,14 +37,15 @@ public class ApplicationNarrativeService {
         ApplicantProfile profile=profiles.findByProfileKey(ApplicantProfile.PRIMARY_PROFILE_KEY).orElse(null);List<GenerationBlocker> blockers=new ArrayList<>();
         String jd=app.getJobOpportunity().getJobDescription();if(blank(jd))blockers.add(GenerationBlocker.MISSING_AUTHORITATIVE_JOB_DESCRIPTION);
         String instructions=profile==null?null:profile.getCoverLetterInstructions();if(blank(instructions))blockers.add(GenerationBlocker.MISSING_COVER_LETTER_INSTRUCTIONS);
-        // CareerMaterial currently proves byte identity only. No trusted extracted text/facts are persisted.
-        blockers.add(GenerationBlocker.MISSING_AUTHORITATIVE_RESUME_CONTENT);
-        return new GenerationAssessment(false,List.copyOf(blockers),hash(jd),profileHash(profile),hash(instructions),resumeHash(app));
+        if(app.getResumeMaterial()==null||generationContexts==null||!generationContexts.trustedResumeAvailable(app.getResumeMaterial().getId(),app.getResumeMaterial().getContentSha256()))blockers.add(GenerationBlocker.MISSING_AUTHORITATIVE_RESUME_CONTENT);
+        return new GenerationAssessment(blockers.isEmpty(),List.copyOf(blockers),hash(jd),profileHash(profile),hash(instructions),resumeHash(app));
     }
 
     public List<ResponseView> list(Long applicationId){find(applicationId);List<GeneratedApplicationResponse> values=responses.findByApplicationIdOrderByIdAsc(applicationId);
         for(var value:values)refreshStaleness(value);return values.stream().map(ResponseView::from).toList();}
     public ResponseView edit(Long applicationId,Long id,EditRequest request){GeneratedApplicationResponse value=owned(applicationId,id);String text=required(request.text(),"Response text is required");value.revise(text);return ResponseView.from(responses.save(value));}
+    public ResponseView generate(Long applicationId,GenerateRequest request){if(generationContexts==null)throw new BusinessValidationException("Trusted generation context is unavailable");Application app=find(applicationId);var context=generationContexts.build(applicationId,request.ephemeralJobDescription(),request.promptText());var classification=classifier.classify(null,request.promptText());var required=policies.evaluate(request.providerRequired(),profiles.findByProfileKey(ApplicantProfile.PRIMARY_PROFILE_KEY).orElseThrow().getNarrativePolicy());String text=compose(context,classification.category());var value=new GeneratedApplicationResponse(app,required(request.externalControlId(),"External control identity is required"),required(request.promptText(),"Prompt text is required"),request.providerRequired(),required.policyRequired(),classification.category(),classification.confidence(),context.jobContextFingerprint(),context.resumeDigest(),profileHash(profiles.findByProfileKey(ApplicantProfile.PRIMARY_PROFILE_KEY).orElseThrow()),hash(context.coverLetterInstructions()),text);return ResponseView.from(responses.save(value));}
+    private String compose(ApplicationGenerationContext c,SemanticCategory category){var jobs=c.resume().employment();var skills=c.resume().skills();String experience=jobs.isEmpty()?"":jobs.stream().limit(2).map(j->j.title()+(j.employer()==null?"":" at "+j.employer())).reduce((a,b)->a+" and "+b).orElse("");String skillText=skills.stream().limit(5).map(com.chengukargbo.careeros.resume.StructuredResume.Skill::name).reduce((a,b)->a+", "+b).orElse("");if(experience.isBlank()&&skillText.isBlank())throw new BusinessValidationException("Trusted resume facts are insufficient for a truthful draft");String role=c.jobContext().role();String company=c.jobContext().company();StringBuilder out=new StringBuilder();if(!experience.isBlank())out.append("My background includes ").append(experience).append(". ");if(!skillText.isBlank())out.append("I have worked with ").append(skillText).append(". ");out.append("That experience is relevant to the ").append(role==null?"role":role).append(company==null?".":" at "+company+".");return out.toString();}
     public ResponseView approve(Long applicationId,Long id){GeneratedApplicationResponse value=owned(applicationId,id);refreshStaleness(value);if(value.getStatus()==ResponseStatus.STALE)throw new BusinessValidationException("Stale narrative must be regenerated before approval");value.approve();return ResponseView.from(responses.save(value));}
     public ResponseView reject(Long applicationId,Long id){GeneratedApplicationResponse value=owned(applicationId,id);value.reject();return ResponseView.from(responses.save(value));}
     public void skip(Long applicationId,SkipRequest request){if(!policies.canSkipForApplication(request.providerRequired()))throw new BusinessValidationException("Employer-required narratives cannot be skipped");

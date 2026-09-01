@@ -198,6 +198,7 @@ describe("QuestionsPage", () => {
     await screen.findByRole("option", { name: /github — engineer/i });
     await user.selectOptions(await screen.findByLabelText(/^application/i), "7");
     expect(screen.queryByLabelText(/canonical careeros key/i)).not.toBeInTheDocument();
+    await user.click(screen.getByText(/Question preparation tools|Advanced mapping/i));
     await user.click(await screen.findByRole("button",{name:/change mapping for email/i}));
     expect(screen.getByLabelText(/canonical careeros key/i)).toBeVisible();
     await user.click(await screen.findByRole("button", { name: /revoke mapping/i }));

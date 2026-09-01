@@ -14,6 +14,9 @@ import com.chengukargbo.careeros.answers.dto.ApprovedAnswerResponse;
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import com.chengukargbo.careeros.profile.ApplicantProfile;
 import com.chengukargbo.careeros.profile.ApplicantProfileRepository;
+import tools.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;import java.security.MessageDigest;import java.util.HexFormat;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @Service
 @Transactional
@@ -25,23 +28,27 @@ public class ApprovedAnswerService {
     private final ApprovedAnswerRepository answerRepository;
     private final ApplicantProfileRepository profileRepository;
     private final ApplicationEventPublisher events;
+    private final ApprovedAnswerVersionRepository versions;private final ObjectMapper json;
 
+    @Autowired
     public ApprovedAnswerService(
         ApprovedAnswerRepository answerRepository,
         ApplicantProfileRepository profileRepository,
-        ApplicationEventPublisher events
+        ApplicationEventPublisher events,ApprovedAnswerVersionRepository versions,ObjectMapper json
     ) {
         this.answerRepository = answerRepository;
         this.profileRepository = profileRepository;
         this.events = events;
+        this.versions=versions;this.json=json;
     }
+    public ApprovedAnswerService(ApprovedAnswerRepository a,ApplicantProfileRepository p,ApplicationEventPublisher e){this(a,p,e,null,new ObjectMapper());}
 
     @Transactional(readOnly = true)
     public List<ApprovedAnswerResponse> findAll() {
         ApplicantProfile profile = currentProfile();
         return answerRepository.findAllByOrderByCanonicalKeyAsc()
             .stream()
-            .map(answer -> response(answer, profile))
+            .filter(answer->answer.getRemovedAt()==null).map(answer -> response(answer, profile))
             .toList();
     }
 
@@ -53,7 +60,7 @@ public class ApprovedAnswerService {
             values.numberValue(), values.classification(), values.reusable(),
             values.answerSource(), values.profileField(), values.notes()
         );
-        ApprovedAnswerResponse response = response(answerRepository.saveAndFlush(answer), currentProfile());
+        autoApprove(answer,currentProfile());ApprovedAnswerResponse response = response(answerRepository.saveAndFlush(answer), currentProfile());preserve(response);
         changed();
         return response;
     }
@@ -70,7 +77,7 @@ public class ApprovedAnswerService {
             values.numberValue(), values.classification(), values.reusable(),
             values.answerSource(), values.profileField(), values.notes()
         );
-        ApprovedAnswerResponse response = response(answerRepository.saveAndFlush(answer), currentProfile());
+        autoApprove(answer,currentProfile());ApprovedAnswerResponse response = response(answerRepository.saveAndFlush(answer), currentProfile());preserve(response);
         changed();
         return response;
     }
@@ -106,10 +113,12 @@ public class ApprovedAnswerService {
     }
 
     public void delete(Long id) {
-        answerRepository.delete(findEntity(id));
-        answerRepository.flush();
+        ApprovedAnswer answer=findEntity(id);answer.removeAnswer();answerRepository.saveAndFlush(answer);if(versions!=null)versions.findFirstByApprovedAnswerIdOrderByVersionNumberDesc(id).ifPresent(v->{v.removed();versions.save(v);});
         changed();
     }
+
+    private void autoApprove(ApprovedAnswer answer,ApplicantProfile profile){if(answer.getClassification()==AnswerClassification.VERIFIED_REUSABLE&&answer.isReusable()&&(answer.getAnswerSource()!=AnswerSource.APPLICANT_PROFILE||profileAuthorityAvailable(answer,profile)))answer.approve();}
+    private void preserve(ApprovedAnswerResponse response){if(versions==null||!response.userApproved())return;try{String snapshot=json.writeValueAsString(response);String hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(snapshot.getBytes(StandardCharsets.UTF_8)));versions.save(new ApprovedAnswerVersion(response.id(),Math.toIntExact(versions.countByApprovedAnswerId(response.id())+1),snapshot,hash,response.approvedAt()));}catch(Exception e){throw new IllegalStateException("Approved answer authority could not be versioned",e);}}
 
     private void changed() {
         events.publishEvent(PreparationReadinessChanged.allApplications());

@@ -9,6 +9,11 @@ import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import com.chengukargbo.careeros.jobs.RemoteType;
 import com.chengukargbo.careeros.profile.dto.ApplicantProfileRequest;
 import com.chengukargbo.careeros.profile.dto.ApplicantProfileResponse;
+import tools.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.HexFormat;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @Service
 @Transactional
@@ -16,14 +21,21 @@ public class ApplicantProfileService {
 
     private final ApplicantProfileRepository profileRepository;
     private final ApplicationEventPublisher events;
+    private final ApplicantProfileVersionRepository versions;
+    private final ObjectMapper objectMapper;
 
+    @Autowired
     public ApplicantProfileService(
         ApplicantProfileRepository profileRepository,
-        ApplicationEventPublisher events
+        ApplicationEventPublisher events, ApplicantProfileVersionRepository versions,
+        ObjectMapper objectMapper
     ) {
         this.profileRepository = profileRepository;
         this.events = events;
+        this.versions=versions;this.objectMapper=objectMapper;
     }
+
+    public ApplicantProfileService(ApplicantProfileRepository repository,ApplicationEventPublisher events){this(repository,events,null,new ObjectMapper());}
 
     @Transactional(readOnly = true)
     public ApplicantProfileResponse findCurrent() {
@@ -44,11 +56,21 @@ public class ApplicantProfileService {
             update(profile, request);
         }
 
-        ApplicantProfileResponse response = ApplicantProfileResponse.from(
-            profileRepository.saveAndFlush(profile)
-        );
+        ApplicantProfile saved=verifyAndPersist(profile);
+        ApplicantProfileResponse response = ApplicantProfileResponse.from(saved);
+        preserveAuthorityVersion(saved,response);
         events.publishEvent(PreparationReadinessChanged.allApplications());
         return response;
+    }
+
+    private void preserveAuthorityVersion(ApplicantProfile profile,ApplicantProfileResponse response){if(versions==null)return;try{
+        String json=objectMapper.writeValueAsString(response);String hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(json.getBytes(StandardCharsets.UTF_8)));
+        versions.save(new ApplicantProfileVersion(profile.getId(),Math.toIntExact(versions.countByApplicantProfileId(profile.getId())+1),hash,json,profile.getLastVerifiedAt()));
+    }catch(Exception ex){throw new IllegalStateException("Verified profile authority could not be versioned",ex);}}
+
+    private ApplicantProfile verifyAndPersist(ApplicantProfile profile) {
+        profile.verify();
+        return profileRepository.saveAndFlush(profile);
     }
 
     public ApplicantProfileResponse verifyCurrent() {
@@ -57,10 +79,9 @@ public class ApplicantProfileService {
             .orElseThrow(() -> new BusinessValidationException(
                 "Save the applicant profile before verifying it"
             ));
-        profile.verify();
-        ApplicantProfileResponse response = ApplicantProfileResponse.from(
-            profileRepository.saveAndFlush(profile)
-        );
+        ApplicantProfile saved=verifyAndPersist(profile);
+        ApplicantProfileResponse response = ApplicantProfileResponse.from(saved);
+        preserveAuthorityVersion(saved,response);
         events.publishEvent(PreparationReadinessChanged.allApplications());
         return response;
     }

@@ -14,6 +14,8 @@ import com.chengukargbo.careeros.applications.ApplicationRepository;
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import com.chengukargbo.careeros.materials.CareerMaterialDtos.Response;
 import com.chengukargbo.careeros.profile.*;
+import com.chengukargbo.careeros.resume.ResumeExtractionService;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @Service @Transactional
 public class CareerMaterialService {
@@ -23,13 +25,17 @@ public class CareerMaterialService {
     private final CareerMaterialRepository materials; private final ApplicantProfileRepository profiles;
     private final ApplicationRepository applications; private final CareerMaterialStorage storage;
     private final ApplicationEventPublisher events;
+    private final ResumeExtractionService resumeExtraction;
 
+    @Autowired
     public CareerMaterialService(CareerMaterialRepository materials, ApplicantProfileRepository profiles,
         ApplicationRepository applications, CareerMaterialStorage storage,
-        ApplicationEventPublisher events) {
+        ApplicationEventPublisher events,ResumeExtractionService resumeExtraction) {
         this.materials=materials; this.profiles=profiles; this.applications=applications; this.storage=storage;
         this.events=events;
+        this.resumeExtraction=resumeExtraction;
     }
+    public CareerMaterialService(CareerMaterialRepository m,ApplicantProfileRepository p,ApplicationRepository a,CareerMaterialStorage s,ApplicationEventPublisher e){this(m,p,a,s,e,null);}
 
     @Transactional(readOnly=true) public List<Response> list(){ApplicantProfile p=profile();
         return materials.findByApplicantProfileIdOrderByActiveDescDisplayNameAscIdAsc(p.getId()).stream().map(m->response(m,p)).toList();}
@@ -47,10 +53,13 @@ public class CareerMaterialService {
             CareerMaterial material=new CareerMaterial(profile,limited(required(displayName,"Display name is required"),200,"Display name"),
                 original,key,mime,bytes.length,sha256(bytes),normalize(notes),limited(normalize(targetJobFamily),120,"Target job family"),
                 limited(normalize(targetSeniority),80,"Target seniority"),limited(normalize(versionLabel),100,"Version label"));
-            return response(materials.saveAndFlush(material),profile);
+            CareerMaterial saved=materials.saveAndFlush(material);if(resumeExtraction!=null)resumeExtraction.extract(saved.getId());return response(saved,profile);
         } catch(IOException ex) {
             if(key!=null) try { storage.delete(key); } catch(IOException ignored) { }
             throw new BusinessValidationException("Resume file could not be stored");
+        } catch(RuntimeException ex) {
+            if(key!=null) try { storage.delete(key); } catch(IOException ignored) { }
+            throw ex;
         }
     }
 
