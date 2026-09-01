@@ -7,3 +7,4 @@ const body=(applicationIds:number[])=>({method:"POST",headers:{"Content-Type":"a
 export const previewApplicationBatch=(ids:number[])=>apiRequest<BatchPreview>("/api/application-batches/preview",body(ids));
 export const createApplicationBatch=(ids:number[])=>apiRequest<ApplicationBatch>("/api/application-batches",body(ids));
 export const batchAction=(id:number,action:"start"|"pause"|"resume"|"cancel"|"reconcile")=>apiRequest<ApplicationBatch>(`/api/application-batches/${id}/${action}`,{method:"POST"});
+export const setBatchHumanAvailability=(id:number,decision:"YES"|"SAVE_FOR_LATER"|"TIMEOUT")=>apiRequest(`/api/automation-batches/${id}/availability`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({decision})});

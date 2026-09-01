@@ -1,8 +1,2 @@
-import {act,render,screen} from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import {afterEach,describe,expect,it,vi} from "vitest";
-import HumanAvailabilityPrompt from "./HumanAvailabilityPrompt";
-describe("HumanAvailabilityPrompt",()=>{afterEach(()=>vi.useRealTimers());
- it("accepts only the current task",async()=>{const yes=vi.fn(),later=vi.fn();render(<HumanAvailabilityPrompt onYes={yes} onSaveForLater={later}/>);await userEvent.click(screen.getByRole("button",{name:"Yes"}));expect(yes).toHaveBeenCalledOnce();expect(later).not.toHaveBeenCalled();});
- it("defers after ten seconds without opening a browser",()=>{vi.useFakeTimers();const later=vi.fn();render(<HumanAvailabilityPrompt onYes={vi.fn()} onSaveForLater={later}/>);act(()=>vi.advanceTimersByTime(9999));expect(later).not.toHaveBeenCalled();act(()=>vi.advanceTimersByTime(1));expect(later).toHaveBeenCalledOnce();});
-});
+import{render,screen}from"@testing-library/react";import userEvent from"@testing-library/user-event";import{describe,expect,it,vi}from"vitest";import HumanAvailabilityPrompt from"./HumanAvailabilityPrompt";
+describe("HumanAvailabilityPrompt",()=>{it("uses task-specific language and accepts only one decision",async()=>{const decide=vi.fn();render(<HumanAvailabilityPrompt kind="QUESTION" onDecision={decide}/>);expect(screen.getByRole("heading")).toHaveTextContent(/available to answer a question/i);await userEvent.click(screen.getByRole("button",{name:"Yes"}));await userEvent.click(screen.getByRole("button",{name:"Save for Later"}));expect(decide).toHaveBeenCalledOnce();expect(decide).toHaveBeenCalledWith("YES");});it("times out to batch-scoped deferral after ten seconds",()=>{vi.useFakeTimers();const decide=vi.fn();render(<HumanAvailabilityPrompt kind="CAPTCHA" onDecision={decide}/>);expect(screen.getByText(/10 seconds/)).toBeVisible();vi.advanceTimersByTime(10000);expect(decide).toHaveBeenCalledWith("TIMEOUT");vi.useRealTimers();});});

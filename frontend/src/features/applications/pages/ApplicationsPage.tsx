@@ -727,7 +727,7 @@ export default function ApplicationsPage() {
         </p>
       )}
 
-      {activeBatch&&<ApplicationBatchPanel batch={activeBatch} onAction={action=>void controlBatch(action)}/>}
+      {activeBatch&&<ApplicationBatchPanel batch={activeBatch} onAction={action=>void controlBatch(action)} onOpenHumanReview={setHumanReviewApplicationId}/>}
 
       {!editingRecord &&
         availableJobs.length === 0 &&

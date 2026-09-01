@@ -469,7 +469,7 @@ button {
 
 .application-table th,
 .application-table td {
-  padding: 0.75rem;
+  padding: 0.4rem 0.55rem;
   border-bottom: 1px solid #d9e2ec;
   text-align: left;
   vertical-align: top;
@@ -507,13 +507,12 @@ button {
   text-decoration: underline;
 }
 
-.application-table th:nth-child(1) { width: 16%; }
-.application-table th:nth-child(2) { width: 15%; }
-.application-table th:nth-child(3) { width: 23%; }
-.application-table th:nth-child(4) { width: 13%; }
-.application-table th:nth-child(5) { width: 12%; }
-.application-table th:nth-child(6) { width: 12%; }
-.application-table th:nth-child(7) { width: 9%; }
+.application-table th:has(> input[type="checkbox"]),
+.application-table th:has(.visually-hidden) { width: 2rem; padding-inline: .25rem; }
+.application-table td:has(> input[type="checkbox"]),
+.application-table td:has(> button[aria-expanded]) { width: 2rem; padding-inline: .25rem; }
+.application-table td p { margin: 0; }
+.application-table td > button { padding: .15rem .3rem; }
 
 .application-table__prepare label {
   display: grid;
@@ -545,8 +544,15 @@ button {
 .application-table__truncate {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
+.human-review-list { padding-left: 1.25rem; }
+.human-review-list > li { margin-bottom: 1rem; }
+.human-review-actions { display:flex; gap:.5rem; flex-wrap:wrap; }
+.human-review-actions button { padding:.35rem .55rem; }
 
 @media (max-width: 760px) {
   .application-table thead { display: none; }

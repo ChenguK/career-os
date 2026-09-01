@@ -64,7 +64,9 @@ export function setApplicationAtsType(id: number, atsType: ApplicationAutomation
   return apiRequest<ApplicationAutomation>(`/api/applications/${id}/automation/ats-type`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ atsType }) });
 }
 export interface HumanReviewTask {id:number;applicationId:number;batchId:number|null;category:string;compactStatus:"CAPTCHA"|"QUESTION"|"REVIEW"|"MANUAL";explanation:string;state:"PENDING"|"IN_PROGRESS"|"RESOLVED";externalControlId:string|null;preparationSessionId:number|null}
+export interface QuestionAssistance {taskId:number;employerQuestion:string;mode:"FULL_AI_ASSISTANCE"|"LIMITED_HUMAN_AUTHORSHIP_ASSISTANCE"|"HUMAN_ONLY_NO_AI_ASSISTANCE";employerInstruction:string|null;savedAnswer?:string|null;suggestion:string|null;relevantFacts:string[];jobContext:string[];ideaPrompts:string[];disclosureReminder:string|null;insufficientContext:boolean}
 export const getHumanReviewTasks=(applicationId:number)=>apiRequest<HumanReviewTask[]>(`/api/applications/${applicationId}/human-review`);
+export const getQuestionAssistance=(applicationId:number,taskId:number)=>apiRequest<QuestionAssistance>(`/api/applications/${applicationId}/human-review/${taskId}/assistance`);
 export const startHumanReviewTask=(applicationId:number,taskId:number)=>apiRequest<HumanReviewTask>(`/api/applications/${applicationId}/human-review/${taskId}/start`,{method:"POST"});
 export const saveHumanReviewTask=(applicationId:number,taskId:number)=>apiRequest<HumanReviewTask>(`/api/applications/${applicationId}/human-review/${taskId}/save-for-later`,{method:"POST"});
 

@@ -8,6 +8,7 @@ export interface BatchResult<T>{completed:{applicationId:number;value:T}[];queue
 export interface HumanReviewBatchOptions<T>{applications:readonly BatchApplication<T>[];
   askAvailability:(applicationId:number,task:HumanActionRequest,timeoutMs:10000)=>Promise<AvailabilityDecision>;
   runAcceptedHumanTask:(applicationId:number,task:HumanActionRequest)=>Promise<T>;}
+export function availabilityPrompt(task:HumanActionRequest):string{switch(task.category){case"COMPLETE_HUMAN_CHALLENGE":return"Are you there and available to complete a CAPTCHA?";case"REVIEW_GENERATED_WRITTEN_RESPONSE":return"Are you there and available to answer a question?";case"FINAL_APPLICATION_REVIEW":return"Are you there and available to review this application?";default:return"Are you there and available to complete a manual application step?";}}
 
 /** Sequential provider execution with per-application human queueing; no authority crosses applications. */
 export async function runHumanReviewBatch<T>(o:HumanReviewBatchOptions<T>):Promise<BatchResult<T>>{

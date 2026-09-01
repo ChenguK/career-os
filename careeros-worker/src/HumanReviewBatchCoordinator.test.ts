@@ -1,5 +1,5 @@
 import {describe,expect,it,vi} from "vitest";
-import {runHumanReviewBatch} from "./HumanReviewBatchCoordinator.js";
+import {availabilityPrompt,runHumanReviewBatch} from "./HumanReviewBatchCoordinator.js";
 import {deriveHumanActionRequest} from "./HumanActionRequest.js";
 
 const task=deriveHumanActionRequest({challengePresent:true,requiredMaterialNeedsHumanVerification:false,
@@ -7,6 +7,7 @@ const task=deriveHumanActionRequest({challengePresent:true,requiredMaterialNeeds
 const app=(applicationId:number,human=false)=>({applicationId,work:vi.fn(async()=>`auto-${applicationId}`),humanTask:human?task:undefined});
 
 describe("human review batch coordinator",()=>{
+  it("uses task-specific prompts and accepted requests remain untimed",()=>{expect(availabilityPrompt(task)).toMatch(/CAPTCHA/);const question={...task,category:"REVIEW_GENERATED_WRITTEN_RESPONSE" as const};expect(availabilityPrompt(question)).toMatch(/answer a question/);expect(question.completionTimer).toBeNull();});
   it("asks independently after each Yes and keeps evidence isolated",async()=>{const ask=vi.fn().mockResolvedValue("YES"),run=vi.fn(async(id:number)=>`human-${id}`);
     const result=await runHumanReviewBatch({applications:[app(1,true),app(2),app(3,true)],askAvailability:ask,runAcceptedHumanTask:run});
     expect(ask).toHaveBeenCalledTimes(2);expect(ask.mock.calls[0][2]).toBe(10000);expect(run.mock.calls.map(c=>c[0])).toEqual([1,3]);
