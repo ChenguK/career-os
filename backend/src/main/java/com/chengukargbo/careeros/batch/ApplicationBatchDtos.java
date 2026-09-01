@@ -1,0 +1,12 @@
+package com.chengukargbo.careeros.batch;
+import java.time.OffsetDateTime;import java.util.*;import com.chengukargbo.careeros.humanreview.AutomationBatch;
+public final class ApplicationBatchDtos{private ApplicationBatchDtos(){}
+ public record CreateRequest(List<Long> applicationIds){}public record ReportRequest(String claimToken,ApplicationBatchItem.State state,ApplicationBatchItem.CompactReason compactReason,String resultCode,String safeReason,String humanCategory){}
+ public record Preview(int selected,int eligible,int alreadyApplied,int blockedBeforeProvider,int likelyHumanReview){}
+ public record Item(Long id,Long applicationId,int queueOrder,String state,String compactReason,String resultCode,String safeReason,OffsetDateTime startedAt,OffsetDateTime completedAt){static Item from(ApplicationBatchItem i){return new Item(i.getId(),i.getApplicationId(),i.getQueueOrder(),i.getState().name(),i.getCompactReason()==null?null:i.getCompactReason().name(),i.getResultCode(),i.getSafeReason(),i.getStartedAt(),i.getCompletedAt());}}
+ public record Progress(long total,long queued,long running,long waitingForHuman,long readyForSubmission,long completed,long submitted,long skipped,long blocked,long failed,long processed){}
+ public record Batch(Long id,String state,String humanAvailabilityMode,boolean pauseRequested,OffsetDateTime createdAt,OffsetDateTime startedAt,OffsetDateTime completedAt,Preview preview,Progress progress,List<Item> items){}
+ public record Claim(Long batchId,Item item,String claimToken,OffsetDateTime expiresAt){}
+ public static Batch view(AutomationBatch b,List<ApplicationBatchItem> items,Preview preview){return new Batch(b.getId(),b.getStatus().name(),b.getHumanAvailabilityMode().name(),b.isPauseRequested(),b.getCreatedAt(),b.getStartedAt(),b.getCompletedAt(),preview,progress(items),items.stream().map(Item::from).toList());}
+ static Progress progress(List<ApplicationBatchItem> v){return new Progress(v.size(),count(v,"QUEUED"),count(v,"RUNNING"),count(v,"WAITING_FOR_HUMAN"),count(v,"READY_FOR_SUBMISSION"),count(v,"COMPLETED"),count(v,"SUBMITTED"),count(v,"SKIPPED"),count(v,"BLOCKED"),count(v,"FAILED"),v.stream().filter(i->i.getState()!=ApplicationBatchItem.State.QUEUED&&i.getState()!=ApplicationBatchItem.State.RUNNING).count());}private static long count(List<ApplicationBatchItem> v,String s){return v.stream().filter(i->i.getState().name().equals(s)).count();}
+}

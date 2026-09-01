@@ -50,6 +50,8 @@ import { getCareerMaterials } from "../../profile/api/careerMaterialsApi";
 import type { CareerMaterial } from "../../profile/types/careerMaterial";
 import NarrativeReviewPanel from "../components/NarrativeReviewPanel";
 import HumanReviewPanel from "../components/HumanReviewPanel";
+import ApplicationBatchPanel from "../components/ApplicationBatchPanel";
+import {batchAction,createApplicationBatch,previewApplicationBatch,type ApplicationBatch,type BatchPreview} from "../api/applicationBatchesApi";
 
 export default function ApplicationsPage() {
   const location = useLocation();
@@ -102,6 +104,14 @@ export default function ApplicationsPage() {
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [exporting, setExporting] = useState<string | null>(null);
   const [exportError, setExportError] = useState("");
+  const [selectedBatchIds,setSelectedBatchIds]=useState<Set<number>>(new Set());
+  const [batchPreview,setBatchPreview]=useState<BatchPreview|null>(null);
+  const [activeBatch,setActiveBatch]=useState<ApplicationBatch|null>(null);
+  const [batchBusy,setBatchBusy]=useState(false);
+
+  async function previewBatch(){setBatchBusy(true);setError("");try{setBatchPreview(await previewApplicationBatch([...selectedBatchIds]));}catch(e){setError(e instanceof Error?e.message:"Batch preview could not be created.");}finally{setBatchBusy(false);}}
+  async function startBatch(){setBatchBusy(true);setError("");try{const created=await createApplicationBatch([...selectedBatchIds]);setActiveBatch(await batchAction(created.id,"start"));setBatchPreview(null);setSelectedBatchIds(new Set());setMessage("Application batch started. Provider actions still require their existing authority.");}catch(e){setError(e instanceof Error?e.message:"Application batch could not start.");}finally{setBatchBusy(false);}}
+  async function controlBatch(action:"pause"|"resume"|"cancel"){if(!activeBatch)return;setBatchBusy(true);try{setActiveBatch(await batchAction(activeBatch.id,action));}catch(e){setError(e instanceof Error?e.message:"Batch action failed.");}finally{setBatchBusy(false);}}
 
   const loadApplications = useCallback(async () => {
     setIsLoading(true);
@@ -717,6 +727,8 @@ export default function ApplicationsPage() {
         </p>
       )}
 
+      {activeBatch&&<ApplicationBatchPanel batch={activeBatch} onAction={action=>void controlBatch(action)}/>}
+
       {!editingRecord &&
         availableJobs.length === 0 &&
         jobs.length > 0 && (
@@ -877,7 +889,10 @@ export default function ApplicationsPage() {
         <button type="button" onClick={clearFilters}>
           Clear filters
         </button>
+        <button type="button" disabled={!selectedBatchIds.size||batchBusy} onClick={()=>void previewBatch()}>Start Application Batch ({selectedBatchIds.size})</button>
       </section>
+
+      {batchPreview&&<section role="dialog" aria-modal="true" aria-labelledby="batch-preview-heading"><h2 id="batch-preview-heading">Batch preview</h2><p>{batchPreview.selected} selected • {batchPreview.eligible} currently eligible • {batchPreview.alreadyApplied} already Applied • {batchPreview.blockedBeforeProvider} blocked before provider contact • {batchPreview.likelyHumanReview} likely need Human Review</p><p>Starting the batch does not grant upload or submission authority.</p><button disabled={batchBusy} onClick={()=>void startBatch()}>Start Batch</button><button onClick={()=>setBatchPreview(null)}>Cancel</button></section>}
 
       {(isLoading || isTrackerLoading) && (
         <p>Loading applications...</p>
@@ -905,6 +920,8 @@ export default function ApplicationsPage() {
           onAddApplication={handleAddApplication}
           onMarkApplied={setManualSubmissionRow}
           onHumanReview={setHumanReviewApplicationId}
+          selectedIds={selectedBatchIds}
+          onSelectionChange={setSelectedBatchIds}
         />
       )}
 

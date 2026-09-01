@@ -1,0 +1,4 @@
+package com.chengukargbo.careeros.batch;
+import java.util.*;import org.springframework.data.jpa.repository.*;import org.springframework.data.repository.query.Param;import jakarta.persistence.LockModeType;
+interface ApplicationBatchItemRepository extends JpaRepository<ApplicationBatchItem,Long>{@Lock(LockModeType.PESSIMISTIC_WRITE)@Query("select i from ApplicationBatchItem i where i.batchId=:batchId order by i.queueOrder")List<ApplicationBatchItem> lockBatch(@Param("batchId")Long batchId);List<ApplicationBatchItem> findByBatchIdOrderByQueueOrder(Long batchId);boolean existsByApplicationIdAndState(Long applicationId,ApplicationBatchItem.State state);Optional<ApplicationBatchItem> findByIdAndBatchId(Long id,Long batchId);}
+interface ApplicationBatchEventRepository extends JpaRepository<ApplicationBatchEvent,Long>{List<ApplicationBatchEvent> findByBatchIdOrderByOccurredAtAscIdAsc(Long batchId);}
