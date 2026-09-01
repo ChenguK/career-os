@@ -6,7 +6,7 @@ import com.chengukargbo.careeros.questions.QuestionEnums.*;
 import com.chengukargbo.careeros.questions.research.LikelyQuestion;
 
 public final class BrowserPreparationIntelligenceDtos { private BrowserPreparationIntelligenceDtos() {}
- public enum MatchMethod { EXPLICIT_CONFIRMED, ADAPTER_AUTHORITATIVE, EXTERNAL_ID, REPRESENTATIVE_QUESTION, NONE }
+ public enum MatchMethod { EXPLICIT_CONFIRMED, ADAPTER_AUTHORITATIVE, DETERMINISTIC_ALIAS, EXTERNAL_ID, REPRESENTATIVE_QUESTION, NONE }
  public enum SuggestionSource { APPLICANT_PROFILE, APPROVED_ANSWER }
  public record Response(Long applicationId,Long observationSnapshotId,String provider,
     List<ObservedAssessment> observedQuestions,List<LikelyQuestion> researchedNotObserved,

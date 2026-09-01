@@ -374,8 +374,7 @@ export default function TrackerRecordEditor({
           <section className="question-summary" aria-labelledby="question-summary-heading">
             <h3 id="question-summary-heading">Application Questions</h3>
             <p>{questions.filter((question) => question.status === "UNANSWERED").length} unanswered · {questions.filter((question) => question.status === "NEEDS_REVIEW").length} needs review · {questions.filter((question) => question.status === "BLOCKED").length} blockers</p>
-            <Link to={`/questions?applicationId=${row.applicationId}`}>Open Question Queue</Link>
-            <Link to={`/questions?applicationId=${row.applicationId}#question-mapping-review`}>Review Question Mappings</Link>
+            <Link to={`/questions?applicationId=${row.applicationId}`}>Open Questions &amp; Answers</Link>
           </section>
           <section className="preparation-session" aria-labelledby="preparation-session-heading">
             <h3 id="preparation-session-heading">Preparation Session</h3>

@@ -333,7 +333,7 @@ describe("TrackerRecordEditor", () => {
     renderEditor();
     expect(await screen.findByText(/0 unanswered · 0 needs review · 1 blockers/i))
       .toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /open question queue/i }))
+    expect(screen.getByRole("link", { name: /open questions & answers/i }))
       .toHaveAttribute("href", "/questions?applicationId=101");
   });
 

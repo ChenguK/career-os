@@ -452,6 +452,13 @@ button {
   border: 1px solid #d9e2ec;
   border-radius: 0.75rem;
 }
+.visually-hidden { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+.application-history-row:hover { background: transparent !important; }
+.application-history { padding: .75rem 1rem; border-left: 3px solid #6b7c93; background: #f8fafc; }
+.application-history h3 { margin: 0 0 .5rem; font-size: 1rem; }
+.application-history ol { margin: 0; padding-left: 1.25rem; }
+.application-history li { padding: .2rem 0; }
+.application-history time { color: #52606d; font-variant-numeric: tabular-nums; }
 
 .application-table {
   width: 100%;

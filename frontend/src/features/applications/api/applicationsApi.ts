@@ -35,6 +35,8 @@ export interface ApplicationStatusHistoryEvent {
   note: string | null;
   createdAt: string;
 }
+export interface ApplicationHistoryItem {id:string;timestamp:string;category:string;message:string;actor:"USER"|"CAREER_OS"|"PROVIDER"|"SYSTEM";importance:"NORMAL"|"IMPORTANT";detailType:string}
+export const getApplicationTimeline=(applicationId:number)=>apiRequest<ApplicationHistoryItem[]>(`/api/applications/${applicationId}/timeline`);
 
 export interface ApplicationAutomation {
   id: number; applicationId: number;

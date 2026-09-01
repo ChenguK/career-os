@@ -152,8 +152,8 @@ class BrowserPreparationIntelligenceServiceTest {
             .containsExactly("portfolio_url");
         assertThat(result.preparationGaps()).extracting(Gap::code)
             .containsExactly(
-                "UNCONFIRMED_QUESTION_MAPPING",
-                "UNMAPPED_OBSERVED_QUESTION",
+                "MISSING_TRUSTED_ANSWER",
+                "QUESTION_REQUIRED",
                 "LIKELY_QUESTION_NOT_OBSERVED");
         assertThat(result.preparationGaps()).extracting(Gap::recommendation)
             .allMatch(message -> message != null && !message.isBlank());
@@ -175,7 +175,7 @@ class BrowserPreparationIntelligenceServiceTest {
     }
 
     @Test
-    void deterministicCandidateCannotUseApprovedAnswerBeforeMappingConfirmation() {
+    void deterministicCanonicalAliasUsesEligibleApprovedAnswerWithoutMappingReview() {
         when(answers.findAll()).thenReturn(List.of(
             approved(52L, "email", "approved@example.com")));
         when(research.research(JobFamily.SOFTWARE_ENGINEER, Seniority.MID_LEVEL, null))
@@ -186,10 +186,10 @@ class BrowserPreparationIntelligenceServiceTest {
         Response result = service.analyze(
             7L, JobFamily.SOFTWARE_ENGINEER, Seniority.MID_LEVEL, null);
 
-        assertThat(result.observedQuestions().getFirst().mappingTrusted()).isFalse();
-        assertThat(result.observedQuestions().getFirst().suggestions()).isEmpty();
-        assertThat(result.preparationGaps()).extracting(Gap::code)
-            .contains("UNCONFIRMED_QUESTION_MAPPING");
+        assertThat(result.observedQuestions().getFirst().mappingTrusted()).isTrue();
+        assertThat(result.observedQuestions().getFirst().matchMethod()).isEqualTo(MatchMethod.DETERMINISTIC_ALIAS);
+        assertThat(result.observedQuestions().getFirst().suggestions()).extracting(Suggestion::value).containsExactly("approved@example.com");
+        assertThat(result.preparationGaps()).isEmpty();
     }
 
     private ObservedQuestion question(Long id, String externalId, String text,
