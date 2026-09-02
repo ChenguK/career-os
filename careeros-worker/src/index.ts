@@ -1,11 +1,20 @@
 import { defaultDependencies, runApplication, runResumeUpload, runMaterialRetentionVerification, type ExecutionIdentity, type UploadExecutionIdentity, type WorkerDependencies } from "./worker.js";
 import { pathToFileURL } from "node:url";
 import {runContinuousSupervisedPreparation,type ContinuousExecutionIdentity} from "./continuousSessionWorker.js";
+import {runProductionBatch} from "./ProductionBatchRunner.js";
 
 export async function startWorker(
   environment: NodeJS.ProcessEnv = process.env,
   dependencies?: WorkerDependencies,
 ): Promise<"idle" | "completed"> {
+  const rawBatchId = environment.CAREEROS_BATCH_ID;
+  if (rawBatchId) {
+    const batchId = Number(rawBatchId);
+    if (!Number.isSafeInteger(batchId) || batchId <= 0) throw new Error("CAREEROS_BATCH_ID must be a positive integer");
+    const baseUrl = environment.CAREEROS_API_URL ?? "http://127.0.0.1:8080";
+    await runProductionBatch(batchId, baseUrl, dependencies ?? defaultDependencies(baseUrl));
+    return "completed";
+  }
   const rawApplicationId = environment.CAREEROS_APPLICATION_ID;
   if (!rawApplicationId) return "idle";
   const applicationId = Number(rawApplicationId);

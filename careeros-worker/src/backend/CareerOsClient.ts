@@ -33,6 +33,10 @@ export class CareerOsClient {
     return this.call(`/api/applications/${applicationId}/preparation`);
   }
 
+  initializePreparation(applicationId: number): Promise<ApplicationPreparation> {
+    return this.call(`/api/applications/${applicationId}/preparation/initialize`, { method: "POST" }) as Promise<ApplicationPreparation>;
+  }
+
   resumeWithApproval(applicationId: number, identity: {
     sessionId: number; preparationApprovalId: number; planHash: string;
   }): Promise<PreparationExecutionContract> {

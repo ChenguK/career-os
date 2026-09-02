@@ -20,6 +20,11 @@ describe("worker startup", () => {
       .rejects.toThrow("positive integer");
   });
 
+  it("validates batch identity before starting", async () => {
+    await expect(startWorker({ CAREEROS_BATCH_ID: "invalid" }))
+      .rejects.toThrow("CAREEROS_BATCH_ID must be a positive integer");
+  });
+
   it("rejects partial execution identity before worker execution",async()=>{
     await expect(startWorker({CAREEROS_APPLICATION_ID:"12",CAREEROS_SESSION_ID:"7"}))
       .rejects.toThrow("incomplete or invalid");
