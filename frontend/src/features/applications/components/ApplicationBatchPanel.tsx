@@ -5,27 +5,30 @@ import {
 } from "../api/applicationBatchesApi";
 import HumanAvailabilityPrompt from "./HumanAvailabilityPrompt";
 
-export default function ApplicationBatchPanel({ batch, onAction, onOpenHumanReview }: {
+export default function ApplicationBatchPanel({ batch, onAction, onOpenHumanReview, applicationLabels }: {
   batch: ApplicationBatch;
   onAction: (action: "pause" | "resume" | "cancel") => void;
-  onOpenHumanReview: (applicationId: number) => void;
+  onOpenHumanReview: (applicationId: number, batchId: number) => void;
+  applicationLabels?: ReadonlyMap<number, {company: string | null; role: string}>;
 }) {
   const progress = batch.progress;
-  const [handled, setHandled] = useState(false);
+  const [handledTaskId, setHandledTaskId] = useState<number | null>(null);
   const waiting = batch.items.find(item => item.state === "WAITING_FOR_HUMAN");
   const kind = waiting?.compactReason ?? "MANUAL";
+  const label = waiting ? applicationLabels?.get(waiting.applicationId) : undefined;
+  const handled = waiting !== undefined && handledTaskId === waiting.id;
 
   function decide(decision: "YES" | "SAVE_FOR_LATER" | "TIMEOUT") {
-    setHandled(true);
+    setHandledTaskId(waiting?.id ?? null);
     void setBatchHumanAvailability(batch.id, decision).then(() => {
-      if (decision === "YES" && waiting) onOpenHumanReview(waiting.applicationId);
+      if (decision === "YES" && waiting) onOpenHumanReview(waiting.applicationId, batch.id);
     });
   }
 
   return <section aria-labelledby="active-batch-heading" className="application-batch-panel">
     <h2 id="active-batch-heading">Application Batch</h2>
     {waiting && batch.humanAvailabilityMode === "ASK_EACH_TIME" && !handled &&
-      <HumanAvailabilityPrompt kind={kind} onDecision={decide} />}
+      <HumanAvailabilityPrompt kind={kind} company={label?.company} role={label?.role} onDecision={decide} />}
     <p role="status">{progress.processed} / {progress.total} processed • {progress.waitingForHuman} need you • {progress.queued} remaining</p>
     <p>Status: {batch.state.replaceAll("_", " ")} {progress.running ? "• Processing one application" : ""}</p>
     <div>

@@ -6,5 +6,7 @@ export interface ApplicationBatch{id:number;state:"CREATED"|"RUNNING"|"PAUSED"|"
 const body=(applicationIds:number[])=>({method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({applicationIds})});
 export const previewApplicationBatch=(ids:number[])=>apiRequest<BatchPreview>("/api/application-batches/preview",body(ids));
 export const createApplicationBatch=(ids:number[])=>apiRequest<ApplicationBatch>("/api/application-batches",body(ids));
+export const getApplicationBatches=()=>apiRequest<ApplicationBatch[]>("/api/application-batches");
+export const getApplicationBatch=(id:number)=>apiRequest<ApplicationBatch>(`/api/application-batches/${id}`);
 export const batchAction=(id:number,action:"start"|"pause"|"resume"|"cancel"|"reconcile")=>apiRequest<ApplicationBatch>(`/api/application-batches/${id}/${action}`,{method:"POST"});
 export const setBatchHumanAvailability=(id:number,decision:"YES"|"SAVE_FOR_LATER"|"TIMEOUT")=>apiRequest(`/api/automation-batches/${id}/availability`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({decision})});

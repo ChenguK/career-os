@@ -25,7 +25,7 @@ import { getCompanies } from "../../companies/api/companiesApi";
 import type { Application } from "../types/application";
 import type { ApplicationTrackerRow } from "../types/applicationTracker";
 import type { JobOpportunity } from "../../jobs/types/job";
-import {batchAction,createApplicationBatch,previewApplicationBatch} from "../api/applicationBatchesApi";
+import {batchAction,createApplicationBatch,getApplicationBatch,getApplicationBatches,previewApplicationBatch} from "../api/applicationBatchesApi";
 
 vi.mock("../api/applicationsApi", () => ({
   createApplication: vi.fn(),
@@ -65,7 +65,7 @@ vi.mock("../../jobs/api/jobsApi", () => ({
 vi.mock("../../companies/api/companiesApi", () => ({
   getCompanies: vi.fn(),
 }));
-vi.mock("../api/applicationBatchesApi",()=>({previewApplicationBatch:vi.fn(),createApplicationBatch:vi.fn(),batchAction:vi.fn()}));
+vi.mock("../api/applicationBatchesApi",()=>({previewApplicationBatch:vi.fn(),createApplicationBatch:vi.fn(),getApplicationBatches:vi.fn(),getApplicationBatch:vi.fn(),batchAction:vi.fn()}));
 
 const job: JobOpportunity = {
   id: 1,
@@ -232,6 +232,8 @@ describe("ApplicationsPage", () => {
     const batch={id:4,state:"CREATED" as const,humanAvailabilityMode:"ASK_EACH_TIME" as const,pauseRequested:false,preview:{selected:1,eligible:1,alreadyApplied:0,blockedBeforeProvider:0,likelyHumanReview:0},progress:{total:1,queued:1,running:0,waitingForHuman:0,readyForSubmission:0,completed:0,submitted:0,skipped:0,blocked:0,failed:0,processed:0},items:[{id:5,applicationId:101,queueOrder:1,state:"QUEUED",compactReason:null,resultCode:null,safeReason:null}]};
     vi.mocked(createApplicationBatch).mockResolvedValue(batch);
     vi.mocked(batchAction).mockResolvedValue({...batch,state:"RUNNING"});
+    vi.mocked(getApplicationBatches).mockResolvedValue([]);
+    vi.mocked(getApplicationBatch).mockResolvedValue(batch);
     vi.mocked(getApplicationTracker).mockResolvedValue({
       content: [
         trackerRow(job, application),
@@ -264,6 +266,16 @@ describe("ApplicationsPage", () => {
   });
 
   it("selects applications, previews safely, and starts a batch",async()=>{const user=userEvent.setup();render(<ApplicationsPage/>);await screen.findByRole("table");await user.click(screen.getByLabelText("Select Platform Engineer for batch"));await user.click(screen.getByRole("button",{name:"Start Application Batch (1)"}));expect(await screen.findByRole("dialog")).toHaveTextContent("1 currently eligible");await user.click(screen.getByRole("button",{name:"Start Batch"}));await screen.findByRole("heading",{name:"Application Batch"});expect(createApplicationBatch).toHaveBeenCalledWith([101]);expect(batchAction).toHaveBeenCalledWith(4,"start");expect(screen.getByText(/Provider actions still require/)).toBeInTheDocument();});
+
+  it("discovers an existing production batch and visibly asks for the current task",async()=>{
+    const waiting={id:1,state:"PAUSED" as const,humanAvailabilityMode:"ASK_EACH_TIME" as const,pauseRequested:false,preview:{selected:1,eligible:1,alreadyApplied:0,blockedBeforeProvider:0,likelyHumanReview:1},progress:{total:1,queued:0,running:0,waitingForHuman:1,readyForSubmission:0,completed:0,submitted:0,skipped:0,blocked:0,failed:0,processed:1},items:[{id:9,applicationId:101,queueOrder:1,state:"WAITING_FOR_HUMAN",compactReason:"REVIEW" as const,resultCode:"FINAL_REVIEW_REQUIRED",safeReason:"Prepared application requires human review"}]};
+    const older={...waiting,id:0,items:[{...waiting.items[0],id:8,state:"QUEUED" as const,compactReason:null,resultCode:null,safeReason:null}],progress:{...waiting.progress,queued:1,waitingForHuman:0,processed:0}};
+    vi.mocked(getApplicationBatches).mockResolvedValue([waiting,older]);
+    vi.mocked(getApplicationBatch).mockResolvedValue(waiting);
+    render(<ApplicationsPage/>);
+    expect(await screen.findByRole("heading",{name:"Are you there and available to review this application?"})).toBeVisible();
+    expect(screen.getByText("GitHub — Platform Engineer")).toBeVisible();
+  });
 
   it("exports current criteria without changing tracker controls", async () => {
     const user = userEvent.setup();

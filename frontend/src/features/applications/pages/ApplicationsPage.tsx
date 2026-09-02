@@ -51,7 +51,7 @@ import type { CareerMaterial } from "../../profile/types/careerMaterial";
 import NarrativeReviewPanel from "../components/NarrativeReviewPanel";
 import HumanReviewPanel from "../components/HumanReviewPanel";
 import ApplicationBatchPanel from "../components/ApplicationBatchPanel";
-import {batchAction,createApplicationBatch,previewApplicationBatch,type ApplicationBatch,type BatchPreview} from "../api/applicationBatchesApi";
+import {batchAction,createApplicationBatch,getApplicationBatch,getApplicationBatches,previewApplicationBatch,type ApplicationBatch,type BatchPreview} from "../api/applicationBatchesApi";
 
 export default function ApplicationsPage() {
   const location = useLocation();
@@ -79,6 +79,7 @@ export default function ApplicationsPage() {
   const [companyFilter, setCompanyFilter] = useState("");
   const [needsMe, setNeedsMe] = useState(false);
   const [humanReviewApplicationId,setHumanReviewApplicationId]=useState<number|null>(null);
+  const [humanReviewBatchId,setHumanReviewBatchId]=useState<number|null>(null);
   const [sortField, setSortField] =
     useState<ApplicationTrackerSort>("priority");
   const [sortDirection, setSortDirection] =
@@ -108,6 +109,27 @@ export default function ApplicationsPage() {
   const [batchPreview,setBatchPreview]=useState<BatchPreview|null>(null);
   const [activeBatch,setActiveBatch]=useState<ApplicationBatch|null>(null);
   const [batchBusy,setBatchBusy]=useState(false);
+  const applicationLabels=useMemo(()=>new Map(applications.map(application=>[application.id,{company:application.companyName,role:application.positionTitle}])),[applications]);
+  const humanReviewProviderUrl=useMemo(()=>{const application=applications.find(value=>value.id===humanReviewApplicationId);return jobs.find(job=>job.id===application?.jobOpportunityId)?.applicationUrl??null;},[applications,humanReviewApplicationId,jobs]);
+  const activeBatchId=activeBatch?.id;
+  const activeBatchState=activeBatch?.state;
+
+  useEffect(()=>{
+    let cancelled=false;
+    void getApplicationBatches().then(batches=>{
+      if(cancelled)return;
+      const current=batches.find(batch=>["CREATED","RUNNING","PAUSED"].includes(batch.state));
+      if(current)setActiveBatch(current);
+    }).catch(()=>{/* Batch discovery must not prevent the tracker from loading. */});
+    return()=>{cancelled=true;};
+  },[]);
+
+  useEffect(()=>{
+    if(!activeBatchId||!activeBatchState||!["CREATED","RUNNING","PAUSED"].includes(activeBatchState))return;
+    const id=activeBatchId;
+    const timer=window.setInterval(()=>{void getApplicationBatch(id).then(setActiveBatch).catch(()=>{/* Keep the last durable view and retry on the next bounded poll. */});},1000);
+    return()=>clearInterval(timer);
+  },[activeBatchId,activeBatchState]);
 
   async function previewBatch(){setBatchBusy(true);setError("");try{setBatchPreview(await previewApplicationBatch([...selectedBatchIds]));}catch(e){setError(e instanceof Error?e.message:"Batch preview could not be created.");}finally{setBatchBusy(false);}}
   async function startBatch(){setBatchBusy(true);setError("");try{const created=await createApplicationBatch([...selectedBatchIds]);setActiveBatch(await batchAction(created.id,"start"));setBatchPreview(null);setSelectedBatchIds(new Set());setMessage("Application batch started. Provider actions still require their existing authority.");}catch(e){setError(e instanceof Error?e.message:"Application batch could not start.");}finally{setBatchBusy(false);}}
@@ -727,7 +749,7 @@ export default function ApplicationsPage() {
         </p>
       )}
 
-      {activeBatch&&<ApplicationBatchPanel batch={activeBatch} onAction={action=>void controlBatch(action)} onOpenHumanReview={setHumanReviewApplicationId}/>}
+      {activeBatch&&<ApplicationBatchPanel batch={activeBatch} applicationLabels={applicationLabels} onAction={action=>void controlBatch(action)} onOpenHumanReview={(applicationId,batchId)=>{setHumanReviewBatchId(batchId);setHumanReviewApplicationId(applicationId);}}/>}
 
       {!editingRecord &&
         availableJobs.length === 0 &&
@@ -919,7 +941,7 @@ export default function ApplicationsPage() {
           onDelete={handleDelete}
           onAddApplication={handleAddApplication}
           onMarkApplied={setManualSubmissionRow}
-          onHumanReview={setHumanReviewApplicationId}
+          onHumanReview={applicationId=>{setHumanReviewBatchId(null);setHumanReviewApplicationId(applicationId);}}
           selectedIds={selectedBatchIds}
           onSelectionChange={setSelectedBatchIds}
         />
@@ -927,7 +949,10 @@ export default function ApplicationsPage() {
 
       {humanReviewApplicationId!==null&&<HumanReviewPanel
         applicationId={humanReviewApplicationId}
-        onClose={()=>setHumanReviewApplicationId(null)}
+        autoStartBatchId={humanReviewBatchId}
+        providerUrl={humanReviewProviderUrl}
+        onResolved={()=>{if(activeBatch)void batchAction(activeBatch.id,"reconcile").then(setActiveBatch);}}
+        onClose={()=>{setHumanReviewApplicationId(null);setHumanReviewBatchId(null);}}
       />}
 
       {manualSubmissionRow && <ManualSubmissionDialog

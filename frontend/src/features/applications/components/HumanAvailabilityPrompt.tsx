@@ -10,8 +10,10 @@ const prompt: Record<Kind, string> = {
   MANUAL: "Are you there and available to complete a manual application step?",
 };
 
-export default function HumanAvailabilityPrompt({ kind, onDecision }: {
+export default function HumanAvailabilityPrompt({ kind, company, role, onDecision }: {
   kind: Kind;
+  company?: string | null;
+  role?: string | null;
   onDecision: (value: Decision) => void;
 }) {
   const [seconds, setSeconds] = useState(10);
@@ -33,6 +35,8 @@ export default function HumanAvailabilityPrompt({ kind, onDecision }: {
 
   return <section role="alertdialog" aria-labelledby="availability-heading">
     <h2 id="availability-heading">{prompt[kind]}</h2>
+    {(company || role) && <p><strong>{company ?? "Application"}{role ? ` — ${role}` : ""}</strong></p>}
+    <p>Action needed: {kind === "QUESTION" ? "Answer required application questions" : kind === "REVIEW" ? "Review the prepared application" : kind === "CAPTCHA" ? "Complete the provider challenge" : "Complete the manual application step"}.</p>
     <p>{Math.max(0, seconds)} seconds</p>
     <button onClick={() => decide("YES")}>Yes</button>
     <button onClick={() => decide("SAVE_FOR_LATER")}>Save for Later</button>

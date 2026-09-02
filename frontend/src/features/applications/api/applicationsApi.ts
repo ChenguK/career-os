@@ -69,6 +69,7 @@ export const getHumanReviewTasks=(applicationId:number)=>apiRequest<HumanReviewT
 export const getQuestionAssistance=(applicationId:number,taskId:number)=>apiRequest<QuestionAssistance>(`/api/applications/${applicationId}/human-review/${taskId}/assistance`);
 export const startHumanReviewTask=(applicationId:number,taskId:number)=>apiRequest<HumanReviewTask>(`/api/applications/${applicationId}/human-review/${taskId}/start`,{method:"POST"});
 export const saveHumanReviewTask=(applicationId:number,taskId:number)=>apiRequest<HumanReviewTask>(`/api/applications/${applicationId}/human-review/${taskId}/save-for-later`,{method:"POST"});
+export const handBackHumanReviewTask=(applicationId:number,taskId:number,finalReviewAcknowledged:boolean)=>apiRequest<HumanReviewTask>(`/api/applications/${applicationId}/human-review/${taskId}/hand-back`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({conditionSatisfied:true,finalReviewAcknowledged})});
 
 export type PreparationCapability = "NONE" | "SESSION_ONLY" | "INSPECTION" |
   "FIELD_PREPARATION" | "READY_FOR_REVIEW";
