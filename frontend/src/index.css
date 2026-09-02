@@ -872,3 +872,66 @@ button {
   background: var(--surface, white);
   box-shadow: 0 1rem 3rem rgb(15 23 42 / 25%);
 }
+
+/* Shared compact action language. Buttons remain actions; links remain navigation. */
+button:not(.high-risk-action),
+.link-action {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #1d4ed8;
+  padding: 0.15rem 0.25rem;
+  line-height: 1.3;
+  text-align: left;
+  box-shadow: none;
+}
+
+button:not(.high-risk-action):hover,
+.link-action:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+button:focus-visible,
+.link-action:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+button:disabled,
+.link-action:disabled {
+  color: #6b7280;
+  cursor: not-allowed;
+  text-decoration: none;
+}
+
+.link-action--destructive,
+.destructive-action,
+button[aria-label^="Delete"] { color: #b42318; }
+
+.link-action--icon,
+.icon-action {
+  width: 1.75rem;
+  min-height: 1.75rem;
+  padding: 0;
+  text-align: center;
+  text-decoration: none;
+}
+
+.high-risk-action {
+  border: 1px solid #9f1239;
+  border-radius: 0.3rem;
+  background: #fff1f2;
+  color: #881337;
+  padding: 0.35rem 0.55rem;
+}
+
+.reusable-answer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.65rem;
+}
+
+.reusable-answer-notes { display: block; margin-top: 0.35rem; }
+.reusable-answer-notes p { white-space: pre-wrap; }
+.reusable-answer-notes textarea { display: block; width: 100%; min-height: 4rem; }

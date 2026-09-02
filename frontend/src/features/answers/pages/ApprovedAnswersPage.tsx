@@ -174,7 +174,7 @@ export default function ApprovedAnswersPage() {
                       disabled={busyId !== null || answer.classification === "UNKNOWN"
                         || !answer.authorityAvailable}>Approve</button>
                   )}
-                  <button type="button" onClick={() => void act(answer.id, "delete")}
+                  <button type="button" className="destructive-action" onClick={() => void act(answer.id, "delete")}
                     disabled={busyId !== null}>Delete</button>
                 </div>
               </article>

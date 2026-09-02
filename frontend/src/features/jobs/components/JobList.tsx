@@ -115,6 +115,7 @@ export default function JobList({
 
                 <button
                     type="button"
+                    className="destructive-action"
                     disabled={deletingId === job.id}
                     onClick={() => void onDelete(job)}
                 >

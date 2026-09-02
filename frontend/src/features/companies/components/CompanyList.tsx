@@ -81,6 +81,7 @@ export default function CompanyList({
 
               <button
                 type="button"
+                className="destructive-action"
                 disabled={deletingId === company.id}
                 onClick={() => void onDelete(company)}
               >

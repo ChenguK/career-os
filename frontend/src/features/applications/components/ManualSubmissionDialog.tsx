@@ -42,7 +42,7 @@ export default function ManualSubmissionDialog({ row, onCancel, onConfirm }: Pro
       {error && <p role="alert">{error}</p>}
       <div className="approved-answer-actions">
         <button type="button" disabled={busy} onClick={onCancel}>Cancel</button>
-        <button type="submit" disabled={busy}>{busy ? "Recording…" : "Mark as Applied"}</button>
+        <button type="submit" className="high-risk-action" disabled={busy}>{busy ? "Recording…" : "Mark as Applied"}</button>
       </div>
     </form>
   </section>;
