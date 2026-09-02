@@ -5,7 +5,15 @@ export class HttpBatchQueue implements BatchQueuePort {
   constructor(private readonly baseUrl: string, private readonly request: typeof fetch = fetch) {}
 
   async claimNext(batchId: number) {
-    return this.call(`/api/application-batches/${batchId}/claim-next`, { method: "POST" });
+    const response = await this.request(`${this.baseUrl.replace(/\/$/, "")}/api/application-batches/${batchId}/claim-next`, { method: "POST" });
+    if (response.status === 400) {
+      const batch = await this.request(`${this.baseUrl.replace(/\/$/, "")}/api/application-batches/${batchId}`);
+      if (batch.ok) {
+        const state = (await batch.json() as { state?: string }).state;
+        if (state === "PAUSED" || state === "COMPLETED" || state === "CANCELLED" || state === "FAILED") return null;
+      }
+    }
+    return this.parse(response);
   }
 
   async report(batchId: number, itemId: number, result: BatchItemOutcome & { claimToken: string }) {
@@ -18,6 +26,10 @@ export class HttpBatchQueue implements BatchQueuePort {
 
   private async call(path: string, init: RequestInit) {
     const response = await this.request(`${this.baseUrl.replace(/\/$/, "")}${path}`, init);
+    return this.parse(response);
+  }
+
+  private async parse(response: Response) {
     if (!response.ok) throw new Error(`CareerOS batch request failed (${response.status})`);
     if (response.status === 204 || response.headers.get("content-length") === "0") return null;
     const text = await response.text();

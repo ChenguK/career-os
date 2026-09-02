@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { CareerOsClient } from "./backend/CareerOsClient.js";
-import { ProductionApplicationWorkflow } from "./ProductionBatchRunner.js";
+import { HttpBatchQueue, ProductionApplicationWorkflow } from "./ProductionBatchRunner.js";
 import type { WorkerDependencies } from "./worker.js";
 
 function dependencies(client: Partial<CareerOsClient>): WorkerDependencies {
@@ -8,6 +8,14 @@ function dependencies(client: Partial<CareerOsClient>): WorkerDependencies {
 }
 
 describe("production batch workflow", () => {
+  it("ends cleanly when the backend pauses after all remaining items become Human Review", async () => {
+    const request = vi.fn()
+      .mockResolvedValueOnce(new Response("{}", { status: 400 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ state: "PAUSED" }), { status: 200 }));
+    await expect(new HttpBatchQueue("http://localhost", request).claimNext(1)).resolves.toBeNull();
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
   it("queues existing final-review work without contacting the provider", async () => {
     const client = {
       getPreparation: vi.fn().mockResolvedValue({ capability: "READY_FOR_REVIEW", session: { id: 718, applicationId: 410, state: "READY_FOR_REVIEW", normalizedFormUrl: "https://jobs.ashbyhq.com/luminary/job" } }),
