@@ -20,6 +20,7 @@ export interface ContinuousSessionOptions {
   holdForFinalReview?:boolean;generatedNarrativeNeedsReview?:boolean;
   /** @deprecated Human completion is untimed. Retained only for source compatibility. */
   waitTimeoutMs?:number;onState?:(state:ContinuousSessionState)=>void;
+  onProviderPageReady?:(page:Page)=>Promise<void>;
 }
 
 /** Provider-neutral orchestration only. Capability grants remain independently validated by the callbacks. */
@@ -33,6 +34,7 @@ export async function runContinuousSupervisedApplicationSession(o:ContinuousSess
       let allowed=false;try{allowed=adapter.canHandle(new URL(request.url()));}catch{/* deny */}if(!allowed){await route.abort("blockedbyclient");return;}}
     await route.continue();});const page=await context.newPage();await page.goto(url.toString(),{waitUntil:"domcontentloaded"});
     if(!adapter.canHandle(new URL(page.url())))throw new Error("Supervised form redirected outside approved provider");await open.openApplicationForm(page);
+    await o.onProviderPageReady?.(page);
     set("RESTORING_TEXT");await o.executeTextRestoration(page);
     set("UPLOADING_MATERIAL");const material=await o.executeSingleFileUpload(page);
     const materialSatisfaction=material?.state??"VERIFIED_ATTACHED";

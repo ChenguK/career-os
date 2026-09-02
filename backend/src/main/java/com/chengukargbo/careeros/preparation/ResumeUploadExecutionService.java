@@ -45,7 +45,7 @@ public class ResumeUploadExecutionService {
             authorization.getSnapshotFingerprint(),authorization.getProvider(),authorization.getFormNormalizedUrl(),
             authorization.getExternalId(),authorization.getExpectedControlType(),authorization.getMaterialId(),
             authorization.getMaterialType(),authorization.getMaterialFileSize(),safeMime(authorization.getMaterialMimeType()),
-            filename(authorization.getMaterialMimeType()),token,expiry,authorization.getMaximumUploadInteractions(),
+            safeFilename(authorization.getMaterialOriginalFilename()),token,expiry,authorization.getMaximumUploadInteractions(),
             true,false,false,false,"PREPARE_ONLY");
     }
 
@@ -63,7 +63,7 @@ public class ResumeUploadExecutionService {
             byte[] bytes=stored.content().readAllBytes();
             if(bytes.length!=authorization.getMaterialFileSize())throw error("Authorized career material size changed");
             capability.fetch(now);capabilities.saveAndFlush(capability);
-            return new MaterialBytes(bytes,safeMime(authorization.getMaterialMimeType()),filename(authorization.getMaterialMimeType()));
+            return new MaterialBytes(bytes,safeMime(authorization.getMaterialMimeType()),safeFilename(authorization.getMaterialOriginalFilename()));
         }catch(IOException exception){throw error("Authorized career material is unavailable");}
     }
 
@@ -90,6 +90,7 @@ public class ResumeUploadExecutionService {
         CareerMaterial material=materials.findById(authorization.getMaterialId()).orElseThrow(()->error("Authorized career material is unavailable"));
         if(!material.isActive()||material.getMaterialType()!=CareerMaterial.MaterialType.RESUME
             ||material.getFileSize()!=authorization.getMaterialFileSize()
+            ||!material.getOriginalFilename().equals(authorization.getMaterialOriginalFilename())
             ||!material.getUpdatedAt().toInstant().equals(authorization.getMaterialUpdatedAt().toInstant())
             ||!material.getContentSha256().equals(authorization.getMaterialSha256()))throw error("Authorized career material identity changed");
         var checked=verification.verify(new MaterialContentVerificationService.Expected(material.getId(),material.getStorageKey(),
@@ -112,7 +113,8 @@ public class ResumeUploadExecutionService {
     private static String safeMime(String value){if("application/pdf".equals(value)
         ||"application/vnd.openxmlformats-officedocument.wordprocessingml.document".equals(value))return value;
         throw error("Authorized career material type is unsupported");}
-    private static String filename(String mime){return safeMime(mime).contains("wordprocessingml")?"resume.docx":"resume.pdf";}
+    private static String safeFilename(String value){if(value==null||value.isBlank()||value.contains("/")||value.contains("\\")
+        ||value.contains("\r")||value.contains("\n"))throw error("Authorized career material filename is invalid");return value;}
     private static String clean(String value){if(value==null)return null;String safe=value.replaceAll("[\\r\\n]+"," ").trim();return safe.length()>500?safe.substring(0,500):safe;}
     private static BusinessValidationException error(String message){return new BusinessValidationException(message);}
     public record MaterialBytes(byte[] bytes,String contentType,String filename){}

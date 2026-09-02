@@ -5,11 +5,12 @@ import {
 } from "../api/applicationBatchesApi";
 import HumanAvailabilityPrompt from "./HumanAvailabilityPrompt";
 
-export default function ApplicationBatchPanel({ batch, onAction, onOpenHumanReview, applicationLabels }: {
+export default function ApplicationBatchPanel({ batch, onAction, onOpenHumanReview, applicationLabels, attentionChannelAvailable=false }: {
   batch: ApplicationBatch;
   onAction: (action: "pause" | "resume" | "cancel") => void;
   onOpenHumanReview: (applicationId: number, batchId: number) => void;
   applicationLabels?: ReadonlyMap<number, {company: string | null; role: string}>;
+  attentionChannelAvailable?: boolean;
 }) {
   const progress = batch.progress;
   const [handledTaskId, setHandledTaskId] = useState<number | null>(null);
@@ -27,7 +28,7 @@ export default function ApplicationBatchPanel({ batch, onAction, onOpenHumanRevi
 
   return <section aria-labelledby="active-batch-heading" className="application-batch-panel">
     <h2 id="active-batch-heading">Application Batch</h2>
-    {waiting && batch.humanAvailabilityMode === "ASK_EACH_TIME" && !handled &&
+    {waiting && batch.humanAvailabilityMode === "ASK_EACH_TIME" && !handled && !attentionChannelAvailable &&
       <HumanAvailabilityPrompt kind={kind} company={label?.company} role={label?.role} onDecision={decide} />}
     <p role="status">{progress.processed} / {progress.total} processed • {progress.waitingForHuman} need you • {progress.queued} remaining</p>
     <p>Status: {batch.state.replaceAll("_", " ")} {progress.running ? "• Processing one application" : ""}</p>

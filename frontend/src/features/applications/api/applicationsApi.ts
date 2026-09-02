@@ -70,6 +70,9 @@ export const getQuestionAssistance=(applicationId:number,taskId:number)=>apiRequ
 export const startHumanReviewTask=(applicationId:number,taskId:number)=>apiRequest<HumanReviewTask>(`/api/applications/${applicationId}/human-review/${taskId}/start`,{method:"POST"});
 export const saveHumanReviewTask=(applicationId:number,taskId:number)=>apiRequest<HumanReviewTask>(`/api/applications/${applicationId}/human-review/${taskId}/save-for-later`,{method:"POST"});
 export const handBackHumanReviewTask=(applicationId:number,taskId:number,finalReviewAcknowledged:boolean)=>apiRequest<HumanReviewTask>(`/api/applications/${applicationId}/human-review/${taskId}/hand-back`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({conditionSatisfied:true,finalReviewAcknowledged})});
+export interface SupervisedBrowserSession{sessionId:string;applicationId:number;preparationSessionId:number;state:"INITIALIZED"|"ACTIVE"|"WAITING_FOR_HUMAN"|"REVALIDATING"|"ENDED"|"FAILED"|"CANCELLED";command:string;commandVersion:number;active:boolean}
+export const getActiveSupervisedBrowserSession=(applicationId:number)=>apiRequest<SupervisedBrowserSession|null>(`/api/applications/${applicationId}/supervised-browser-session`);
+export const commandSupervisedBrowserSession=(sessionId:string,applicationId:number,taskId:number,command:"focus"|"hand-back"|"cancel")=>apiRequest<SupervisedBrowserSession>(`/api/supervised-browser-sessions/${sessionId}/commands/${command}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({applicationId,taskId})});
 
 export type PreparationCapability = "NONE" | "SESSION_ONLY" | "INSPECTION" |
   "FIELD_PREPARATION" | "READY_FOR_REVIEW";

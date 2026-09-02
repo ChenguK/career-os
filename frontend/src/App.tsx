@@ -13,10 +13,12 @@ import JobsPage from "./features/jobs/pages/JobsPage";
 import ApplicantProfilePage from "./features/profile/pages/ApplicantProfilePage";
 import CareerMaterialsPage from "./features/profile/pages/CareerMaterialsPage";
 import QuestionsPage from "./features/questions/QuestionsPage";
+import HumanReviewControllerPage from "./features/applications/pages/HumanReviewControllerPage";
 
 export default function App() {
   return (
     <Routes>
+      <Route path="human-review-controller" element={<HumanReviewControllerPage />} />
       <Route element={<AppLayout />}>
         <Route
           index

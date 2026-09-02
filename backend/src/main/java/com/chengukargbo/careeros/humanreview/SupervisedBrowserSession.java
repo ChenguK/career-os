@@ -1,0 +1,27 @@
+package com.chengukargbo.careeros.humanreview;
+
+import java.time.OffsetDateTime;
+import java.util.UUID;
+import jakarta.persistence.*;
+
+@Entity @Table(name="supervised_browser_sessions")
+public class SupervisedBrowserSession {
+    public enum State { INITIALIZED, ACTIVE, WAITING_FOR_HUMAN, REVALIDATING, ENDED, FAILED, CANCELLED }
+    public enum Command { NONE, FOCUS, HAND_BACK, CANCEL }
+    @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
+    @Column(name="opaque_id",nullable=false,unique=true,length=36) private String opaqueId;
+    @Column(name="application_id",nullable=false) private Long applicationId;
+    @Column(name="preparation_session_id",nullable=false) private Long preparationSessionId;
+    @Enumerated(EnumType.STRING) @Column(nullable=false,length=24) private State state;
+    @Enumerated(EnumType.STRING) @Column(nullable=false,length=16) private Command command=Command.NONE;
+    @Column(name="command_version",nullable=false) private long commandVersion;
+    @Column(name="last_seen_at",nullable=false) private OffsetDateTime lastSeenAt;
+    @Column(name="ended_at") private OffsetDateTime endedAt;
+    @Column(name="created_at",nullable=false) private OffsetDateTime createdAt;
+    protected SupervisedBrowserSession(){}
+    SupervisedBrowserSession(Long applicationId,Long preparationSessionId){opaqueId=UUID.randomUUID().toString();this.applicationId=applicationId;this.preparationSessionId=preparationSessionId;state=State.INITIALIZED;createdAt=lastSeenAt=OffsetDateTime.now();}
+    void state(State value){state=value;lastSeenAt=OffsetDateTime.now();if(value==State.ENDED||value==State.FAILED||value==State.CANCELLED)endedAt=lastSeenAt;}
+    void command(Command value){if(endedAt!=null)throw new IllegalStateException("Supervised browser session has ended");command=value;commandVersion++;lastSeenAt=OffsetDateTime.now();}
+    void acknowledge(long version){if(version==commandVersion)command=Command.NONE;lastSeenAt=OffsetDateTime.now();}
+    public String getOpaqueId(){return opaqueId;} public Long getApplicationId(){return applicationId;} public Long getPreparationSessionId(){return preparationSessionId;} public State getState(){return state;} public Command getCommand(){return command;} public long getCommandVersion(){return commandVersion;} public OffsetDateTime getLastSeenAt(){return lastSeenAt;} public OffsetDateTime getEndedAt(){return endedAt;}
+}

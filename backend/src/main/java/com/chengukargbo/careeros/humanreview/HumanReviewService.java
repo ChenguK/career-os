@@ -21,6 +21,7 @@ public class HumanReviewService {
     public TaskView start(Long applicationId,Long taskId){HumanReviewTask task=owned(applicationId,taskId);task.start();return view(task);}
     public TaskView saveForLater(Long applicationId,Long taskId){HumanReviewTask task=owned(applicationId,taskId);task.queue();return view(task);}
     public TaskView technicalFailure(Long applicationId,Long taskId){return saveForLater(applicationId,taskId);}
+    public void resolveForManualSubmission(Long applicationId){active(applicationId).forEach(HumanReviewTask::resolve);}
     public TaskView handBack(Long applicationId,Long taskId,boolean conditionSatisfied,boolean finalReviewAcknowledged){HumanReviewTask task=owned(applicationId,taskId);if(!conditionSatisfied)throw new BusinessValidationException("Human task condition has not been revalidated");if(task.getCategory()==Category.FINAL_APPLICATION_REVIEW&&!finalReviewAcknowledged)throw new BusinessValidationException("Final review acknowledgement is required");task.resolve();return view(task);}
     private List<HumanReviewTask> active(Long id){return tasks.findByApplicationIdAndStateNotOrderByCreatedAtAsc(id,HumanReviewTask.State.RESOLVED);}
     private HumanReviewTask owned(Long app,Long id){HumanReviewTask task=tasks.findById(id).orElseThrow(()->new BusinessValidationException("Human review task not found"));if(!task.getApplicationId().equals(app))throw new BusinessValidationException("Human review task belongs to another application");return task;}

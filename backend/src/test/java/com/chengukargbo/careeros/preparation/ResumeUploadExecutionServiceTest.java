@@ -21,17 +21,20 @@ class ResumeUploadExecutionServiceTest {
   when(authorization.getExternalId()).thenReturn("_systemfield_resume");when(authorization.getExpectedControlType()).thenReturn("FILE");
   when(authorization.getMaterialId()).thenReturn(1L);when(authorization.getMaterialType()).thenReturn("RESUME");
   when(authorization.getMaterialFileSize()).thenReturn(4L);when(authorization.getMaterialMimeType()).thenReturn("application/pdf");
+  when(authorization.getMaterialOriginalFilename()).thenReturn("Chengu Kargbo - Software Engineer Resume.pdf");
   when(authorization.getMaterialUpdatedAt()).thenReturn(OffsetDateTime.parse("2026-08-19T01:59:35Z"));
   when(authorization.getMaterialSha256()).thenReturn("c".repeat(64));when(authorization.getMaximumUploadInteractions()).thenReturn(1);
   when(authorization.getOperation()).thenReturn("SINGLE_FILE_UPLOAD");when(providerPolicies.require("ASHBY")).thenReturn(mock(MaterialUploadProviderPolicy.class));
   when(authorization.getExpiresAt()).thenReturn(expiry);when(authorizations.requireExecution(9L,33L,52L)).thenReturn(authorization);
   when(materials.findById(1L)).thenReturn(Optional.of(material));when(material.isActive()).thenReturn(true);
   when(material.getMaterialType()).thenReturn(CareerMaterial.MaterialType.RESUME);when(material.getFileSize()).thenReturn(4L);
+  when(material.getOriginalFilename()).thenReturn("Chengu Kargbo - Software Engineer Resume.pdf");
   when(material.getUpdatedAt()).thenReturn(OffsetDateTime.parse("2026-08-19T01:59:35Z"));when(material.getContentSha256()).thenReturn("c".repeat(64));
   when(material.getStorageKey()).thenReturn("safe-key");when(verification.verify(any())).thenReturn(new MaterialContentVerificationService.Result(MaterialContentVerificationService.Status.VERIFIED));}
 
  @Test void issuesSafeShortLivedContractWithoutPathOrDigest(){var value=service.contract(9L,52L,new ResumeUploadExecutionDtos.ContractRequest(33L));
   assertThat(value.externalId()).isEqualTo("_systemfield_resume");assertThat(value.maximumUploadInteractions()).isEqualTo(1);
+  assertThat(value.materialFilename()).isEqualTo("Chengu Kargbo - Software Engineer Resume.pdf");
   assertThat(value.toString()).doesNotContain("safe-key").doesNotContain("c".repeat(64));verify(capabilities).saveAndFlush(any());}
  @Test void refusalOccursBeforeCapabilityIssuance(){when(authorizations.requireExecution(9L,33L,52L)).thenThrow(new BusinessValidationException("expired"));
   assertThatThrownBy(()->service.contract(9L,52L,new ResumeUploadExecutionDtos.ContractRequest(33L))).hasMessage("expired");

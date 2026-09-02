@@ -32,6 +32,7 @@ public class MaterialUploadAuthorization {
     @Column(name="material_file_size",nullable=false) private long materialFileSize;
     @Column(name="material_updated_at",nullable=false) private OffsetDateTime materialUpdatedAt;
     @Column(name="material_sha256",nullable=false,length=64) private String materialSha256;
+    @Column(name="material_original_filename",nullable=false,length=255) private String materialOriginalFilename;
     @Column(name="maximum_upload_interactions",nullable=false) private int maximumUploadInteractions;
     @Column(name="authorization_source",nullable=false,length=20) private String authorizationSource;
     @Column(nullable=false,length=40) private String operation;
@@ -61,6 +62,7 @@ public class MaterialUploadAuthorization {
         this.provider=provider;this.externalId=externalId;this.expectedControlType=expectedControlType;
         this.material=material;materialType=material.getMaterialType().name();materialStorageKey=material.getStorageKey();
         materialFileSize=material.getFileSize();materialUpdatedAt=material.getUpdatedAt();materialSha256=material.getContentSha256();
+        materialOriginalFilename=material.getOriginalFilename();
         maximumUploadInteractions=maximumInteractions;authorizationSource="USER";this.operation=operation;
         this.issuedAt=issuedAt;this.expiresAt=expiresAt;uploadAuthorized=true;refillAuthorized=false;
         contextualAnswerAuthorized=false;submissionAuthorized=false;
@@ -82,6 +84,7 @@ public class MaterialUploadAuthorization {
     public String getProvider(){return provider;}
     public String getExpectedControlType(){return expectedControlType;} public Long getMaterialId(){return material.getId();}
     public String getMaterialMimeType(){return material.getMimeType();}
+    public String getMaterialOriginalFilename(){return materialOriginalFilename;}
     public String getMaterialType(){return materialType;} public long getMaterialFileSize(){return materialFileSize;}
     public OffsetDateTime getMaterialUpdatedAt(){return materialUpdatedAt;} public String getOperation(){return operation;}
     public OffsetDateTime getIssuedAt(){return issuedAt;} public OffsetDateTime getExpiresAt(){return expiresAt;}

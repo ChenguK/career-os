@@ -146,6 +146,11 @@ export class CareerOsClient {
   recordTextRestorationResults(applicationId:number,sessionId:number,authorizationId:number,results:{externalId:string;canonicalKey:string;outcome:string;safeReason:string|null}[]){return this.call(`/api/applications/${applicationId}/manual-review/text-restoration-authorizations/${authorizationId}/results`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sessionId,results})});}
   authorizeResumeUpload(applicationId:number,request:{sessionId:number;snapshotId:number;preparationApprovalId:number;executionAuthorizationId:number;approvedFieldPlanId:number;careerMaterialId:number;expectedPlanHash:string;acknowledged:true}){return this.call(`/api/applications/${applicationId}/manual-review/resume-upload-authorizations`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(request)}) as Promise<{authorizationId:number;status:string;externalId:string}>;}
 
+  createSupervisedBrowserSession(applicationId:number,preparationSessionId:number):Promise<SupervisedBrowserSession>{return this.call(`/api/applications/${applicationId}/supervised-browser-sessions`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({preparationSessionId})}) as Promise<SupervisedBrowserSession>;}
+  getSupervisedBrowserSession(sessionId:string):Promise<SupervisedBrowserSession>{return this.call(`/api/supervised-browser-sessions/${sessionId}`) as Promise<SupervisedBrowserSession>;}
+  setSupervisedBrowserSessionState(sessionId:string,state:SupervisedBrowserSession["state"]):Promise<SupervisedBrowserSession>{return this.call(`/api/supervised-browser-sessions/${sessionId}/state`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({state})}) as Promise<SupervisedBrowserSession>;}
+  acknowledgeSupervisedBrowserCommand(sessionId:string,commandVersion:number):Promise<SupervisedBrowserSession>{return this.call(`/api/supervised-browser-sessions/${sessionId}/acknowledge`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({commandVersion})}) as Promise<SupervisedBrowserSession>;}
+
   async getAuthorizedMaterial(applicationId:number,authorizationId:number,capability:string):Promise<Uint8Array>{
     const response=await this.request(`${this.baseUrl}/api/applications/${applicationId}/manual-review/resume-upload-authorizations/${authorizationId}/material`,{
       headers:{"X-CareerOS-Material-Capability":capability},
@@ -248,3 +253,5 @@ export class CareerOsClient {
     return response.status === 204 ? undefined : response.json();
   }
 }
+
+export interface SupervisedBrowserSession{sessionId:string;applicationId:number;preparationSessionId:number;state:"INITIALIZED"|"ACTIVE"|"WAITING_FOR_HUMAN"|"REVALIDATING"|"ENDED"|"FAILED"|"CANCELLED";command:"NONE"|"FOCUS"|"HAND_BACK"|"CANCEL";commandVersion:number;active:boolean}

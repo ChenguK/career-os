@@ -1,6 +1,5 @@
 import {chromium,type Page} from "playwright";
-import {createInterface} from "node:readline/promises";
-import {stdin,stdout} from "node:process";
+import {stdout} from "node:process";
 import type {WorkerDependencies} from "./worker.js";
 import {verificationRequest,triggerDiagnosticRequest} from "./worker.js";
 import {AtsAdapterRegistry} from "./adapters/AtsAdapterRegistry.js";
@@ -12,6 +11,7 @@ export interface ContinuousExecutionIdentity {sessionId:number;snapshotId:number
   optionalExternalIds:readonly string[]}
 
 export async function runContinuousSupervisedPreparation(applicationId:number,deps:WorkerDependencies,id:ContinuousExecutionIdentity){
+  const supervised=await deps.client.createSupervisedBrowserSession(applicationId,id.sessionId);let providerPage:Page|undefined;
   const restoration=await deps.client.authorizeTextRestoration(applicationId,{sessionId:id.sessionId,
     preparationApprovalId:id.preparationApprovalId,approvedFieldPlanId:id.approvedFieldPlanId,acknowledged:true});
   const restorationContract=await deps.client.getTextRestorationContract(applicationId,id.sessionId,restoration.id);
@@ -54,8 +54,12 @@ export async function runContinuousSupervisedPreparation(applicationId:number,de
       const satisfaction=evaluateMaterialSatisfaction(true,attempt,contract.maximumUploadInteractions);
       if(satisfaction==="NOT_SATISFIED")throw new Error("Resume upload did not satisfy required-material policy");
       return {externalId:contract.externalId,state:satisfaction};},
-    waitForContinue:async(message,signal)=>{stdout.write(`${message}\nType Continue or Cancel: `);const rl=createInterface({input:stdin,output:stdout});
-      const abort=()=>rl.close();signal.addEventListener("abort",abort,{once:true});try{const answer=(await rl.question("")).trim().toLowerCase();return answer==="continue"?"CONTINUE":"CANCEL";}finally{signal.removeEventListener("abort",abort);rl.close();}},
-    onState:state=>stdout.write(`CareerOS supervised state: ${state}\n`),waitTimeoutMs:15*60_000,
-  }).then(outcome=>({...outcome,textRestorationAuthorizationId:restoration.id,uploadAuthorizationId}));
+    onProviderPageReady:async page=>{providerPage=page;await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"ACTIVE");},
+    waitForContinue:async()=>waitForCareerOsCommand(deps,supervised.sessionId,()=>providerPage),
+    holdForFinalReview:true,onState:state=>{stdout.write(`CareerOS supervised state: ${state}\n`);const mapped=state==="WAITING_FOR_HUMAN_CHALLENGE"||state==="READY_FOR_HUMAN_FINAL_REVIEW"?"WAITING_FOR_HUMAN":state==="FAILED"?"FAILED":state==="CANCELLED"?"CANCELLED":"ACTIVE";void deps.client.setSupervisedBrowserSessionState(supervised.sessionId,mapped);},waitTimeoutMs:15*60_000,
+  }).then(async outcome=>{await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"ENDED");return{...outcome,supervisedBrowserSessionId:supervised.sessionId,textRestorationAuthorizationId:restoration.id,uploadAuthorizationId};},async error=>{await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"FAILED").catch(()=>undefined);throw error;});
+}
+
+export async function waitForCareerOsCommand(deps:WorkerDependencies,sessionId:string,page:()=>Page|undefined):Promise<"CONTINUE"|"CANCEL">{
+  for(;;){const session=await deps.client.getSupervisedBrowserSession(sessionId);if(session.command==="FOCUS"){const active=page();if(!active)throw new Error("Prepared provider page is unavailable");await active.bringToFront();await deps.client.acknowledgeSupervisedBrowserCommand(sessionId,session.commandVersion);}else if(session.command==="HAND_BACK"){await deps.client.setSupervisedBrowserSessionState(sessionId,"REVALIDATING");await deps.client.acknowledgeSupervisedBrowserCommand(sessionId,session.commandVersion);return"CONTINUE";}else if(session.command==="CANCEL"){await deps.client.acknowledgeSupervisedBrowserCommand(sessionId,session.commandVersion);return"CANCEL";}await new Promise(resolve=>setTimeout(resolve,500));}
 }

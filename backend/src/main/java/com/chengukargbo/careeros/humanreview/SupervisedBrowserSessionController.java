@@ -1,0 +1,12 @@
+package com.chengukargbo.careeros.humanreview;
+import org.springframework.http.*;import org.springframework.web.bind.annotation.*;
+@RestController @RequestMapping("/api") public class SupervisedBrowserSessionController{
+ record Create(Long preparationSessionId){} record State(String state){} record Command(Long applicationId,Long taskId){} record Acknowledge(long commandVersion){}
+ private final SupervisedBrowserSessionService service;public SupervisedBrowserSessionController(SupervisedBrowserSessionService service){this.service=service;}
+ @PostMapping("/applications/{applicationId}/supervised-browser-sessions") @ResponseStatus(HttpStatus.CREATED) public SupervisedBrowserSessionService.View create(@PathVariable Long applicationId,@RequestBody Create body){return service.create(applicationId,body.preparationSessionId());}
+ @GetMapping("/applications/{applicationId}/supervised-browser-session") public ResponseEntity<SupervisedBrowserSessionService.View> active(@PathVariable Long applicationId){var value=service.active(applicationId);return value==null?ResponseEntity.noContent().build():ResponseEntity.ok(value);}
+ @GetMapping("/supervised-browser-sessions/{id}") public SupervisedBrowserSessionService.View get(@PathVariable String id){return service.get(id);}
+ @PostMapping("/supervised-browser-sessions/{id}/state") public SupervisedBrowserSessionService.View state(@PathVariable String id,@RequestBody State body){return service.state(id,body.state());}
+ @PostMapping("/supervised-browser-sessions/{id}/commands/{command}") public SupervisedBrowserSessionService.View command(@PathVariable String id,@PathVariable String command,@RequestBody Command body){return service.command(id,command.toUpperCase().replace('-','_'),body.applicationId(),body.taskId());}
+ @PostMapping("/supervised-browser-sessions/{id}/acknowledge") public SupervisedBrowserSessionService.View acknowledge(@PathVariable String id,@RequestBody Acknowledge body){return service.acknowledge(id,body.commandVersion());}
+}

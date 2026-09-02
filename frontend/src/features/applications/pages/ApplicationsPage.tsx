@@ -109,8 +109,8 @@ export default function ApplicationsPage() {
   const [batchPreview,setBatchPreview]=useState<BatchPreview|null>(null);
   const [activeBatch,setActiveBatch]=useState<ApplicationBatch|null>(null);
   const [batchBusy,setBatchBusy]=useState(false);
+  const [attentionChannelAvailable,setAttentionChannelAvailable]=useState(false);
   const applicationLabels=useMemo(()=>new Map(applications.map(application=>[application.id,{company:application.companyName,role:application.positionTitle}])),[applications]);
-  const humanReviewProviderUrl=useMemo(()=>{const application=applications.find(value=>value.id===humanReviewApplicationId);return jobs.find(job=>job.id===application?.jobOpportunityId)?.applicationUrl??null;},[applications,humanReviewApplicationId,jobs]);
   const activeBatchId=activeBatch?.id;
   const activeBatchState=activeBatch?.state;
 
@@ -132,7 +132,7 @@ export default function ApplicationsPage() {
   },[activeBatchId,activeBatchState]);
 
   async function previewBatch(){setBatchBusy(true);setError("");try{setBatchPreview(await previewApplicationBatch([...selectedBatchIds]));}catch(e){setError(e instanceof Error?e.message:"Batch preview could not be created.");}finally{setBatchBusy(false);}}
-  async function startBatch(){setBatchBusy(true);setError("");try{const created=await createApplicationBatch([...selectedBatchIds]);setActiveBatch(await batchAction(created.id,"start"));setBatchPreview(null);setSelectedBatchIds(new Set());setMessage("Application batch started. Provider actions still require their existing authority.");}catch(e){setError(e instanceof Error?e.message:"Application batch could not start.");}finally{setBatchBusy(false);}}
+  async function startBatch(){const attention=window.open("/human-review-controller?initializing=true","careeros-human-review","popup,width=420,height=680");setAttentionChannelAvailable(Boolean(attention));setBatchBusy(true);setError("");try{const created=await createApplicationBatch([...selectedBatchIds]);if(attention)attention.location.href=`/human-review-controller?batchId=${created.id}`;setActiveBatch(await batchAction(created.id,"start"));setBatchPreview(null);setSelectedBatchIds(new Set());setMessage(attention?"Application batch started. CareerOS may alert you if an application needs your attention.":"Application batch started, but the attention notification is unavailable. Human Review will remain queued here.");}catch(e){attention?.close();setError(e instanceof Error?e.message:"Application batch could not start.");}finally{setBatchBusy(false);}}
   async function controlBatch(action:"pause"|"resume"|"cancel"){if(!activeBatch)return;setBatchBusy(true);try{setActiveBatch(await batchAction(activeBatch.id,action));}catch(e){setError(e instanceof Error?e.message:"Batch action failed.");}finally{setBatchBusy(false);}}
 
   const loadApplications = useCallback(async () => {
@@ -749,7 +749,14 @@ export default function ApplicationsPage() {
         </p>
       )}
 
-      {activeBatch&&<ApplicationBatchPanel batch={activeBatch} applicationLabels={applicationLabels} onAction={action=>void controlBatch(action)} onOpenHumanReview={(applicationId,batchId)=>{setHumanReviewBatchId(batchId);setHumanReviewApplicationId(applicationId);}}/>}
+      {activeBatch&&<ApplicationBatchPanel batch={activeBatch} applicationLabels={applicationLabels} attentionChannelAvailable={attentionChannelAvailable} onAction={action=>void controlBatch(action)} onOpenHumanReview={(applicationId,batchId)=>{setHumanReviewBatchId(batchId);setHumanReviewApplicationId(applicationId);}}/>}
+
+      {humanReviewApplicationId!==null&&<HumanReviewPanel
+        applicationId={humanReviewApplicationId}
+        autoStartBatchId={humanReviewBatchId}
+        onResolved={()=>{if(activeBatch)void batchAction(activeBatch.id,"reconcile").then(setActiveBatch);}}
+        onClose={()=>{setHumanReviewApplicationId(null);setHumanReviewBatchId(null);}}
+      />}
 
       {!editingRecord &&
         availableJobs.length === 0 &&
@@ -946,14 +953,6 @@ export default function ApplicationsPage() {
           onSelectionChange={setSelectedBatchIds}
         />
       )}
-
-      {humanReviewApplicationId!==null&&<HumanReviewPanel
-        applicationId={humanReviewApplicationId}
-        autoStartBatchId={humanReviewBatchId}
-        providerUrl={humanReviewProviderUrl}
-        onResolved={()=>{if(activeBatch)void batchAction(activeBatch.id,"reconcile").then(setActiveBatch);}}
-        onClose={()=>{setHumanReviewApplicationId(null);setHumanReviewBatchId(null);}}
-      />}
 
       {manualSubmissionRow && <ManualSubmissionDialog
         row={manualSubmissionRow}

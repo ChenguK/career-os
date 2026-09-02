@@ -1,0 +1,5 @@
+import{describe,expect,it,vi}from"vitest";import{waitForCareerOsCommand}from"./continuousSessionWorker.js";
+describe("supervised browser session control",()=>{
+ it("hands the same worker context back for revalidation",async()=>{const client={getSupervisedBrowserSession:vi.fn().mockResolvedValue({command:"HAND_BACK",commandVersion:4}),setSupervisedBrowserSessionState:vi.fn().mockResolvedValue({}),acknowledgeSupervisedBrowserCommand:vi.fn().mockResolvedValue({})};expect(await waitForCareerOsCommand({client}as never,"opaque",()=>undefined)).toBe("CONTINUE");expect(client.setSupervisedBrowserSessionState).toHaveBeenCalledWith("opaque","REVALIDATING");expect(client.acknowledgeSupervisedBrowserCommand).toHaveBeenCalledWith("opaque",4);});
+ it("fails explicitly when focus cannot address the prepared page",async()=>{const client={getSupervisedBrowserSession:vi.fn().mockResolvedValue({command:"FOCUS",commandVersion:1})};await expect(waitForCareerOsCommand({client}as never,"opaque",()=>undefined)).rejects.toThrow("Prepared provider page is unavailable");});
+});
