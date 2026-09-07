@@ -171,7 +171,6 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
         control.hasAttribute("required") || control.getAttribute("aria-required") === "true"
           || container?.dataset.required === "true"
           || container?.getAttribute("aria-required") === "true";
-
       const files = Array.from(root.querySelectorAll<HTMLInputElement>('input[type="file"]'));
       const materialRequirements = files.map((file, displayOrder): RawMaterial | null => {
         const externalFieldId = file.name || file.id;
@@ -212,16 +211,24 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
           && control.getAttribute("role") === "combobox"
           && control.getAttribute("aria-autocomplete") === "list"
           && control.getAttribute("aria-haspopup") === "listbox"
-          && control.closest(".ashby-application-form-field-entry") !== null;
+          && (control.closest(".ashby-application-form-field-entry") !== null
+            || control.closest(".ashby-application-form-input-autocomplete") !== null
+            || control.closest("[data-field-path][data-field-entry-id]") !== null);
       const searchableOwner = (control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement) => {
         const entry = control.closest<HTMLElement>(".ashby-application-form-field-entry");
-        if (!entry) throw new Error("ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING");
         const isProviderFieldOwner = (owner: HTMLElement) => {
           if (owner === root || owner.tagName === "FORM" || owner.tagName === "SECTION") return false;
           if (!owner.dataset.fieldPath?.trim() || !owner.dataset.fieldEntryId?.trim()) return false;
-          if (owner === entry || entry.contains(owner)) return true;
-          return owner.contains(entry)
-            && owner.querySelectorAll(".ashby-application-form-field-entry").length === 1;
+          if (entry) {
+            if (owner === entry || entry.contains(owner)) return true;
+            return owner.contains(entry)
+              && owner.querySelectorAll(".ashby-application-form-field-entry").length === 1;
+          }
+          if (!owner.contains(control)) return false;
+          const editable = Array.from(owner.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
+            'input:not([type="hidden"]):not([type="submit"]), textarea, select',
+          )).filter(candidate => !candidate.disabled);
+          return editable.length === 1 && editable[0] === control;
         };
         const owners: HTMLElement[] = [];
         let candidate: HTMLElement | null = control;
@@ -239,7 +246,8 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
           "[data-field-path][data-field-entry-id]",
         )).filter(pathOwner => pathOwner.dataset.fieldPath?.trim() === path
           && pathOwner !== root && pathOwner.tagName !== "FORM" && pathOwner.tagName !== "SECTION"
-          && (pathOwner.classList.contains("ashby-application-form-field-entry")
+          && (pathOwner === owner
+            || pathOwner.classList.contains("ashby-application-form-field-entry")
             || pathOwner.closest(".ashby-application-form-field-entry") !== null
             || pathOwner.querySelectorAll(".ashby-application-form-field-entry").length === 1));
         if (matchingPaths.length !== 1) {
@@ -255,7 +263,10 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
       const groups: Array<{ container: HTMLElement | null; controls: typeof controls }> = candidates
         .map(container => ({ container, controls: controls.filter(control =>
           !yesNoControls.has(control as HTMLInputElement) && container.contains(control)) }))
-        .filter(group => group.controls.length > 0);
+        .filter(group => group.controls.length > 0
+          && !(group.controls.some(control => isSearchableSelect(control))
+            && !group.container.hasAttribute("data-field-id")
+            && !group.container.hasAttribute("data-question-id")));
       const assigned = new Set(groups.flatMap(group => group.controls));
       const nativeGroups = new Map<string, typeof controls>();
       const searchablePaths = new Set<string>();

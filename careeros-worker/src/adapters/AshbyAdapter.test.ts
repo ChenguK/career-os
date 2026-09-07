@@ -453,6 +453,55 @@ describe("AshbyAdapter", () => {
     await page.close();
   });
 
+  it("observes a provider-owned searchable select whose fieldset has no field-entry wrapper", async () => {
+    const page = await fixture(`<form data-ashby-application-form>
+      <div data-field-path="provider_select" data-field-entry-id="entry-select">
+        <fieldset><label>Sanitized question</label>
+          <div class="ashby-application-form-input-autocomplete">
+            <input type="text" role="combobox" aria-autocomplete="list"
+              aria-haspopup="listbox" aria-expanded="false">
+          </div>
+        </fieldset>
+      </div>
+    </form>`);
+    expect((await adapter.collectObservation(page)).questions).toEqual([{
+      externalQuestionId: "provider_select", questionText: "Sanitized question",
+      answerType: "SINGLE_SELECT", required: false, pageKey: "application",
+      displayOrder: 0, options: [],
+    }]);
+    await page.close();
+  });
+
+  it("distinguishes multiple provider-owned searchable fieldsets without field-entry wrappers", async () => {
+    const page = await fixture(`<form data-ashby-application-form>
+      <div data-field-path="first_select" data-field-entry-id="entry-1"><fieldset>
+        <label>Same sanitized wording</label><div class="ashby-application-form-input-autocomplete">
+          <input type="text" role="combobox" aria-autocomplete="list" aria-haspopup="listbox">
+        </div></fieldset></div>
+      <div data-field-path="second_select" data-field-entry-id="entry-2"><fieldset>
+        <label>Same sanitized wording</label><div class="ashby-application-form-input-autocomplete">
+          <input type="text" role="combobox" aria-autocomplete="list" aria-haspopup="listbox">
+        </div></fieldset></div>
+    </form>`);
+    expect((await adapter.collectObservation(page)).questions.map(question => question.externalQuestionId))
+      .toEqual(["first_select", "second_select"]);
+    await page.close();
+  });
+
+  it("rejects a provider owner without a field-entry wrapper when it spans multiple editable controls", async () => {
+    const page = await fixture(`<form data-ashby-application-form>
+      <div data-field-path="ambiguous_select" data-field-entry-id="entry-select"><fieldset>
+        <label>Sanitized question</label><div class="ashby-application-form-input-autocomplete">
+          <input type="text" role="combobox" aria-autocomplete="list" aria-haspopup="listbox">
+        </div><input name="second-control">
+      </fieldset></div>
+    </form>`);
+    await expect(adapter.collectObservation(page)).rejects.toMatchObject({
+      code: "ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING",
+    });
+    await page.close();
+  });
+
   it("distinguishes multiple searchable selects by provider field path, not wording or order", async () => {
     const page = await fixture(`<form data-ashby-application-form>
       <div class="ashby-application-form-field-entry"><div data-field-path="first_path" data-field-entry-id="entry-1">
