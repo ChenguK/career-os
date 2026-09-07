@@ -9,7 +9,7 @@ public class ApplicationQuestionOption {
     private Long id;
     @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "application_question_id", nullable = false)
     private ApplicationQuestion question;
-    @Column(name = "external_option_id", length = 200)
+    @Column(name = "external_option_id", nullable = false, length = 200)
     private String externalOptionId;
     @Column(name = "option_value", nullable = false, length = 1000)
     private String value;

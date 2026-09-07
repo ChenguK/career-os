@@ -139,6 +139,40 @@ class FormObservationServiceTest {
     }
 
     @Test
+    void distinctStableOptionIdentitiesMayShareProviderValues() {
+        service.reconcile(12L, new SnapshotInput(null, List.of(
+            new QuestionInput("checkboxes", "Checkboxes", AnswerType.MULTI_SELECT,
+                true, 1, List.of(
+                    new OptionInput("checkbox-a", "on", "First", 1),
+                    new OptionInput("checkbox-b", "on", "Second", 2))),
+            new QuestionInput("radios", "Radios", AnswerType.SINGLE_SELECT,
+                true, 2, List.of(
+                    new OptionInput("radio-a", "on", "First", 1),
+                    new OptionInput("radio-b", "on", "Second", 2)))
+        )));
+
+        assertEquals(List.of("on", "on"), saved.getQuestions().getFirst()
+            .getOptions().stream().map(ObservedOption::getOptionValue).toList());
+        assertEquals(List.of("checkbox-a", "checkbox-b"), saved.getQuestions().getFirst()
+            .getOptions().stream().map(ObservedOption::getExternalOptionId).toList());
+        assertEquals(4, saved.getQuestions().stream()
+            .flatMap(question -> question.getOptions().stream()).count());
+    }
+
+    @Test
+    void rejectsMissingAndDuplicateStableOptionIdentityAtomically() {
+        assertThrows(BusinessValidationException.class, () -> service.reconcile(
+            12L, new SnapshotInput(null, List.of(question("q-a", "First", 1,
+                List.of(new OptionInput(null, "on", "First", 1)))))));
+        assertThrows(BusinessValidationException.class, () -> service.reconcile(
+            12L, new SnapshotInput(null, List.of(question("q-a", "First", 1,
+                List.of(
+                    new OptionInput("same-id", "on", "First", 1),
+                    new OptionInput("same-id", "true", "Second", 2)))))));
+        verify(snapshots, never()).saveAndFlush(any());
+    }
+
+    @Test
     void fingerprintIsDeterministicAcrossInputOrdering() {
         SnapshotInput first = new SnapshotInput(null, List.of(
             question("q-b", "Second", 2, List.of()),

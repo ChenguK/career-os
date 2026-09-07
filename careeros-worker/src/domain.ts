@@ -8,7 +8,7 @@ export interface FormIdentity {
 }
 
 export interface ObservedOption {
-  externalOptionId: string | null;
+  externalOptionId: string;
   value: string;
   label: string;
   displayOrder: number;

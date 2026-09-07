@@ -219,16 +219,13 @@ public class FormObservationService {
 
     private List<OptionSpec> normalizeOptions(List<OptionInput> input) {
         if (input == null) return List.of();
-        Set<String> values = new HashSet<>();
         Set<String> externalIds = new HashSet<>();
         List<OptionSpec> result = new ArrayList<>();
         for (OptionInput option : input) {
             String value = required(option.value(), "Option value is required", 1000);
-            String externalId = optional(option.externalOptionId(), 200);
-            if (!values.add(value)) {
-                throw new BusinessValidationException("Duplicate option value: " + value);
-            }
-            if (externalId != null && !externalIds.add(externalId)) {
+            String externalId = required(option.externalOptionId(),
+                "External option ID is required", 200);
+            if (!externalIds.add(externalId)) {
                 throw new BusinessValidationException(
                     "Duplicate external option ID: " + externalId
                 );
@@ -240,7 +237,7 @@ public class FormObservationService {
             ));
         }
         result.sort(Comparator.comparingInt(OptionSpec::displayOrder)
-            .thenComparing(OptionSpec::value));
+            .thenComparing(OptionSpec::externalId));
         return result;
     }
 
@@ -276,17 +273,17 @@ public class FormObservationService {
         ObservedQuestion prior) {
         List<OptionSpec> result = new ArrayList<>(current.options());
         if (prior != null && current.active()) {
-            Set<String> currentValues = new HashSet<>();
-            current.options().forEach(option -> currentValues.add(option.value()));
+            Set<String> currentExternalIds = new HashSet<>();
+            current.options().forEach(option -> currentExternalIds.add(option.externalId()));
             prior.getOptions().stream().filter(ObservedOption::isActive)
-                .filter(option -> !currentValues.contains(option.getOptionValue()))
+                .filter(option -> !currentExternalIds.contains(option.getExternalOptionId()))
                 .map(option -> new OptionSpec(
                     option.getExternalOptionId(), option.getOptionValue(),
                     option.getOptionLabel(), option.getDisplayOrder(), false
                 )).forEach(result::add);
         }
         result.sort(Comparator.comparingInt(OptionSpec::displayOrder)
-            .thenComparing(OptionSpec::value));
+            .thenComparing(OptionSpec::externalId));
         return result;
     }
 

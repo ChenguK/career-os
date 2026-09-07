@@ -28,8 +28,8 @@ describe("CareerOsClient", () => {
     }, [{ externalQuestionId: "yes-no-id", questionText: "Can you travel?",
       answerType: "BOOLEAN", required: false, pageKey: "application", displayOrder: 0,
       options: [
-        { externalOptionId: null, value: "Yes", label: "Yes", displayOrder: 0 },
-        { externalOptionId: null, value: "No", label: "No", displayOrder: 1 },
+        { externalOptionId: "true", value: "Yes", label: "Yes", displayOrder: 0 },
+        { externalOptionId: "false", value: "No", label: "No", displayOrder: 1 },
       ] }, { externalQuestionId: "availability", questionText: "Availability",
         answerType: "SINGLE_SELECT", required: false, pageKey: "application", displayOrder: 1,
         options: [
@@ -75,8 +75,8 @@ describe("CareerOsClient", () => {
         questions: [{ externalQuestionId: "yes-no-id", questionText: "Can you travel?",
           answerType: "BOOLEAN", required: false, pageKey: "application", displayOrder: 0,
           options: [
-            { externalOptionId: null, value: "Yes", label: "Yes", displayOrder: 0 },
-            { externalOptionId: null, value: "No", label: "No", displayOrder: 1 },
+            { externalOptionId: "true", value: "Yes", label: "Yes", displayOrder: 0 },
+            { externalOptionId: "false", value: "No", label: "No", displayOrder: 1 },
           ] }, { externalQuestionId: "availability", questionText: "Availability",
             answerType: "SINGLE_SELECT", required: false, pageKey: "application", displayOrder: 1,
             options: [

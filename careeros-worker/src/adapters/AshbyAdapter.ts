@@ -143,7 +143,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
     let result: { questions: ObservedQuestion[]; materialRequirements: FormObservation["materialRequirements"] };
     try {
       result = await page.evaluate(({ legacyRootSelector, productionRootSelector }) => {
-      type RawOption = { externalOptionId: string | null; value: string; label: string; displayOrder: number };
+      type RawOption = { externalOptionId: string; value: string; label: string; displayOrder: number };
       type RawQuestion = { externalQuestionId: string; questionText: string; answerType: string; required: boolean; pageKey: string; displayOrder: number; options: RawOption[] };
       type RawMaterial = { externalFieldId: string; materialType: "RESUME" | "OTHER"; label: string; required: boolean; acceptTypes: string | null; displayOrder: number; pageKey: string };
       // Root priority is explicit and independent of document order. All
@@ -312,7 +312,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
         let options: RawOption[] = [];
         if (first instanceof HTMLSelectElement) {
           options = Array.from(first.options).filter(option => option.value !== "").map((option, index) => ({
-            externalOptionId: option.dataset.optionId ?? (option.id || null),
+            externalOptionId: option.dataset.optionId ?? (option.id || option.value),
             value: option.value,
             label: option.textContent?.trim() ?? option.value,
             displayOrder: index,
@@ -329,7 +329,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
             if (missingRadioValue && !optionLabel) throw new Error("ASHBY_UNSUPPORTED_LAYOUT");
             hasLabelDerivedRadioValue ||= missingRadioValue;
             return {
-              externalOptionId: input.dataset.optionId ?? (input.id || null),
+              externalOptionId: input.dataset.optionId ?? (input.id || input.name),
               value: missingRadioValue ? optionLabel! : input.value,
               label: optionLabel ?? input.value,
               displayOrder: index,
@@ -354,8 +354,8 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
           pageKey: "application",
           displayOrder: 0,
           options: [
-            { externalOptionId: null, value: "Yes", label: "Yes", displayOrder: 0 },
-            { externalOptionId: null, value: "No", label: "No", displayOrder: 1 },
+            { externalOptionId: "true", value: "Yes", label: "Yes", displayOrder: 0 },
+            { externalOptionId: "false", value: "No", label: "No", displayOrder: 1 },
           ],
         },
       }));

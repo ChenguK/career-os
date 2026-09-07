@@ -11,7 +11,7 @@ public class ObservedOption {
     private Long id;
     @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "observed_question_id", nullable = false)
     private ObservedQuestion question;
-    @Column(name = "external_option_id", length = 200)
+    @Column(name = "external_option_id", nullable = false, length = 200)
     private String externalOptionId;
     @Column(name = "option_value", nullable = false, length = 1000)
     private String optionValue;

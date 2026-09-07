@@ -80,7 +80,7 @@ describe("AshbyAdapter", () => {
     ]);
     expect(questions[2]?.options).toEqual([
       { externalOptionId: "ny", value: "new-york", label: "New York", displayOrder: 0 },
-      { externalOptionId: null, value: "remote", label: "Remote", displayOrder: 1 },
+      { externalOptionId: "remote", value: "remote", label: "Remote", displayOrder: 1 },
     ]);
     expect(questions[3]?.options.map(option => option.label)).toEqual(["Remote", "Hybrid"]);
     await page.close();
@@ -233,8 +233,8 @@ describe("AshbyAdapter", () => {
       externalQuestionId: "travel", questionText: "Can you travel?", answerType: "BOOLEAN",
       required: true, pageKey: "application", displayOrder: 0,
       options: [
-        { externalOptionId: null, value: "Yes", label: "Yes", displayOrder: 0 },
-        { externalOptionId: null, value: "No", label: "No", displayOrder: 1 },
+        { externalOptionId: "true", value: "Yes", label: "Yes", displayOrder: 0 },
+        { externalOptionId: "false", value: "No", label: "No", displayOrder: 1 },
       ],
     }]);
     await page.close();
@@ -298,6 +298,23 @@ describe("AshbyAdapter", () => {
     expect(await page.locator('input[type="radio"]:checked').count()).toBe(0);
     await page.close();
   });
+
+  it.each([
+    ["checkbox", "MULTI_SELECT"],
+    ["radio", "SINGLE_SELECT"],
+  ] as const)("keeps distinct provider control identities when %s values both default to on",
+    async (type, answerType) => {
+      const page = await fixture(`<form data-ashby-application-form><fieldset data-field-id="choice">
+        <legend>Sanitized choices</legend>
+        <label for="choice-a">First</label><input id="choice-a" name="choice-a" type="${type}" value="on">
+        <label for="choice-b">Second</label><input id="choice-b" name="choice-b" type="${type}" value="on">
+      </fieldset></form>`);
+      const [question] = (await adapter.collectObservation(page)).questions;
+      expect(question?.answerType).toBe(answerType);
+      expect(question?.options.map(option => [option.externalOptionId, option.value]))
+        .toEqual([["choice-a", "on"], ["choice-b", "on"]]);
+      await page.close();
+    });
 
   it("fails safely when a missing-value radio has no deterministic label", async () => {
     const page = await fixture(`<form data-ashby-application-form>

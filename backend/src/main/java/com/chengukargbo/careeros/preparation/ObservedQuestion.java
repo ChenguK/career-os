@@ -28,7 +28,7 @@ public class ObservedQuestion {
     @Column(name = "question_fingerprint", nullable = false, length = 64)
     private String questionFingerprint;
     @OneToMany(mappedBy = "question", cascade = CascadeType.ALL, orphanRemoval = true)
-    @OrderBy("displayOrder ASC, optionValue ASC")
+    @OrderBy("displayOrder ASC, externalOptionId ASC")
     private List<ObservedOption> options = new ArrayList<>();
 
     protected ObservedQuestion() {}
