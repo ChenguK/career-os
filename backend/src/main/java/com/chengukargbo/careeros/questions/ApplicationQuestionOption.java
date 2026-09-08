@@ -35,4 +35,11 @@ public class ApplicationQuestionOption {
     public String getLabel() { return label; }
     public int getDisplayOrder() { return displayOrder; }
     public boolean isActive() { return active; }
+
+    void reconcile(String value, String label, int displayOrder, boolean active) {
+        this.value = value;
+        this.label = label;
+        this.displayOrder = displayOrder;
+        this.active = active;
+    }
 }

@@ -14,6 +14,7 @@ import { addTemplates, answerQuestion, createManualQuestion, getQuestions,
   type PreparationPlan, type Question, type Template } from "./questionsApi";
 import { approvePreparation, getPreparationApproval, revokePreparationApproval,
   getPreparationWorkflow,savePreparationResponse,approvePreparationResponse,revokePreparationResponse,
+  continuePreparation,
   completePreparationReview,
   getResumeUploadEligibility,authorizeResumeUpload,getSubmissionReadiness,authorizeSubmission,
   type PreparationApproval,type PreparationWorkflow } from "./questionsApi";
@@ -112,8 +113,8 @@ export default function QuestionsPage() {
     </select></label>
 
     {targetId&&workflow&&<PreparationWorkflowSection workflow={workflow} onSave={async(requirementId,answer,answerScope)=>{
-      setWorkflow(await savePreparationResponse(targetId,{requirementId,answer,answerScope,userConfirmed:true}));
-      await Promise.all([reload(),reloadPlan()]);
+      const next=await savePreparationResponse(targetId,{requirementId,answer,answerScope,userConfirmed:true});setWorkflow(next);
+      await Promise.all([reload(),reloadPlan()]);if(next.needsInputCount===0){const started=await continuePreparation(targetId);return started.message;}return "Saved. Next required answer is ready.";
     }} onApprove={async responseId=>setWorkflow(await approvePreparationResponse(targetId,responseId))}
       onRevoke={async responseId=>setWorkflow(await revokePreparationResponse(targetId,responseId))}
       onCompleteReview={async()=>setWorkflow(await completePreparationReview(targetId))}
@@ -171,17 +172,17 @@ export default function QuestionsPage() {
 }
 
 function PreparationWorkflowSection({workflow,onSave,onApprove,onRevoke,onCompleteReview,onAuthorizeMaterial,onAuthorizeSubmission}:{workflow:PreparationWorkflow;
-  onSave:(requirementId:string,answer:string,answerScope:"APPLICATION_ONLY"|"REUSABLE_WITH_EXPLICIT_APPROVAL")=>Promise<void>;onApprove:(responseId:number)=>Promise<void>;
+  onSave:(requirementId:string,answer:string,answerScope:"APPLICATION_ONLY"|"REUSABLE_WITH_EXPLICIT_APPROVAL")=>Promise<string|void>;onApprove:(responseId:number)=>Promise<void>;
   onRevoke:(responseId:number)=>Promise<void>;onCompleteReview:()=>Promise<void>;onAuthorizeMaterial:()=>Promise<void>;onAuthorizeSubmission:()=>Promise<void>}){
-  const [values,setValues]=useState<Record<string,string>>({});const [reusable,setReusable]=useState<Record<string,boolean>>({});const [busy,setBusy]=useState(false);const [error,setError]=useState("");
+  const [values,setValues]=useState<Record<string,string>>({});const [reusable,setReusable]=useState<Record<string,boolean>>({});const [busy,setBusy]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");
   return <section className="preparation-workflow" aria-labelledby="preparation-workflow-heading" aria-live="polite">
     <h2 id="preparation-workflow-heading">CareerOS preparation</h2><h3>{workflow.company??"Application"} — {workflow.role}</h3>
     <p><strong>{humanize(workflow.state)}</strong></p><p>✓ {workflow.readyCount} items ready · ✓ {workflow.completedCount} deterministic items completed</p>
     {workflow.humanRequests.length>0&&<div><h3>Needs your input</h3><p>{workflow.humanRequests.length} questions</p>
-      {workflow.humanRequests.map(request=><form key={request.requirementId} onSubmit={event=>{event.preventDefault();setBusy(true);setError("");void onSave(request.requirementId,values[request.requirementId]??"",reusable[request.requirementId]?"REUSABLE_WITH_EXPLICIT_APPROVAL":"APPLICATION_ONLY").catch(caught=>setError(caught instanceof Error?caught.message:"Response could not be saved.")).finally(()=>setBusy(false));}}>
+      {workflow.humanRequests.map(request=><form key={request.requirementId} onSubmit={event=>{event.preventDefault();setBusy(true);setError("");setNotice("");void onSave(request.requirementId,values[request.requirementId]??"",reusable[request.requirementId]?"REUSABLE_WITH_EXPLICIT_APPROVAL":"APPLICATION_ONLY").then(message=>setNotice(message??"Saved")).catch(caught=>setError(caught instanceof Error?caught.message:"Response could not be saved.")).finally(()=>setBusy(false));}}>
         <label>{request.question}{request.required?" *":""}{request.expectedAnswerType==="BOOLEAN"?<select required aria-invalid={Boolean(error)} aria-describedby={error?"preparation-workflow-error":undefined} value={values[request.requirementId]??""} onChange={event=>setValues(current=>({...current,[request.requirementId]:event.target.value}))}><option value="">Choose an answer</option><option value="Yes">Yes</option><option value="No">No</option></select>:<textarea required aria-invalid={Boolean(error)} aria-describedby={error?"preparation-workflow-error":undefined} value={values[request.requirementId]??""} onChange={event=>setValues(current=>({...current,[request.requirementId]:event.target.value}))}/>}</label>
         {request.reusableAllowed&&<label><input type="checkbox" checked={reusable[request.requirementId]??false} onChange={event=>setReusable(current=>({...current,[request.requirementId]:event.target.checked}))}/> Remember this explicitly approved answer for future matching questions</label>}
-        <p>{request.reason}</p><button disabled={busy} type="submit">Save and continue</button></form>)}</div>}
+        <p>{request.reason}</p><button disabled={busy} type="submit">{busy?"Saving…":"Save and continue"}</button></form>)}</div>}
     {workflow.optionalRequests.length>0&&<div><h3>Optional</h3><p>These may be left unanswered.</p>{workflow.optionalRequests.map(request=><form key={request.requirementId} onSubmit={event=>{event.preventDefault();setBusy(true);setError("");void onSave(request.requirementId,values[request.requirementId]??"","APPLICATION_ONLY").catch(caught=>setError(caught instanceof Error?caught.message:"Optional response could not be saved.")).finally(()=>setBusy(false));}}><label>{request.question}{request.expectedAnswerType==="BOOLEAN"?<select value={values[request.requirementId]??""} onChange={event=>setValues(current=>({...current,[request.requirementId]:event.target.value}))}><option value="">Leave unanswered</option><option value="Yes">Yes</option><option value="No">No</option></select>:<textarea value={values[request.requirementId]??""} onChange={event=>setValues(current=>({...current,[request.requirementId]:event.target.value}))}/>}</label><button disabled={busy||!(values[request.requirementId]??"")} type="submit">Save optional answer</button></form>)}</div>}
     {workflow.responses.filter(response=>response.status==="DRAFT").map(response=><div key={response.id}><p>A written response is saved and still needs your approval.</p><button disabled={busy} onClick={()=>void onApprove(response.id)}>Approve written response</button><button disabled={busy} onClick={()=>void onRevoke(response.id)}>Discard response</button></div>)}
     {workflow.nextAction==="MATERIAL_UPLOAD_AUTHORIZATION_REQUIRED"&&<div><h3>Resume</h3><p>CareerOS has your approved resume. Upload permission is required.</p><button disabled={busy} onClick={()=>{setBusy(true);setError("");void onAuthorizeMaterial().catch(caught=>setError(caught instanceof Error?caught.message:"Resume upload could not be authorized.")).finally(()=>setBusy(false));}}>Authorize resume upload</button></div>}
@@ -190,7 +191,7 @@ function PreparationWorkflowSection({workflow,onSave,onApprove,onRevoke,onComple
     {workflow.state==="READY_FOR_REVIEW"&&<div><h3>Preparation complete</h3><p>Required information is complete under the current preparation policy. The provider will finally validate required fields when submission is separately authorized.</p><p>Nothing has been submitted.</p><button disabled={busy} onClick={()=>{setBusy(true);setError("");void onCompleteReview().catch(caught=>setError(caught instanceof Error?caught.message:"Final review could not be completed.")).finally(()=>setBusy(false));}}>Complete final review</button></div>}
     {workflow.readyForSubmission&&<div><h3>Ready to submit</h3><p>All required preparation and final review are complete. Nothing has been submitted.</p><p>Approval is required for one final submission attempt.</p><button type="button" disabled={busy} aria-describedby="submission-boundary-note" onClick={()=>{setBusy(true);setError("");void onAuthorizeSubmission().catch(caught=>setError(caught instanceof Error?caught.message:"Submission could not be authorized.")).finally(()=>setBusy(false));}}>Authorize submission</button><p id="submission-boundary-note">This permits one final attempt; it does not submit by itself.</p></div>}
     {!workflow.readyForSubmission&&workflow.state!=="READY_FOR_REVIEW"&&<p><strong>Nothing has been submitted.</strong></p>}
-    {error&&<p id="preparation-workflow-error" role="alert">{error}</p>}<details><summary>Advanced preparation details</summary>{workflow.advanced&&<p>Session {workflow.advanced.sessionId} · Snapshot {workflow.advanced.snapshotId}</p>}</details>
+    {notice&&<p role="status">{notice}</p>}{error&&<p id="preparation-workflow-error" role="alert">{error}</p>}<details><summary>Advanced preparation details</summary>{workflow.advanced&&<p>Session {workflow.advanced.sessionId} · Snapshot {workflow.advanced.snapshotId}</p>}</details>
   </section>;
 }
 

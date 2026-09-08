@@ -1,5 +1,5 @@
 import{render,screen,waitFor}from"@testing-library/react";import{beforeEach,describe,expect,it,vi}from"vitest";import HumanReviewPanel from"./HumanReviewPanel";import{getActiveSupervisedBrowserSession,getHumanReviewTasks,getQuestionAssistance,startHumanReviewTask}from"../api/applicationsApi";
-vi.mock("../api/applicationsApi",()=>({getHumanReviewTasks:vi.fn(),getQuestionAssistance:vi.fn(),startHumanReviewTask:vi.fn(),saveHumanReviewTask:vi.fn(),handBackHumanReviewTask:vi.fn(),getActiveSupervisedBrowserSession:vi.fn(),commandSupervisedBrowserSession:vi.fn()}));
+vi.mock("../api/applicationsApi",()=>({getHumanReviewTasks:vi.fn(),getQuestionAssistance:vi.fn(),startHumanReviewTask:vi.fn(),saveHumanReviewTask:vi.fn(),handBackHumanReviewTask:vi.fn(),getActiveSupervisedBrowserSession:vi.fn(),commandSupervisedBrowserSession:vi.fn(),continueSupervisedPreparation:vi.fn()}));
 vi.mock("../../questions/questionsApi",()=>({getPreparationWorkflow:vi.fn(),completePreparationReview:vi.fn()}));
 const task={id:1,applicationId:7,batchId:2,category:"REVIEW_GENERATED_WRITTEN_RESPONSE",compactStatus:"QUESTION" as const,explanation:"QUESTION: Why this role?",state:"PENDING" as const,externalControlId:"q",preparationSessionId:null};
 beforeEach(()=>vi.mocked(getActiveSupervisedBrowserSession).mockResolvedValue(null));

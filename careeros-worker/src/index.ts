@@ -22,6 +22,11 @@ export async function startWorker(
     throw new Error("CAREEROS_APPLICATION_ID must be a positive integer");
   }
   const baseUrl = environment.CAREEROS_API_URL ?? "http://127.0.0.1:8080";
+  if(environment.CAREEROS_SUPERVISED_CONTINUATION==="true"){
+    const workerDependencies=dependencies??defaultDependencies(baseUrl);const execution=readExecutionIdentity(environment);
+    if(!execution)throw new Error("Supervised continuation execution identity is required");
+    await runApplication(applicationId,workerDependencies,execution);
+    await runContinuousSupervisedPreparation(applicationId,workerDependencies,readContinuousIdentity(environment));return "completed";}
   if(environment.CAREEROS_CONTINUOUS_SUPERVISED==="true"){
     await runContinuousSupervisedPreparation(applicationId,dependencies??defaultDependencies(baseUrl),readContinuousIdentity(environment));return "completed";}
   const retentionResult=environment.CAREEROS_MATERIAL_RETENTION_RESULT_ID;

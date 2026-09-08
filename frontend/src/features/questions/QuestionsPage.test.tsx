@@ -33,6 +33,8 @@ describe("QuestionsPage", () => {
     vi.mocked(api.revokePreparationApproval).mockReset();
     vi.mocked(api.getPreparationWorkflow).mockReset();
     vi.mocked(api.savePreparationResponse).mockReset();
+    vi.mocked(api.continuePreparation).mockReset();
+    vi.mocked(api.continuePreparation).mockResolvedValue({state:"STARTING",preparationApprovalId:1,executionAuthorizationId:2,approvedFieldPlanId:3,message:"Preparing application…"});
     vi.mocked(api.approvePreparationResponse).mockReset();
     vi.mocked(api.revokePreparationResponse).mockReset();
     vi.mocked(api.completePreparationReview).mockReset();

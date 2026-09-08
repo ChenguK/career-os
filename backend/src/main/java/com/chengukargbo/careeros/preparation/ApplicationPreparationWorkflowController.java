@@ -6,10 +6,11 @@ import jakarta.validation.Valid;
 @RestController
 @RequestMapping("/api/applications/{applicationId}/preparation/workflow")
 public class ApplicationPreparationWorkflowController {
-    private final ApplicationPreparationWorkflowService service;
-    ApplicationPreparationWorkflowController(ApplicationPreparationWorkflowService service){this.service=service;}
+    private final ApplicationPreparationWorkflowService service;private final SupervisedPreparationContinuationService continuation;
+    ApplicationPreparationWorkflowController(ApplicationPreparationWorkflowService service,SupervisedPreparationContinuationService continuation){this.service=service;this.continuation=continuation;}
     @GetMapping PreparationWorkflowDtos.RunView get(@PathVariable Long applicationId){return service.get(applicationId);}
     @PostMapping("/resume") PreparationWorkflowDtos.RunView resume(@PathVariable Long applicationId){return service.resume(applicationId);}
+    @PostMapping("/continue") SupervisedPreparationContinuationService.Result continuePreparation(@PathVariable Long applicationId){return continuation.continueReady(applicationId);}
     @PostMapping("/responses") PreparationWorkflowDtos.RunView save(@PathVariable Long applicationId,
         @Valid @RequestBody PreparationWorkflowDtos.SaveResponseRequest request){return service.save(applicationId,request);}
     @PostMapping("/responses/{responseId}/approve") PreparationWorkflowDtos.RunView approve(@PathVariable Long applicationId,@PathVariable Long responseId){return service.approve(applicationId,responseId);}
