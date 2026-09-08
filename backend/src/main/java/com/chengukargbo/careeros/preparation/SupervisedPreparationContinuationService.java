@@ -1,6 +1,7 @@
 package com.chengukargbo.careeros.preparation;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -18,18 +19,27 @@ public class SupervisedPreparationContinuationService {
     private final Set<Long> launching=ConcurrentHashMap.newKeySet();private final Path workerDirectory;private final String nodeExecutable;
     SupervisedPreparationContinuationService(AtsPreparationPlanService plans,PreparationApprovalService approvals,PreparationExecutionService executions,ApplicationAutomationService automation,
         @Value("${careeros.worker.directory:../careeros-worker}") String workerDirectory,
-        @Value("${careeros.worker.node:node}") String nodeExecutable){this.plans=plans;this.approvals=approvals;this.executions=executions;this.automation=automation;this.workerDirectory=Path.of(workerDirectory).toAbsolutePath().normalize();this.nodeExecutable=nodeExecutable;}
+        @Value("${careeros.worker.node:${CAREEROS_WORKER_NODE:node}}") String nodeExecutable){this.plans=plans;this.approvals=approvals;this.executions=executions;this.automation=automation;this.workerDirectory=Path.of(workerDirectory).toAbsolutePath().normalize();this.nodeExecutable=nodeExecutable;}
 
     public synchronized Result continueReady(Long applicationId){
         var plan=plans.get(applicationId);if(!plan.summary().automationReady()||plan.summary().blockedRequired()!=0)
             return new Result("INPUT_REQUIRED",null,null,null,plan.summary().blockedRequired()+" required answer(s) remain before CareerOS can resume this application.");
         if(launching.contains(applicationId))return new Result("STARTING",null,null,null,"CareerOS is already preparing this application.");
+        verifyWorkerRuntime();
         automation.authoritativePreparationReady(applicationId);
         Response approval=approvals.status(applicationId);if(approval.status()!=Status.CURRENT||!approval.executable())approval=approvals.approve(applicationId,new ApproveRequest(planHash(applicationId),true));
         Contract execution=executions.authorize(applicationId,new ResumeRequest(approval.sessionId(),approval.approvalId(),approval.approvedPlanHash()));
         launch(applicationId,execution);return new Result("STARTING",approval.approvalId(),execution.executionAuthorizationId(),execution.approvedFieldPlanId(),"Preparing application…");
     }
     private String planHash(Long applicationId){return approvals.currentPlanHash(applicationId);}
+    private void verifyWorkerRuntime(){
+        try{Process process=new ProcessBuilder(nodeExecutable,"--version").redirectErrorStream(true).start();
+            String version=new String(process.getInputStream().readAllBytes(),StandardCharsets.UTF_8).trim();int exit=process.waitFor();
+            int major=version.matches("v[0-9]+\\..*")?Integer.parseInt(version.substring(1,version.indexOf('.'))):-1;
+            if(exit!=0||major<20)throw new BusinessValidationException("CareerOS supervised preparation requires Node.js 20 or newer; configured runtime reported "+(version.isBlank()?"no version":version));
+        }catch(IOException failure){throw new BusinessValidationException("CareerOS could not start the configured worker runtime: "+failure.getMessage());}
+        catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw new BusinessValidationException("CareerOS worker runtime validation was interrupted");}
+    }
     private void launch(Long applicationId,Contract contract){
         if(!launching.add(applicationId))return;
         try{ProcessBuilder builder=new ProcessBuilder(nodeExecutable,"dist/index.js").directory(workerDirectory.toFile()).inheritIO();var env=builder.environment();
