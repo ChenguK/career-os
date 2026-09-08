@@ -948,7 +948,7 @@ export default function ApplicationsPage() {
           onDelete={handleDelete}
           onAddApplication={handleAddApplication}
           onMarkApplied={setManualSubmissionRow}
-          onHumanReview={applicationId=>{setHumanReviewBatchId(null);setHumanReviewApplicationId(applicationId);}}
+          onHumanReview={applicationId=>{const controller=window.open(`/human-review-controller?applicationId=${applicationId}`,"careeros-human-review","popup,width=420,height=680");if(!controller)setHandoffMessage("Human Review could not open. Allow popups for CareerOS and try again.");}}
           selectedIds={selectedBatchIds}
           onSelectionChange={setSelectedBatchIds}
         />

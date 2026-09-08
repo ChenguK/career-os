@@ -104,7 +104,7 @@ describe("QuestionsPage", () => {
   });
   it("renders navigation-safe empty state without submission controls", async () => {
     render(<MemoryRouter><QuestionsPage /></MemoryRouter>);
-    expect(await screen.findByText(/no application questions yet/i)).toBeInTheDocument();
+    expect(await screen.findByText(/no saved Application Answers yet/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /submit application/i })).not.toBeInTheDocument();
   });
   it("previews templates and creates only selected questions", async () => {
@@ -120,7 +120,7 @@ describe("QuestionsPage", () => {
     ]);
     vi.mocked(api.addTemplates).mockResolvedValue([]);
     const user = userEvent.setup(); render(<MemoryRouter><QuestionsPage /></MemoryRouter>);
-    await screen.findByText(/no application questions/i);
+    await screen.findByText(/no saved Application Answers/i);
     await screen.findByRole("option", { name: /github — engineer/i });
     await user.selectOptions(screen.getByLabelText(/^application/i), "7");
     await user.click(screen.getByRole("button", { name: /preview templates/i }));

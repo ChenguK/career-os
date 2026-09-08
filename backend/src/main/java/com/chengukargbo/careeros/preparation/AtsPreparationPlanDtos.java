@@ -6,7 +6,7 @@ import com.chengukargbo.careeros.preparation.QuestionMappingEnums.MappingState;
 public final class AtsPreparationPlanDtos {
     private AtsPreparationPlanDtos() {}
     public enum ItemKind { QUESTION, UPLOAD }
-    public enum ItemStatus { READY, NEEDS_MAPPING, NEEDS_ANSWER, INTENTIONALLY_UNMAPPED, OPTIONAL_UNRESOLVED, BLOCKED_AUTHORITY, UNSUPPORTED }
+    public enum ItemStatus { READY, NEEDS_MAPPING, NEEDS_ANSWER, NEEDS_PROFILE_INFORMATION, INTENTIONALLY_UNMAPPED, OPTIONAL_UNRESOLVED, BLOCKED_AUTHORITY, UNSUPPORTED }
     public record Item(ItemKind kind,String externalId,String label,boolean required,String inputType,
         String canonicalKey,MappingState mappingState,String authoritySource,ItemStatus status,boolean blocker,
         String safeValue,Long artifactId,String artifactName,String explanation,int displayOrder) {}

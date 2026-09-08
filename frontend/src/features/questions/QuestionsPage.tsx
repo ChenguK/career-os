@@ -155,7 +155,7 @@ export default function QuestionsPage() {
     {manualOpen && targetId && <ManualForm applicationId={targetId}
       onCreated={(question) => { setQuestions((current) => [...current, question]); setManualOpen(false); }} />}
 
-    {questions.length === 0 ? <p>No application questions yet.</p> : [...groups.entries()].map(([id, items]) =>
+    {questions.length === 0 ? <p>No saved Application Answers yet. Observed provider questions remain available in the preparation plan above.</p> : [...groups.entries()].map(([id, items]) =>
       <section className="question-group" key={id}>
         <h2>{items[0].companyName ?? "No company"} — {items[0].positionTitle}</h2>
         <p>{humanize(items[0].lifecycleStatus)} · {items.filter((q) => q.readiness === "READY").length} ready · {items.filter((q) => q.readiness === "UNRESOLVED").length} unresolved · {items.filter((q) => q.blocking).length} blockers</p>
