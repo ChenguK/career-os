@@ -80,6 +80,7 @@ export default function ApplicationsPage() {
   const [needsMe, setNeedsMe] = useState(false);
   const [humanReviewApplicationId,setHumanReviewApplicationId]=useState<number|null>(null);
   const [humanReviewBatchId,setHumanReviewBatchId]=useState<number|null>(null);
+  const [humanReviewRevision,setHumanReviewRevision]=useState(0);
   const [sortField, setSortField] =
     useState<ApplicationTrackerSort>("priority");
   const [sortDirection, setSortDirection] =
@@ -198,6 +199,8 @@ export default function ApplicationsPage() {
       setIsTrackerLoading(false);
     }
   }, []);
+
+  useEffect(()=>{const receive=(event:MessageEvent)=>{if(event.origin===window.location.origin&&event.data?.type==="CAREEROS_HUMAN_REVIEW_UPDATED")setHumanReviewRevision(value=>value+1);};window.addEventListener("message",receive);return()=>window.removeEventListener("message",receive);},[]);
 
   useEffect(() => {
     let isCancelled = false;
@@ -427,7 +430,7 @@ export default function ApplicationsPage() {
     return () => {
       isCancelled = true;
     };
-  }, [trackerQuery]);
+  }, [trackerQuery,humanReviewRevision]);
 
   function resetPage() {
     setTrackerPage(0);
