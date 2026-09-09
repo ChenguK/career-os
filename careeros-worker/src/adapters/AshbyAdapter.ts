@@ -145,7 +145,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
       result = await page.evaluate(({ legacyRootSelector, productionRootSelector }) => {
       type RawOption = { externalOptionId: string; value: string; label: string; displayOrder: number };
       type RawQuestion = { externalQuestionId: string; questionText: string; answerType: string; required: boolean; pageKey: string; displayOrder: number; options: RawOption[] };
-      type RawMaterial = { externalFieldId: string; materialType: "RESUME" | "OTHER"; label: string; required: boolean; acceptTypes: string | null; displayOrder: number; pageKey: string };
+      type RawMaterial = { externalFieldId: string; materialType: "RESUME" | "COVER_LETTER" | "OTHER"; label: string; required: boolean; acceptTypes: string | null; displayOrder: number; pageKey: string };
       // Root priority is explicit and independent of document order. All
       // inspection remains scoped to this one resolved root.
       const productionRoot = document.querySelector<HTMLElement>(productionRootSelector);
@@ -179,7 +179,8 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
         if (!label) throw new Error("ASHBY_STABLE_FIELD_ID_MISSING");
         return {
           externalFieldId,
-          materialType: externalFieldId === "_systemfield_resume" ? "RESUME" : "OTHER",
+          materialType: externalFieldId === "_systemfield_resume" ? "RESUME"
+            : /(^|\b)cover[\s_-]*letter(\b|$)/i.test(`${externalFieldId} ${label}`) ? "COVER_LETTER" : "OTHER",
           label,
           required: required(file, file.closest<HTMLElement>('[data-required], [aria-required="true"]')),
           acceptTypes: file.getAttribute("accept"), displayOrder, pageKey: "application",

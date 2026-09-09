@@ -20,7 +20,7 @@ public final class PreparationEnums {
 
     public enum IdentitySource { USER, ADAPTER }
 
-    public enum MaterialType { RESUME, OTHER }
+    public enum MaterialType { RESUME, COVER_LETTER, OTHER }
 
     public enum ProviderFailureCode {
         ASHBY_FORM_ENTRY_NOT_FOUND,

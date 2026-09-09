@@ -50,8 +50,10 @@ export class GenericHtmlAdapter implements AtsAdapter {
       controls.forEach((control, displayOrder) => {
         const externalId = identity(control); if (!externalId) return;
         if (control instanceof HTMLInputElement && control.type === "file") {
-          materialRequirements.push({ externalFieldId: externalId, materialType: "OTHER",
-            label: label(control) ?? externalId, required: control.required,
+          const materialLabel=label(control) ?? externalId;
+          const normalized=`${externalId} ${materialLabel}`;
+          materialRequirements.push({ externalFieldId: externalId, materialType: /(^|\b)resume(\b|$)/i.test(normalized)?"RESUME":/(^|\b)cover[\s_-]*letter(\b|$)/i.test(normalized)?"COVER_LETTER":"OTHER",
+            label: materialLabel, required: control.required,
             acceptTypes: control.accept || null, displayOrder, pageKey: "application" }); return;
         }
         const input = control instanceof HTMLInputElement ? control.type : "text";

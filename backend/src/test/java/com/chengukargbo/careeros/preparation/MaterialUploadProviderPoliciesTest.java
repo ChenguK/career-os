@@ -57,6 +57,8 @@ class MaterialUploadProviderPoliciesTest {
         when(target.getExternalFormKey()).thenReturn(formKey);
         var requirement = mock(ObservedMaterialRequirement.class);
         when(requirement.getExternalFieldId()).thenReturn(externalId);
+        when(requirement.getMaterialType()).thenReturn(externalId.toLowerCase().contains("cover")
+            ? PreparationEnums.MaterialType.COVER_LETTER : PreparationEnums.MaterialType.RESUME);
         return new MaterialUploadProviderPolicy.AuthorizationContext(type, target,
             mock(FormObservationSnapshot.class), requirement, mock(PreparationApprovalItem.class));
     }

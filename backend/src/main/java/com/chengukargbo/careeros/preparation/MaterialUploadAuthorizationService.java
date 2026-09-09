@@ -159,28 +159,39 @@ public class MaterialUploadAuthorizationService {
                 ||f.getAnswerType()==null))
             throw ineligible("FIELD_PREPARATION_INCOMPLETE","Historical approved field preparation is incomplete");
 
+        if(request!=null&&approval.getItems().stream().noneMatch(i->"UPLOAD".equals(i.getItemKind())&&Objects.equals(i.getMaterialId(),request.careerMaterialId())))
+            throw ineligible("REQUEST_IDENTITY_MISMATCH","Requested resume-upload continuation identity does not match");
+        CareerMaterial material=request==null?application.getResumeMaterial():materials.findById(request.careerMaterialId()).orElse(null);
+        if(material==null)throw ineligible(request==null?"MATERIAL_IDENTITY_MISMATCH":"MATERIAL_MISSING",request==null?"Frozen material identity no longer matches":"Approved career material not found");
+        if(material.getMaterialType()==null)throw ineligible("MATERIAL_IDENTITY_MISMATCH","Frozen material identity no longer matches");
+        MaterialType expected=MaterialType.valueOf(material.getMaterialType().name());
         List<ObservedMaterialRequirement> observed=requirements.findBySnapshotIdOrderByDisplayOrderAscExternalFieldIdAsc(snapshot.getId());
-        List<ObservedMaterialRequirement> resumes=observed.stream().filter(r->r.getMaterialType()==MaterialType.RESUME).toList();
-        if(resumes.size()!=1)throw ineligible("UPLOAD_IDENTITY_MISSING","Exactly one observed resume upload identity is required");
-        ObservedMaterialRequirement requirement=resumes.get(0);
-        PreparationApprovalItem approvalItem=approval.getItems().stream().filter(i->"UPLOAD".equals(i.getItemKind())).findFirst()
-            .orElseThrow(()->ineligible("APPROVED_MATERIAL_MISSING","Approved resume material item not found"));
-        if(!Objects.equals(requirement.getExternalFieldId(),approvalItem.getExternalId())||!"UPLOAD_RESUME".equals(approvalItem.getInputType())
-            ||!"RESUME".equals(approvalItem.getMaterialType())||!"READY".equals(approvalItem.getReadinessState()))
-            throw ineligible("UPLOAD_CONTRACT_MISMATCH","Approved resume upload-control contract does not match");
+        List<ObservedMaterialRequirement> matches=observed.stream().filter(r->r.getMaterialType()==expected).toList();
+        if(matches.size()!=1)throw ineligible("UPLOAD_IDENTITY_MISSING","Exactly one observed "+expected.name().toLowerCase(Locale.ROOT)+" upload identity is required");
+        ObservedMaterialRequirement requirement=matches.get(0);
+        PreparationApprovalItem approvalItem=approval.getItems().stream().filter(i->"UPLOAD".equals(i.getItemKind())&&Objects.equals(i.getMaterialId(),material.getId())).findFirst()
+            .orElseThrow(()->ineligible("APPROVED_MATERIAL_MISSING","Approved material item not found"));
+        if(!Objects.equals(requirement.getExternalFieldId(),approvalItem.getExternalId())||!("UPLOAD_"+expected.name()).equals(approvalItem.getInputType())
+            ||!expected.name().equals(approvalItem.getMaterialType())||!"READY".equals(approvalItem.getReadinessState()))
+            throw ineligible("UPLOAD_CONTRACT_MISMATCH","Approved upload-control contract does not match");
 
-        CareerMaterial material=materials.findById(approvalItem.getMaterialId())
-            .orElseThrow(()->ineligible("MATERIAL_MISSING","Approved career material not found"));
-        if(application.getResumeMaterial()==null||!material.getId().equals(application.getResumeMaterial().getId())
-            ||material.getMaterialType()!=CareerMaterial.MaterialType.RESUME||!material.isActive()
+        boolean correctScope=expected==MaterialType.RESUME?application.getResumeMaterial()!=null&&material.getId().equals(application.getResumeMaterial().getId())
+            :material.isApplicationGenerated()&&material.getApplication()!=null&&material.getApplication().getId().equals(applicationId);
+        if(material.getContentSha256()==null||!material.getContentSha256().matches("[0-9a-f]{64}"))
+            throw ineligible("MATERIAL_DIGEST_MISSING","Material does not have a valid verified digest");
+        boolean frozenGenerated="APPLICATION_GENERATED".equals(approvalItem.getMaterialArtifactScope());
+        if(!correctScope
+            ||!material.isActive()
             ||!Objects.equals(approvalItem.getMaterialId(),material.getId())
             ||!Objects.equals(approvalItem.getMaterialStorageKey(),material.getStorageKey())
             ||!Objects.equals(approvalItem.getMaterialFileSize(),material.getFileSize())
+            ||frozenGenerated&&!Objects.equals(approvalItem.getMaterialSha256(),material.getContentSha256())
+            ||frozenGenerated&&!Objects.equals(approvalItem.getMaterialOriginalFilename(),material.getOriginalFilename())
+            ||frozenGenerated&&!Objects.equals(approvalItem.getMaterialArtifactScope(),material.getArtifactScope())
+            ||frozenGenerated&&!Objects.equals(approvalItem.getMaterialGenerationVersion(),material.getGenerationVersion())
             ||approvalItem.getMaterialUpdatedAt()==null
             ||!approvalItem.getMaterialUpdatedAt().toInstant().equals(material.getUpdatedAt().toInstant()))
-            throw ineligible("MATERIAL_IDENTITY_MISMATCH","Frozen resume material identity no longer matches");
-        if(material.getContentSha256()==null||!material.getContentSha256().matches("[0-9a-f]{64}"))
-            throw ineligible("MATERIAL_DIGEST_MISSING","Resume material does not have a valid verified digest");
+            throw ineligible("MATERIAL_IDENTITY_MISMATCH","Frozen material identity no longer matches");
         var verified=verification.verify(new MaterialContentVerificationService.Expected(material.getId(),
             material.getStorageKey(),material.getFileSize(),material.getContentSha256()));
         if(!verified.verified())throw ineligible("MATERIAL_VERIFICATION_"+verified.status(),

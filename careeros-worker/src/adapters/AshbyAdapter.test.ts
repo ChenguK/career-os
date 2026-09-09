@@ -159,6 +159,7 @@ describe("AshbyAdapter", () => {
       <label for="_systemfield_email">Email</label><input id="_systemfield_email" name="_systemfield_email" type="email" required>
       <label for="_systemfield_resume">Resume</label><input id="_systemfield_resume" type="file" required accept=".pdf,.doc,.docx">
       <label for="portfolio_file">Portfolio attachment</label><input id="portfolio_file" type="file">
+      <label for="candidate_cover_letter">Cover Letter</label><input id="candidate_cover_letter" type="file" accept=".docx">
       <label for="custom-id">Experience</label><input id="custom-id" required>
       <div class="ashby-application-form-field-entry"><label>Are you legally authorized to work in the United States?</label>
         <div><input type="checkbox" tabindex="-1" name="work-auth"><button onclick="window.yesClicks=(window.yesClicks||0)+1">Yes</button><button onclick="window.noClicks=(window.noClicks||0)+1">No</button></div>
@@ -208,6 +209,9 @@ describe("AshbyAdapter", () => {
       { externalFieldId: "portfolio_file", materialType: "OTHER",
         label: "Portfolio attachment", required: false, acceptTypes: null,
         displayOrder: 1, pageKey: "application" },
+      { externalFieldId: "candidate_cover_letter", materialType: "COVER_LETTER",
+        label: "Cover Letter", required: false, acceptTypes: ".docx",
+        displayOrder: 2, pageKey: "application" },
     ]);
     expect(observation.questions.some(question => question.externalQuestionId.includes("recaptcha")))
       .toBe(false);

@@ -19,14 +19,36 @@ public class PreparationReview {
  @OneToMany(mappedBy="review",cascade=CascadeType.ALL,orphanRemoval=true) @OrderBy("displayOrder ASC,id ASC") private List<PreparationReviewField> fields=new ArrayList<>();
  @OneToMany(mappedBy="review",cascade=CascadeType.ALL,orphanRemoval=true) @OrderBy("category ASC,displayOrder ASC,id ASC") private List<PreparationReviewQuestion> questions=new ArrayList<>();
  @OneToMany(mappedBy="review",cascade=CascadeType.ALL,orphanRemoval=true) @OrderBy("displayOrder ASC,id ASC") private List<PreparationReviewScreenshot> screenshots=new ArrayList<>();
+ @OneToMany(mappedBy="review",cascade=CascadeType.ALL,orphanRemoval=true) @OrderBy("displayOrder ASC,id ASC") private List<PreparationReviewMaterial> materials=new ArrayList<>();
  protected PreparationReview(){}
  PreparationReview(ApplicationPreparationSession session,String hash){this.session=session;snapshotHash=hash;generatedAt=OffsetDateTime.now();}
  void addField(ApprovedFieldPlanItem i,FieldPreparationResult r){fields.add(new PreparationReviewField(this,i,r,fields.size()));}
  void addQuestion(Long id,String key,String text,QuestionEnums.AnswerType type,boolean required,QuestionEnums.Status status,PreparationReviewQuestion.Category category){questions.add(new PreparationReviewQuestion(this,id,key,text,type,required,status,category,questions.size()));}
  void addScreenshot(String reference,String page,OffsetDateTime captured){screenshots.add(new PreparationReviewScreenshot(this,reference,page,captured,screenshots.size()));}
+ void addMaterial(PreparationApproval approval,PreparationApprovalItem item,MaterialUploadResult result,String status){materials.add(new PreparationReviewMaterial(this,approval,item,result,status,materials.size()));}
  @PrePersist void create(){createdAt=OffsetDateTime.now();}
  public Long getId(){return id;} public ApplicationPreparationSession getSession(){return session;} public String getSnapshotHash(){return snapshotHash;} public OffsetDateTime getGeneratedAt(){return generatedAt;}
  public List<PreparationReviewField> getFields(){return List.copyOf(fields);} public List<PreparationReviewQuestion> getQuestions(){return List.copyOf(questions);} public List<PreparationReviewScreenshot> getScreenshots(){return List.copyOf(screenshots);}
+ public List<PreparationReviewMaterial> getMaterials(){return List.copyOf(materials);}
+}
+
+@Entity @Table(name="preparation_review_materials")
+class PreparationReviewMaterial {
+ @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
+ @ManyToOne(fetch=FetchType.LAZY) @JoinColumn(name="review_id",nullable=false) private PreparationReview review;
+ @ManyToOne(fetch=FetchType.LAZY) @JoinColumn(name="preparation_approval_id",nullable=false) private PreparationApproval approval;
+ @Column(name="preparation_approval_item_id",nullable=false) private Long approvalItemId;
+ @Column(name="material_id",nullable=false) private Long materialId;
+ @Column(name="material_type",nullable=false,length=30) private String materialType;
+ @Column(nullable=false,length=255) private String filename;
+ @Column(nullable=false,length=64) private String sha256;
+ @Column(name="generation_version") private Integer generationVersion;
+ @Column(name="upload_result_id") private Long uploadResultId;
+ @Column(name="upload_status",nullable=false,length=70) private String uploadStatus;
+ @Column(name="display_order",nullable=false) private int displayOrder;
+ protected PreparationReviewMaterial(){}
+ PreparationReviewMaterial(PreparationReview review,PreparationApproval approval,PreparationApprovalItem item,MaterialUploadResult result,String status,int order){this.review=review;this.approval=approval;approvalItemId=item.getId();materialId=item.getMaterialId();materialType=item.getMaterialType();filename=item.getMaterialOriginalFilename();sha256=item.getMaterialSha256();generationVersion=item.getMaterialGenerationVersion();uploadResultId=result==null?null:result.getId();uploadStatus=status;displayOrder=order;}
+ public Long getApprovalId(){return approval.getId();} public Long getApprovalItemId(){return approvalItemId;} public Long getMaterialId(){return materialId;} public String getMaterialType(){return materialType;} public String getFilename(){return filename;} public String getSha256(){return sha256;} public Integer getGenerationVersion(){return generationVersion;} public Long getUploadResultId(){return uploadResultId;} public String getUploadStatus(){return uploadStatus;}
 }
 
 @Entity @Table(name="preparation_review_fields")

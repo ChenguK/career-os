@@ -236,7 +236,7 @@ function PreparationPlanSection({plan,approval,loading,busy,onApprove,onRevoke}:
       {item.safeValue&&<p>Prepared value: {item.safeValue}</p>}{item.artifactName&&<p>Approved artifact: {item.artifactName}</p>}
     </article>)}</div>
     <div aria-labelledby="preparation-approval-heading"><h3 id="preparation-approval-heading">Preparation Approval</h3>
-      <p>Approval freezes the exact prepared values, reviewed mappings, intentionally unmapped controls, observation fingerprint, and resume artifact reference shown above for later supervised execution. It does not open or submit an application.</p>
+      <p>Approval freezes the exact prepared values, reviewed mappings, intentionally unmapped controls, observation fingerprint, and material artifact references shown above for later supervised execution. It does not open or submit an application.</p>
       {approval?.status==="NONE"&&<p>No preparation has been approved.</p>}
       {approval?.status==="CURRENT"&&<p role="status"><strong>Approved</strong> · Current · {approval.approvedAt&&new Date(approval.approvedAt).toLocaleString()}</p>}
       {approval?.status==="EXECUTED"&&<p role="status"><strong>Executed</strong> — used for supervised preparation; immutable approval retained.</p>}

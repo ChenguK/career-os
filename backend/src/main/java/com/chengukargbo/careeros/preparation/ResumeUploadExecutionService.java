@@ -88,7 +88,7 @@ public class ResumeUploadExecutionService {
 
     private void verifyMaterial(MaterialUploadAuthorization authorization){
         CareerMaterial material=materials.findById(authorization.getMaterialId()).orElseThrow(()->error("Authorized career material is unavailable"));
-        if(!material.isActive()||material.getMaterialType()!=CareerMaterial.MaterialType.RESUME
+        if(!material.isActive()||!material.getMaterialType().name().equals(authorization.getMaterialType())
             ||material.getFileSize()!=authorization.getMaterialFileSize()
             ||!material.getOriginalFilename().equals(authorization.getMaterialOriginalFilename())
             ||!material.getUpdatedAt().toInstant().equals(authorization.getMaterialUpdatedAt().toInstant())

@@ -18,7 +18,11 @@ final class AshbyMaterialUploadProviderPolicy implements MaterialUploadProviderP
             &&context.formTarget().getExternalFormKey().startsWith("ashby:");}catch(RuntimeException ignored){return false;}
     }
     public AuthorizationDescriptor authorize(AuthorizationContext context){
-        if(!"_systemfield_resume".equals(context.requirement().getExternalFieldId()))
+        if(context.requirement().getMaterialType()!=PreparationEnums.MaterialType.RESUME
+            &&context.requirement().getMaterialType()!=PreparationEnums.MaterialType.COVER_LETTER)
+            throw new BusinessValidationException("Observed Ashby upload identity is unsupported");
+        if(context.requirement().getMaterialType()==PreparationEnums.MaterialType.RESUME
+            &&!"_systemfield_resume".equals(context.requirement().getExternalFieldId()))
             throw new BusinessValidationException("Observed Ashby upload identity is unsupported");
         return new AuthorizationDescriptor(provider(),"SINGLE_FILE_UPLOAD",context.requirement().getExternalFieldId(),"FILE",1);
     }

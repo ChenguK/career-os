@@ -25,4 +25,7 @@ public class ManualReviewContinuationController {
         @Valid @RequestBody ResumeUploadAuthorizationDtos.AuthorizeRequest request){
         return uploads.authorize(applicationId,request);
     }
+    @PostMapping("/material-upload-authorizations")
+    ResumeUploadAuthorizationDtos.AuthorizationResponse authorizeMaterialUpload(@PathVariable Long applicationId,
+        @Valid @RequestBody ResumeUploadAuthorizationDtos.AuthorizeRequest request){return uploads.authorize(applicationId,request);}
 }

@@ -18,6 +18,7 @@ import com.chengukargbo.careeros.automation.ApplicationAutomationService;
 import com.chengukargbo.careeros.automation.PreparationReadinessChanged;
 import com.chengukargbo.careeros.materials.CareerMaterial;
 import com.chengukargbo.careeros.materials.CareerMaterialService;
+import com.chengukargbo.careeros.materials.GeneratedCoverLetterService;import org.springframework.beans.factory.annotation.Autowired;
 import com.chengukargbo.careeros.applications.lock.ApplicationLockService;
 import com.chengukargbo.careeros.applications.lock.ApplicationLockGuard;
 
@@ -33,6 +34,7 @@ public class ApplicationService {
     private final ApplicationLockService lockService;
     private final ApplicationLockGuard lockGuard;
     private final ApplicationEventPublisher events;
+    private GeneratedCoverLetterService generatedCoverLetters;
 
     public ApplicationService(
         ApplicationRepository applicationRepository,
@@ -53,6 +55,7 @@ public class ApplicationService {
         this.lockGuard = lockGuard;
         this.events = events;
     }
+    @Autowired(required=false) void setGeneratedCoverLetters(GeneratedCoverLetterService value){generatedCoverLetters=value;}
 
     public ApplicationResponse create(
         ApplicationRequest request
@@ -199,11 +202,13 @@ public class ApplicationService {
         if (materialChanged) {
             events.publishEvent(PreparationReadinessChanged.application(id));
         }
+        if(generatedCoverLetters!=null&&(saved.getStatus()==ApplicationStatus.WITHDRAWN||saved.getStatus()==ApplicationStatus.CLOSED))generatedCoverLetters.cleanup(id,"APPLICATION_"+saved.getStatus().name());
 
         return ApplicationResponse.from(saved);
     }
 
     public void delete(Long id) {
+        if(generatedCoverLetters!=null)generatedCoverLetters.cleanup(id,"APPLICATION_DELETED");
         applicationRepository.delete(findEntityById(id));
     }
 

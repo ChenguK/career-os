@@ -187,7 +187,7 @@ export default function ApplicantProfileForm({
           <textarea name="coverLetterInstructions" value={form.coverLetterInstructions}
             onChange={handleChange} maxLength={12000} rows={12} />
         </label>
-        <p className="field-help">CareerOS uses these instructions when drafting job-specific cover letters and application narratives.</p>
+        <p className="field-help">When an application includes a cover-letter field, CareerOS can use these instructions to generate an application-specific cover letter.</p>
       </fieldset>
 
       {error && <p role="alert">{error}</p>}

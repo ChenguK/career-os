@@ -131,7 +131,7 @@ function validateUploadContract(applicationId:number,identity:UploadExecutionIde
   if(contract.applicationId!==applicationId||contract.sessionId!==identity.sessionId||contract.authorizationId!==identity.authorizationId)
     throw new Error("Resume upload execution contract identity does not match");
   if(!contract.provider?.trim()||!contract.externalId?.trim()||contract.expectedControlType!=="FILE"
-    ||contract.materialType!=="RESUME"||contract.maximumUploadInteractions!==1||contract.uploadAuthorized!==true
+    ||!(["RESUME","COVER_LETTER"] as const).includes(contract.materialType)||contract.maximumUploadInteractions!==1||contract.uploadAuthorized!==true
     ||contract.refillAuthorized!==false||contract.contextualAnswerAuthorized!==false||contract.submissionAuthorized!==false
     ||contract.submissionMode!=="PREPARE_ONLY"||!/^[0-9a-f]{64}$/.test(contract.snapshotFingerprint)
     ||!/^[0-9a-f]{64}$/.test(contract.byteCapability)||contract.materialSize<=0)

@@ -46,7 +46,9 @@ public class SupervisedPreparationContinuationService {
             env.put("CAREEROS_API_URL","http://127.0.0.1:8080");env.put("CAREEROS_APPLICATION_ID",applicationId.toString());env.put("CAREEROS_SUPERVISED_CONTINUATION","true");
             env.put("CAREEROS_SESSION_ID",contract.sessionId().toString());env.put("CAREEROS_SNAPSHOT_ID",contract.snapshotId().toString());env.put("CAREEROS_PREPARATION_APPROVAL_ID",contract.preparationApprovalId().toString());
             env.put("CAREEROS_EXECUTION_AUTHORIZATION_ID",contract.executionAuthorizationId().toString());env.put("CAREEROS_APPROVED_FIELD_PLAN_ID",contract.approvedFieldPlanId().toString());env.put("CAREEROS_APPROVED_PLAN_HASH",contract.planHash());
-            var resume=contract.materials().stream().filter(value->"RESUME".equals(value.materialType())).findFirst().orElseThrow(()->new BusinessValidationException("A current approved resume is required"));env.put("CAREEROS_CAREER_MATERIAL_ID",resume.materialId().toString());
+            var materials=contract.materials().stream().filter(FrozenMaterial::required).toList();if(materials.isEmpty())throw new BusinessValidationException("A current approved required material is required");
+            env.put("CAREEROS_MATERIAL_UPLOADS",materials.stream().map(value->value.materialId()+"|"+value.materialType()+"|"+value.externalId()).collect(java.util.stream.Collectors.joining(";")));
+            materials.stream().filter(value->"RESUME".equals(value.materialType())).findFirst().ifPresent(resume->env.put("CAREEROS_CAREER_MATERIAL_ID",resume.materialId().toString()));
             env.put("CAREEROS_OPTIONAL_EXTERNAL_IDS",String.join(",",contract.intentionallyUnmappedOptionalIds()));Process process=builder.start();Thread.ofVirtual().start(()->{try{process.waitFor();}catch(InterruptedException interrupted){Thread.currentThread().interrupt();}finally{launching.remove(applicationId);}});
         }catch(IOException failure){launching.remove(applicationId);throw new BusinessValidationException("CareerOS could not start the supervised worker: "+failure.getMessage());}
     }

@@ -5,7 +5,7 @@ import org.springframework.web.bind.annotation.*;
 import jakarta.validation.Valid;
 
 @RestController
-@RequestMapping("/api/applications/{applicationId}/manual-review/resume-upload-authorizations/{authorizationId}")
+@RequestMapping({"/api/applications/{applicationId}/manual-review/resume-upload-authorizations/{authorizationId}","/api/applications/{applicationId}/manual-review/material-upload-authorizations/{authorizationId}"})
 public class ResumeUploadExecutionController {
     private final ResumeUploadExecutionService service;
     public ResumeUploadExecutionController(ResumeUploadExecutionService service){this.service=service;}

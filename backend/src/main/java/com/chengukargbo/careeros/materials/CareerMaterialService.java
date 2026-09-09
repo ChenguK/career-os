@@ -38,7 +38,7 @@ public class CareerMaterialService {
     public CareerMaterialService(CareerMaterialRepository m,ApplicantProfileRepository p,ApplicationRepository a,CareerMaterialStorage s,ApplicationEventPublisher e){this(m,p,a,s,e,null);}
 
     @Transactional(readOnly=true) public List<Response> list(){ApplicantProfile p=profile();
-        return materials.findByApplicantProfileIdOrderByActiveDescDisplayNameAscIdAsc(p.getId()).stream().map(m->response(m,p)).toList();}
+        return materials.findByApplicantProfileIdOrderByActiveDescDisplayNameAscIdAsc(p.getId()).stream().filter(m->!m.isApplicationGenerated()).map(m->response(m,p)).toList();}
 
     public Response upload(MultipartFile file,String displayName,String targetJobFamily,
         String targetSeniority,String versionLabel,String notes) {

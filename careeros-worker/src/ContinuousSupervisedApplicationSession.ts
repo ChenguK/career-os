@@ -14,7 +14,7 @@ export interface MaterialSatisfaction {externalId:string;state:MaterialSatisfact
 export interface ContinuousSessionOptions {
   normalizedFormUrl:string;adapters:readonly AtsAdapter[];launchHeadedBrowser:()=>Promise<Browser>;
   requiredExternalIds:readonly string[];optionalExternalIds:readonly string[];
-  executeTextRestoration:(page:Page)=>Promise<void>;executeSingleFileUpload:(page:Page)=>Promise<void|MaterialSatisfaction>;
+  executeTextRestoration:(page:Page)=>Promise<void>;executeSingleFileUpload:(page:Page)=>Promise<void|MaterialSatisfaction|MaterialSatisfaction[]>;
   waitForContinue:(message:string,signal:AbortSignal)=>Promise<"CONTINUE"|"CANCEL">;
   waitForHumanAction?:(request:HumanActionRequest,signal:AbortSignal)=>Promise<"CONTINUE"|"CANCEL">;
   holdForFinalReview?:boolean;generatedNarrativeNeedsReview?:boolean;
@@ -36,11 +36,11 @@ export async function runContinuousSupervisedApplicationSession(o:ContinuousSess
     if(!adapter.canHandle(new URL(page.url())))throw new Error("Supervised form redirected outside approved provider");await open.openApplicationForm(page);
     await o.onProviderPageReady?.(page);
     set("RESTORING_TEXT");await o.executeTextRestoration(page);
-    set("UPLOADING_MATERIAL");const material=await o.executeSingleFileUpload(page);
-    const materialSatisfaction=material?.state??"VERIFIED_ATTACHED";
+    set("UPLOADING_MATERIAL");const uploaded=await o.executeSingleFileUpload(page);const materials=uploaded?(Array.isArray(uploaded)?uploaded:[uploaded]):[];
+    const materialSatisfaction:MaterialSatisfactionState=materials.some(m=>m.state==="NOT_SATISFIED")?"NOT_SATISFIED":materials.some(m=>m.state==="PROVISIONALLY_SATISFIED_FOR_SUBMISSION")?"PROVISIONALLY_SATISFIED_FOR_SUBMISSION":"VERIFIED_ATTACHED";
     if(materialSatisfaction==="NOT_SATISFIED")throw new Error("Required material upload is not satisfied");
     set("VERIFYING_REQUIRED_STATE");let observed=await required.inspectRequiredState(page,o.requiredExternalIds,o.optionalExternalIds);
-    if(!complete(observed,o.requiredExternalIds,materialSatisfaction,material?.externalId))throw new Error("Required application state is not satisfied");
+    if(!complete(observed,o.requiredExternalIds,materials))throw new Error("Required application state is not satisfied");
     let challengeState=await challenge.inspectHumanChallenge(page);
     while(challengeState==="HUMAN_CHALLENGE_PRESENT"){
       set("WAITING_FOR_HUMAN_CHALLENGE");const request=deriveHumanActionRequest({challengePresent:true,
@@ -52,21 +52,21 @@ export async function runContinuousSupervisedApplicationSession(o:ContinuousSess
     }
     if(challengeState==="HUMAN_CHALLENGE_STATE_INDETERMINATE")throw new Error("Human verification state is indeterminate");
     observed=await required.inspectRequiredState(page,o.requiredExternalIds,o.optionalExternalIds);
-    if(!complete(observed,o.requiredExternalIds,materialSatisfaction,material?.externalId))throw new Error("Required application state changed after human verification");
+    if(!complete(observed,o.requiredExternalIds,materials))throw new Error("Required application state changed after human verification");
     set("READY_FOR_HUMAN_FINAL_REVIEW");
     if(o.holdForFinalReview){const request=deriveHumanActionRequest({challengePresent:false,requiredMaterialNeedsHumanVerification:false,
       optionalMaterialNeedsHumanVerification:false,generatedNarrativeNeedsReview:!!o.generatedNarrativeNeedsReview,
       requiredFieldsNeedReview:true,finalReview:true});const action=await untimedHumanWait(o,request);
       if(action==="CANCEL"){terminalWait=true;set("CANCELLED");throw new Error("Supervised final review was cancelled");}
       observed=await required.inspectRequiredState(page,o.requiredExternalIds,o.optionalExternalIds);
-      if(!complete(observed,o.requiredExternalIds,materialSatisfaction,material?.externalId))throw new Error("Required application state changed after final review");}
+      if(!complete(observed,o.requiredExternalIds,materials))throw new Error("Required application state changed after final review");}
     return {state,provider:adapter.provider,required:observed,challenge:challengeState,browserCount:1,contextCount:1,materialSatisfaction};
   }catch(error){if(!terminalWait)set("FAILED");throw error;}finally{await context?.close();await browser?.close();}}
 
-function complete(value:RequiredStateVerification,expected:readonly string[],material:MaterialSatisfactionState,materialExternalId?:string):boolean{
+function complete(value:RequiredStateVerification,expected:readonly string[],materials:readonly MaterialSatisfaction[]):boolean{
   return value.controls.length===expected.length&&new Set(value.controls.map(c=>c.externalId)).size===expected.length&&
     expected.every(id=>value.controls.some(c=>c.externalId===id&&c.required&&(c.satisfied||
-      c.kind==="MATERIAL"&&c.externalId===materialExternalId&&material==="PROVISIONALLY_SATISFIED_FOR_SUBMISSION")));
+      c.kind==="MATERIAL"&&materials.some(m=>m.externalId===c.externalId&&m.state==="PROVISIONALLY_SATISFIED_FOR_SUBMISSION"))));
 }
 
 async function untimedHumanWait(o:ContinuousSessionOptions,request:HumanActionRequest):Promise<"CONTINUE"|"CANCEL">{

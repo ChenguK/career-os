@@ -74,8 +74,10 @@ class MaterialUploadAuthorizationServiceTest {
   when(upload.getId()).thenReturn(81L);when(upload.getItemKind()).thenReturn("UPLOAD");when(upload.getExternalId()).thenReturn("_systemfield_resume");
   when(upload.getInputType()).thenReturn("UPLOAD_RESUME");when(upload.getMaterialType()).thenReturn("RESUME");when(upload.getReadinessState()).thenReturn("READY");
   when(upload.getMaterialId()).thenReturn(1L);when(upload.getMaterialStorageKey()).thenReturn("storage-key");when(upload.getMaterialFileSize()).thenReturn(41902L);when(upload.getMaterialUpdatedAt()).thenReturn(VERSION);
+  when(upload.getMaterialSha256()).thenReturn("c".repeat(64));when(upload.getMaterialOriginalFilename()).thenReturn("resume.pdf");when(upload.getMaterialArtifactScope()).thenReturn("PROFILE");
   when(material.getId()).thenReturn(1L);when(material.getMaterialType()).thenReturn(CareerMaterial.MaterialType.RESUME);when(material.isActive()).thenReturn(true);
   when(material.getStorageKey()).thenReturn("storage-key");when(material.getFileSize()).thenReturn(41902L);when(material.getUpdatedAt()).thenReturn(VERSION);when(material.getContentSha256()).thenReturn("c".repeat(64));
+  when(material.getOriginalFilename()).thenReturn("resume.pdf");when(material.getArtifactScope()).thenReturn("PROFILE");
   when(materials.findById(1L)).thenReturn(Optional.of(material));when(verification.verify(any())).thenReturn(new MaterialContentVerificationService.Result(MaterialContentVerificationService.Status.VERIFIED));
   when(authorizations.findBySession_IdOrderByIssuedAtDescIdDesc(33L)).thenReturn(List.of());
   when(authorizations.saveAndFlush(any())).thenAnswer(inv->{MaterialUploadAuthorization value=inv.getArgument(0);ReflectionTestUtils.setField(value,"id",52L);return value;});

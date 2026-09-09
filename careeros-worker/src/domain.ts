@@ -26,7 +26,7 @@ export interface ObservedQuestion {
 
 export interface ObservedMaterialRequirement {
   externalFieldId: string;
-  materialType: "RESUME" | "OTHER";
+  materialType: "RESUME" | "COVER_LETTER" | "OTHER";
   label: string;
   required: boolean;
   acceptTypes: string | null;
@@ -125,7 +125,7 @@ export interface PreparationCompletion {
 export interface ResumeUploadExecutionContract {
   applicationId:number;sessionId:number;authorizationId:number;snapshotId:number;
   snapshotFingerprint:string;provider:string;normalizedFormUrl:string;
-  externalId:string;expectedControlType:"FILE";materialId:number;materialType:"RESUME";
+  externalId:string;expectedControlType:"FILE";materialId:number;materialType:"RESUME"|"COVER_LETTER";
   materialSize:number;materialMimeType:string;materialFilename:string;byteCapability:string;
   expiresAt:string;maximumUploadInteractions:1;uploadAuthorized:true;refillAuthorized:false;
   contextualAnswerAuthorized:false;submissionAuthorized:false;submissionMode:"PREPARE_ONLY";

@@ -11,6 +11,8 @@ import com.chengukargbo.careeros.applications.history.ApplicationStatusHistorySe
 import com.chengukargbo.careeros.applications.history.ApplicationTransitionSource;
 import com.chengukargbo.careeros.applications.lock.ApplicationLockService;
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
+import com.chengukargbo.careeros.materials.GeneratedCoverLetterService;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @Service
 @Transactional
@@ -18,6 +20,7 @@ public class ManualSubmissionService {
     private final ApplicationRepository applications;
     private final ApplicationStatusHistoryService statusHistory;
     private final ApplicationLockService locks;
+    private GeneratedCoverLetterService coverLetters;
 
     public ManualSubmissionService(
         ApplicationRepository applications,
@@ -28,6 +31,7 @@ public class ManualSubmissionService {
         this.statusHistory = statusHistory;
         this.locks = locks;
     }
+    @Autowired(required=false) void setCoverLetters(GeneratedCoverLetterService value){coverLetters=value;}
 
     public Response markApplied(Long applicationId, LocalDate applicationDate) {
         if (applicationDate == null) {
@@ -52,6 +56,7 @@ public class ManualSubmissionService {
         Application saved = applications.saveAndFlush(application);
         statusHistory.recordTransition(saved, previous, ApplicationTransitionSource.USER);
         var lock = locks.recordManualSubmission(applicationId);
+        if(coverLetters!=null)coverLetters.cleanup(applicationId,"MANUAL_SUBMISSION_CONFIRMED");
         return new Response(ApplicationResponse.from(saved), lock);
     }
 }

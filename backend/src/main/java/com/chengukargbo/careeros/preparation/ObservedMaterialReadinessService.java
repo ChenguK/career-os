@@ -3,17 +3,20 @@ package com.chengukargbo.careeros.preparation;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.chengukargbo.careeros.applications.*;
-import com.chengukargbo.careeros.materials.CareerMaterial;
+import com.chengukargbo.careeros.materials.*;
 import com.chengukargbo.careeros.profile.*;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @Service
-@Transactional(readOnly = true)
+@Transactional
 public class ObservedMaterialReadinessService {
     private final FormObservationSnapshotRepository snapshots; private final ObservedMaterialRequirementRepository requirements;
-    private final ApplicationRepository applications; private final ApplicantProfileRepository profiles;
-    public ObservedMaterialReadinessService(FormObservationSnapshotRepository s,ObservedMaterialRequirementRepository r,ApplicationRepository a,ApplicantProfileRepository p){snapshots=s;requirements=r;applications=a;profiles=p;}
-    public long unresolvedRequired(Long applicationId){return snapshots.findFirstByFormTargetApplicationIdOrderBySequenceNumberDesc(applicationId).map(snapshot->requirements.findBySnapshotIdOrderByDisplayOrderAscExternalFieldIdAsc(snapshot.getId()).stream().filter(ObservedMaterialRequirement::isRequired).filter(r->!available(applicationId,r)).count()).orElse(0L);}
-    public MaterialAuthority authority(Long applicationId,ObservedMaterialRequirement requirement){if(requirement.getMaterialType()!=PreparationEnums.MaterialType.RESUME)return new MaterialAuthority(false,null,null,"NO_SUPPORTED_ARTIFACT");CareerMaterial selected=applications.findById(applicationId).map(Application::getResumeMaterial).filter(CareerMaterial::isActive).orElse(null);if(selected!=null)return new MaterialAuthority(true,selected.getId(),selected.getDisplayName(),"APPLICATION_SELECTION");CareerMaterial fallback=profiles.findByProfileKey(ApplicantProfile.PRIMARY_PROFILE_KEY).map(ApplicantProfile::getDefaultResumeMaterial).filter(CareerMaterial::isActive).orElse(null);return fallback==null?new MaterialAuthority(false,null,null,"NO_TRUSTED_ARTIFACT"):new MaterialAuthority(true,fallback.getId(),fallback.getDisplayName(),"PROFILE_DEFAULT");}
+    private final ApplicationRepository applications; private final ApplicantProfileRepository profiles;private final GeneratedCoverLetterService coverLetters;
+    @Autowired public ObservedMaterialReadinessService(FormObservationSnapshotRepository s,ObservedMaterialRequirementRepository r,ApplicationRepository a,ApplicantProfileRepository p,GeneratedCoverLetterService c){snapshots=s;requirements=r;applications=a;profiles=p;coverLetters=c;}
+    public ObservedMaterialReadinessService(FormObservationSnapshotRepository s,ObservedMaterialRequirementRepository r,ApplicationRepository a,ApplicantProfileRepository p){this(s,r,a,p,null);}
+    public boolean effectiveRequired(ObservedMaterialRequirement requirement){return requirement.isRequired()||(requirement.getMaterialType()==PreparationEnums.MaterialType.COVER_LETTER&&coverLetters!=null&&coverLetters.hasInstructions());}
+    public long unresolvedRequired(Long applicationId){return snapshots.findFirstByFormTargetApplicationIdOrderBySequenceNumberDesc(applicationId).map(snapshot->requirements.findBySnapshotIdOrderByDisplayOrderAscExternalFieldIdAsc(snapshot.getId()).stream().filter(this::effectiveRequired).filter(r->!available(applicationId,r)).count()).orElse(0L);}
+    public MaterialAuthority authority(Long applicationId,ObservedMaterialRequirement requirement){if(requirement.getMaterialType()==PreparationEnums.MaterialType.COVER_LETTER){if(coverLetters==null||!coverLetters.hasInstructions())return new MaterialAuthority(false,null,null,requirement.isRequired()?"COVER_LETTER_INSTRUCTIONS_REQUIRED":"NO_COVER_LETTER_INSTRUCTIONS");try{CareerMaterial generated=coverLetters.ensureCurrent(applicationId,requirement.getExternalFieldId(),requirement.getFieldLabel());return new MaterialAuthority(true,generated.getId(),generated.getOriginalFilename(),"APPLICATION_GENERATED");}catch(RuntimeException blocked){return new MaterialAuthority(false,null,null,"COVER_LETTER_HUMAN_REVIEW_REQUIRED");}}if(requirement.getMaterialType()!=PreparationEnums.MaterialType.RESUME)return new MaterialAuthority(false,null,null,"NO_SUPPORTED_ARTIFACT");CareerMaterial selected=applications.findById(applicationId).map(Application::getResumeMaterial).filter(CareerMaterial::isActive).orElse(null);if(selected!=null)return new MaterialAuthority(true,selected.getId(),selected.getDisplayName(),"APPLICATION_SELECTION");CareerMaterial fallback=profiles.findByProfileKey(ApplicantProfile.PRIMARY_PROFILE_KEY).map(ApplicantProfile::getDefaultResumeMaterial).filter(CareerMaterial::isActive).orElse(null);return fallback==null?new MaterialAuthority(false,null,null,"NO_TRUSTED_ARTIFACT"):new MaterialAuthority(true,fallback.getId(),fallback.getDisplayName(),"PROFILE_DEFAULT");}
     private boolean available(Long applicationId,ObservedMaterialRequirement requirement){return authority(applicationId,requirement).available();}
     public record MaterialAuthority(boolean available,Long materialId,String displayName,String source) {}
 }

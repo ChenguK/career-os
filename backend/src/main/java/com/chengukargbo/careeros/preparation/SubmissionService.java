@@ -12,6 +12,7 @@ import com.chengukargbo.careeros.automation.*;
 import com.chengukargbo.careeros.automation.AutomationEnums.*;
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import com.chengukargbo.careeros.questions.QuestionReadinessService;
+import com.chengukargbo.careeros.materials.GeneratedCoverLetterService;import org.springframework.beans.factory.annotation.Autowired;
 
 @Service @Transactional
 public class SubmissionService {
@@ -26,6 +27,7 @@ public class SubmissionService {
     private final ApplicationLockGuard lockGuard;private final ApplicationLockService locks;
     private final ApplicationAutomationService automation;private final QuestionReadinessService questionReadiness;
     private final SubmissionProviderPolicyRegistry providerPolicies;private final ApplicationStatusHistoryService statusHistory;
+    private GeneratedCoverLetterService coverLetters;
     public SubmissionService(ApplicationRepository applications,ApplicationPreparationSessionRepository sessions,
         FormObservationSnapshotRepository snapshots,PreparationApprovalRepository approvals,
         PreparationApprovalRevocationRepository revocations,PreparationExecutionAuthorizationRepository executions,
@@ -42,6 +44,7 @@ public class SubmissionService {
         this.locks=locks;this.automation=automation;this.questionReadiness=questionReadiness;
         this.providerPolicies=providerPolicies;this.statusHistory=statusHistory;
     }
+    @Autowired(required=false) void setCoverLetters(GeneratedCoverLetterService value){coverLetters=value;}
 
     @Transactional(readOnly=true)
     public Readiness readiness(Long applicationId) {
@@ -104,7 +107,7 @@ public class SubmissionService {
         SubmissionProviderVerification verification=verifications.saveAndFlush(new SubmissionProviderVerification(result,
             request.verificationKey(),outcome,request.providerSubmissionReferenceHash(),request.confirmationStatePresent(),request.observedAt()));
         boolean transitioned=false;
-        if(outcome==SubmissionProviderVerification.Outcome.ACCEPTED){transitionVerified(applicationId,result);result.verified();transitioned=true;}
+        if(outcome==SubmissionProviderVerification.Outcome.ACCEPTED){transitionVerified(applicationId,result);result.verified();if(coverLetters!=null)coverLetters.cleanup(applicationId,"PROVIDER_SUBMISSION_ACCEPTED");transitioned=true;}
         else if(outcome==SubmissionProviderVerification.Outcome.REJECTED)result.rejected();
         results.saveAndFlush(result);return verificationResponse(verification,transitioned);
     }
