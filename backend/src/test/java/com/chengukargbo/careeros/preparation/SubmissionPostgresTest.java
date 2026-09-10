@@ -80,6 +80,15 @@ class SubmissionPostgresTest {
         assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Integer.class,value.application())).isZero();
     }
 
+    @Test void preparedProviderControlsDoNotReopenAsUnresolvedApplicationQuestions() {
+        Fixture value=fixture("prepared-provider-controls");
+        jdbc.update("insert into observed_questions(snapshot_id,external_question_id,question_text,answer_type,required,active,display_order,question_fingerprint,page_key) values(?,'_systemfield_name','Name','TEXT',true,true,1,repeat('c',64),'application')",value.snapshot());
+        jdbc.update("insert into observed_questions(snapshot_id,external_question_id,question_text,answer_type,required,active,display_order,question_fingerprint,page_key) values(?,'_systemfield_email','Email','TEXT',true,true,2,repeat('d',64),'application')",value.snapshot());
+        entityManager.clear();
+        assertThat(service.readiness(value.application()).eligible()).isTrue();
+        assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Integer.class,value.application())).isZero();
+    }
+
     @Test void explicitAcknowledgementRevocationExpiryAndProviderDriftFailClosed() {
         Fixture missing=fixture("acknowledgement");
         assertThatThrownBy(()->service.authorize(missing.application(),request(missing,false)))

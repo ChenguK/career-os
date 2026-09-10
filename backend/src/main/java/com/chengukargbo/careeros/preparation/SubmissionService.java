@@ -157,7 +157,7 @@ public class SubmissionService {
         List<FieldPreparationResult> prepared=fieldResults.findByPlanItemPlanIdOrderByPlanItemDisplayOrderAscIdAsc(plan.getId());
         if(prepared.size()!=fields.size()||prepared.stream().anyMatch(value->value.getOutcome()!=FieldPreparationResult.Outcome.PREPARED))
             throw ineligible("FIELD_PREPARATION_INCOMPLETE","Every approved field must be prepared");
-        var questions=questionReadiness.assess(applicationId);if(!questions.ready())throw ineligible("REQUIRED_QUESTIONS_UNRESOLVED","Required questions remain unresolved");
+        var questions=questionReadiness.assessApplicationQuestions(applicationId);if(!questions.ready())throw ineligible("REQUIRED_QUESTIONS_UNRESOLVED","Required questions remain unresolved");
         int requiredMaterials=(int)approval.getItems().stream().filter(item->"UPLOAD".equals(item.getItemKind())&&item.isRequired()).count();
         int acceptedMaterials=acceptedRequiredMaterials(applicationId,approval);
         if(acceptedMaterials!=requiredMaterials)throw ineligible("REQUIRED_MATERIALS_UNVERIFIED","Required material preparation is neither verified nor safely provisional for provider submission validation");
