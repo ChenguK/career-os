@@ -48,6 +48,8 @@ class SubmissionPostgresTest {
         assertThat(jdbc.queryForObject("select count(*) from application_lock_history where application_id=? and new_lock='SUBMITTED'",Integer.class,value.application())).isEqualTo(1);
         assertThat(jdbc.queryForObject("select count(*) from submission_attempt_results where application_id=?",Integer.class,value.application())).isEqualTo(1);
         assertThat(jdbc.queryForObject("select count(*) from submission_provider_verifications where application_id=?",Integer.class,value.application())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select state from application_automation where application_id=?",String.class,value.application())).isEqualTo("SUBMITTED");
+        assertThat(jdbc.queryForObject("select submission_mode from application_automation where application_id=?",String.class,value.application())).isEqualTo("CAREEROS_SUBMITTED");
     }
 
     @Test void rejectionTimeoutAndIndeterminateNeverMarkApplied() {
@@ -62,6 +64,7 @@ class SubmissionPostgresTest {
             assertThat(jdbc.queryForObject("select status from applications where id=?",String.class,value.application())).isEqualTo("SAVED");
             assertThat(jdbc.queryForObject("select application_date is null from applications where id=?",Boolean.class,value.application())).isTrue();
             assertThat(jdbc.queryForObject("select lock_state from application_locks where application_id=?",String.class,value.application())).isEqualTo("NOT_SUBMITTED");
+            assertThat(jdbc.queryForObject("select count(*) from application_human_review_tasks where application_id=? and state<>'RESOLVED'",Integer.class,value.application())).isEqualTo(1);
         }
     }
 

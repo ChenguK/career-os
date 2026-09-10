@@ -40,7 +40,7 @@ export const getApplicationTimeline=(applicationId:number)=>apiRequest<Applicati
 
 export interface ApplicationAutomation {
   id: number; applicationId: number;
-  state: "NOT_APPROVED" | "APPROVED_FOR_PREP" | "NEEDS_ANSWERS" | "READY_FOR_REVIEW" | "APPROVED_TO_SUBMIT" | "BLOCKED";
+  state: "NOT_APPROVED" | "APPROVED_FOR_PREP" | "NEEDS_ANSWERS" | "READY_FOR_REVIEW" | "APPROVED_TO_SUBMIT" | "SUBMITTED" | "BLOCKED";
   submissionMode: "PREPARE_ONLY" | "REQUIRE_REVIEW_BEFORE_SUBMIT";
   atsType: "GREENHOUSE" | "LEVER" | "ASHBY" | "WORKDAY" | "ICIMS" | "TALEO" | "CUSTOM" | "UNKNOWN";
   unresolvedRequiredCount: number; needsReviewCount: number; blockerCount: number;

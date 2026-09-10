@@ -49,7 +49,7 @@ export interface ApplicationTrackerRow {
   applicationCreatedAt: string | null;
   applicationUpdatedAt: string | null;
   automationState?: "NOT_APPROVED" | "APPROVED_FOR_PREP" | "NEEDS_ANSWERS" |
-    "READY_FOR_REVIEW" | "APPROVED_TO_SUBMIT" | "BLOCKED" | null;
+    "READY_FOR_REVIEW" | "APPROVED_TO_SUBMIT" | "SUBMITTED" | "BLOCKED" | null;
   statusDate?: string | null;
   lockState?: "NOT_SUBMITTED" | "SUBMITTED" | "ARCHIVED" | "TESTING" | null;
   humanReviewStatus?: "CAPTCHA" | "QUESTION" | "REVIEW" | "MANUAL" | null;

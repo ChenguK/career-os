@@ -8,7 +8,7 @@ import ApplicationHistoryDrawer from "./ApplicationHistoryDrawer";
 interface Props { rows:ApplicationTrackerRow[]; deletingId:number|null; onEdit:(row:ApplicationTrackerRow)=>void; onDelete:(row:ApplicationTrackerRow)=>Promise<void>; onAddApplication:(id:number)=>void; onMarkApplied:(row:ApplicationTrackerRow)=>void; onHumanReview?:(applicationId:number)=>void; selectedIds?:Set<number>; onSelectionChange?:(ids:Set<number>)=>void }
 type AutomationState=ApplicationAutomation["state"];
 const statusLabels:Record<ApplicationStatus,string>={SAVED:"Saved",PREPARING:"Preparing",APPLIED:"Applied",PHONE_SCREEN:"Phone Screen",INTERVIEW_ONE:"Interview 1",INTERVIEW_TWO:"Interview 2",OFFER:"Offer",REJECTED:"Rejected",WITHDRAWN:"Withdrawn",CLOSED:"Closed"};
-const automationLabels:Record<AutomationState,string>={NOT_APPROVED:"Not approved",APPROVED_FOR_PREP:"Approved",NEEDS_ANSWERS:"Needs answers",BLOCKED:"Blocked",READY_FOR_REVIEW:"Ready for review",APPROVED_TO_SUBMIT:"Approved to submit"};
+const automationLabels:Record<AutomationState,string>={NOT_APPROVED:"Not approved",APPROVED_FOR_PREP:"Approved",NEEDS_ANSWERS:"Needs answers",BLOCKED:"Blocked",READY_FOR_REVIEW:"Ready for review",APPROVED_TO_SUBMIT:"Approved to submit",SUBMITTED:"Submitted by CareerOS"};
 const remoteLabels:Record<RemoteType,string>={REMOTE:"Remote",HYBRID:"Hybrid",ONSITE:"Onsite",UNKNOWN:"Unknown"};
 const lockLabels={NOT_SUBMITTED:"Not Submitted",SUBMITTED:"Submitted",ARCHIVED:"Archived",TESTING:"Testing"} as const;
 function formatDate(value:string|null|undefined){if(!value)return "—";return new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}).format(new Date(value));}

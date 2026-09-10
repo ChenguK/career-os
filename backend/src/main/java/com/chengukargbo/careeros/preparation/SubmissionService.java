@@ -13,6 +13,7 @@ import com.chengukargbo.careeros.automation.AutomationEnums.*;
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import com.chengukargbo.careeros.questions.QuestionReadinessService;
 import com.chengukargbo.careeros.materials.GeneratedCoverLetterService;import org.springframework.beans.factory.annotation.Autowired;
+import com.chengukargbo.careeros.batch.ApplicationBatchService;import com.chengukargbo.careeros.humanreview.HumanReviewService;import com.chengukargbo.careeros.handoff.HumanActionRequest.Category;
 
 @Service @Transactional
 public class SubmissionService {
@@ -27,7 +28,9 @@ public class SubmissionService {
     private final ApplicationLockGuard lockGuard;private final ApplicationLockService locks;
     private final ApplicationAutomationService automation;private final QuestionReadinessService questionReadiness;
     private final SubmissionProviderPolicyRegistry providerPolicies;private final ApplicationStatusHistoryService statusHistory;
+    private final PreparationManualReviewCompletionRepository reviewCompletions;
     private GeneratedCoverLetterService coverLetters;
+    private ApplicationBatchService batches;private HumanReviewService humanReview;
     public SubmissionService(ApplicationRepository applications,ApplicationPreparationSessionRepository sessions,
         FormObservationSnapshotRepository snapshots,PreparationApprovalRepository approvals,
         PreparationApprovalRevocationRepository revocations,PreparationExecutionAuthorizationRepository executions,
@@ -36,15 +39,16 @@ public class SubmissionService {
         SubmissionAuthorizationRepository authorizations,SubmissionAttemptResultRepository results,
         SubmissionProviderVerificationRepository verifications,ApplicationLockGuard lockGuard,ApplicationLockService locks,
         ApplicationAutomationService automation,QuestionReadinessService questionReadiness,
-        SubmissionProviderPolicyRegistry providerPolicies,ApplicationStatusHistoryService statusHistory) {
+        SubmissionProviderPolicyRegistry providerPolicies,ApplicationStatusHistoryService statusHistory,PreparationManualReviewCompletionRepository reviewCompletions) {
         this.applications=applications;this.sessions=sessions;this.snapshots=snapshots;this.approvals=approvals;
         this.revocations=revocations;this.executions=executions;this.plans=plans;this.planItems=planItems;
         this.fieldResults=fieldResults;this.uploadResults=uploadResults;this.uploadVerifications=uploadVerifications;this.retentionVerifications=retentionVerifications;
         this.authorizations=authorizations;this.results=results;this.verifications=verifications;this.lockGuard=lockGuard;
         this.locks=locks;this.automation=automation;this.questionReadiness=questionReadiness;
-        this.providerPolicies=providerPolicies;this.statusHistory=statusHistory;
+        this.providerPolicies=providerPolicies;this.statusHistory=statusHistory;this.reviewCompletions=reviewCompletions;
     }
     @Autowired(required=false) void setCoverLetters(GeneratedCoverLetterService value){coverLetters=value;}
+    @Autowired(required=false) void setBatches(ApplicationBatchService value){batches=value;}@Autowired(required=false) void setHumanReview(HumanReviewService value){humanReview=value;}
 
     @Transactional(readOnly=true)
     public Readiness readiness(Long applicationId) {
@@ -61,6 +65,19 @@ public class SubmissionService {
         SubmissionAuthorization created=new SubmissionAuthorization(value.application(),value.session(),value.approval(),
             value.execution(),value.plan(),value.provider(),now,now.plusMinutes(LIFETIME_MINUTES));
         return response(authorizations.saveAndFlush(created),now);
+    }
+
+    @Transactional(readOnly=true)
+    public ExecutionContract contract(Long applicationId,Long authorizationId) {
+        SubmissionAuthorization a=requireCurrent(authorizationId);Validated v=validate(applicationId,null);
+        if(!same(a,v))throw error("Submission authorization identity no longer matches");
+        var materials=v.approval().getItems().stream().filter(item->"UPLOAD".equals(item.getItemKind())&&item.isRequired())
+            .map(item->new ExecutionMaterial(item.getMaterialId(),item.getMaterialType(),item.getExternalId())).toList();
+        var optional=v.approval().getItems().stream().filter(item->!item.isRequired()).map(PreparationApprovalItem::getExternalId).toList();
+        return new ExecutionContract(a.getId(),a.getApplicationId(),a.getSessionId(),a.getSnapshotId(),a.getSnapshotFingerprint(),
+            a.getApprovalId(),a.getExecutionId(),a.getPlanId(),a.getApprovedPlanHash(),a.getFormTargetId(),a.getFormNormalizedUrl(),
+            a.getProvider(),a.getCapability(),a.getProviderActionIdentity(),a.getMaximumSubmissionInteractions(),a.isSubmissionAuthorized(),
+            a.isFieldPreparationAuthorized(),a.isMaterialUploadAuthorized(),a.isContextualAnswerAuthorized(),a.getExpiresAt(),materials,optional);
     }
 
     public void beginInteraction(Long applicationId,Long authorizationId,InteractionRequest request) {
@@ -107,8 +124,8 @@ public class SubmissionService {
         SubmissionProviderVerification verification=verifications.saveAndFlush(new SubmissionProviderVerification(result,
             request.verificationKey(),outcome,request.providerSubmissionReferenceHash(),request.confirmationStatePresent(),request.observedAt()));
         boolean transitioned=false;
-        if(outcome==SubmissionProviderVerification.Outcome.ACCEPTED){transitionVerified(applicationId,result);result.verified();if(coverLetters!=null)coverLetters.cleanup(applicationId,"PROVIDER_SUBMISSION_ACCEPTED");transitioned=true;}
-        else if(outcome==SubmissionProviderVerification.Outcome.REJECTED)result.rejected();
+        if(outcome==SubmissionProviderVerification.Outcome.ACCEPTED){transitionVerified(applicationId,result);result.verified();automation.recordSubmitted(applicationId);if(batches!=null)batches.projectVerifiedSubmission(applicationId);if(coverLetters!=null)coverLetters.cleanup(applicationId,"PROVIDER_SUBMISSION_ACCEPTED");transitioned=true;}
+        else {if(outcome==SubmissionProviderVerification.Outcome.REJECTED)result.rejected();if(humanReview!=null&&humanReview.summary(applicationId).pendingCount()==0)humanReview.queue(applicationId,null,Category.PROVIDER_MANUAL_ACTION,outcome==SubmissionProviderVerification.Outcome.REJECTED?"Provider rejected submission because application validation requires attention":"CareerOS cannot determine whether the provider accepted the submission.",null,authorization.getSessionId());}
         results.saveAndFlush(result);return verificationResponse(verification,transitioned);
     }
 
@@ -117,11 +134,12 @@ public class SubmissionService {
         if(application.getStatus()!=ApplicationStatus.SAVED||application.getApplicationDate()!=null)throw ineligible("APPLICATION_NOT_SAVED","Application must remain unsubmitted and SAVED");
         if(lockGuard.state(applicationId)!=ApplicationLockState.NOT_SUBMITTED)throw ineligible("APPLICATION_LOCKED","Submission lock must be NOT_SUBMITTED");
         var permission=automation.get(applicationId);
-        if(permission.state()!=State.APPROVED_TO_SUBMIT||permission.submissionMode()!=SubmissionMode.REQUIRE_REVIEW_BEFORE_SUBMIT)
-            throw ineligible("SUBMISSION_PERMISSION","Explicit reviewed submission permission is required");
         ApplicationPreparationSession session=sessions.findFirstByApplicationIdOrderByCreatedAtDescIdDesc(applicationId)
             .orElseThrow(()->ineligible("SESSION_MISSING","Preparation session not found"));
         if(session.getState()!=PreparationEnums.SessionState.READY_FOR_REVIEW)throw ineligible("SESSION_NOT_READY","Preparation session is not ready for review");
+        boolean explicitlyAuthorized=permission.state()==State.APPROVED_TO_SUBMIT&&permission.submissionMode()==SubmissionMode.REQUIRE_REVIEW_BEFORE_SUBMIT;
+        if(!explicitlyAuthorized&&reviewCompletions.findBySessionId(session.getId()).isEmpty())
+            throw ineligible("SUBMISSION_PERMISSION","Submission permission requires completed final review and explicit final-submission confirmation");
         PreparationExecutionAuthorization execution=executions.findFirstBySessionIdAndResultOrderByOccurredAtDescIdDesc(session.getId(),PreparationExecutionAuthorization.Result.AUTHORIZED)
             .orElseThrow(()->ineligible("EXECUTION_MISSING","Authorized preparation execution not found"));
         if(execution.getBegunAt()==null&&!execution.isLegacyAuthorization())

@@ -150,6 +150,7 @@ export class CareerOsClient {
   getSupervisedBrowserSession(sessionId:string):Promise<SupervisedBrowserSession>{return this.call(`/api/supervised-browser-sessions/${sessionId}`) as Promise<SupervisedBrowserSession>;}
   setSupervisedBrowserSessionState(sessionId:string,state:SupervisedBrowserSession["state"]):Promise<SupervisedBrowserSession>{return this.call(`/api/supervised-browser-sessions/${sessionId}/state`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({state})}) as Promise<SupervisedBrowserSession>;}
   acknowledgeSupervisedBrowserCommand(sessionId:string,commandVersion:number):Promise<SupervisedBrowserSession>{return this.call(`/api/supervised-browser-sessions/${sessionId}/acknowledge`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({commandVersion})}) as Promise<SupervisedBrowserSession>;}
+  queueHumanChallenge(applicationId:number,preparationSessionId:number){return this.call(`/api/applications/${applicationId}/human-review`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({batchId:null,category:"COMPLETE_HUMAN_CHALLENGE",explanation:"Complete the provider CAPTCHA in the open supervised browser, then hand back to CareerOS",externalControlId:null,preparationSessionId})});}
 
   async getAuthorizedMaterial(applicationId:number,authorizationId:number,capability:string):Promise<Uint8Array>{
     const response=await this.request(`${this.baseUrl}/api/applications/${applicationId}/manual-review/resume-upload-authorizations/${authorizationId}/material`,{
@@ -175,6 +176,10 @@ export class CareerOsClient {
     return this.call(`/api/applications/${contract.applicationId}/submission/authorizations/${contract.authorizationId}/begin`,{
       method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sessionId:contract.sessionId}),
     });
+  }
+
+  getSubmissionContract(applicationId:number,authorizationId:number):Promise<SubmissionExecutionContract>{
+    return this.call(`/api/applications/${applicationId}/submission/authorizations/${authorizationId}/execution-contract`,{method:"POST"}) as Promise<SubmissionExecutionContract>;
   }
 
   recordSubmissionResult(contract:SubmissionExecutionContract,request:{status:string;interactionAttempted:boolean;safeMessage:string}):Promise<SubmissionResultResponse>{

@@ -21,6 +21,14 @@ public final class SubmissionDtos {
         String providerActionIdentity,int maximumSubmissionInteractions,boolean submissionAuthorized,
         boolean fieldPreparationAuthorized,boolean materialUploadAuthorized,boolean contextualAnswerAuthorized,
         OffsetDateTime issuedAt,OffsetDateTime expiresAt,OffsetDateTime consumedAt) {}
+    public record ExecutionMaterial(Long materialId,String materialType,String externalId) {}
+    public record ExecutionContract(Long authorizationId,Long applicationId,Long sessionId,Long snapshotId,
+        String snapshotFingerprint,Long preparationApprovalId,Long executionAuthorizationId,
+        Long approvedFieldPlanId,String planHash,Long formTargetId,String normalizedFormUrl,String provider,
+        String capability,String providerActionIdentity,int maximumSubmissionInteractions,
+        boolean submissionAuthorized,boolean fieldPreparationAuthorized,boolean materialUploadAuthorized,
+        boolean contextualAnswerAuthorized,OffsetDateTime expiresAt,java.util.List<ExecutionMaterial> materials,
+        java.util.List<String> optionalExternalIds) {}
     public record InteractionRequest(@NotNull Long sessionId) {}
     public record RevokeRequest(@NotNull Long sessionId) {}
     public record ResultRequest(@NotBlank @Pattern(regexp="SUBMISSION_INTERACTION_COMPLETED_PENDING_VERIFICATION|SUBMISSION_REFUSED_BEFORE_INTERACTION") String status,

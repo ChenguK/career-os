@@ -21,6 +21,7 @@ export interface ContinuousSessionOptions {
   /** @deprecated Human completion is untimed. Retained only for source compatibility. */
   waitTimeoutMs?:number;onState?:(state:ContinuousSessionState)=>void;
   onProviderPageReady?:(page:Page)=>Promise<void>;
+  onReadyForFinalization?:(page:Page,required:RequiredStateVerification)=>Promise<void>;
 }
 
 /** Provider-neutral orchestration only. Capability grants remain independently validated by the callbacks. */
@@ -60,6 +61,7 @@ export async function runContinuousSupervisedApplicationSession(o:ContinuousSess
       if(action==="CANCEL"){terminalWait=true;set("CANCELLED");throw new Error("Supervised final review was cancelled");}
       observed=await required.inspectRequiredState(page,o.requiredExternalIds,o.optionalExternalIds);
       if(!complete(observed,o.requiredExternalIds,materials))throw new Error("Required application state changed after final review");}
+    await o.onReadyForFinalization?.(page,observed);
     return {state,provider:adapter.provider,required:observed,challenge:challengeState,browserCount:1,contextCount:1,materialSatisfaction};
   }catch(error){if(!terminalWait)set("FAILED");throw error;}finally{await context?.close();await browser?.close();}}
 

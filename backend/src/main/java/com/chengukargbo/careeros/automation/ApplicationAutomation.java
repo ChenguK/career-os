@@ -21,6 +21,7 @@ public class ApplicationAutomation {
  void setAtsType(AtsType value){atsType=value;updatedAt=OffsetDateTime.now();}
  void enableReviewedSubmission(){submissionMode=SubmissionMode.REQUIRE_REVIEW_BEFORE_SUBMIT;updatedAt=OffsetDateTime.now();}
  void disableSubmission(){submissionMode=SubmissionMode.PREPARE_ONLY;updatedAt=OffsetDateTime.now();}
+ void markSubmitted(){submissionMode=SubmissionMode.CAREEROS_SUBMITTED;updatedAt=OffsetDateTime.now();}
  void setBlockReason(String value){blockReason=value;}
  public Long getId(){return id;} public Application getApplication(){return application;} public State getState(){return state;} public SubmissionMode getSubmissionMode(){return submissionMode;} public AtsType getAtsType(){return atsType;} public OffsetDateTime getApprovedForPrepAt(){return approvedForPrepAt;} public OffsetDateTime getReadyForReviewAt(){return readyForReviewAt;} public OffsetDateTime getApprovedToSubmitAt(){return approvedToSubmitAt;} public OffsetDateTime getBlockedAt(){return blockedAt;} public String getBlockReason(){return blockReason;} public OffsetDateTime getCreatedAt(){return createdAt;} public OffsetDateTime getUpdatedAt(){return updatedAt;}
 }

@@ -2,6 +2,7 @@ import { defaultDependencies, runApplication, runResumeUpload, runMaterialRetent
 import { pathToFileURL } from "node:url";
 import {runContinuousSupervisedPreparation,type ContinuousExecutionIdentity} from "./continuousSessionWorker.js";
 import {runProductionBatch} from "./ProductionBatchRunner.js";
+import type {SubmissionExecutionContract} from "./domain.js";
 
 export async function startWorker(
   environment: NodeJS.ProcessEnv = process.env,
@@ -22,6 +23,10 @@ export async function startWorker(
     throw new Error("CAREEROS_APPLICATION_ID must be a positive integer");
   }
   const baseUrl = environment.CAREEROS_API_URL ?? "http://127.0.0.1:8080";
+  const rawSubmissionAuthorization=environment.CAREEROS_SUBMISSION_AUTHORIZATION_ID;
+  if(rawSubmissionAuthorization){const authorizationId=Number(rawSubmissionAuthorization);if(!Number.isSafeInteger(authorizationId)||authorizationId<=0)throw new Error("CAREEROS_SUBMISSION_AUTHORIZATION_ID must be a positive integer");
+    const workerDependencies=dependencies??defaultDependencies(baseUrl);const contract=await workerDependencies.client.getSubmissionContract(applicationId,authorizationId) as SubmissionExecutionContract;
+    await runContinuousSupervisedPreparation(applicationId,workerDependencies,{sessionId:contract.sessionId,snapshotId:contract.snapshotId,preparationApprovalId:contract.preparationApprovalId,executionAuthorizationId:contract.executionAuthorizationId,approvedFieldPlanId:contract.approvedFieldPlanId,materials:contract.materials,planHash:contract.planHash,optionalExternalIds:contract.optionalExternalIds},contract);return "completed";}
   if(environment.CAREEROS_SUPERVISED_CONTINUATION==="true"){
     const workerDependencies=dependencies??defaultDependencies(baseUrl);const execution=readExecutionIdentity(environment);
     if(!execution)throw new Error("Supervised continuation execution identity is required");

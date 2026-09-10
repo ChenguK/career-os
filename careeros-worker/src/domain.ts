@@ -205,6 +205,8 @@ export interface SubmissionExecutionContract {
   provider:string;capability:"FINAL_SUBMISSION";providerActionIdentity:string;
   maximumSubmissionInteractions:1;submissionAuthorized:true;fieldPreparationAuthorized:false;
   materialUploadAuthorized:false;contextualAnswerAuthorized:false;expiresAt:string;
+  materials:readonly {materialId:number;materialType:"RESUME"|"COVER_LETTER";externalId:string}[];
+  optionalExternalIds:readonly string[];
 }
 
 export interface SubmissionResultResponse { resultId:number }
