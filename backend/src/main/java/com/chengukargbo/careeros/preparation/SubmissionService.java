@@ -105,8 +105,14 @@ public class SubmissionService {
             throw error("Submission interaction evidence is inconsistent");
         if(request.interactionAttempted()&&authorization.getConsumedAt()==null)throw error("Submission interaction was not authorized to begin");
         if(!request.interactionAttempted()&&authorization.getConsumedAt()==null){authorization.revoke();authorizations.saveAndFlush(authorization);}
-        return resultResponse(results.saveAndFlush(new SubmissionAttemptResult(authorization,status,
-            request.interactionAttempted()?1:0,clean(request.safeMessage()))),authorization);
+        SubmissionAttemptResult saved=results.saveAndFlush(new SubmissionAttemptResult(authorization,status,
+            request.interactionAttempted()?1:0,clean(request.safeMessage())));
+        if(status==SubmissionAttemptResult.Status.SUBMISSION_REFUSED_BEFORE_INTERACTION&&humanReview!=null
+            &&humanReview.summary(applicationId).pendingCount()==0)
+            humanReview.queue(applicationId,null,Category.PROVIDER_MANUAL_ACTION,
+                "The provider submission control requires attention in an untimed supervised review. No submission was attempted.",
+                null,authorization.getSessionId());
+        return resultResponse(saved,authorization);
     }
 
     public VerificationResponse verify(Long applicationId,Long resultId,VerificationRequest request) {

@@ -68,6 +68,23 @@ class SubmissionPostgresTest {
         }
     }
 
+    @Test void refusalBeforeInteractionRevokesAuthorityAndQueuesUntimedManualReview() {
+        Fixture value=fixture("refused-before-interaction");
+        var authorization=service.authorize(value.application(),request(value,true));
+
+        var result=service.record(value.application(),authorization.authorizationId(),new ResultRequest(
+            "SUBMISSION_REFUSED_BEFORE_INTERACTION",false,"Submission control was disabled"));
+
+        assertThat(result.interactionCount()).isZero();
+        assertThat(result.authorizationRevoked()).isTrue();
+        assertThat(jdbc.queryForObject("select count(*) from application_human_review_tasks where application_id=? and state<>'RESOLVED'",Integer.class,value.application())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select category from application_human_review_tasks where application_id=?",String.class,value.application())).isEqualTo("PROVIDER_MANUAL_ACTION");
+        assertThat(jdbc.queryForObject("select explanation from application_human_review_tasks where application_id=?",String.class,value.application()))
+            .contains("untimed supervised review").contains("No submission was attempted");
+        assertThat(jdbc.queryForObject("select status from applications where id=?",String.class,value.application())).isEqualTo("SAVED");
+        assertThat(jdbc.queryForObject("select lock_state from application_locks where application_id=?",String.class,value.application())).isEqualTo("NOT_SUBMITTED");
+    }
+
     @Test void preparationPermissionAndUnresolvedQuestionCannotCreateSubmissionAuthority() {
         Fixture value=fixture("blocked");
         jdbc.update("update application_automation set state='APPROVED_FOR_PREP',submission_mode='PREPARE_ONLY' where application_id=?",value.application());
