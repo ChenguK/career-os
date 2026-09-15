@@ -28,7 +28,7 @@ public class SupervisedPreparationContinuationService {
         verifyWorkerRuntime();
         automation.authoritativePreparationReady(applicationId);
         Response approval=approvals.status(applicationId);if(approval.status()!=Status.CURRENT||!approval.executable())approval=approvals.approve(applicationId,new ApproveRequest(planHash(applicationId),true));
-        Contract execution=executions.authorize(applicationId,new ResumeRequest(approval.sessionId(),approval.approvalId(),approval.approvedPlanHash()));
+        Contract execution=executions.authorizeForSupervisedContinuation(applicationId,new ResumeRequest(approval.sessionId(),approval.approvalId(),approval.approvedPlanHash()));
         launch(applicationId,execution);return new Result("STARTING",approval.approvalId(),execution.executionAuthorizationId(),execution.approvedFieldPlanId(),"Preparing application…");
     }
     private String planHash(Long applicationId){return approvals.currentPlanHash(applicationId);}

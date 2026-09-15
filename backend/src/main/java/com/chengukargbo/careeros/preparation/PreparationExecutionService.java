@@ -19,6 +19,7 @@ public class PreparationExecutionService {
     static final long AUTHORIZATION_TTL_MINUTES = 5;
     private final PreparationApprovalService approvalService;
     private final PreparationApprovalRepository approvals;
+    private final PreparationApprovalRevocationRepository approvalRevocations;
     private final ApplicationPreparationSessionRepository sessions;
     private final PreparationExecutionAuthorizationRepository authorizations;
     private final PreparationExecutionAuditService audit;
@@ -29,12 +30,12 @@ public class PreparationExecutionService {
     private final EntityManager entityManager;
     private final TransactionTemplate transaction;
     PreparationExecutionService(PreparationApprovalService approvalService,
-        PreparationApprovalRepository approvals,ApplicationPreparationSessionRepository sessions,
+        PreparationApprovalRepository approvals,PreparationApprovalRevocationRepository approvalRevocations,ApplicationPreparationSessionRepository sessions,
         PreparationExecutionAuthorizationRepository authorizations,PreparationExecutionAuditService audit,
         ApprovedFieldPlanService fieldPlans,ApplicationLockGuard locks,
         ApplicationAutomationService automation,PreparationSessionEventRepository events,
         EntityManager entityManager,PlatformTransactionManager transactionManager){this.approvalService=approvalService;this.approvals=approvals;
-        this.sessions=sessions;this.authorizations=authorizations;this.audit=audit;this.fieldPlans=fieldPlans;
+        this.approvalRevocations=approvalRevocations;this.sessions=sessions;this.authorizations=authorizations;this.audit=audit;this.fieldPlans=fieldPlans;
         this.locks=locks;this.automation=automation;this.events=events;this.entityManager=entityManager;
         this.transaction=new TransactionTemplate(transactionManager);}
 
@@ -44,6 +45,36 @@ public class PreparationExecutionService {
             request.preparationApprovalId(),request.planHash(),exception.reason());throw exception;}
         catch(BusinessValidationException exception){audit.refused(applicationId,request.sessionId(),
             request.preparationApprovalId(),request.planHash(),"EXECUTION_NOT_PERMITTED");throw exception;}
+    }
+
+    public Contract authorizeForSupervisedContinuation(Long applicationId,ResumeRequest request){
+        try{return transaction.execute(status->{
+            var session=session(applicationId,request.sessionId());
+            if(session.getState()!=SessionState.READY_FOR_REVIEW)return authorizeTransaction(applicationId,request);
+            locks.requireLiveInteraction(applicationId);
+            State permission=automation.get(applicationId).state();
+            if(permission==State.NOT_APPROVED||permission==State.BLOCKED)
+                throw new ExecutionGateException("AUTOMATION_NOT_APPROVED","Application is not approved for supervised review");
+            var approval=approvals.findById(request.preparationApprovalId())
+                .orElseThrow(()->new ExecutionGateException("APPROVAL_NOT_FOUND","Completed preparation approval is unavailable"));
+            var latest=approvals.findFirstByApplicationIdOrderByVersionNumberDescIdDesc(applicationId)
+                .orElseThrow(()->new ExecutionGateException("APPROVAL_NOT_FOUND","Completed preparation approval is unavailable"));
+            if(!latest.getId().equals(approval.getId())||approvalRevocations.existsByApprovalId(approval.getId())
+                ||!approval.getApplication().getId().equals(applicationId)||!approval.getSession().getId().equals(request.sessionId())
+                ||!Objects.equals(approval.getPlanHash(),request.planHash()))
+                throw new ExecutionGateException("APPROVAL_NOT_CURRENT","Completed preparation approval lineage is not current");
+            var prior=authorizations.findFirstBySessionIdAndResultOrderByOccurredAtDescIdDesc(request.sessionId(),
+                PreparationExecutionAuthorization.Result.AUTHORIZED)
+                .orElseThrow(()->new ExecutionGateException("EXECUTION_NOT_FOUND","Completed preparation execution is unavailable"));
+            if(prior.getBegunAt()==null||!Objects.equals(prior.getAuthorizedApprovalId(),request.preparationApprovalId())
+                ||!Objects.equals(prior.getRequestedPlanHash(),request.planHash()))
+                throw new ExecutionGateException("EXECUTION_IDENTITY_MISMATCH","Completed preparation execution does not match current approval");
+            return contract(approval,fieldPlans.get(applicationId,session.getId()),prior);
+        });}
+        catch(ExecutionGateException exception){audit.refused(applicationId,request.sessionId(),
+            request.preparationApprovalId(),request.planHash(),exception.reason());throw exception;}
+        catch(BusinessValidationException exception){audit.refused(applicationId,request.sessionId(),
+            request.preparationApprovalId(),request.planHash(),"CONTINUATION_NOT_PERMITTED");throw exception;}
     }
 
     protected Contract authorizeTransaction(Long applicationId,ResumeRequest request){
