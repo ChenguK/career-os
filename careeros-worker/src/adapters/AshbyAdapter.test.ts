@@ -931,4 +931,8 @@ describe("AshbyAdapter", () => {
     expect((await adapter.captureApplicationAnswers(page,observed,new Map())).map(item=>item.valueJson)).toEqual(captured.map(item=>item.valueJson));
     await page.close();
   });
+
+  it("does not inspect unrelated provider controls when there are no captured answers to restore",async()=>{
+    await expect(adapter.restoreApplicationAnswers({} as Page,[],[])).resolves.toBeUndefined();
+  });
 });
