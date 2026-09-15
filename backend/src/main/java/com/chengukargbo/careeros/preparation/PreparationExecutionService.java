@@ -20,6 +20,7 @@ public class PreparationExecutionService {
     private final PreparationApprovalService approvalService;
     private final PreparationApprovalRepository approvals;
     private final PreparationApprovalRevocationRepository approvalRevocations;
+    private final FormObservationSnapshotRepository snapshots;
     private final ApplicationPreparationSessionRepository sessions;
     private final PreparationExecutionAuthorizationRepository authorizations;
     private final PreparationExecutionAuditService audit;
@@ -30,12 +31,12 @@ public class PreparationExecutionService {
     private final EntityManager entityManager;
     private final TransactionTemplate transaction;
     PreparationExecutionService(PreparationApprovalService approvalService,
-        PreparationApprovalRepository approvals,PreparationApprovalRevocationRepository approvalRevocations,ApplicationPreparationSessionRepository sessions,
+        PreparationApprovalRepository approvals,PreparationApprovalRevocationRepository approvalRevocations,FormObservationSnapshotRepository snapshots,ApplicationPreparationSessionRepository sessions,
         PreparationExecutionAuthorizationRepository authorizations,PreparationExecutionAuditService audit,
         ApprovedFieldPlanService fieldPlans,ApplicationLockGuard locks,
         ApplicationAutomationService automation,PreparationSessionEventRepository events,
         EntityManager entityManager,PlatformTransactionManager transactionManager){this.approvalService=approvalService;this.approvals=approvals;
-        this.approvalRevocations=approvalRevocations;this.sessions=sessions;this.authorizations=authorizations;this.audit=audit;this.fieldPlans=fieldPlans;
+        this.approvalRevocations=approvalRevocations;this.snapshots=snapshots;this.sessions=sessions;this.authorizations=authorizations;this.audit=audit;this.fieldPlans=fieldPlans;
         this.locks=locks;this.automation=automation;this.events=events;this.entityManager=entityManager;
         this.transaction=new TransactionTemplate(transactionManager);}
 
@@ -63,6 +64,11 @@ public class PreparationExecutionService {
                 ||!approval.getApplication().getId().equals(applicationId)||!approval.getSession().getId().equals(request.sessionId())
                 ||!Objects.equals(approval.getPlanHash(),request.planHash()))
                 throw new ExecutionGateException("APPROVAL_NOT_CURRENT","Completed preparation approval lineage is not current");
+            var latestSnapshot=snapshots.findFirstByFormTargetApplicationIdOrderBySequenceNumberDesc(applicationId)
+                .orElseThrow(()->new ExecutionGateException("SNAPSHOT_NOT_FOUND","Current observation snapshot is unavailable"));
+            if(!latestSnapshot.getId().equals(approval.getSnapshot().getId())
+                ||!Objects.equals(latestSnapshot.getSnapshotFingerprint(),approval.getSnapshotFingerprint()))
+                throw new ExecutionGateException("SNAPSHOT_NOT_CURRENT","Completed preparation snapshot lineage is not current");
             var prior=authorizations.findFirstBySessionIdAndResultOrderByOccurredAtDescIdDesc(request.sessionId(),
                 PreparationExecutionAuthorization.Result.AUTHORIZED)
                 .orElseThrow(()->new ExecutionGateException("EXECUTION_NOT_FOUND","Completed preparation execution is unavailable"));
@@ -75,6 +81,13 @@ public class PreparationExecutionService {
             request.preparationApprovalId(),request.planHash(),exception.reason());throw exception;}
         catch(BusinessValidationException exception){audit.refused(applicationId,request.sessionId(),
             request.preparationApprovalId(),request.planHash(),"CONTINUATION_NOT_PERMITTED");throw exception;}
+    }
+
+    public Contract completedSupervisedContinuation(Long applicationId){
+        var approval=approvals.findFirstByApplicationIdOrderByVersionNumberDescIdDesc(applicationId)
+            .orElseThrow(()->new ExecutionGateException("APPROVAL_NOT_FOUND","Completed preparation approval is unavailable"));
+        return authorizeForSupervisedContinuation(applicationId,
+            new ResumeRequest(approval.getSession().getId(),approval.getId(),approval.getPlanHash()));
     }
 
     protected Contract authorizeTransaction(Long applicationId,ResumeRequest request){

@@ -27,9 +27,12 @@ public class SupervisedPreparationContinuationService {
         if(launching.contains(applicationId))return new Result("STARTING",null,null,null,"CareerOS is already preparing this application.");
         verifyWorkerRuntime();
         automation.authoritativePreparationReady(applicationId);
-        Response approval=approvals.status(applicationId);if(approval.status()!=Status.CURRENT||!approval.executable())approval=approvals.approve(applicationId,new ApproveRequest(planHash(applicationId),true));
-        Contract execution=executions.authorizeForSupervisedContinuation(applicationId,new ResumeRequest(approval.sessionId(),approval.approvalId(),approval.approvedPlanHash()));
-        launch(applicationId,execution);return new Result("STARTING",approval.approvalId(),execution.executionAuthorizationId(),execution.approvedFieldPlanId(),"Preparing application…");
+        Response approval=approvals.status(applicationId);Contract execution;
+        if(approval.status()==Status.EXECUTED||approval.status()==Status.STALE)
+            execution=executions.completedSupervisedContinuation(applicationId);
+        else {if(approval.status()!=Status.CURRENT||!approval.executable())approval=approvals.approve(applicationId,new ApproveRequest(planHash(applicationId),true));
+            execution=executions.authorizeForSupervisedContinuation(applicationId,new ResumeRequest(approval.sessionId(),approval.approvalId(),approval.approvedPlanHash()));}
+        launch(applicationId,execution);return new Result("STARTING",execution.preparationApprovalId(),execution.executionAuthorizationId(),execution.approvedFieldPlanId(),"Preparing application…");
     }
     private String planHash(Long applicationId){return approvals.currentPlanHash(applicationId);}
     private void verifyWorkerRuntime(){
