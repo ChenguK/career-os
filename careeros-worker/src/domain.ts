@@ -133,10 +133,10 @@ export interface ResumeUploadExecutionContract {
 export interface TextRestorationExecutionContract {authorizationId:number;applicationId:number;sessionId:number;
   normalizedFormUrl:string;expectedFieldCount:number;status:"CURRENT"|"CONSUMED";refillAuthorized:true;
   uploadAuthorized:false;contextualAnswerAuthorized:false;submissionAuthorized:false;
-  items:{externalId:string;canonicalKey:string;inputType:"TEXT";approvedValue:string}[]}
+  items:{externalId:string;canonicalKey:string|null;inputType:"TEXT";approvedValue:string}[]}
 export interface TextRestorationAuthorizationResponse {id:number;applicationId:number;sessionId:number;snapshotId:number;
   approvedFieldPlanId:number;expectedFieldCount:number;status:"CURRENT";refillAuthorized:true;uploadAuthorized:false;
-  contextualAnswerAuthorized:false;submissionAuthorized:false;items:{externalId:string;canonicalKey:string;inputType:string}[]}
+  contextualAnswerAuthorized:false;submissionAuthorized:false;items:{externalId:string;canonicalKey:string|null;inputType:string}[]}
 export interface ResumeUploadResult {
   status:"INTERACTION_COMPLETED_PENDING_PROVIDER_VERIFICATION"|"FAILED_MISSING"|
     "FAILED_AMBIGUOUS"|"FAILED_EXISTING_FILE"|"FAILED_PROVIDER"|"FAILED_AUTHORIZATION";

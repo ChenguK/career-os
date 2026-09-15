@@ -40,6 +40,7 @@ public class TextRestorationAuthorization {
         authorizationSource="USER";operation="TEXT_RESTORATION_ONLY";this.issuedAt=issuedAt;this.expiresAt=expiresAt;
         refillAuthorized=true;uploadAuthorized=false;contextualAnswerAuthorized=false;submissionAuthorized=false;}
     void add(ApprovedFieldPlanItem item){items.add(new TextRestorationAuthorizationItem(this,item,items.size()));expectedFieldCount=items.size();}
+    void add(PreparationApprovalItem item){items.add(new TextRestorationAuthorizationItem(this,item,items.size()));expectedFieldCount=items.size();}
     void revoke(){if(revokedAt==null)revokedAt=OffsetDateTime.now();}
     void consume(){if(consumedAt!=null)throw new IllegalStateException("Restoration authorization is already consumed");consumedAt=OffsetDateTime.now();}
     public Long getId(){return id;} public Long getApplicationId(){return application.getId();}
@@ -61,7 +62,7 @@ class TextRestorationAuthorizationItem {
     @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
     @ManyToOne(fetch=FetchType.LAZY,optional=false) @JoinColumn(name="authorization_id") private TextRestorationAuthorization authorization;
     @Column(name="external_id",nullable=false,length=200) private String externalId;
-    @Column(name="canonical_key",nullable=false,length=80) private String canonicalKey;
+    @Column(name="canonical_key",length=80) private String canonicalKey;
     @Column(name="input_type",nullable=false,length=40) private String inputType;
     @Column(name="approved_value",nullable=false,columnDefinition="TEXT") private String approvedValue;
     @Column(name="display_order",nullable=false) private int displayOrder;
@@ -70,6 +71,12 @@ class TextRestorationAuthorizationItem {
         this.authorization=authorization;externalId=item.getExternalId();canonicalKey=item.getCanonicalKey();
         inputType=item.getAnswerType().name();approvedValue=item.getTextValue();displayOrder=order;
         if(externalId==null||externalId.isBlank()||approvedValue==null)throw new IllegalArgumentException("Restoration item is incomplete");
+    }
+    TextRestorationAuthorizationItem(TextRestorationAuthorization authorization,PreparationApprovalItem item,int order){
+        this.authorization=authorization;externalId=item.getExternalId();canonicalKey=item.getCanonicalKey();
+        inputType=item.getInputType();approvedValue=item.getApprovedValue();displayOrder=order;
+        if(externalId==null||externalId.isBlank()||!"TEXT".equals(inputType)||approvedValue==null)
+            throw new IllegalArgumentException("Restoration item is incomplete");
     }
     public String getExternalId(){return externalId;} public String getCanonicalKey(){return canonicalKey;}
     public String getInputType(){return inputType;} String getApprovedValue(){return approvedValue;}

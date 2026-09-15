@@ -73,6 +73,20 @@ class ApprovedFieldPlanServiceTest {
         verifyNoInteractions(profiles,answers);
     }
 
+    @Test void freezesApplicationApprovedTextWithProviderIdentityAndNoCanonicalKey() {
+        PreparationApproval approval=approvalWith(new PreparationApprovalService.FrozenItem(
+            "QUESTION","provider-question-1",true,"TEXT","UNCONFIRMED",null,
+            "APPLICATION_APPROVED_ANSWER","READY",false,"User approved narrative",
+            null,null,null,null,null));
+
+        PlanResponse plan=service.createFromApproval(12L,7L,approval);
+
+        assertEquals(1,plan.fields().size());
+        assertEquals("provider-question-1",plan.fields().getFirst().externalId());
+        assertNull(plan.fields().getFirst().canonicalKey());
+        assertEquals("User approved narrative",plan.fields().getFirst().textValue());
+    }
+
     @Test void rejectsMissingFrozenExternalIdentityWithoutCreatingPlan() {
         PreparationApproval approval=approvalWith(
             frozen(null,"full_name","Ada Lovelace"));

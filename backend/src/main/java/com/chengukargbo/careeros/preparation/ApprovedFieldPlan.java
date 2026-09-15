@@ -50,7 +50,7 @@ class ApprovedFieldPlanItem {
     @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "plan_id", nullable = false)
     private ApprovedFieldPlan plan;
     @Column(name = "external_id", length = 200) private String externalId;
-    @Column(name = "canonical_key", nullable = false, length = 80) private String canonicalKey;
+    @Column(name = "canonical_key", length = 80) private String canonicalKey;
     @Enumerated(EnumType.STRING) @Column(name = "answer_type", nullable = false, length = 20)
     private AnswerType answerType;
     @Column(name = "text_value", columnDefinition = "TEXT") private String textValue;

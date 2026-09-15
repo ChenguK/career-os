@@ -65,6 +65,13 @@ public class TextRestorationAuthorizationService {
         OffsetDateTime issued=OffsetDateTime.now();
         TextRestorationAuthorization authorization=new TextRestorationAuthorization(application,session,snapshot,
             approval,plan,issued,issued.plusMinutes(15));fields.forEach(authorization::add);
+        approval.getItems().stream().filter(item->"QUESTION".equals(item.getItemKind()))
+            .filter(item->"READY".equals(item.getReadinessState()))
+            .filter(item->"APPLICATION_APPROVED_ANSWER".equals(item.getAuthoritySource()))
+            .filter(item->"TEXT".equals(item.getInputType())&&item.getApprovedValue()!=null)
+            .filter(item->externalIds.add(item.getExternalId()))
+            .sorted(java.util.Comparator.comparing(PreparationApprovalItem::getExternalId))
+            .forEach(authorization::add);
         return response(authorizations.saveAndFlush(authorization));
     }
 

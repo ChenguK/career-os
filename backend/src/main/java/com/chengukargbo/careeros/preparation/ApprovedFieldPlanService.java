@@ -46,7 +46,8 @@ public class ApprovedFieldPlanService {
         List<PreparationApprovalItem> executable=approval.getItems().stream()
             .filter(i->"QUESTION".equals(i.getItemKind()))
             .filter(i->"READY".equals(i.getReadinessState()))
-            .filter(i->i.getCanonicalKey()!=null&&i.getApprovedValue()!=null)
+            .filter(i->i.getApprovedValue()!=null)
+            .filter(i->i.getCanonicalKey()!=null||"APPLICATION_APPROVED_ANSWER".equals(i.getAuthoritySource()))
             .toList();
         if(executable.stream().anyMatch(i->i.getExternalId()==null||i.getExternalId().isBlank()))
             throw new ExecutionGateException("APPROVED_FIELD_EXTERNAL_ID_MISSING",

@@ -14,7 +14,7 @@ public class TextRestorationResult {
     @Column(name="session_id",nullable=false) private Long sessionId;
     @Column(name="snapshot_id",nullable=false) private Long snapshotId;
     @Column(name="external_id",nullable=false,length=200) private String externalId;
-    @Column(name="canonical_key",nullable=false,length=80) private String canonicalKey;
+    @Column(name="canonical_key",length=80) private String canonicalKey;
     @Enumerated(EnumType.STRING) @Column(nullable=false,length=40) private Outcome outcome;
     @Column(name="safe_reason",length=500) private String safeReason;
     @Column(name="occurred_at",nullable=false) private OffsetDateTime occurredAt;
