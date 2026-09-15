@@ -30,7 +30,7 @@ export async function startWorker(
   if(environment.CAREEROS_SUPERVISED_CONTINUATION==="true"){
     const workerDependencies=dependencies??defaultDependencies(baseUrl);const execution=readExecutionIdentity(environment);
     if(!execution)throw new Error("Supervised continuation execution identity is required");
-    await runApplication(applicationId,workerDependencies,execution);
+    if(requiresPreparationExecution(environment))await runApplication(applicationId,workerDependencies,execution);
     await runContinuousSupervisedPreparation(applicationId,workerDependencies,readContinuousIdentity(environment));return "completed";}
   if(environment.CAREEROS_CONTINUOUS_SUPERVISED==="true"){
     await runContinuousSupervisedPreparation(applicationId,dependencies??defaultDependencies(baseUrl),readContinuousIdentity(environment));return "completed";}
@@ -43,6 +43,10 @@ export async function startWorker(
   const executionIdentity=readExecutionIdentity(environment);
   await runApplication(applicationId, dependencies ?? defaultDependencies(baseUrl), executionIdentity);
   return "completed";
+}
+
+export function requiresPreparationExecution(environment:NodeJS.ProcessEnv):boolean{
+  return environment.CAREEROS_COMPLETED_REVIEW_CONTINUATION!=="true";
 }
 
 function readContinuousIdentity(e:NodeJS.ProcessEnv):ContinuousExecutionIdentity{

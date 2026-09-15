@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { CareerOsClient } from "./backend/CareerOsClient.js";
-import { isMainModule, startWorker } from "./index.js";
+import { isMainModule, requiresPreparationExecution, startWorker } from "./index.js";
 
 describe("worker startup", () => {
   it("recognizes an entry path containing spaces as the main module", () => {
@@ -13,6 +13,11 @@ describe("worker startup", () => {
 
   it("starts safely idle without an assigned application", async () => {
     await expect(startWorker({})).resolves.toBe("idle");
+  });
+
+  it("skips preparation execution only for an explicitly completed review continuation",()=>{
+    expect(requiresPreparationExecution({CAREEROS_SUPERVISED_CONTINUATION:"true"})).toBe(true);
+    expect(requiresPreparationExecution({CAREEROS_SUPERVISED_CONTINUATION:"true",CAREEROS_COMPLETED_REVIEW_CONTINUATION:"true"})).toBe(false);
   });
 
   it("validates application identity before starting", async () => {

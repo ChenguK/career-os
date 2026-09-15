@@ -28,11 +28,12 @@ public class SupervisedPreparationContinuationService {
         verifyWorkerRuntime();
         automation.authoritativePreparationReady(applicationId);
         Response approval=approvals.status(applicationId);Contract execution;
-        if(approval.status()==Status.EXECUTED||approval.status()==Status.STALE)
+        boolean completedReviewContinuation=approval.status()==Status.EXECUTED||approval.status()==Status.STALE;
+        if(completedReviewContinuation)
             execution=executions.completedSupervisedContinuation(applicationId);
         else {if(approval.status()!=Status.CURRENT||!approval.executable())approval=approvals.approve(applicationId,new ApproveRequest(planHash(applicationId),true));
             execution=executions.authorizeForSupervisedContinuation(applicationId,new ResumeRequest(approval.sessionId(),approval.approvalId(),approval.approvedPlanHash()));}
-        launch(applicationId,execution);return new Result("STARTING",execution.preparationApprovalId(),execution.executionAuthorizationId(),execution.approvedFieldPlanId(),"Preparing application…");
+        launch(applicationId,execution,completedReviewContinuation);return new Result("STARTING",execution.preparationApprovalId(),execution.executionAuthorizationId(),execution.approvedFieldPlanId(),"Preparing application…");
     }
     private String planHash(Long applicationId){return approvals.currentPlanHash(applicationId);}
     private void verifyWorkerRuntime(){
@@ -43,10 +44,11 @@ public class SupervisedPreparationContinuationService {
         }catch(IOException failure){throw new BusinessValidationException("CareerOS could not start the configured worker runtime: "+failure.getMessage());}
         catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw new BusinessValidationException("CareerOS worker runtime validation was interrupted");}
     }
-    private void launch(Long applicationId,Contract contract){
+    private void launch(Long applicationId,Contract contract,boolean completedReviewContinuation){
         if(!launching.add(applicationId))return;
         try{ProcessBuilder builder=new ProcessBuilder(nodeExecutable,"dist/index.js").directory(workerDirectory.toFile()).inheritIO();var env=builder.environment();
             env.put("CAREEROS_API_URL","http://127.0.0.1:8080");env.put("CAREEROS_APPLICATION_ID",applicationId.toString());env.put("CAREEROS_SUPERVISED_CONTINUATION","true");
+            if(completedReviewContinuation)env.put("CAREEROS_COMPLETED_REVIEW_CONTINUATION","true");
             env.put("CAREEROS_SESSION_ID",contract.sessionId().toString());env.put("CAREEROS_SNAPSHOT_ID",contract.snapshotId().toString());env.put("CAREEROS_PREPARATION_APPROVAL_ID",contract.preparationApprovalId().toString());
             env.put("CAREEROS_EXECUTION_AUTHORIZATION_ID",contract.executionAuthorizationId().toString());env.put("CAREEROS_APPROVED_FIELD_PLAN_ID",contract.approvedFieldPlanId().toString());env.put("CAREEROS_APPROVED_PLAN_HASH",contract.planHash());
             var materials=contract.materials().stream().filter(FrozenMaterial::required).toList();if(materials.isEmpty())throw new BusinessValidationException("A current approved required material is required");

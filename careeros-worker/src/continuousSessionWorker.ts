@@ -20,7 +20,7 @@ export async function runContinuousSupervisedPreparation(applicationId:number,de
   if(restorationContract.applicationId!==applicationId||restorationContract.sessionId!==id.sessionId||restorationContract.status!=="CURRENT"||
     !restorationContract.refillAuthorized||restorationContract.uploadAuthorized||restorationContract.contextualAnswerAuthorized||
     restorationContract.submissionAuthorized||restorationContract.items.length===0||restorationContract.items.length!==restorationContract.expectedFieldCount||
-    restorationContract.items.some(item=>item.inputType!=="TEXT"||!item.externalId||item.approvedValue===null)||
+    restorationContract.items.some(item=>item.inputType!=="TEXT"||!item.externalId||!item.canonicalKey||item.approvedValue===null)||
     new Set(restorationContract.items.map(item=>item.externalId)).size!==restorationContract.items.length)
     throw new Error("Text restoration contract exceeds its authority");
   const adapters=deps.createAdapters?.()??deps.adapters??[];const registry=new AtsAdapterRegistry(adapters);
@@ -33,7 +33,7 @@ export async function runContinuousSupervisedPreparation(applicationId:number,de
     executeTextRestoration:async(page:Page)=>{const begun=await deps.client.beginTextRestoration(applicationId,id.sessionId,restoration.id);
       if(begun.status!=="CONSUMED")throw new Error("Text restoration authorization was not consumed");
       const results=await field.prepareFields(page,begun.items.map((item,index)=>({id:index+1,externalId:item.externalId,
-        canonicalKey:item.canonicalKey,answerType:"TEXT",textValue:item.approvedValue,booleanValue:null,numberValue:null,
+        canonicalKey:item.canonicalKey!,answerType:"TEXT",textValue:item.approvedValue,booleanValue:null,numberValue:null,
         source:"PREPARATION_APPROVAL",sourceRecordId:id.preparationApprovalId,sourceVerifiedAt:new Date().toISOString()})));
       await deps.client.recordTextRestorationResults(applicationId,id.sessionId,restoration.id,results.map((result,index)=>({
         externalId:begun.items[index]!.externalId,canonicalKey:begun.items[index]!.canonicalKey,
