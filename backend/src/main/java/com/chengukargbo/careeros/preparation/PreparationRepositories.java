@@ -119,6 +119,11 @@ interface TextRestorationAuthorizationRepository extends JpaRepository<TextResto
     List<TextRestorationAuthorization> findByApplicationIdOrderByIssuedAtDescIdDesc(Long applicationId);
 }
 
+interface HumanApplicationAnswerCaptureRepository extends JpaRepository<HumanApplicationAnswerCapture,Long>{
+    Optional<HumanApplicationAnswerCapture> findFirstByApplicationIdOrderByIdDesc(Long applicationId);
+    Optional<HumanApplicationAnswerCapture> findBySupervisedBrowserSessionId(Long supervisedBrowserSessionId);
+}
+
 interface MaterialUploadAuthorizationRepository extends JpaRepository<MaterialUploadAuthorization,Long> {
     List<MaterialUploadAuthorization> findByApplicationIdOrderByIssuedAtDescIdDesc(Long applicationId);
     List<MaterialUploadAuthorization> findBySession_IdOrderByIssuedAtDescIdDesc(Long sessionId);

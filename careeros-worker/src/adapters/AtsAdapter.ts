@@ -1,11 +1,11 @@
 import type { Locator, Page } from "playwright";
 
 import type { ApprovedFieldPlanItem, FieldPreparationResult, FormIdentity, FormObservation, MaterialRetentionObservation,
-  ResumeUploadAttempt, ResumeUploadDiagnostic, ResumeUploadResult } from "../domain.js";
+  ResumeUploadAttempt, ResumeUploadDiagnostic, ResumeUploadResult,ObservedQuestionRecord,CapturedApplicationAnswer,AuthorizedCapturedAnswer } from "../domain.js";
 
 export type AtsCapability = "OBSERVATION" | "FIELD_PREPARATION" | "SINGLE_FILE_UPLOAD" |
   "PROVIDER_VERIFICATION" | "MATERIAL_RETENTION_VERIFICATION" | "REQUIRED_STATE_VERIFICATION" |
-  "HUMAN_CHALLENGE" | "DRAFT_PERSISTENCE" | "SUBMISSION";
+  "HUMAN_CHALLENGE" | "DRAFT_PERSISTENCE" | "SUBMISSION"|"HUMAN_ANSWER_CAPTURE";
 
 export interface ObservationCapability {
   openApplicationForm(page: Page): Promise<void>;
@@ -43,6 +43,10 @@ export interface RequiredStateVerification { controls:RequiredControlState[];opt
 export interface RequiredStateVerificationCapability {
   inspectRequiredState(page:Page,requiredExternalIds:readonly string[],optionalExternalIds:readonly string[]):Promise<RequiredStateVerification>;
 }
+export interface HumanAnswerCaptureCapability {
+  captureApplicationAnswers(page:Page,questions:readonly ObservedQuestionRecord[],baseline:ReadonlyMap<string,string>):Promise<CapturedApplicationAnswer[]>;
+  restoreApplicationAnswers(page:Page,answers:readonly AuthorizedCapturedAnswer[],questions:readonly ObservedQuestionRecord[]):Promise<void>;
+}
 
 export interface DraftPersistenceCapability { readonly draftPersistenceSupported: true }
 export type SubmissionControlState = "READY"|"MISSING"|"AMBIGUOUS"|"DISABLED";
@@ -66,6 +70,7 @@ export interface AtsCapabilities {
   humanChallenge?:HumanChallengeCapability;
   draftPersistence?: DraftPersistenceCapability;
   submission?: SubmissionCapability;
+  humanAnswerCapture?:HumanAnswerCaptureCapability;
 }
 
 export interface AtsAdapter {
@@ -98,5 +103,6 @@ export function declaredCapabilities(adapter: AtsAdapter): ReadonlySet<AtsCapabi
     ...(c?.humanChallenge ? ["HUMAN_CHALLENGE" as const] : []),
     ...(c?.draftPersistence ? ["DRAFT_PERSISTENCE" as const] : []),
     ...(c?.submission ? ["SUBMISSION" as const] : []),
+    ...(c?.humanAnswerCapture ? ["HUMAN_ANSWER_CAPTURE" as const] : []),
   ]);
 }

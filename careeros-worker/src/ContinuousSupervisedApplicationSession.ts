@@ -21,6 +21,7 @@ export interface ContinuousSessionOptions {
   /** @deprecated Human completion is untimed. Retained only for source compatibility. */
   waitTimeoutMs?:number;onState?:(state:ContinuousSessionState)=>void;
   onProviderPageReady?:(page:Page)=>Promise<void>;
+  onHumanHandBack?:(page:Page)=>Promise<void>;
   onReadyForFinalization?:(page:Page,required:RequiredStateVerification)=>Promise<void>;
 }
 
@@ -57,10 +58,12 @@ export async function runContinuousSupervisedApplicationSession(o:ContinuousSess
     set("READY_FOR_HUMAN_FINAL_REVIEW");
     if(o.holdForFinalReview){const request=deriveHumanActionRequest({challengePresent:false,requiredMaterialNeedsHumanVerification:false,
       optionalMaterialNeedsHumanVerification:false,generatedNarrativeNeedsReview:!!o.generatedNarrativeNeedsReview,
-      requiredFieldsNeedReview:true,finalReview:true});const action=await untimedHumanWait(o,request);
-      if(action==="CANCEL"){terminalWait=true;set("CANCELLED");throw new Error("Supervised final review was cancelled");}
-      observed=await required.inspectRequiredState(page,o.requiredExternalIds,o.optionalExternalIds);
-      if(!complete(observed,o.requiredExternalIds,materials))throw new Error("Required application state changed after final review");}
+      requiredFieldsNeedReview:true,finalReview:true});for(;;){const action=await untimedHumanWait(o,request);
+        if(action==="CANCEL"){terminalWait=true;set("CANCELLED");throw new Error("Supervised final review was cancelled");}
+        try{await o.onHumanHandBack?.(page);observed=await required.inspectRequiredState(page,o.requiredExternalIds,o.optionalExternalIds);
+          if(!complete(observed,o.requiredExternalIds,materials))throw new Error("Required application state changed after final review");break;
+        }catch{set("READY_FOR_HUMAN_FINAL_REVIEW");}
+      }}
     await o.onReadyForFinalization?.(page,observed);
     return {state,provider:adapter.provider,required:observed,challenge:challengeState,browserCount:1,contextCount:1,materialSatisfaction};
   }catch(error){if(!terminalWait)set("FAILED");throw error;}finally{await context?.close();await browser?.close();}}

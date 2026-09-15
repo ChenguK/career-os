@@ -38,6 +38,6 @@ public class TextRestorationExecutionService {
     private static RestorationExecutionContract contract(TextRestorationAuthorization value,String status){return new RestorationExecutionContract(
         value.getId(),value.getApplicationId(),value.getSessionId(),value.getNormalizedFormUrl(),value.getExpectedFieldCount(),status,
         value.isRefillAuthorized(),value.isUploadAuthorized(),value.isContextualAnswerAuthorized(),value.isSubmissionAuthorized(),
-        value.getItems().stream().map(i->new RestorationExecutionItem(i.getExternalId(),i.getCanonicalKey(),i.getInputType(),i.getApprovedValue())).toList());}
+        value.getItems().stream().map(i->new RestorationExecutionItem(i.getExternalId(),i.getCanonicalKey(),i.getInputType(),i.getApprovedValue(),i.getValueFormat())).toList());}
     private static BusinessValidationException error(String message){return new BusinessValidationException(message);}
 }

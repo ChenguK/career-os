@@ -20,15 +20,16 @@ public class TextRestorationAuthorizationService {
     private final ApprovedFieldPlanItemRepository items;private final FieldPreparationResultRepository results;
     private final TextRestorationAuthorizationRepository authorizations;private final ApplicationLockGuard locks;
     private final ApplicationAutomationService automation;
+    private final HumanApplicationAnswerCaptureRepository captures;
     public TextRestorationAuthorizationService(ApplicationRepository applications,
         ApplicationPreparationSessionRepository sessions,FormObservationSnapshotRepository snapshots,
         PreparationApprovalRepository approvals,PreparationApprovalRevocationRepository revocations,
         ApprovedFieldPlanRepository plans,ApprovedFieldPlanItemRepository items,
         FieldPreparationResultRepository results,TextRestorationAuthorizationRepository authorizations,
-        ApplicationLockGuard locks,ApplicationAutomationService automation){this.applications=applications;
+        ApplicationLockGuard locks,ApplicationAutomationService automation,HumanApplicationAnswerCaptureRepository captures){this.applications=applications;
         this.sessions=sessions;this.snapshots=snapshots;this.approvals=approvals;this.revocations=revocations;
         this.plans=plans;this.items=items;this.results=results;this.authorizations=authorizations;
-        this.locks=locks;this.automation=automation;}
+        this.locks=locks;this.automation=automation;this.captures=captures;}
 
     public TextRestorationResponse authorize(Long applicationId,AuthorizeTextRestorationRequest request){
         Application application=applications.findById(applicationId).orElseThrow(()->error("Application not found"));
@@ -72,6 +73,9 @@ public class TextRestorationAuthorizationService {
             .filter(item->externalIds.add(item.getExternalId()))
             .sorted(java.util.Comparator.comparing(PreparationApprovalItem::getExternalId))
             .forEach(authorization::add);
+        captures.findFirstByApplicationIdOrderByIdDesc(applicationId)
+            .filter(capture->capture.getSnapshotId().equals(snapshot.getId())&&capture.getApprovalId().equals(approval.getId()))
+            .ifPresent(capture->{authorization.bind(capture);capture.getValues().forEach(authorization::add);});
         return response(authorizations.saveAndFlush(authorization));
     }
 
@@ -80,6 +84,9 @@ public class TextRestorationAuthorizationService {
         if(value.getRevokedAt()!=null)throw error("Text restoration authorization is revoked");
         if(value.getConsumedAt()!=null)throw error("Text restoration authorization is consumed");
         if(!value.getExpiresAt().isAfter(OffsetDateTime.now()))throw error("Text restoration authorization is expired");
+        if(value.getCapturedAnswerSetId()!=null&&!captures.findFirstByApplicationIdOrderByIdDesc(value.getApplicationId())
+            .map(HumanApplicationAnswerCapture::getId).filter(value.getCapturedAnswerSetId()::equals).isPresent())
+            throw error("Text restoration authorization references a stale captured answer set");
         return value;
     }
     public void revoke(Long id){var value=requireCurrent(id);value.revoke();authorizations.saveAndFlush(value);}
@@ -89,6 +96,6 @@ public class TextRestorationAuthorizationService {
         value.getPreparationApprovalId(),value.getApprovalVersion(),value.getApprovedPlanHash(),value.getApprovedFieldPlanId(),
         value.getExpectedFieldCount(),"CURRENT",value.getOperation(),value.getIssuedAt(),value.getExpiresAt(),
         value.isRefillAuthorized(),value.isUploadAuthorized(),value.isContextualAnswerAuthorized(),value.isSubmissionAuthorized(),
-        value.getItems().stream().map(i->new RestorationItem(i.getExternalId(),i.getCanonicalKey(),i.getInputType())).toList());}
+        value.getItems().stream().map(i->new RestorationItem(i.getExternalId(),i.getCanonicalKey(),i.getInputType(),i.getValueFormat())).toList());}
     private static BusinessValidationException error(String message){return new BusinessValidationException(message);}
 }

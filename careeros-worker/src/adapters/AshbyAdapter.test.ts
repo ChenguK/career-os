@@ -910,4 +910,25 @@ describe("AshbyAdapter", () => {
     expect((await adapter.finalizeOnce(page,"ashby:public-applicant-submit")).interactionAttempted).toBe(false);
     await page.close();
   });
+
+  it("captures and exactly restores text Boolean native-select and duplicate-value checkbox answers",async()=>{
+    const page=await fixture(`<form data-ashby-application-form>
+      <div data-field-id="story"><label>Story</label><textarea name="story">full human narrative</textarea></div>
+      <div data-field-id="consent"><label>Consent</label><input name="consent" type="checkbox" checked></div>
+      <fieldset data-field-id="state"><legend>State</legend><select name="state"><option value="">Choose</option><option data-option-id="ny" value="NY" selected>New York</option></select></fieldset>
+      <fieldset data-field-id="roles"><legend>Roles</legend>
+        <label for="role-a">One</label><input id="role-a" data-option-id="stable-a" name="roles" type="checkbox" checked>
+        <label for="role-b">Two</label><input id="role-b" data-option-id="stable-b" name="roles" type="checkbox" checked>
+      </fieldset></form>`);
+    const observed=(await adapter.collectObservation(page)).questions.map(question=>({...question,fingerprint:"a".repeat(64),active:true}));
+    const captured=await adapter.captureApplicationAnswers(page,observed,new Map());
+    expect(captured.map(item=>[item.externalFieldId,JSON.parse(item.valueJson)])).toEqual([
+      ["story","full human narrative"],["consent",true],["state",{externalOptionId:"ny",value:"NY"}],
+      ["roles",[{externalOptionId:"stable-a",value:"on"},{externalOptionId:"stable-b",value:"on"}]],
+    ]);
+    await page.locator('[name="story"]').fill("");await page.locator('[name="consent"]').uncheck();await page.locator('[name="state"]').selectOption("");for(const control of await page.locator('[name="roles"]').all())await control.uncheck();
+    await adapter.restoreApplicationAnswers(page,captured.map(item=>({externalId:item.externalFieldId,canonicalKey:null,inputType:item.controlType,approvedValue:item.valueJson,valueFormat:"JSON" as const})),observed);
+    expect((await adapter.captureApplicationAnswers(page,observed,new Map())).map(item=>item.valueJson)).toEqual(captured.map(item=>item.valueJson));
+    await page.close();
+  });
 });

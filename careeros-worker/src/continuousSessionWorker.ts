@@ -14,31 +14,38 @@ export interface ContinuousExecutionIdentity {sessionId:number;snapshotId:number
 
 export async function runContinuousSupervisedPreparation(applicationId:number,deps:WorkerDependencies,id:ContinuousExecutionIdentity,submission?:SubmissionExecutionContract){
   const supervised=await deps.client.createSupervisedBrowserSession(applicationId,id.sessionId);let providerPage:Page|undefined;let challengeQueued=false;
+  const questions=await deps.client.getSnapshotQuestions(applicationId,id.snapshotId);
   const restoration=await deps.client.authorizeTextRestoration(applicationId,{sessionId:id.sessionId,
     preparationApprovalId:id.preparationApprovalId,approvedFieldPlanId:id.approvedFieldPlanId,acknowledged:true});
   const restorationContract=await deps.client.getTextRestorationContract(applicationId,id.sessionId,restoration.id);
   if(restorationContract.applicationId!==applicationId||restorationContract.sessionId!==id.sessionId||restorationContract.status!=="CURRENT"||
     !restorationContract.refillAuthorized||restorationContract.uploadAuthorized||restorationContract.contextualAnswerAuthorized||
     restorationContract.submissionAuthorized||restorationContract.items.length===0||restorationContract.items.length!==restorationContract.expectedFieldCount||
-    restorationContract.items.some(item=>item.inputType!=="TEXT"||!item.externalId||item.approvedValue===null)||
+    restorationContract.items.some(item=>!item.externalId||item.approvedValue===null||!(["TEXT","NUMBER","BOOLEAN","SINGLE_SELECT","MULTI_SELECT"] as string[]).includes(item.inputType))||
     new Set(restorationContract.items.map(item=>item.externalId)).size!==restorationContract.items.length)
     throw new Error("Text restoration contract exceeds its authority");
   const adapters=deps.createAdapters?.()??deps.adapters??[];const registry=new AtsAdapterRegistry(adapters);
   const adapter=registry.resolve(new URL(restorationContract.normalizedFormUrl));const field=registry.capability(adapter,"fieldPreparation");
   const upload=registry.capability(adapter,"singleFileUpload");
+  const answers=registry.capability(adapter,"humanAnswerCapture");const observation=registry.capability(adapter,"observation");
+  const restoredBaseline=new Map<string,string>();
   const uploadAuthorizationIds:number[]=[];
   return runContinuousSupervisedApplicationSession({normalizedFormUrl:restorationContract.normalizedFormUrl,adapters,
     launchHeadedBrowser:deps.launchBrowser??(()=>chromium.launch({headless:false})),
-    requiredExternalIds:[...restorationContract.items.map(item=>item.externalId),...id.materials.map(item=>item.externalId)],optionalExternalIds:id.optionalExternalIds,
+    requiredExternalIds:[...questions.filter(question=>question.active&&question.required).map(question=>question.externalQuestionId),...id.materials.map(item=>item.externalId)],optionalExternalIds:[...new Set([...id.optionalExternalIds,...questions.filter(question=>question.active&&!question.required).map(question=>question.externalQuestionId)])],
     executeTextRestoration:async(page:Page)=>{const begun=await deps.client.beginTextRestoration(applicationId,id.sessionId,restoration.id);
       if(begun.status!=="CONSUMED")throw new Error("Text restoration authorization was not consumed");
-      const results=await field.prepareFields(page,begun.items.map((item,index)=>({id:index+1,externalId:item.externalId,
+      const raw=begun.items.filter(item=>item.valueFormat==="RAW_TEXT");const captured=begun.items.filter((item):item is typeof item & {valueFormat:"JSON"}=>item.valueFormat==="JSON");
+      const results=await field.prepareFields(page,raw.map((item,index)=>({id:index+1,externalId:item.externalId,
         canonicalKey:item.canonicalKey,answerType:"TEXT",textValue:item.approvedValue,booleanValue:null,numberValue:null,
         source:"PREPARATION_APPROVAL",sourceRecordId:id.preparationApprovalId,sourceVerifiedAt:new Date().toISOString()})));
-      await deps.client.recordTextRestorationResults(applicationId,id.sessionId,restoration.id,results.map((result,index)=>({
-        externalId:begun.items[index]!.externalId,canonicalKey:begun.items[index]!.canonicalKey,
-        outcome:result.outcome==="PREPARED"?"RESTORED":result.outcome==="SKIPPED"?"SKIPPED_AFTER_ABORT":"FAILED_SETTING",safeReason:result.safeMessage})));
-      if(results.some(result=>result.outcome!=="PREPARED"))throw new Error("Authorized text restoration failed");},
+      if(results.some(result=>result.outcome!=="PREPARED"))throw new Error("Authorized text restoration failed");
+      await answers.restoreApplicationAnswers(page,captured,questions);begun.items.forEach(item=>restoredBaseline.set(item.externalId,item.valueFormat==="JSON"?item.approvedValue:JSON.stringify(item.approvedValue)));
+      const resultById=new Map(raw.map((item,index)=>[item.externalId,results[index]]));
+      await deps.client.recordTextRestorationResults(applicationId,id.sessionId,restoration.id,begun.items.map(item=>{const result=resultById.get(item.externalId);return{
+        externalId:item.externalId,canonicalKey:item.canonicalKey,
+        outcome:result&&result.outcome!=="PREPARED"?result.outcome==="SKIPPED"?"SKIPPED_AFTER_ABORT":"FAILED_SETTING":"RESTORED",safeReason:result?.safeMessage??null};}));
+      },
     executeSingleFileUpload:async(page:Page)=>{const satisfactions=[];for(const material of id.materials){const authorization=await deps.client.authorizeResumeUpload(applicationId,{sessionId:id.sessionId,
       snapshotId:id.snapshotId,preparationApprovalId:id.preparationApprovalId,executionAuthorizationId:id.executionAuthorizationId,
       approvedFieldPlanId:id.approvedFieldPlanId,careerMaterialId:material.materialId,expectedPlanHash:id.planHash,acknowledged:true});
@@ -58,6 +65,7 @@ export async function runContinuousSupervisedPreparation(applicationId:number,de
       satisfactions.push({externalId:contract.externalId,state:satisfaction});}return satisfactions;},
     onProviderPageReady:async page=>{providerPage=page;await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"ACTIVE");},
     waitForContinue:async()=>waitForCareerOsCommand(deps,supervised.sessionId,()=>providerPage),
+    onHumanHandBack:async page=>{const identity=await observation.inspectIdentity(page);if(!identity.externalFormKey)throw new Error("Provider form identity is unavailable for answer capture");const values=await answers.captureApplicationAnswers(page,questions,restoredBaseline);await deps.client.captureHumanApplicationAnswers(applicationId,{preparationSessionId:id.sessionId,snapshotId:id.snapshotId,preparationApprovalId:id.preparationApprovalId,supervisedBrowserSessionId:supervised.sessionId,provider:adapter.provider,formExternalKey:identity.externalFormKey,capturedAt:new Date().toISOString(),values});},
     holdForFinalReview:!submission,onReadyForFinalization:submission?async page=>{
       const capability=registry.capability(adapter,"submission");const state=await capability.inspectSubmissionControl(page,submission.providerActionIdentity);
       if(state!=="READY"){await deps.client.recordSubmissionResult(submission,{status:"SUBMISSION_REFUSED_BEFORE_INTERACTION",interactionAttempted:false,safeMessage:`Submission control was ${state.toLowerCase()}`});throw new Error("Exact provider submission control was not ready");}

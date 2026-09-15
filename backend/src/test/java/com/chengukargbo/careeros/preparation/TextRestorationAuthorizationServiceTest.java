@@ -27,7 +27,7 @@ class TextRestorationAuthorizationServiceTest {
  @Mock PreparationApprovalRevocationRepository revocations;@Mock ApprovedFieldPlanRepository plans;
  @Mock ApprovedFieldPlanItemRepository items;@Mock FieldPreparationResultRepository results;
  @Mock TextRestorationAuthorizationRepository authorizations;@Mock ApplicationLockGuard locks;
- @Mock ApplicationAutomationService automation;@InjectMocks TextRestorationAuthorizationService service;
+ @Mock ApplicationAutomationService automation;@Mock HumanApplicationAnswerCaptureRepository captures;@InjectMocks TextRestorationAuthorizationService service;
  Application app;ApplicationPreparationSession session;FormObservationSnapshot snapshot;
  PreparationApproval approval;ApprovedFieldPlan plan;List<ApprovedFieldPlanItem> fields;
  @BeforeEach void setup(){app=mock(Application.class);session=mock(ApplicationPreparationSession.class);
@@ -42,6 +42,7 @@ class TextRestorationAuthorizationServiceTest {
   fields=List.of(field(1L,"name","full_name"),field(2L,"email","email"),field(3L,"linkedin","linkedin_url"));when(items.findByPlanIdOrderByDisplayOrderAscIdAsc(15L)).thenReturn(fields);
   var terminal=List.of(result(),result(),result());
   when(results.findByPlanItemPlanIdOrderByPlanItemDisplayOrderAscIdAsc(15L)).thenReturn(terminal);
+  when(captures.findFirstByApplicationIdOrderByIdDesc(anyLong())).thenReturn(Optional.empty());
   when(authorizations.saveAndFlush(any())).thenAnswer(inv->{TextRestorationAuthorization a=inv.getArgument(0);ReflectionTestUtils.setField(a,"id",44L);return a;});}
  @Test void freezesExactlyThreeExternalIdentitiesWithRestorationOnlyPermissions(){assertCardinality(3);}
  @Test void derivesOneTwoAndMoreThanThreeFieldsFromImmutablePlan(){assertCardinality(1);assertCardinality(2);assertCardinality(4);}

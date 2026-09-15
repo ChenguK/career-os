@@ -1,6 +1,6 @@
 import type { Page } from "playwright";
 
-import type { ApprovedFieldPlanItem, FieldPreparationResult, FormIdentity, FormObservation, ObservedQuestion } from "../domain.js";
+import type { ApprovedFieldPlanItem, FieldPreparationResult, FormIdentity, FormObservation, ObservedQuestion, ObservedQuestionRecord, CapturedApplicationAnswer, AuthorizedCapturedAnswer } from "../domain.js";
 import type { AtsAdapter, AtsCapabilities, ResumeUploadAdapter, SingleFilePayload } from "./AtsAdapter.js";
 import { buildAshbyExactIdentitySelector } from "./AshbyExactIdentitySelector.js";
 import { observeAshbyUploadCompletion,ASHBY_UPLOAD_DIAGNOSTIC_TIMEOUT_MS } from "./AshbyUploadCompletionDiagnostic.js";
@@ -52,6 +52,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
     requiredStateVerification:this,
     humanChallenge:this,
     submission: this,
+    humanAnswerCapture:this,
   };
   private readonly hydrationTimeoutMs: number;
   private readonly formOpenTimeoutMs: number;
@@ -503,6 +504,51 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
     const finalizationState=await this.inspectSubmissionControl(page,"ashby:public-applicant-submit");
     return {controls,optionalUnansweredIds,finalizationState};
   }
+
+  async captureApplicationAnswers(page:Page,questions:readonly ObservedQuestionRecord[],baseline:ReadonlyMap<string,string>):Promise<CapturedApplicationAnswer[]>{
+    const captured:CapturedApplicationAnswer[]=[];
+    for(const question of questions.filter(value=>value.active)){
+      const locator=page.locator(buildAshbyExactIdentitySelector(question.externalQuestionId));const count=await locator.count();
+      const grouped=(question.answerType==="MULTI_SELECT"||question.answerType==="SINGLE_SELECT"&&question.options.length>0)&&count===question.options.length;
+      if(count!==1&&!grouped)throw new Error(`Captured field identity was ${count===0?"missing":"ambiguous"}`);
+      let value:unknown;
+      if(question.answerType==="TEXT"||question.answerType==="NUMBER")value=await locator.evaluate((element:HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement)=>element.value);
+      else if(question.answerType==="BOOLEAN")value=await locator.evaluate((element:HTMLInputElement)=>element.checked);
+      else if(question.answerType==="SINGLE_SELECT"){
+        value=await this.captureSingleSelection(page,locator,question);
+      }else{
+        const selected=[];for(const option of question.options){const candidate=this.optionLocator(page,option.externalOptionId);if(await candidate.count()===1&&await candidate.isChecked())selected.push({externalOptionId:option.externalOptionId,value:option.value});}
+        value=selected;
+      }
+      const valueJson=JSON.stringify(value);const prior=baseline.get(question.externalQuestionId);
+      const provenance=prior===valueJson?"CAREEROS_UNCHANGED":prior===undefined?(question.answerType==="TEXT"||question.answerType==="NUMBER"?"USER_ENTERED":"USER_SELECTED"):"USER_EDITED";
+      captured.push({externalFieldId:question.externalQuestionId,questionFingerprint:question.fingerprint,canonicalKey:null,controlType:question.answerType,valueJson,provenance});
+    }
+    return captured;
+  }
+
+  async restoreApplicationAnswers(page:Page,answers:readonly AuthorizedCapturedAnswer[],questions:readonly ObservedQuestionRecord[]):Promise<void>{
+    const byId=new Map(questions.map(question=>[question.externalQuestionId,question]));
+    for(const answer of answers){const question=byId.get(answer.externalId);if(!question||question.answerType!==answer.inputType)throw new Error("Captured restoration identity does not match the observation");
+      const locator=page.locator(buildAshbyExactIdentitySelector(answer.externalId));const count=await locator.count();const grouped=(answer.inputType==="MULTI_SELECT"||answer.inputType==="SINGLE_SELECT"&&question.options.length>0)&&count===question.options.length;if(count!==1&&!grouped)throw new Error("Captured restoration field identity is missing or ambiguous");const value=JSON.parse(answer.approvedValue) as unknown;
+      if(answer.inputType==="TEXT"||answer.inputType==="NUMBER"){if(typeof value!=="string")throw new Error("Captured scalar restoration value is invalid");await locator.fill(value);}
+      else if(answer.inputType==="BOOLEAN"){if(typeof value!=="boolean")throw new Error("Captured Boolean restoration value is invalid");if(await locator.isChecked()!==value)await locator.click();}
+      else if(answer.inputType==="SINGLE_SELECT"){await this.restoreSingleSelection(page,locator,question,value);}
+      else{if(!Array.isArray(value))throw new Error("Captured multi-select restoration value is invalid");const selected=new Set(value.map(item=>this.exactOption(question,item).externalOptionId));for(const option of question.options){const candidate=this.optionLocator(page,option.externalOptionId);if(await candidate.count()!==1)throw new Error("Captured multi-select option identity is missing or ambiguous");if(await candidate.isChecked()!==selected.has(option.externalOptionId))await candidate.click();}}
+    }
+    const actual=await this.captureApplicationAnswers(page,questions,new Map());const actualById=new Map(actual.map(item=>[item.externalFieldId,item.valueJson]));for(const expected of answers)if(actualById.get(expected.externalId)!==expected.approvedValue)throw new Error("Post-restoration provider readback did not match the captured answer");
+  }
+
+  private exactOption(question:ObservedQuestionRecord,value:unknown){if(!value||typeof value!=="object")throw new Error("Captured option restoration value is invalid");const record=value as {externalOptionId?:unknown;value?:unknown};if(typeof record.externalOptionId!=="string"||!record.externalOptionId||typeof record.value!=="string")throw new Error("Captured option restoration value is invalid");if(question.options.length===0)return{externalOptionId:record.externalOptionId,value:record.value,label:record.value,displayOrder:0};const option=question.options.find(item=>item.externalOptionId===record.externalOptionId&&item.value===record.value);if(!option)throw new Error("Captured option restoration identity does not match observation");return option;}
+  private async restoreSingleSelection(page:Page,locator:import("playwright").Locator,question:ObservedQuestionRecord,value:unknown){if(value===null){if(question.required)throw new Error("Required captured selection is empty");const tag=await locator.first().evaluate(element=>element.tagName);if(tag==="SELECT")await locator.selectOption({value:""});else await locator.fill("");return;}const option=this.exactOption(question,value);const tag=await locator.first().evaluate(element=>element.tagName);if(tag==="SELECT"){await locator.selectOption({value:option.value});return;}if(question.options.length===0){await locator.fill(option.value);const candidate=page.locator(`[role="option"][data-option-id="${option.externalOptionId.replace(/\\/g,"\\\\").replace(/"/g,'\\"')}"]`);if(await candidate.count()!==1)throw new Error("Captured searchable option identity is missing or ambiguous");await candidate.click();return;}const candidate=this.optionLocator(page,option.externalOptionId);if(await candidate.count()!==1)throw new Error("Captured option identity is missing or ambiguous");await candidate.click();}
+
+  private async captureSingleSelection(page:Page,locator:import("playwright").Locator,question:ObservedQuestionRecord){
+    const tag=await locator.first().evaluate(element=>element.tagName);if(tag==="SELECT"){const value=await locator.inputValue();const option=question.options.find(item=>item.value===value);if(!option&&value)return this.dynamicSelection(locator,value);return option?{externalOptionId:option.externalOptionId,value:option.value}:null;}
+    if(question.options.length){for(const option of question.options){const candidate=this.optionLocator(page,option.externalOptionId);if(await candidate.count()===1&&await candidate.isChecked())return{externalOptionId:option.externalOptionId,value:option.value};}return null;}
+    const value=await locator.inputValue();return value?this.dynamicSelection(locator,value):null;
+  }
+  private async dynamicSelection(locator:import("playwright").Locator,value:string){const id=await locator.evaluate((element:HTMLInputElement)=>element.dataset.optionId??element.dataset.selectedOptionId??element.closest<HTMLElement>("[data-selected-option-id]")?.dataset.selectedOptionId??"");if(!id)throw new Error("Searchable selection identity is unavailable");return{externalOptionId:id,value};}
+  private optionLocator(page:Page,id:string){const escaped=id.replace(/\\/g,"\\\\").replace(/"/g,'\\"');return page.locator(`input[data-option-id="${escaped}"], input[id="${escaped}"]`);}
 
   async prepareSingleFile(page:Page,externalId:string,payload:SingleFilePayload){
     return this.prepareResumeUploadWithDiagnostic(page,externalId,payload);

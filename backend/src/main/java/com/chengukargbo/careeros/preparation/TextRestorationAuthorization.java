@@ -29,6 +29,7 @@ public class TextRestorationAuthorization {
     @Column(name="upload_authorized",nullable=false) private boolean uploadAuthorized;
     @Column(name="contextual_answer_authorized",nullable=false) private boolean contextualAnswerAuthorized;
     @Column(name="submission_authorized",nullable=false) private boolean submissionAuthorized;
+    @ManyToOne(fetch=FetchType.LAZY) @JoinColumn(name="captured_answer_set_id") private HumanApplicationAnswerCapture capturedAnswerSet;
     @OneToMany(mappedBy="authorization",cascade=CascadeType.ALL) @OrderBy("displayOrder ASC,id ASC")
     private List<TextRestorationAuthorizationItem> items=new ArrayList<>();
     protected TextRestorationAuthorization(){}
@@ -41,6 +42,8 @@ public class TextRestorationAuthorization {
         refillAuthorized=true;uploadAuthorized=false;contextualAnswerAuthorized=false;submissionAuthorized=false;}
     void add(ApprovedFieldPlanItem item){items.add(new TextRestorationAuthorizationItem(this,item,items.size()));expectedFieldCount=items.size();}
     void add(PreparationApprovalItem item){items.add(new TextRestorationAuthorizationItem(this,item,items.size()));expectedFieldCount=items.size();}
+    void bind(HumanApplicationAnswerCapture capture){capturedAnswerSet=capture;}
+    void add(HumanApplicationAnswerValue item){items.removeIf(existing->existing.getExternalId().equals(item.getExternalFieldId()));items.add(new TextRestorationAuthorizationItem(this,item,items.size()));expectedFieldCount=items.size();}
     void revoke(){if(revokedAt==null)revokedAt=OffsetDateTime.now();}
     void consume(){if(consumedAt!=null)throw new IllegalStateException("Restoration authorization is already consumed");consumedAt=OffsetDateTime.now();}
     public Long getId(){return id;} public Long getApplicationId(){return application.getId();}
@@ -53,6 +56,7 @@ public class TextRestorationAuthorization {
     public OffsetDateTime getRevokedAt(){return revokedAt;} public OffsetDateTime getConsumedAt(){return consumedAt;}
     public boolean isRefillAuthorized(){return refillAuthorized;} public boolean isUploadAuthorized(){return uploadAuthorized;}
     public boolean isContextualAnswerAuthorized(){return contextualAnswerAuthorized;} public boolean isSubmissionAuthorized(){return submissionAuthorized;}
+    public Long getCapturedAnswerSetId(){return capturedAnswerSet==null?null:capturedAnswerSet.getId();}
     public List<TextRestorationAuthorizationItem> getItems(){return List.copyOf(items);}
     public String getNormalizedFormUrl(){return session.getFormTarget().getNormalizedFormUrl();}
 }
@@ -66,6 +70,7 @@ class TextRestorationAuthorizationItem {
     @Column(name="input_type",nullable=false,length=40) private String inputType;
     @Column(name="approved_value",nullable=false,columnDefinition="TEXT") private String approvedValue;
     @Column(name="display_order",nullable=false) private int displayOrder;
+    @Column(name="value_format",nullable=false,length=20) private String valueFormat="RAW_TEXT";
     protected TextRestorationAuthorizationItem(){}
     TextRestorationAuthorizationItem(TextRestorationAuthorization authorization,ApprovedFieldPlanItem item,int order){
         this.authorization=authorization;externalId=item.getExternalId();canonicalKey=item.getCanonicalKey();
@@ -78,6 +83,11 @@ class TextRestorationAuthorizationItem {
         if(externalId==null||externalId.isBlank()||!"TEXT".equals(inputType)||approvedValue==null)
             throw new IllegalArgumentException("Restoration item is incomplete");
     }
+    TextRestorationAuthorizationItem(TextRestorationAuthorization authorization,HumanApplicationAnswerValue item,int order){
+        this.authorization=authorization;externalId=item.getExternalFieldId();canonicalKey=item.getCanonicalKey();
+        inputType=item.getControlType();approvedValue=item.getValueJson();valueFormat="JSON";displayOrder=order;
+        if(externalId==null||externalId.isBlank()||approvedValue==null)throw new IllegalArgumentException("Restoration item is incomplete");
+    }
     public String getExternalId(){return externalId;} public String getCanonicalKey(){return canonicalKey;}
-    public String getInputType(){return inputType;} String getApprovedValue(){return approvedValue;}
+    public String getInputType(){return inputType;} String getApprovedValue(){return approvedValue;} public String getValueFormat(){return valueFormat;}
 }

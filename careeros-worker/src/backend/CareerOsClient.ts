@@ -20,6 +20,7 @@ import type {
   UploadProviderVerificationRequest,UploadTriggerDiagnosticRequest,
   SubmissionExecutionContract,SubmissionResultResponse,
   TextRestorationExecutionContract,TextRestorationAuthorizationResponse,
+  ObservedQuestionRecord,HumanApplicationAnswerCapture,CapturedApplicationAnswer,
 } from "../domain.js";
 
 export class CareerOsClient {
@@ -32,6 +33,10 @@ export class CareerOsClient {
   getPreparation(applicationId: number): Promise<ApplicationPreparation> {
     return this.call(`/api/applications/${applicationId}/preparation`);
   }
+
+  getSnapshotQuestions(applicationId:number,snapshotId:number):Promise<ObservedQuestionRecord[]>{return this.call(`/api/applications/${applicationId}/preparation/observations/snapshots/${snapshotId}/questions`) as Promise<ObservedQuestionRecord[]>;}
+  getLatestHumanApplicationAnswers(applicationId:number):Promise<HumanApplicationAnswerCapture|null>{return this.call(`/api/applications/${applicationId}/human-application-answers/latest`) as Promise<HumanApplicationAnswerCapture|null>;}
+  captureHumanApplicationAnswers(applicationId:number,request:{preparationSessionId:number;snapshotId:number;preparationApprovalId:number;supervisedBrowserSessionId:string;provider:string;formExternalKey:string;capturedAt:string;values:CapturedApplicationAnswer[]}):Promise<HumanApplicationAnswerCapture>{return this.call(`/api/applications/${applicationId}/human-application-answers`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(request)}) as Promise<HumanApplicationAnswerCapture>;}
 
   initializePreparation(applicationId: number): Promise<ApplicationPreparation> {
     return this.call(`/api/applications/${applicationId}/preparation/initialize`, { method: "POST" }) as Promise<ApplicationPreparation>;

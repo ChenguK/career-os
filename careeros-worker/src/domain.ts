@@ -23,6 +23,11 @@ export interface ObservedQuestion {
   displayOrder: number;
   options: ObservedOption[];
 }
+export interface ObservedQuestionRecord extends ObservedQuestion { fingerprint:string; active:boolean }
+export type CapturedAnswerProvenance="CAREEROS_UNCHANGED"|"USER_ENTERED"|"USER_EDITED"|"USER_SELECTED"|"EXISTING_PROVIDER_VALUE"|"UNKNOWN";
+export interface CapturedApplicationAnswer {externalFieldId:string;questionFingerprint:string;canonicalKey:string|null;controlType:AnswerType;valueJson:string;provenance:CapturedAnswerProvenance}
+export interface AuthorizedCapturedAnswer {externalId:string;canonicalKey:string|null;inputType:AnswerType;approvedValue:string;valueFormat:"JSON"}
+export interface HumanApplicationAnswerCapture {captureId:number;applicationId:number;snapshotId:number;preparationApprovalId:number;humanReviewTaskId:number;supervisedBrowserSessionId:string|null;capturedAt:string;valueCount:number;values:CapturedApplicationAnswer[]}
 
 export interface ObservedMaterialRequirement {
   externalFieldId: string;
@@ -133,10 +138,10 @@ export interface ResumeUploadExecutionContract {
 export interface TextRestorationExecutionContract {authorizationId:number;applicationId:number;sessionId:number;
   normalizedFormUrl:string;expectedFieldCount:number;status:"CURRENT"|"CONSUMED";refillAuthorized:true;
   uploadAuthorized:false;contextualAnswerAuthorized:false;submissionAuthorized:false;
-  items:{externalId:string;canonicalKey:string|null;inputType:"TEXT";approvedValue:string}[]}
+  items:{externalId:string;canonicalKey:string|null;inputType:AnswerType;approvedValue:string;valueFormat:"RAW_TEXT"|"JSON"}[]}
 export interface TextRestorationAuthorizationResponse {id:number;applicationId:number;sessionId:number;snapshotId:number;
   approvedFieldPlanId:number;expectedFieldCount:number;status:"CURRENT";refillAuthorized:true;uploadAuthorized:false;
-  contextualAnswerAuthorized:false;submissionAuthorized:false;items:{externalId:string;canonicalKey:string|null;inputType:string}[]}
+  contextualAnswerAuthorized:false;submissionAuthorized:false;items:{externalId:string;canonicalKey:string|null;inputType:string;valueFormat:"RAW_TEXT"|"JSON"}[]}
 export interface ResumeUploadResult {
   status:"INTERACTION_COMPLETED_PENDING_PROVIDER_VERIFICATION"|"FAILED_MISSING"|
     "FAILED_AMBIGUOUS"|"FAILED_EXISTING_FILE"|"FAILED_PROVIDER"|"FAILED_AUTHORIZATION";
