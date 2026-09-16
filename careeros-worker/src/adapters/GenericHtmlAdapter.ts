@@ -26,8 +26,12 @@ export class GenericHtmlAdapter implements AtsAdapter {
   }
 
   async openApplicationForm(page: Page): Promise<void> {
-    if (await page.locator("form").count() !== 1)
+    const forms = page.locator('form:not([role="search"]):not([method="get" i])');
+    await forms.first().waitFor({ state: "visible", timeout: 15000 });
+    if (await forms.count() !== 1)
       throw new Error("A unique standards-based application form was not found");
+    if (await forms.getAttribute("novalidate") !== null)
+      throw new Error("Custom application validation requires an explicit provider observation contract");
   }
 
   async inspectIdentity(page: Page) {
@@ -37,7 +41,8 @@ export class GenericHtmlAdapter implements AtsAdapter {
   }
 
   async collectObservation(page: Page): Promise<FormObservation> {
-    return page.locator("form").evaluate(form => {
+    await this.openApplicationForm(page);
+    return page.locator('form:not([role="search"]):not([method="get" i])').evaluate(form => {
       const controls = Array.from(form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
         "input:not([type=hidden]):not([type=submit]),textarea,select"));
       const identity = (control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement) =>
