@@ -12,7 +12,7 @@ export interface ContinuousExecutionIdentity {sessionId:number;snapshotId:number
   executionAuthorizationId:number;approvedFieldPlanId:number;materials:readonly {materialId:number;materialType:"RESUME"|"COVER_LETTER";externalId:string}[];planHash:string;
   optionalExternalIds:readonly string[]}
 
-export async function runContinuousSupervisedPreparation(applicationId:number,deps:WorkerDependencies,id:ContinuousExecutionIdentity,submission?:SubmissionExecutionContract){
+export async function runContinuousSupervisedPreparation(applicationId:number,deps:WorkerDependencies,id:ContinuousExecutionIdentity,submission?:SubmissionExecutionContract,reconstructionOnly=false){
   const supervised=await deps.client.createSupervisedBrowserSession(applicationId,id.sessionId);let providerPage:Page|undefined;let challengeQueued=false;
   const questions=await deps.client.getSnapshotQuestions(applicationId,id.snapshotId);
   const restoration=await deps.client.authorizeTextRestoration(applicationId,{sessionId:id.sessionId,
@@ -66,13 +66,13 @@ export async function runContinuousSupervisedPreparation(applicationId:number,de
     onProviderPageReady:async page=>{providerPage=page;await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"ACTIVE");},
     waitForContinue:async()=>waitForCareerOsCommand(deps,supervised.sessionId,()=>providerPage),
     onHumanHandBack:async page=>{try{const identity=await observation.inspectIdentity(page);if(!identity.externalFormKey)throw new Error("Provider form identity is unavailable for answer capture");const values=await answers.captureApplicationAnswers(page,questions,restoredBaseline);await deps.client.captureHumanApplicationAnswers(applicationId,{preparationSessionId:id.sessionId,snapshotId:id.snapshotId,preparationApprovalId:id.preparationApprovalId,supervisedBrowserSessionId:supervised.sessionId,provider:adapter.provider,formExternalKey:identity.externalFormKey,capturedAt:new Date().toISOString(),values});}catch(error){console.error(`CareerOS application-answer persistence failed: ${error instanceof Error?error.message:"unknown persistence error"}`);throw error;}},
-    holdForFinalReview:!submission,onReadyForFinalization:submission?async page=>{
+    holdForFinalReview:!submission&&!reconstructionOnly,onReadyForFinalization:submission?async page=>{
       const capability=registry.capability(adapter,"submission");const state=await capability.inspectSubmissionControl(page,submission.providerActionIdentity);
       if(state!=="READY"){await deps.client.recordSubmissionResult(submission,{status:"SUBMISSION_REFUSED_BEFORE_INTERACTION",interactionAttempted:false,safeMessage:`Submission control was ${state.toLowerCase()}`});throw new Error("Exact provider submission control was not ready");}
       await deps.client.beginSubmissionInteraction(submission);const attempt=await capability.finalizeOnce(page,submission.providerActionIdentity);
       const result=await deps.client.recordSubmissionResult(submission,{status:attempt.interactionAttempted?"SUBMISSION_INTERACTION_COMPLETED_PENDING_VERIFICATION":"SUBMISSION_REFUSED_BEFORE_INTERACTION",interactionAttempted:attempt.interactionAttempted,safeMessage:attempt.safeMessage});
       if(attempt.interactionAttempted)await deps.client.recordSubmissionVerification(applicationId,result.resultId,{verificationKey:createHash("sha256").update(`${submission.authorizationId}:${result.resultId}:${attempt.outcome}`).digest("hex"),outcome:attempt.outcome,providerSubmissionReferenceHash:attempt.providerSubmissionReferenceHash,confirmationStatePresent:attempt.confirmationStatePresent,observedAt:new Date().toISOString()});
-    }:undefined,
+    }:reconstructionOnly?async(_page,required)=>{await deps.client.setSupervisedBrowserFinalizationState(supervised.sessionId,required.finalizationState);if(required.finalizationState!=="READY")throw new Error(`Exact provider submission control was ${required.finalizationState.toLowerCase()}`);}:undefined,
     onState:state=>{stdout.write(`CareerOS supervised state: ${state}\n`);const mapped=state==="WAITING_FOR_HUMAN_CHALLENGE"||state==="READY_FOR_HUMAN_FINAL_REVIEW"?"WAITING_FOR_HUMAN":state==="FAILED"?"FAILED":state==="CANCELLED"?"CANCELLED":"ACTIVE";void deps.client.setSupervisedBrowserSessionState(supervised.sessionId,mapped);if(submission&&state==="WAITING_FOR_HUMAN_CHALLENGE"&&!challengeQueued){challengeQueued=true;void deps.client.queueHumanChallenge(applicationId,id.sessionId);}},waitTimeoutMs:15*60_000,
   }).then(async outcome=>{await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"ENDED");return{...outcome,supervisedBrowserSessionId:supervised.sessionId,textRestorationAuthorizationId:restoration.id,uploadAuthorizationIds};},async error=>{await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"FAILED").catch(()=>undefined);throw error;});
 }

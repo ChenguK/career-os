@@ -31,7 +31,7 @@ export async function startWorker(
     const workerDependencies=dependencies??defaultDependencies(baseUrl);const execution=readExecutionIdentity(environment);
     if(!execution)throw new Error("Supervised continuation execution identity is required");
     if(requiresPreparationExecution(environment))await runApplication(applicationId,workerDependencies,execution);
-    await runContinuousSupervisedPreparation(applicationId,workerDependencies,readContinuousIdentity(environment));return "completed";}
+    await runContinuousSupervisedPreparation(applicationId,workerDependencies,readContinuousIdentity(environment),undefined,environment.CAREEROS_COMPLETED_REVIEW_CONTINUATION==="true");return "completed";}
   if(environment.CAREEROS_CONTINUOUS_SUPERVISED==="true"){
     await runContinuousSupervisedPreparation(applicationId,dependencies??defaultDependencies(baseUrl),readContinuousIdentity(environment));return "completed";}
   const retentionResult=environment.CAREEROS_MATERIAL_RETENTION_RESULT_ID;

@@ -16,6 +16,7 @@ public class SupervisedBrowserSession {
     @Enumerated(EnumType.STRING) @Column(nullable=false,length=16) private Command command=Command.NONE;
     @Column(name="command_version",nullable=false) private long commandVersion;
     @Column(name="last_seen_at",nullable=false) private OffsetDateTime lastSeenAt;
+    @Column(name="finalization_state",length=20) private String finalizationState;
     @Column(name="ended_at") private OffsetDateTime endedAt;
     @Column(name="created_at",nullable=false) private OffsetDateTime createdAt;
     protected SupervisedBrowserSession(){}
@@ -23,5 +24,6 @@ public class SupervisedBrowserSession {
     void state(State value){state=value;lastSeenAt=OffsetDateTime.now();if(value==State.ENDED||value==State.FAILED||value==State.CANCELLED)endedAt=lastSeenAt;}
     void command(Command value){if(endedAt!=null)throw new IllegalStateException("Supervised browser session has ended");command=value;commandVersion++;lastSeenAt=OffsetDateTime.now();}
     void acknowledge(long version){if(version==commandVersion)command=Command.NONE;lastSeenAt=OffsetDateTime.now();}
-    public Long getId(){return id;} public String getOpaqueId(){return opaqueId;} public Long getApplicationId(){return applicationId;} public Long getPreparationSessionId(){return preparationSessionId;} public State getState(){return state;} public Command getCommand(){return command;} public long getCommandVersion(){return commandVersion;} public OffsetDateTime getLastSeenAt(){return lastSeenAt;} public OffsetDateTime getEndedAt(){return endedAt;}
+    void finalizationState(String value){if(!java.util.Set.of("READY","BLOCKED","DISABLED","MISSING","AMBIGUOUS","INDETERMINATE").contains(value))throw new IllegalArgumentException("Unsupported finalization state");finalizationState=value;lastSeenAt=OffsetDateTime.now();}
+    public Long getId(){return id;} public String getOpaqueId(){return opaqueId;} public Long getApplicationId(){return applicationId;} public Long getPreparationSessionId(){return preparationSessionId;} public State getState(){return state;} public Command getCommand(){return command;} public long getCommandVersion(){return commandVersion;} public String getFinalizationState(){return finalizationState;} public OffsetDateTime getLastSeenAt(){return lastSeenAt;} public OffsetDateTime getEndedAt(){return endedAt;}
 }

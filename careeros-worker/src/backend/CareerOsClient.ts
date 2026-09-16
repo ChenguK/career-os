@@ -154,6 +154,7 @@ export class CareerOsClient {
   createSupervisedBrowserSession(applicationId:number,preparationSessionId:number):Promise<SupervisedBrowserSession>{return this.call(`/api/applications/${applicationId}/supervised-browser-sessions`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({preparationSessionId})}) as Promise<SupervisedBrowserSession>;}
   getSupervisedBrowserSession(sessionId:string):Promise<SupervisedBrowserSession>{return this.call(`/api/supervised-browser-sessions/${sessionId}`) as Promise<SupervisedBrowserSession>;}
   setSupervisedBrowserSessionState(sessionId:string,state:SupervisedBrowserSession["state"]):Promise<SupervisedBrowserSession>{return this.call(`/api/supervised-browser-sessions/${sessionId}/state`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({state})}) as Promise<SupervisedBrowserSession>;}
+  setSupervisedBrowserFinalizationState(sessionId:string,state:NonNullable<SupervisedBrowserSession["finalizationState"]>):Promise<SupervisedBrowserSession>{return this.call(`/api/supervised-browser-sessions/${sessionId}/finalization`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({state})}) as Promise<SupervisedBrowserSession>;}
   acknowledgeSupervisedBrowserCommand(sessionId:string,commandVersion:number):Promise<SupervisedBrowserSession>{return this.call(`/api/supervised-browser-sessions/${sessionId}/acknowledge`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({commandVersion})}) as Promise<SupervisedBrowserSession>;}
   queueHumanChallenge(applicationId:number,preparationSessionId:number){return this.call(`/api/applications/${applicationId}/human-review`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({batchId:null,category:"COMPLETE_HUMAN_CHALLENGE",explanation:"Complete the provider CAPTCHA in the open supervised browser, then hand back to CareerOS",externalControlId:null,preparationSessionId})});}
 
@@ -264,4 +265,4 @@ export class CareerOsClient {
   }
 }
 
-export interface SupervisedBrowserSession{sessionId:string;applicationId:number;preparationSessionId:number;state:"INITIALIZED"|"ACTIVE"|"WAITING_FOR_HUMAN"|"REVALIDATING"|"ENDED"|"FAILED"|"CANCELLED";command:"NONE"|"FOCUS"|"HAND_BACK"|"CANCEL";commandVersion:number;active:boolean}
+export interface SupervisedBrowserSession{sessionId:string;applicationId:number;preparationSessionId:number;state:"INITIALIZED"|"ACTIVE"|"WAITING_FOR_HUMAN"|"REVALIDATING"|"ENDED"|"FAILED"|"CANCELLED";command:"NONE"|"FOCUS"|"HAND_BACK"|"CANCEL";commandVersion:number;active:boolean;finalizationState:"READY"|"BLOCKED"|"DISABLED"|"MISSING"|"AMBIGUOUS"|"INDETERMINATE"|null}
