@@ -5,4 +5,5 @@ public interface SupervisedBrowserSessionRepository extends JpaRepository<Superv
  Optional<SupervisedBrowserSession> findByOpaqueId(String opaqueId);
  Optional<SupervisedBrowserSession> findFirstByApplicationIdAndEndedAtIsNullOrderByIdDesc(Long applicationId);
  Optional<SupervisedBrowserSession> findFirstByApplicationIdOrderByIdDesc(Long applicationId);
+ Optional<SupervisedBrowserSession> findFirstByApplicationIdAndPreparationSessionIdOrderByIdDesc(Long applicationId,Long preparationSessionId);
 }

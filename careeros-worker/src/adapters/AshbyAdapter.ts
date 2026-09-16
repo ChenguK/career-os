@@ -1,7 +1,7 @@
 import type { Page } from "playwright";
 
 import type { ApprovedFieldPlanItem, FieldPreparationResult, FormIdentity, FormObservation, ObservedQuestion, ObservedQuestionRecord, CapturedApplicationAnswer, AuthorizedCapturedAnswer } from "../domain.js";
-import type { AtsAdapter, AtsCapabilities, ResumeUploadAdapter, SingleFilePayload } from "./AtsAdapter.js";
+import type { AtsAdapter, AtsCapabilities, ResumeUploadAdapter, SingleFilePayload,FinalizationEvidence } from "./AtsAdapter.js";
 import { buildAshbyExactIdentitySelector } from "./AshbyExactIdentitySelector.js";
 import { observeAshbyUploadCompletion,ASHBY_UPLOAD_DIAGNOSTIC_TIMEOUT_MS } from "./AshbyUploadCompletionDiagnostic.js";
 import {observeAshbySubmission,ASHBY_SUBMISSION_TIMEOUT_MS} from "./AshbySubmissionVerification.js";
@@ -606,13 +606,46 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
   }
 
   readonly submissionSupported=true as const;
-  async inspectSubmissionControl(page:Page,identity:string){
-    if(identity!=="ashby:public-applicant-submit")return "MISSING" as const;
+  async inspectFinalizationEvidence(page:Page,identity:string):Promise<FinalizationEvidence>{
+    const observedAt=new Date().toISOString();
+    if(identity!=="ashby:public-applicant-submit")return {providerActionIdentity:identity,classification:"UNSUPPORTED" as const,
+      controlCount:0,visible:false,enabled:false,nativeFormValid:null,invalidRequiredControls:[],blockerCount:0,
+      challengePresent:false,pendingProviderState:false,observedAt};
     const root=page.locator(VALID_PRODUCTION_APPLICATION_ROOT).or(page.locator(LEGACY_APPLICATION_ROOT)).first();
-    if(await hasSubmissionBlocker(root,page))return "DISABLED" as const;
-    const control=root.locator('.ashby-application-form-submit-button button');
-    const count=await control.count();if(count===0)return "MISSING" as const;if(count>1)return "AMBIGUOUS" as const;
-    return await control.isVisible()&&await control.isEnabled()?"READY" as const:"DISABLED" as const;
+    const control=root.locator('.ashby-application-form-submit-button button');const controlCount=await control.count();
+    const visible=controlCount===1&&await control.isVisible().catch(()=>false);
+    const enabled=controlCount===1&&await control.isEnabled().catch(()=>false);
+    const challengePresent=await page.locator('iframe[src*="recaptcha"], iframe[src*="captcha"], [data-captcha-challenge], input[type="password"]').count()>0;
+    const pendingProviderState=await root.locator('[aria-busy="true"], [data-loading="true"], [data-state="pending"], [data-status="pending"], .ashby-application-form-submit-button [class*="loading"]').count()>0;
+    const form=root.locator("form").first().or(root);
+    const nativeFormValid=await form.evaluate((element:Element)=>element instanceof HTMLFormElement?element.checkValidity():null).catch(()=>null);
+    const invalidRequiredControls=[] as {externalId:string;controlType:string;conditional:boolean;safeMessage:string}[];
+    const required=root.locator('[required], [aria-required="true"], [aria-invalid="true"]');
+    const seen=new Set<string>();
+    for(let index=0;index<await required.count();index++){
+      const candidate=required.nth(index);if(!await candidate.isVisible().catch(()=>false)||await candidate.isDisabled().catch(()=>false))continue;
+      const detail=await candidate.evaluate((element:Element)=>{const input=element as HTMLInputElement;
+        const externalId=element.getAttribute("id")||element.getAttribute("name")||element.getAttribute("data-field-id")||element.getAttribute("data-testid")||"";
+        const scope=(element.closest('[data-upload-state],[data-state],[data-testid],fieldset')??element.parentElement) as HTMLElement|null;
+        const providerAttached=input instanceof HTMLInputElement&&input.type==="file"&&!!scope&&/(uploaded|attached|complete|success)/.test(`${scope.dataset.uploadState??""} ${scope.dataset.state??""} ${scope.dataset.status??""}`.toLowerCase());
+        const invalid=!providerAttached&&(element.getAttribute("aria-invalid")==="true"||("checkValidity" in input&&!input.checkValidity()));
+        const conditional=element.hasAttribute("aria-required")&&!element.hasAttribute("required");
+        return {externalId,controlType:element.tagName.toLowerCase()==="input"?(input.type||"text"):element.tagName.toLowerCase(),invalid,conditional};});
+      if(detail.invalid&&detail.externalId&&!seen.has(detail.externalId)){seen.add(detail.externalId);invalidRequiredControls.push({...detail,safeMessage:`The provider currently marks ${detail.externalId} invalid.`});}
+    }
+    const blockerCount=invalidRequiredControls.length+(challengePresent?1:0)+(pendingProviderState?1:0);
+    const classification=controlCount===0?"MISSING":controlCount>1?"AMBIGUOUS":!visible?"HIDDEN":challengePresent?"CHALLENGE_BLOCKED":
+      pendingProviderState?"PENDING_PROVIDER_STATE":invalidRequiredControls.length>0?"DISABLED_PROVIDER_VALIDATION":
+      enabled?"READY":"DISABLED_NO_BLOCKER";
+    return {providerActionIdentity:identity,classification,controlCount,visible,enabled,nativeFormValid,invalidRequiredControls,
+      blockerCount,challengePresent,pendingProviderState,observedAt};
+  }
+  async inspectSubmissionControl(page:Page,identity:string){
+    const evidence=await this.inspectFinalizationEvidence(page,identity);
+    if(evidence.classification==="READY")return "READY" as const;
+    if(evidence.classification==="MISSING"||evidence.classification==="UNSUPPORTED")return "MISSING" as const;
+    if(evidence.classification==="AMBIGUOUS")return "AMBIGUOUS" as const;
+    return "DISABLED" as const;
   }
 
   async finalizeOnce(page:Page,identity:string){

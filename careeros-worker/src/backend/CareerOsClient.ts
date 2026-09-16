@@ -22,6 +22,7 @@ import type {
   TextRestorationExecutionContract,TextRestorationAuthorizationResponse,
   ObservedQuestionRecord,HumanApplicationAnswerCapture,CapturedApplicationAnswer,
 } from "../domain.js";
+import type {FinalizationEvidence} from "../adapters/AtsAdapter.js";
 
 export class CareerOsClient {
   private readonly baseUrl: string;
@@ -156,6 +157,7 @@ export class CareerOsClient {
   getSupervisedBrowserSession(sessionId:string):Promise<SupervisedBrowserSession>{return this.call(`/api/supervised-browser-sessions/${sessionId}`) as Promise<SupervisedBrowserSession>;}
   setSupervisedBrowserSessionState(sessionId:string,state:SupervisedBrowserSession["state"]):Promise<SupervisedBrowserSession>{return this.call(`/api/supervised-browser-sessions/${sessionId}/state`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({state})}) as Promise<SupervisedBrowserSession>;}
   setSupervisedBrowserFinalizationState(sessionId:string,state:NonNullable<SupervisedBrowserSession["finalizationState"]>):Promise<SupervisedBrowserSession>{return this.call(`/api/supervised-browser-sessions/${sessionId}/finalization`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({state})}) as Promise<SupervisedBrowserSession>;}
+  recordSupervisedBrowserFinalizationEvidence(sessionId:string,provider:string,evidence:FinalizationEvidence){return this.call(`/api/supervised-browser-sessions/${sessionId}/finalization-evidence`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({provider,...evidence,invalidRequiredControlIds:evidence.invalidRequiredControls.map(control=>control.externalId)})});}
   acknowledgeSupervisedBrowserCommand(sessionId:string,commandVersion:number):Promise<SupervisedBrowserSession>{return this.call(`/api/supervised-browser-sessions/${sessionId}/acknowledge`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({commandVersion})}) as Promise<SupervisedBrowserSession>;}
   queueHumanChallenge(applicationId:number,preparationSessionId:number){return this.call(`/api/applications/${applicationId}/human-review`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({batchId:null,category:"COMPLETE_HUMAN_CHALLENGE",explanation:"Complete the provider CAPTCHA in the open supervised browser, then hand back to CareerOS",externalControlId:null,preparationSessionId})});}
 

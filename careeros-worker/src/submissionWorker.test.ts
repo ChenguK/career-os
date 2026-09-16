@@ -15,7 +15,7 @@ const contract=(provider="SYNTHETIC_REST"):SubmissionExecutionContract=>({author
 describe("provider-neutral submission orchestration",()=>{
   it("consumes exactly once immediately before one provider interaction and records indeterminate evidence",async()=>{
     const order:string[]=[];const capability={submissionSupported:true as const,
-      openApplicationForm:async()=>{order.push("open");},inspectSubmissionControl:async()=>{order.push("inspect");return "READY" as const;},
+      openApplicationForm:async()=>{order.push("open");},inspectFinalizationEvidence:async()=>({providerActionIdentity:"test",classification:"READY" as const,controlCount:1,visible:true,enabled:true,nativeFormValid:true,invalidRequiredControls:[],blockerCount:0,challengePresent:false,pendingProviderState:false,observedAt:new Date().toISOString()}),inspectSubmissionControl:async()=>{order.push("inspect");return "READY" as const;},
       finalizeOnce:async()=>{order.push("provider-rest-finalize");return {interactionAttempted:true,
         outcome:"INDETERMINATE" as const,confirmationStatePresent:false,providerSubmissionReferenceHash:null,safeMessage:"pending"};}};
     const adapter:AtsAdapter={provider:"SYNTHETIC_REST",canHandle:url=>url.hostname==="submit.synthetic.test",
@@ -40,7 +40,7 @@ describe("provider-neutral submission orchestration",()=>{
 
   it("does not consume authority or interact when the exact provider control is unsafe",async()=>{
     const capabilities:AtsCapabilities={submission:{submissionSupported:true,openApplicationForm:async()=>undefined,
-      inspectSubmissionControl:async()=>"AMBIGUOUS",finalizeOnce:vi.fn()}};
+      inspectFinalizationEvidence:async()=>({providerActionIdentity:"test",classification:"AMBIGUOUS" as const,controlCount:2,visible:false,enabled:false,nativeFormValid:null,invalidRequiredControls:[],blockerCount:0,challengePresent:false,pendingProviderState:false,observedAt:new Date().toISOString()}),inspectSubmissionControl:async()=>"AMBIGUOUS",finalizeOnce:vi.fn()}};
     const adapter:AtsAdapter={provider:"SYNTHETIC_REST",canHandle:()=>true,capabilities};
     const client={beginSubmissionInteraction:vi.fn(),recordSubmissionResult:vi.fn(async()=>({resultId:12}))} as unknown as CareerOsClient;
     const context={newPage:vi.fn(async()=>({goto:vi.fn()})),close:vi.fn()};const browser={newContext:vi.fn(async()=>context),close:vi.fn()};

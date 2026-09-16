@@ -9,6 +9,7 @@ import org.springframework.http.*;import org.springframework.web.bind.annotation
  @GetMapping("/supervised-browser-sessions/{id}") public SupervisedBrowserSessionService.View get(@PathVariable String id){return service.get(id);}
  @PostMapping("/supervised-browser-sessions/{id}/state") public SupervisedBrowserSessionService.View state(@PathVariable String id,@RequestBody State body){return service.state(id,body.state());}
  @PostMapping("/supervised-browser-sessions/{id}/finalization") public SupervisedBrowserSessionService.View finalization(@PathVariable String id,@RequestBody Finalization body){return service.finalization(id,body.state());}
+ @PostMapping("/supervised-browser-sessions/{id}/finalization-evidence") @ResponseStatus(HttpStatus.CREATED) public ProviderFinalizationObservation finalizationEvidence(@PathVariable String id,@RequestBody SupervisedBrowserSessionService.FinalizationEvidence body){return service.finalizationEvidence(id,body);}
  @PostMapping("/supervised-browser-sessions/{id}/commands/{command}") public SupervisedBrowserSessionService.View command(@PathVariable String id,@PathVariable String command,@RequestBody Command body){return service.command(id,command.toUpperCase().replace('-','_'),body.applicationId(),body.taskId());}
  @PostMapping("/supervised-browser-sessions/{id}/acknowledge") public SupervisedBrowserSessionService.View acknowledge(@PathVariable String id,@RequestBody Acknowledge body){return service.acknowledge(id,body.commandVersion());}
 }

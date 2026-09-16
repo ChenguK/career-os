@@ -55,12 +55,19 @@ export interface RestorationProgress {externalId:string;controlType:string;exter
 
 export interface DraftPersistenceCapability { readonly draftPersistenceSupported: true }
 export type SubmissionControlState = "READY"|"MISSING"|"AMBIGUOUS"|"DISABLED";
+export type FinalizationClassification="READY"|"MISSING"|"AMBIGUOUS"|"HIDDEN"|"DISABLED_PROVIDER_VALIDATION"|
+  "CHALLENGE_BLOCKED"|"PENDING_PROVIDER_STATE"|"DISABLED_NO_BLOCKER"|"NOT_INTERACTABLE"|"UNSUPPORTED";
+export interface FinalizationInvalidControl {externalId:string;controlType:string;conditional:boolean;safeMessage:string}
+export interface FinalizationEvidence {providerActionIdentity:string;classification:FinalizationClassification;controlCount:number;
+  visible:boolean;enabled:boolean;nativeFormValid:boolean|null;invalidRequiredControls:FinalizationInvalidControl[];
+  blockerCount:number;challengePresent:boolean;pendingProviderState:boolean;observedAt:string}
 export type SubmissionVerificationOutcome = "ACCEPTED"|"REJECTED"|"PROCESSING_TIMEOUT"|"INDETERMINATE";
 export interface SubmissionAttempt { interactionAttempted:boolean;outcome:SubmissionVerificationOutcome;
   confirmationStatePresent:boolean;providerSubmissionReferenceHash:string|null;safeMessage:string; }
 export interface SubmissionCapability {
   readonly submissionSupported: true;
   openApplicationForm(page:Page):Promise<void>;
+  inspectFinalizationEvidence(page:Page,providerActionIdentity:string):Promise<FinalizationEvidence>;
   inspectSubmissionControl(page:Page,providerActionIdentity:string):Promise<SubmissionControlState>;
   finalizeOnce(page:Page,providerActionIdentity:string):Promise<SubmissionAttempt>;
 }

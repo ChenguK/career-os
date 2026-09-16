@@ -78,6 +78,24 @@ describe("Ashby deterministic public submission verification",()=>{
     expect((await adapter.finalizeOnce(page,"ashby:public-applicant-submit")).outcome).toBe("ACCEPTED");await page.close();
   });
 
+  it.each([
+    ["unique enabled",readyForm(),"READY",1,true,true],
+    ["unique disabled",readyForm(`<button disabled>Submit</button>`),"DISABLED_NO_BLOCKER",1,true,false],
+    ["missing",`<form data-ashby-application-form></form>`,"MISSING",0,false,false],
+    ["ambiguous",readyForm(`<button>One</button><button>Two</button>`),"AMBIGUOUS",2,false,false],
+    ["hidden",readyForm(`<button hidden>Submit</button>`),"HIDDEN",1,false,true],
+    ["invalid text",readyForm(`<button disabled>Submit</button>`,`<input id="required-name" required>`),"DISABLED_PROVIDER_VALIDATION",1,true,false],
+    ["invalid select",readyForm(`<button disabled>Submit</button>`,`<select id="required-state" required><option value="">Choose</option></select>`),"DISABLED_PROVIDER_VALIDATION",1,true,false],
+    ["conditional required",readyForm(`<button disabled>Submit</button>`,`<input id="conditional-detail" aria-required="true" aria-invalid="true">`),"DISABLED_PROVIDER_VALIDATION",1,true,false],
+    ["required acknowledgement",readyForm(`<button disabled>Submit</button>`,`<input id="privacy-ack" type="checkbox" required>`),"DISABLED_PROVIDER_VALIDATION",1,true,false],
+    ["challenge",readyForm(`<button disabled>Submit</button>`)+`<iframe src="https://captcha.example/challenge"></iframe>`,"CHALLENGE_BLOCKED",1,true,false],
+    ["pending",readyForm(`<button disabled>Submit</button>`,`<div data-state="pending"></div>`),"PENDING_PROVIDER_STATE",1,true,false],
+  ])("records structured finalization evidence for %s",async(_label,html,classification,count,visible,enabled)=>{
+    const page=await fixture(success(0),html);const evidence=await new AshbyAdapter().inspectFinalizationEvidence(page,"ashby:public-applicant-submit");
+    expect(evidence).toMatchObject({classification,controlCount:count,visible,enabled,providerActionIdentity:"ashby:public-applicant-submit"});
+    expect(JSON.stringify(evidence)).not.toContain("PRIVATE_SENTINEL");await page.close();
+  });
+
   it("allows unanswered optional context while never filling or uploading anything",async()=>{
     const page=await fixture(success(0),readyForm(undefined,`<input id="optional-context" value="">`));
     const result=await new AshbyAdapter({submissionTimeoutMs:300}).finalizeOnce(page,"ashby:public-applicant-submit");
