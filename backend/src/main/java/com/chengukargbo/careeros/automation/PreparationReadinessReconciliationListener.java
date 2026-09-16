@@ -23,10 +23,15 @@ public class PreparationReadinessReconciliationListener {
         fallbackExecution = true
     )
     public void reconcile(PreparationReadinessChanged event) {
+      try {
         if (event.applicationId() != null) {
             automation.recalculate(event.applicationId());
             return;
         }
         applications.findAllIds().forEach(automation::recalculate);
+      } catch (RuntimeException primary) {
+        // Rethrow, never catch-and-continue in a rollback-only snapshot transaction.
+        throw com.chengukargbo.careeros.preparation.SnapshotPersistenceFailure.readiness(primary);
+      }
     }
 }

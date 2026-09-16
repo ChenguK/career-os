@@ -43,6 +43,19 @@ public class ObservationDiagnosticService {
   failure(app,session,new Evidence(last.provider(),last.phase(),last.operation(),last.formDiscovered(),last.collectionBegan(),last.controlCount(),last.normalizationBegan(),last.persistenceBegan(),false,false,OffsetDateTime.now(),Category.WORKER_EXITED,ExceptionType.Unknown,null,false));
  }
  @Transactional public void workerStartFailed(Long app,Long session){failure(app,session,new Evidence(Provider.UNKNOWN,Phase.FORM_DISCOVERY,Phase.FORM_DISCOVERY,false,false,null,false,false,false,false,OffsetDateTime.now(),Category.WORKER_START_FAILED,ExceptionType.Unknown,null,false));}
+ /** Called outside the failed snapshot transaction. Primary evidence and its first
+  * persistence cause commit atomically together, independently of observation rollback. */
+ @Transactional(propagation=org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+ public void persistenceFailure(Long app,Long session,SnapshotPersistenceFailure primary){
+  var s=owned(app,session);if(hasSnapshot(session)||primaryExists(session)||!s.getState().active())return;
+  var last=latestProgress(session);
+  var e=new Evidence(last==null?Provider.UNKNOWN:last.provider(),Phase.SNAPSHOT_PERSISTENCE,Phase.SNAPSHOT_PERSISTENCE,
+   last!=null&&last.formDiscovered(),last!=null&&last.collectionBegan(),last==null?null:last.controlCount(),
+   last!=null&&last.normalizationBegan(),last!=null&&last.persistenceBegan(),false,false,OffsetDateTime.now(),
+   Category.OBSERVATION_PERSISTENCE_FAILED,ExceptionType.Error,500,false,primary.detail().reason(),null);
+  failure(app,session,e);
+  jdbc.update("UPDATE observation_diagnostics SET evidence_json=(evidence_json::jsonb || jsonb_build_object('persistenceFailure',?::jsonb))::text WHERE session_id=? AND kind='PRIMARY'",json.writeValueAsString(primary.detail()),session);
+ }
  public List<Map<String,Object>> read(Long app,Long session){sessions.findByIdAndApplicationId(session,app).orElseThrow(ObservationDiagnosticService::invalid);return jdbc.queryForList("SELECT d.id,d.kind,d.phase,d.evidence_json,d.recorded_at,s.application_id,s.previous_session_id FROM observation_diagnostics d JOIN application_preparation_sessions s ON s.id=d.session_id WHERE d.session_id=? ORDER BY d.id",session);}
  private ApplicationPreparationSession owned(Long app,Long session){return sessions.findForExecution(session,app).orElseThrow(ObservationDiagnosticService::invalid);}
  private boolean hasSnapshot(Long session){return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM form_observation_snapshots WHERE preparation_session_id=?)",Boolean.class,session));}

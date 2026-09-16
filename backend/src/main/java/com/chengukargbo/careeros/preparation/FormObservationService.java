@@ -104,7 +104,12 @@ public class FormObservationService {
                 requirement.displayOrder(), requirement.pageKey()
             )
         ));
-        return SnapshotResponse.from(snapshots.saveAndFlush(snapshot));
+        try {
+            return SnapshotResponse.from(snapshots.saveAndFlush(snapshot));
+        } catch (RuntimeException primary) {
+            throw SnapshotPersistenceFailure.flush(primary, snapshot.getId()!=null,
+                snapshot.getId()!=null && (!complete.isEmpty() || !incomingMaterials.isEmpty()));
+        }
     }
 
     @Transactional(readOnly = true)

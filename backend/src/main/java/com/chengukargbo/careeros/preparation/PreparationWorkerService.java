@@ -59,6 +59,8 @@ public class PreparationWorkerService {
         SnapshotResponse snapshot = observations.reconcile(
             applicationId, session, input
         );
+        SnapshotPersistenceFailure.acceptedBeforeCommit(snapshot.id()!=null,
+            snapshot.activeQuestionCount()+snapshot.inactiveQuestionCount()+snapshot.materialRequirementCount()>0);
         events.save(new PreparationSessionEvent(
             session, EventType.OBSERVATION_CAPTURED, false,
             "Application form observation captured", null, null

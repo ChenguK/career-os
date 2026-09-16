@@ -14,11 +14,25 @@ import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 @RestController
 @RequestMapping("/api/applications/{applicationId}/preparation/sessions/{sessionId}")
 public class PreparationWorkerController {
+    private ObservationDiagnosticService persistenceDiagnostics;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    void setPersistenceDiagnostics(ObservationDiagnosticService value){persistenceDiagnostics=value;}
     @ExceptionHandler(RuntimeException.class)
-    org.springframework.http.ResponseEntity<java.util.Map<String,Object>> boundedObservationFailure(RuntimeException error){
+    org.springframework.http.ResponseEntity<java.util.Map<String,Object>> boundedObservationFailure(RuntimeException error,jakarta.servlet.http.HttpServletRequest request){
         var reason=ObservationBackendFailure.reason(error);
         int status=error instanceof BusinessValidationException||error instanceof org.springframework.http.converter.HttpMessageNotReadableException?400:500;
-        return org.springframework.http.ResponseEntity.status(status).body(java.util.Map.of("message","Preparation backend rejected the operation safely","observationFailureReason",reason.name()));
+        var body=new java.util.LinkedHashMap<String,Object>();body.put("message","Preparation backend rejected the operation safely");body.put("observationFailureReason",reason.name());
+        if(error instanceof SnapshotPersistenceFailure primary){
+            body.put("snapshotPersistenceFailure",primary.detail());
+            var path=java.util.regex.Pattern.compile("^/api/applications/([0-9]+)/preparation/sessions/([0-9]+)/observations$").matcher(request.getRequestURI());
+            if(persistenceDiagnostics!=null&&path.matches())try{
+                persistenceDiagnostics.persistenceFailure(Long.valueOf(path.group(1)),Long.valueOf(path.group(2)),primary);
+            }catch(RuntimeException reportingFailure){
+                // Error A remains in the bounded response for the owning worker/supervisor.
+                body.put("persistenceDiagnosticReportingFailed",true);
+            }
+        }
+        return org.springframework.http.ResponseEntity.status(status).body(body);
     }
     private final PreparationWorkerService service;
     private final ApprovedFieldPlanService fieldPlans;
