@@ -8,6 +8,8 @@ export type AtsCapability = "OBSERVATION" | "FIELD_PREPARATION" | "SINGLE_FILE_U
   "HUMAN_CHALLENGE" | "DRAFT_PERSISTENCE" | "SUBMISSION"|"HUMAN_ANSWER_CAPTURE";
 
 export interface ObservationCapability {
+  /** Attach read-only evidence listeners before navigation; never initiates an interaction. */
+  beforeObservationNavigation?(page: Page): Promise<void>;
   openApplicationForm(page: Page): Promise<void>;
   inspectIdentity(page: Page): Promise<FormIdentity>;
   collectObservation(page: Page): Promise<FormObservation>;

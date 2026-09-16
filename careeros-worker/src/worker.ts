@@ -166,6 +166,7 @@ export async function runApplication(applicationId: number,
         await route.continue();
       });
       const page = await context.newPage();
+      await observation.beforeObservationNavigation?.(page);
       await page.goto(preparation.session.normalizedFormUrl, { waitUntil: "domcontentloaded" });
       if (!adapter.canHandle(new URL(page.url()))) {
         throw new Error("Application form redirected outside the approved ATS");

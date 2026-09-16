@@ -18,6 +18,7 @@ describe("runApplication", () => {
       provider: "ASHBY",
       canHandle: vi.fn().mockReturnValue(true),
       openApplicationForm: vi.fn(),
+      beforeObservationNavigation: vi.fn(),
       inspectIdentity: vi.fn().mockResolvedValue({ normalizedFormUrl: formUrl,
         externalRequisitionId: "job-1", externalFormKey: "ashby:acme:job-1" }),
       collectObservation: vi.fn().mockResolvedValue({ questions: [{ externalQuestionId: "email",
@@ -48,6 +49,9 @@ describe("runApplication", () => {
       .resolves.toBe("ASHBY");
 
     expect(adapter.canHandle).toHaveBeenCalledTimes(2);
+    expect(adapter.beforeObservationNavigation).toHaveBeenCalledWith(page);
+    expect(vi.mocked(adapter.beforeObservationNavigation!).mock.invocationCallOrder[0])
+      .toBeLessThan(page.goto.mock.invocationCallOrder[0]);
     expect(client.markOpening).toHaveBeenCalledWith(12, 7);
     expect(adapter.inspectIdentity).toHaveBeenCalledWith(page);
     expect(adapter.collectObservation).toHaveBeenCalledWith(page);
