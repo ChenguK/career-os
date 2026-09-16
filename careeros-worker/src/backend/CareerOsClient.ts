@@ -23,6 +23,10 @@ import type {
   ObservedQuestionRecord,HumanApplicationAnswerCapture,CapturedApplicationAnswer,
 } from "../domain.js";
 import type {FinalizationEvidence} from "../adapters/AtsAdapter.js";
+import type {ObservationProgress,ObservationFailureEvidence} from '../ObservationFailure.js';
+export class BackendRequestError extends Error {
+  constructor(readonly status:number,message:string,readonly observationFailureReason:string|null=null){super(message);}
+}
 
 export class CareerOsClient {
   private readonly baseUrl: string;
@@ -96,6 +100,14 @@ export class CareerOsClient {
 
   markCollectingQuestions(applicationId: number, sessionId: number) {
     return this.action(applicationId, sessionId, "collecting-questions");
+  }
+  recordObservationProgress(applicationId:number,sessionId:number,evidence:ObservationProgress){
+    return this.call(`/api/applications/${applicationId}/preparation/sessions/${sessionId}/observation-diagnostics/progress`,{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(evidence),signal:AbortSignal.timeout(5000)});
+  }
+  recordObservationFailure(applicationId:number,sessionId:number,evidence:ObservationFailureEvidence){
+    return this.call(`/api/applications/${applicationId}/preparation/sessions/${sessionId}/observation-diagnostics/failure`,{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(evidence),signal:AbortSignal.timeout(5000)});
   }
 
   recordObservations(applicationId: number, sessionId: number,
@@ -260,11 +272,13 @@ export class CareerOsClient {
     const response = await this.request(`${this.baseUrl}${path}`, init);
     if (!response.ok) {
       let message = `CareerOS backend request failed (${response.status})`;
+      let reason:string|null=null;
       try {
-        const body = await response.json() as { message?: string };
+        const body = await response.json() as { message?: string;observationFailureReason?:string };
         if (body.message) message = body.message;
+        if(body.observationFailureReason&&['DATABASE_DUPLICATE_ID','DATABASE_CHECK_REJECTED','DATABASE_MISSING_REQUIRED_COLUMN','DATABASE_VALUE_TOO_LONG','DATABASE_CONSTRAINT_REJECTED','DATABASE_UNAVAILABLE','BACKEND_VALIDATION_REJECTED','UNEXPECTED_BACKEND_ERROR'].includes(body.observationFailureReason))reason=body.observationFailureReason;
       } catch { /* Keep the safe status-only message. */ }
-      throw new Error(message);
+      throw new BackendRequestError(response.status,message,reason);
     }
     return response.status === 204 ? undefined : response.json();
   }

@@ -6,4 +6,5 @@ class CustomObservationContractsTest {
  @Test void unknownDoesNotBecomeOptional(){assertThatThrownBy(()->CustomObservationContracts.validateAndSerialize(input(Requiredness.UNKNOWN,false))).hasMessageContaining("unresolved");}
  @Test void mismatchedRequirednessFails(){assertThatThrownBy(()->CustomObservationContracts.validateAndSerialize(input(Requiredness.REQUIRED,false))).hasMessageContaining("unresolved");}
  @Test void unresolvedConditionFails(){assertThatThrownBy(()->CustomObservationContracts.validateAndSerialize(input(Requiredness.CONDITIONAL,false))).hasMessageContaining("unresolved");}
+ @Test void absentFileSizeDoesNotChangeExistingContractSerialization(){assertThat(CustomObservationContracts.validateAndSerialize(input(Requiredness.REQUIRED,true))).doesNotContain("maxFileSize");}
 }

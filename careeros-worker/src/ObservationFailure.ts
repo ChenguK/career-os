@@ -1,0 +1,27 @@
+import {ObservationContractError} from './ObservationContract.js';
+import {BackendRequestError} from './backend/CareerOsClient.js';
+export type ObservationPhase='FORM_DISCOVERY'|'SCHEMA_CAPTURE'|'CONTROL_COLLECTION'|'CONTROL_NORMALIZATION'|'CONTRACT_VALIDATION'|'SNAPSHOT_PERSISTENCE';
+export interface ObservationProgress {provider:string;phase:ObservationPhase;operation:ObservationPhase;
+  formDiscovered:boolean;collectionBegan:boolean;controlCount:number|null;normalizationBegan:boolean;
+  persistenceBegan:boolean;persistenceCompleted:boolean;providerMutated:false;observedAt:string}
+export interface ObservationFailureEvidence extends ObservationProgress {category:string;exceptionType:'Error'|'TypeError'|'TimeoutError'|'Unknown';httpStatus:number|null;reportingFailed:boolean;reason:string|null;reportingHttpStatus:number|null}
+export const failurePrefix='CAREEROS_OBSERVATION_FAILURE:';
+export class ObservationRunFailure extends Error {
+  constructor(readonly evidence:ObservationFailureEvidence,readonly original:unknown,readonly reportingError?:unknown){
+    super(`Application form inspection failed: ${evidence.category} at ${evidence.phase}`,{cause:original});
+  }
+}
+export function failureEvidence(error:unknown,progress:ObservationProgress):ObservationFailureEvidence {
+  const legacyCode=error instanceof Error&&'code' in error&&typeof error.code==='string'&&[
+    'ASHBY_FORM_ENTRY_NOT_FOUND','ASHBY_FORM_NOT_OPENED','ASHBY_APPLICATION_ROOT_NOT_FOUND','ASHBY_STABLE_FIELD_ID_MISSING',
+    'ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING','ASHBY_SEARCHABLE_SELECT_IDENTITY_AMBIGUOUS','ASHBY_UNSUPPORTED_LAYOUT','ASHBY_OBSERVATION_PERSIST_FAILED'].includes(error.code)?error.code:null;
+  const category=error instanceof ObservationContractError?error.code:legacyCode??(
+    progress.phase==='SNAPSHOT_PERSISTENCE'?'OBSERVATION_PERSISTENCE_FAILED':'OBSERVATION_INTERNAL_ERROR'
+  );
+  const name=error instanceof Error?error.name:'';
+  return {...progress,category,exceptionType:['Error','TypeError','TimeoutError'].includes(name)?name as ObservationFailureEvidence['exceptionType']:'Unknown',
+    httpStatus:error instanceof BackendRequestError?error.status:null,reason:error instanceof BackendRequestError?error.observationFailureReason:null,reportingFailed:false,reportingHttpStatus:null,observedAt:new Date().toISOString()};
+}
+export function safeFailureLine(error:unknown):string {
+  return error instanceof ObservationRunFailure?failurePrefix+JSON.stringify(error.evidence):'CareerOS worker failed; detailed observation diagnostic unavailable';
+}

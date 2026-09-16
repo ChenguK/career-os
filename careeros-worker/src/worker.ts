@@ -4,9 +4,10 @@ import { GenericHtmlAdapter } from "./adapters/GenericHtmlAdapter.js";
 import { CorporateToolsAdapter } from "./adapters/CorporateToolsAdapter.js";
 import { GreenhouseAdapter } from "./adapters/GreenhouseAdapter.js";
 import { AtsAdapterRegistry } from "./adapters/AtsAdapterRegistry.js";
-import { CareerOsClient } from "./backend/CareerOsClient.js";
+import { CareerOsClient,BackendRequestError } from "./backend/CareerOsClient.js";
 import { chromium, type Browser, type BrowserContext } from "playwright";
 import { createHash } from "node:crypto";
+import {failureEvidence,failurePrefix,ObservationRunFailure,type ObservationProgress,type ObservationPhase} from './ObservationFailure.js';
 
 export interface WorkerDependencies {
   client: CareerOsClient;
@@ -140,11 +141,13 @@ function validateUploadContract(applicationId:number,identity:UploadExecutionIde
 }
 
 export async function runApplication(applicationId: number,
-  dependencies: WorkerDependencies, executionIdentity?: ExecutionIdentity): Promise<string> {
+  dependencies: WorkerDependencies, executionIdentity?: ExecutionIdentity,observationSessionId?:number): Promise<string> {
   const preparation = await dependencies.client.getPreparation(applicationId);
   if (!preparation.session) {
     throw new Error("Application does not have a preparation session");
   }
+  if(observationSessionId!==undefined&&(preparation.session.id!==observationSessionId||preparation.session.state!=='INITIALIZED'))
+    throw new Error('Observation-only session is inactive or mismatched');
   if (preparation.session.state === "INITIALIZED") {
     await validateInspectionAuthority(dependencies.client, applicationId);
     const registry=adapterRegistry(dependencies);
@@ -153,7 +156,20 @@ export async function runApplication(applicationId: number,
     await dependencies.client.markOpening(applicationId, preparation.session.id);
     let browser: Browser | undefined;
     let context: BrowserContext | undefined;
+    const progress:ObservationProgress={provider:adapter.provider,phase:'FORM_DISCOVERY',operation:'FORM_DISCOVERY',
+      formDiscovered:false,collectionBegan:false,controlCount:null,normalizationBegan:false,
+      persistenceBegan:false,persistenceCompleted:false,providerMutated:false,observedAt:new Date().toISOString()};
+    const checkpoint=async(phase:ObservationPhase,controlCount?:number)=>{
+      progress.phase=phase;progress.operation=phase;progress.observedAt=new Date().toISOString();
+      if(controlCount!==undefined)progress.controlCount=Math.min(2000,Math.max(0,controlCount));
+      if(phase==='CONTROL_COLLECTION')progress.collectionBegan=true;
+      if(phase==='CONTROL_NORMALIZATION')progress.normalizationBegan=true;
+      if(phase==='SNAPSHOT_PERSISTENCE')progress.persistenceBegan=true;
+      if(process.env.CAREEROS_OBSERVATION_SESSION_ID)console.info('CAREEROS_OBSERVATION_PROGRESS:'+JSON.stringify(progress));
+      await dependencies.client.recordObservationProgress?.(applicationId,preparation.session!.id,{...progress});
+    };
     try {
+      await checkpoint('FORM_DISCOVERY');
       browser = await (dependencies.launchBrowser ?? (() => chromium.launch()))();
       context = await browser.newContext();
       await context.route("**/*", async route => {
@@ -172,30 +188,36 @@ export async function runApplication(applicationId: number,
         throw new Error("Application form redirected outside the approved ATS");
       }
       await observation.openApplicationForm(page);
+      progress.formDiscovered=true;
       await validateInspectionAuthority(dependencies.client, applicationId);
       const identity = await observation.inspectIdentity(page);
       await dependencies.client.markCollectingQuestions(applicationId, preparation.session.id);
-      const observed = await observation.collectObservation(page);
-      try {
+      await checkpoint(observation===adapter.capabilities?.customValidationObservation?'SCHEMA_CAPTURE':'CONTROL_COLLECTION');
+      const observed = await observation.collectObservation(page,checkpoint);
+      progress.controlCount=observed.questions.length+observed.materialRequirements.length;
+      await checkpoint('CONTRACT_VALIDATION');
+      await checkpoint('SNAPSHOT_PERSISTENCE');
         await dependencies.client.recordObservations(
           applicationId, preparation.session.id, identity,
           observed.questions, observed.materialRequirements, observed.customContract,
         );
-      } catch (error) {
-        throw new ProviderAdapterFailure(
-          `${adapter.provider}_OBSERVATION_PERSIST_FAILED`,
-          "Application form observation could not be saved.", error,
-        );
-      }
+        progress.persistenceCompleted=true;
     } catch (error) {
+      const evidence=failureEvidence(error,progress);
+      // The owning process receives Error A before any potentially unavailable HTTP reporting boundary.
+      if(process.env.CAREEROS_OBSERVATION_SESSION_ID)console.error(failurePrefix+JSON.stringify(evidence));
+      let reportingError:unknown;
       try {
-        await dependencies.client.markFailed(applicationId, preparation.session.id,
-          safeInspectionFailureMessage(error), true, providerFailureCode(error));
-      } catch { /* A lock transition may already have cancelled the session. */ }
-      throw new Error("Application form inspection failed", { cause: error });
+        if(dependencies.client.recordObservationFailure)await dependencies.client.recordObservationFailure(applicationId,preparation.session.id,evidence);
+        else await dependencies.client.markFailed(applicationId, preparation.session.id,
+          progress.phase==='SNAPSHOT_PERSISTENCE'?'Application form observation could not be saved.':safeInspectionFailureMessage(error), true,
+          progress.phase==='SNAPSHOT_PERSISTENCE'?null:providerFailureCode(error));
+      } catch (secondary) {reportingError=secondary;evidence.reportingFailed=true;evidence.reportingHttpStatus=secondary instanceof BackendRequestError?secondary.status:null;}
+      throw new ObservationRunFailure(evidence,error,reportingError);
     } finally {
-      await context?.close();
-      await browser?.close();
+      // Cleanup must not replace the primary observation failure or initiate another provider interaction.
+      try{await context?.close();}catch{/* Primary failure remains authoritative. */}
+      try{await browser?.close();}catch{/* Still attempt both owned-resource cleanup operations. */}
     }
     return adapter.provider;
   } else if (preparation.session.state === "WAITING_FOR_USER" ||
@@ -319,13 +341,6 @@ function validateExecutionContract(applicationId:number,identity:ExecutionIdenti
     throw new Error("EXECUTION_CONTRACT_ITEM_LEAKAGE");
   if(contract.submissionMode!=="PREPARE_ONLY"||contract.uploadAuthorized!==false)
     throw new Error("Execution contract exceeds preparation-only authority");
-}
-
-class ProviderAdapterFailure extends Error {
-  constructor(readonly code: string, readonly safeUserMessage: string,
-    cause: unknown) {
-    super(code, { cause });
-  }
 }
 
 async function validateInspectionAuthority(client: CareerOsClient, applicationId: number): Promise<void> {

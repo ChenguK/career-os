@@ -14,6 +14,12 @@ import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 @RestController
 @RequestMapping("/api/applications/{applicationId}/preparation/sessions/{sessionId}")
 public class PreparationWorkerController {
+    @ExceptionHandler(RuntimeException.class)
+    org.springframework.http.ResponseEntity<java.util.Map<String,Object>> boundedObservationFailure(RuntimeException error){
+        var reason=ObservationBackendFailure.reason(error);
+        int status=error instanceof BusinessValidationException||error instanceof org.springframework.http.converter.HttpMessageNotReadableException?400:500;
+        return org.springframework.http.ResponseEntity.status(status).body(java.util.Map.of("message","Preparation backend rejected the operation safely","observationFailureReason",reason.name()));
+    }
     private final PreparationWorkerService service;
     private final ApprovedFieldPlanService fieldPlans;
     private final PreparationReviewService reviews;

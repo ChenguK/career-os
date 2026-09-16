@@ -20,6 +20,7 @@ final class CustomObservationContracts {
    if(required.get(control.externalId())!=r)throw invalid();
    var material=input.materialRequirements().stream().filter(m->m.externalFieldId().equals(control.externalId())).findFirst();
    if(material.isPresent()&&(control.multiple()==null||material.get().acceptTypes()==null||material.get().acceptTypes().isBlank()))throw invalid();
+   if(control.maxFileSize()!=null&&(material.isEmpty()||control.maxFileSize()<=0||control.maxFileSize()>2147483647L))throw invalid();
   }
   if(!ids.equals(required.keySet()))throw invalid();
   Set<String> groups=new HashSet<>();for(var group:c.groups()){if(!id(group.externalGroupId())||!groups.add(group.externalGroupId())||group.childExternalIds()==null||new HashSet<>(group.childExternalIds()).size()!=group.childExternalIds().size()||!ids.containsAll(group.childExternalIds()))throw invalid();}

@@ -2,6 +2,7 @@ import type { Page } from "playwright";
 import type { AtsAdapter, AtsCapabilities, CustomValidationObservationCapability } from "./AtsAdapter.js";
 import { normalizeCustomObservation, ObservationContractError, type CustomValidationObservationContract,
   type ObservationFailureCode } from "../ObservationContract.js";
+import type {ObservationPhase} from '../ObservationFailure.js';
 
 // Page-scoped original renderer response; discarded with the ephemeral Page, never durable raw evidence.
 const configurations = new WeakMap<Page, {responses: {url:string;body:Promise<unknown>}[]}>();
@@ -44,9 +45,10 @@ export class CorporateToolsAdapter implements AtsAdapter, CustomValidationObserv
     const id = url.searchParams.get("id")!;
     return { normalizedFormUrl: url.toString(), externalRequisitionId: id, externalFormKey: `corporate-tools:application:${id}` };
   }
-  async collectObservation(page: Page) {
+  async collectObservation(page: Page,progress?:(phase:ObservationPhase,controlCount?:number)=>Promise<void>) {
     await this.openApplicationForm(page);
     const identity = await this.inspectIdentity(page);
+    await progress?.('SCHEMA_CAPTURE');
     const bootstrapNodes = page.locator('.jobs-application-app[data-bootstrap]');
     if (await bootstrapNodes.count() !== 1) throw new ObservationContractError("CUSTOM_VALIDATION_UNSUPPORTED");
     let bootstrap: {restRoot?: string; nonce?: string; template?: string};
@@ -70,6 +72,7 @@ export class CorporateToolsAdapter implements AtsAdapter, CustomValidationObserv
       !Array.isArray(config.states) || !Array.isArray(config.positions) ||
       config.template.steps.some(step => !step || typeof step.isSystem !== 'boolean' || !Array.isArray(step.items)))
       throw new ObservationContractError("CUSTOM_VALIDATION_UNSUPPORTED");
+    await progress?.('CONTROL_COLLECTION');
     const result = await this.form(page).evaluate((form, formExternalId) => {
       const {config, externalFormKey} = formExternalId;
       type Metadata = {id:string;kind:string;type:string;fieldKey:string;required:unknown;options?:string[];appearance?:string;
@@ -146,7 +149,8 @@ export class CorporateToolsAdapter implements AtsAdapter, CustomValidationObserv
         }
         controls.push({ externalId, label: text, type, requiredness: item.required ? "REQUIRED" : "OPTIONAL", options,
           materialType, acceptTypes: isInput && field.type === "file" ? field.accept : undefined,
-          multiple: isInput && field.type === "file" ? field.multiple : undefined });
+          multiple: isInput && field.type === "file" ? field.multiple : undefined,
+          maxFileSize:type==='FILE'?5*1024*1024:undefined });
       }
       const submits = form.querySelectorAll('button[type="submit"].jobs-application-form__submit');
       if (submits.length !== 1) return fail("APPLICATION_FORM_AMBIGUOUS");
@@ -156,7 +160,9 @@ export class CorporateToolsAdapter implements AtsAdapter, CustomValidationObserv
         challengePresent,
         finalizationIdentity: "corporate-tools:application-submit", validationErrorCount: form.querySelectorAll('[role="alert"]').length } };
     }, {config,externalFormKey:identity.externalFormKey});
+    if('counts' in result)await progress?.('CONTROL_COLLECTION',result.counts.controlCount);
     if ("failure" in result) throw new ObservationContractError(result.failure as ObservationFailureCode,'counts' in result ? result.counts : undefined);
+    await progress?.('CONTROL_NORMALIZATION',result.contract.controls.length);
     return normalizeCustomObservation(result.contract as CustomValidationObservationContract);
   }
 }

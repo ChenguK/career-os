@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 import {runContinuousSupervisedPreparation,type ContinuousExecutionIdentity} from "./continuousSessionWorker.js";
 import {runProductionBatch} from "./ProductionBatchRunner.js";
 import type {SubmissionExecutionContract} from "./domain.js";
+import {safeFailureLine} from './ObservationFailure.js';
 
 export async function startWorker(
   environment: NodeJS.ProcessEnv = process.env,
@@ -23,6 +24,13 @@ export async function startWorker(
     throw new Error("CAREEROS_APPLICATION_ID must be a positive integer");
   }
   const baseUrl = environment.CAREEROS_API_URL ?? "http://127.0.0.1:8080";
+  if(environment.CAREEROS_OBSERVATION_SESSION_ID){
+    const expected=Number(environment.CAREEROS_OBSERVATION_SESSION_ID);
+    const deps=dependencies??defaultDependencies(baseUrl);const current=await deps.client.getPreparation(applicationId);
+    if(!Number.isSafeInteger(expected)||current.session?.id!==expected||current.session.state!=='INITIALIZED')
+      throw new Error('Observation-only session identity is inactive or mismatched');
+    await runApplication(applicationId,deps,undefined,expected);return 'completed';
+  }
   const rawSubmissionAuthorization=environment.CAREEROS_SUBMISSION_AUTHORIZATION_ID;
   if(rawSubmissionAuthorization){const authorizationId=Number(rawSubmissionAuthorization);if(!Number.isSafeInteger(authorizationId)||authorizationId<=0)throw new Error("CAREEROS_SUBMISSION_AUTHORIZATION_ID must be a positive integer");
     const workerDependencies=dependencies??defaultDependencies(baseUrl);const contract=await workerDependencies.client.getSubmissionContract(applicationId,authorizationId) as SubmissionExecutionContract;
@@ -90,7 +98,7 @@ if (isMainModule(import.meta.url, process.argv[1])) {
   startWorker().then((status) => {
     console.log(`CareerOS worker ${status}`);
   }).catch((error: unknown) => {
-    console.error(error instanceof Error ? error.message : "CareerOS worker failed");
+    console.error(safeFailureLine(error));
     process.exitCode = 1;
   });
 }

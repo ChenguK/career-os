@@ -48,7 +48,9 @@ public final class ObservationDtos {
     public enum Requiredness { REQUIRED, OPTIONAL, CONDITIONAL, UNKNOWN }
     public record ObservationCondition(String externalFieldId, String externalOptionId, boolean active) {}
     public record ContractControl(String externalId, Requiredness requiredness, ObservationCondition condition,
-        String groupId, Boolean multiple) {}
+        String groupId, Boolean multiple, @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Long maxFileSize) {
+        public ContractControl(String externalId,Requiredness requiredness,ObservationCondition condition,String groupId,Boolean multiple){this(externalId,requiredness,condition,groupId,multiple,null);}
+    }
     public record RepeatedGroup(String externalGroupId, List<String> childExternalIds, boolean repeatable) {}
     public record CustomObservationContract(String contractVersion, String formExternalId, List<ContractControl> controls,
         List<RepeatedGroup> groups, boolean challengePresent, String finalizationIdentity, int validationErrorCount) {}

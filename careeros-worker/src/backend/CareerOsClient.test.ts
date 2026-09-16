@@ -3,6 +3,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CareerOsClient } from "./CareerOsClient.js";
 
 describe("CareerOsClient", () => {
+  it('diagnostic writes consume 204 and preserve only allowlisted backend reason',async()=>{
+    const client=new CareerOsClient('http://local',vi.fn().mockResolvedValue(new Response(null,{status:204})));
+    await expect(client.recordObservationProgress(1,2,{provider:'ASHBY',phase:'FORM_DISCOVERY',operation:'FORM_DISCOVERY',formDiscovered:false,collectionBegan:false,controlCount:null,normalizationBegan:false,persistenceBegan:false,persistenceCompleted:false,providerMutated:false,observedAt:new Date().toISOString()})).resolves.toBeUndefined();
+    const rejected=new CareerOsClient('http://local',vi.fn().mockResolvedValue(new Response(JSON.stringify({message:'private details',observationFailureReason:'DATABASE_VALUE_TOO_LONG'}),{status:500})));
+    await expect(rejected.getPreparation(1)).rejects.toMatchObject({status:500,observationFailureReason:'DATABASE_VALUE_TOO_LONG'});
+  });
   afterEach(() => vi.restoreAllMocks());
 
   it("communicates only through scoped preparation APIs", async () => {

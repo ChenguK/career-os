@@ -21,12 +21,12 @@ export interface ContractControl {
   requiredness: "REQUIRED" | "OPTIONAL" | "CONDITIONAL" | "UNKNOWN";
   condition?: { externalFieldId: string; externalOptionId: string; active: boolean };
   options: ObservedOption[]; materialType?: "RESUME" | "COVER_LETTER" | "OTHER";
-  acceptTypes?: string; multiple?: boolean; groupId?: string;
+  acceptTypes?: string; multiple?: boolean; groupId?: string;maxFileSize?:number;
 }
 export interface CustomObservationMetadata {
   contractVersion: string; formExternalId: string;
   controls: { externalId: string; requiredness: ContractControl["requiredness"];
-    condition?: ContractControl["condition"]; groupId?: string; multiple?: boolean }[];
+    condition?: ContractControl["condition"]; groupId?: string; multiple?: boolean;maxFileSize?:number }[];
   groups: { externalGroupId: string; childExternalIds: string[]; repeatable: boolean }[];
   challengePresent: boolean; finalizationIdentity: string; validationErrorCount: number;
 }
@@ -57,6 +57,8 @@ export function normalizeCustomObservation(c: CustomValidationObservationContrac
     }
     if (control.type === "FILE" && (!control.materialType || !control.acceptTypes || typeof control.multiple !== "boolean"))
       throw new ObservationContractError("CUSTOM_VALIDATION_UNSUPPORTED");
+    if(control.maxFileSize!==undefined&&(control.type!=='FILE'||!Number.isSafeInteger(control.maxFileSize)||control.maxFileSize<=0||control.maxFileSize>2147483647))
+      throw new ObservationContractError('CUSTOM_VALIDATION_UNSUPPORTED');
   }
   const groups = new Set<string>();
   for (const group of c.groups) {
@@ -81,7 +83,7 @@ export function normalizeCustomObservation(c: CustomValidationObservationContrac
       externalFieldId: control.externalId, label: control.label, materialType: control.materialType!,
       required: required(control), acceptTypes: control.acceptTypes!, pageKey: "application", displayOrder })),
     customContract: { contractVersion: c.version, formExternalId: c.formExternalId,
-      controls: c.controls.map(({externalId,requiredness,condition,groupId,multiple}) => ({externalId,requiredness,condition,groupId,multiple})),
+      controls: c.controls.map(({externalId,requiredness,condition,groupId,multiple,maxFileSize}) => ({externalId,requiredness,condition,groupId,multiple,maxFileSize})),
       groups: c.groups, challengePresent: c.challengePresent, finalizationIdentity: c.finalizationIdentity,
       validationErrorCount: c.validationErrorCount },
   };

@@ -54,7 +54,7 @@ describe("runApplication", () => {
       .toBeLessThan(page.goto.mock.invocationCallOrder[0]);
     expect(client.markOpening).toHaveBeenCalledWith(12, 7);
     expect(adapter.inspectIdentity).toHaveBeenCalledWith(page);
-    expect(adapter.collectObservation).toHaveBeenCalledWith(page);
+    expect(adapter.collectObservation).toHaveBeenCalledWith(page,expect.any(Function));
     expect(client.recordObservations).toHaveBeenCalledOnce();
     expect(context.close).toHaveBeenCalledOnce();
     expect(browser.close).toHaveBeenCalledOnce();
@@ -379,7 +379,7 @@ describe("runApplication", () => {
       launchBrowser: async () => browser as never })).rejects.toThrow("inspection failed");
     expect(client.markFailed).toHaveBeenCalledWith(12, 7,
       "Application form observation could not be saved.", true,
-      "ASHBY_OBSERVATION_PERSIST_FAILED");
+      null);
     expect(context.close).toHaveBeenCalledOnce();
     expect(browser.close).toHaveBeenCalledOnce();
   });

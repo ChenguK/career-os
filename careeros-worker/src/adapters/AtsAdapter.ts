@@ -1,4 +1,5 @@
 import type { Locator, Page } from "playwright";
+import type {ObservationPhase} from '../ObservationFailure.js';
 
 import type { ApprovedFieldPlanItem, FieldPreparationResult, FormIdentity, FormObservation, MaterialRetentionObservation,
   ResumeUploadAttempt, ResumeUploadDiagnostic, ResumeUploadResult,ObservedQuestionRecord,CapturedApplicationAnswer,AuthorizedCapturedAnswer } from "../domain.js";
@@ -12,7 +13,7 @@ export interface ObservationCapability {
   beforeObservationNavigation?(page: Page): Promise<void>;
   openApplicationForm(page: Page): Promise<void>;
   inspectIdentity(page: Page): Promise<FormIdentity>;
-  collectObservation(page: Page): Promise<FormObservation>;
+  collectObservation(page: Page, progress?:(phase:ObservationPhase,controlCount?:number)=>Promise<void>): Promise<FormObservation>;
 }
 /** Explicit edge contract for authoritative non-native validation; observation only. */
 export interface CustomValidationObservationCapability extends ObservationCapability {
