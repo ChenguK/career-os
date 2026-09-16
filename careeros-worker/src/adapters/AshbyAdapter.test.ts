@@ -932,6 +932,24 @@ describe("AshbyAdapter", () => {
     await page.close();
   });
 
+  it("captures and restores a grouped control through exact option identities when its provider group identity is not an input selector",async()=>{
+    const page=await fixture(`<form data-ashby-application-form><fieldset data-field-path="Acquaintance"><legend>Relationship</legend>
+      <label for="relationship-a">One</label><input id="relationship-a" data-option-id="stable-a" name="provider_relationship[]" type="checkbox" checked>
+      <label for="relationship-b">Two</label><input id="relationship-b" data-option-id="stable-b" name="provider_relationship[]" type="checkbox" checked>
+    </fieldset></form>`);
+    const question={...(await adapter.collectObservation(page)).questions[0]!,fingerprint:"b".repeat(64),active:true};
+    expect(question.externalQuestionId).toBe("Acquaintance");
+    expect(await page.locator(buildAshbyExactIdentitySelector(question.externalQuestionId)).count()).toBe(0);
+    const captured=await adapter.captureApplicationAnswers(page,[question],new Map());
+    expect(JSON.parse(captured[0]!.valueJson)).toEqual([
+      {externalOptionId:"stable-a",value:"on"},{externalOptionId:"stable-b",value:"on"},
+    ]);
+    for(const control of await page.locator('[name="provider_relationship[]"]').all())await control.uncheck();
+    await adapter.restoreApplicationAnswers(page,captured.map(item=>({externalId:item.externalFieldId,canonicalKey:null,inputType:item.controlType,approvedValue:item.valueJson,valueFormat:"JSON" as const})),[question]);
+    expect(await page.locator('[name="provider_relationship[]"]:checked').count()).toBe(2);
+    await page.close();
+  });
+
   it("does not inspect unrelated provider controls when there are no captured answers to restore",async()=>{
     await expect(adapter.restoreApplicationAnswers({} as Page,[],[])).resolves.toBeUndefined();
   });
