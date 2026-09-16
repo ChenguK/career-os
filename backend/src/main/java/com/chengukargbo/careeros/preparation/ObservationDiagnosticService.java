@@ -13,7 +13,7 @@ public class ObservationDiagnosticService {
  private final PreparationWorkerService workers;private final ObjectMapper json=new ObjectMapper();
  public ObservationDiagnosticService(JdbcTemplate jdbc,ApplicationPreparationSessionRepository sessions,PreparationWorkerService workers){this.jdbc=jdbc;this.sessions=sessions;this.workers=workers;}
  @Transactional public void progress(Long app,Long session,Evidence e){
-  var owned=owned(app,session);if(!owned.getState().active()||e.category()!=null)throw invalid();validate(e);
+  var owned=owned(app,session);if(!owned.getState().active()||e.category()!=null||e.reportingFailed()||e.reportingHttpStatus()!=null)throw invalid();validate(e);
   if(jdbc.queryForObject("SELECT count(*) FROM observation_diagnostics WHERE session_id=?",Integer.class,session)>=200)throw invalid();
   insert(session,"PROGRESS",e);
  }
