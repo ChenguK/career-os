@@ -22,6 +22,7 @@ export interface ContinuousSessionOptions {
   waitTimeoutMs?:number;onState?:(state:ContinuousSessionState)=>void;
   onProviderPageReady?:(page:Page)=>Promise<void>;
   onHumanHandBack?:(page:Page)=>Promise<void>;
+  inspectFinalizationReadiness?:(page:Page,required:RequiredStateVerification)=>Promise<{ready:boolean;request?:HumanActionRequest}>;
   onReadyForFinalization?:(page:Page,required:RequiredStateVerification)=>Promise<void>;
 }
 
@@ -55,6 +56,14 @@ export async function runContinuousSupervisedApplicationSession(o:ContinuousSess
     if(challengeState==="HUMAN_CHALLENGE_STATE_INDETERMINATE")throw new Error("Human verification state is indeterminate");
     observed=await required.inspectRequiredState(page,o.requiredExternalIds,o.optionalExternalIds);
     if(!complete(observed,o.requiredExternalIds,materials))throw new Error("Required application state changed after human verification");
+    if(o.inspectFinalizationReadiness){for(;;){const readiness=await o.inspectFinalizationReadiness(page,observed);if(readiness.ready)break;
+      set("READY_FOR_HUMAN_FINAL_REVIEW");const action=await untimedHumanWait(o,readiness.request??deriveHumanActionRequest({challengePresent:false,
+        requiredMaterialNeedsHumanVerification:false,optionalMaterialNeedsHumanVerification:false,generatedNarrativeNeedsReview:false,
+        requiredFieldsNeedReview:true,finalReview:false}));if(action==="CANCEL"){terminalWait=true;set("CANCELLED");throw new Error("Supervised provider review was cancelled");}
+      await o.onHumanHandBack?.(page);observed=await required.inspectRequiredState(page,o.requiredExternalIds,o.optionalExternalIds);
+      if(!complete(observed,o.requiredExternalIds,materials))throw new Error("Required application state changed after provider review");
+      const afterChallenge=await challenge.inspectHumanChallenge(page);if(afterChallenge==="HUMAN_CHALLENGE_PRESENT")continue;
+      if(afterChallenge==="HUMAN_CHALLENGE_STATE_INDETERMINATE")throw new Error("Human verification state is indeterminate");}}
     set("READY_FOR_HUMAN_FINAL_REVIEW");
     if(o.holdForFinalReview){const request=deriveHumanActionRequest({challengePresent:false,requiredMaterialNeedsHumanVerification:false,
       optionalMaterialNeedsHumanVerification:false,generatedNarrativeNeedsReview:!!o.generatedNarrativeNeedsReview,

@@ -7,6 +7,7 @@ import {runContinuousSupervisedApplicationSession} from "./ContinuousSupervisedA
 import {evaluateMaterialSatisfaction} from "./MaterialSatisfactionPolicy.js";
 import {createHash} from "node:crypto";
 import type {SubmissionExecutionContract} from "./domain.js";
+import type {FinalizationEvidence} from "./adapters/AtsAdapter.js";
 
 export interface ContinuousExecutionIdentity {sessionId:number;snapshotId:number;preparationApprovalId:number;
   executionAuthorizationId:number;approvedFieldPlanId:number;materials:readonly {materialId:number;materialType:"RESUME"|"COVER_LETTER";externalId:string}[];planHash:string;
@@ -29,7 +30,7 @@ export async function runContinuousSupervisedPreparation(applicationId:number,de
   const upload=registry.capability(adapter,"singleFileUpload");
   const answers=registry.capability(adapter,"humanAnswerCapture");const observation=registry.capability(adapter,"observation");
   const restoredBaseline=new Map<string,string>();
-  const uploadAuthorizationIds:number[]=[];
+  const uploadAuthorizationIds:number[]=[];let finalizationReviewQueued=false;
   return runContinuousSupervisedApplicationSession({normalizedFormUrl:restorationContract.normalizedFormUrl,adapters,
     launchHeadedBrowser:deps.launchBrowser??(()=>chromium.launch({headless:false})),
     requiredExternalIds:[...questions.filter(question=>question.active&&question.required).map(question=>question.externalQuestionId),...id.materials.map(item=>item.externalId)],optionalExternalIds:[...new Set([...id.optionalExternalIds,...questions.filter(question=>question.active&&!question.required).map(question=>question.externalQuestionId)])],
@@ -65,17 +66,28 @@ export async function runContinuousSupervisedPreparation(applicationId:number,de
       satisfactions.push({externalId:contract.externalId,state:satisfaction});}return satisfactions;},
     onProviderPageReady:async page=>{providerPage=page;await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"ACTIVE");},
     waitForContinue:async()=>waitForCareerOsCommand(deps,supervised.sessionId,()=>providerPage),
-    onHumanHandBack:async page=>{try{const identity=await observation.inspectIdentity(page);if(!identity.externalFormKey)throw new Error("Provider form identity is unavailable for answer capture");const values=await answers.captureApplicationAnswers(page,questions,restoredBaseline);await deps.client.captureHumanApplicationAnswers(applicationId,{preparationSessionId:id.sessionId,snapshotId:id.snapshotId,preparationApprovalId:id.preparationApprovalId,supervisedBrowserSessionId:supervised.sessionId,provider:adapter.provider,formExternalKey:identity.externalFormKey,capturedAt:new Date().toISOString(),values});}catch(error){console.error(`CareerOS application-answer persistence failed: ${error instanceof Error?error.message:"unknown persistence error"}`);throw error;}},
+    onHumanHandBack:async page=>{if(reconstructionOnly)return;try{const identity=await observation.inspectIdentity(page);if(!identity.externalFormKey)throw new Error("Provider form identity is unavailable for answer capture");const values=await answers.captureApplicationAnswers(page,questions,restoredBaseline);await deps.client.captureHumanApplicationAnswers(applicationId,{preparationSessionId:id.sessionId,snapshotId:id.snapshotId,preparationApprovalId:id.preparationApprovalId,supervisedBrowserSessionId:supervised.sessionId,provider:adapter.provider,formExternalKey:identity.externalFormKey,capturedAt:new Date().toISOString(),values});}catch(error){console.error(`CareerOS application-answer persistence failed: ${error instanceof Error?error.message:"unknown persistence error"}`);throw error;}},
+    inspectFinalizationReadiness:reconstructionOnly?async page=>{const capability=registry.capability(adapter,"submission");const evidence=await capability.inspectFinalizationEvidence(page,"ashby:public-applicant-submit");await deps.client.recordSupervisedBrowserFinalizationEvidence(supervised.sessionId,adapter.provider,evidence);if(evidence.classification==="READY")return{ready:true};
+      const explanation=finalizationExplanation(evidence);if(!finalizationReviewQueued){finalizationReviewQueued=true;await deps.client.queueProviderFinalizationReview(applicationId,id.sessionId,explanation,evidence.invalidRequiredControls[0]?.externalId??null);}
+      return{ready:false,request:{category:evidence.challengePresent?"COMPLETE_HUMAN_CHALLENGE":"PROVIDER_MANUAL_ACTION",heading:"Action needed in the open application",explanation,
+        checklist:[explanation,"Return to CareerOS and choose I’m Done — Hand Back to CareerOS."],revalidateAfterContinue:["REQUIRED_FIELDS_SATISFIED","PROVIDER_STATE_CHANGED"],providerBrowserMustRemainOpen:true,completionTimer:null}};}:undefined,
     holdForFinalReview:!submission&&!reconstructionOnly,onReadyForFinalization:submission?async page=>{
       const capability=registry.capability(adapter,"submission");const state=await capability.inspectSubmissionControl(page,submission.providerActionIdentity);
       if(state!=="READY"){await deps.client.recordSubmissionResult(submission,{status:"SUBMISSION_REFUSED_BEFORE_INTERACTION",interactionAttempted:false,safeMessage:`Submission control was ${state.toLowerCase()}`});throw new Error("Exact provider submission control was not ready");}
       await deps.client.beginSubmissionInteraction(submission);const attempt=await capability.finalizeOnce(page,submission.providerActionIdentity);
       const result=await deps.client.recordSubmissionResult(submission,{status:attempt.interactionAttempted?"SUBMISSION_INTERACTION_COMPLETED_PENDING_VERIFICATION":"SUBMISSION_REFUSED_BEFORE_INTERACTION",interactionAttempted:attempt.interactionAttempted,safeMessage:attempt.safeMessage});
       if(attempt.interactionAttempted)await deps.client.recordSubmissionVerification(applicationId,result.resultId,{verificationKey:createHash("sha256").update(`${submission.authorizationId}:${result.resultId}:${attempt.outcome}`).digest("hex"),outcome:attempt.outcome,providerSubmissionReferenceHash:attempt.providerSubmissionReferenceHash,confirmationStatePresent:attempt.confirmationStatePresent,observedAt:new Date().toISOString()});
-    }:reconstructionOnly?async(page)=>{const capability=registry.capability(adapter,"submission");const evidence=await capability.inspectFinalizationEvidence(page,"ashby:public-applicant-submit");await deps.client.recordSupervisedBrowserFinalizationEvidence(supervised.sessionId,adapter.provider,evidence);if(evidence.classification!=="READY")throw new Error(`Exact provider submission control was ${evidence.classification.toLowerCase()}`);}:undefined,
+    }:undefined,
     onState:state=>{stdout.write(`CareerOS supervised state: ${state}\n`);const mapped=state==="WAITING_FOR_HUMAN_CHALLENGE"||state==="READY_FOR_HUMAN_FINAL_REVIEW"?"WAITING_FOR_HUMAN":state==="FAILED"?"FAILED":state==="CANCELLED"?"CANCELLED":"ACTIVE";void deps.client.setSupervisedBrowserSessionState(supervised.sessionId,mapped);if(submission&&state==="WAITING_FOR_HUMAN_CHALLENGE"&&!challengeQueued){challengeQueued=true;void deps.client.queueHumanChallenge(applicationId,id.sessionId);}},waitTimeoutMs:15*60_000,
   }).then(async outcome=>{await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"ENDED");return{...outcome,supervisedBrowserSessionId:supervised.sessionId,textRestorationAuthorizationId:restoration.id,uploadAuthorizationIds};},async error=>{await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"FAILED").catch(()=>undefined);throw error;});
 }
+
+function finalizationExplanation(evidence:FinalizationEvidence):string{const field=evidence.invalidRequiredControls[0]?.externalId;
+  if(evidence.challengePresent)return"Tarro requires completion of the provider verification challenge.";
+  if(field)return`Ashby still marks ${field} invalid. Please review that field in the open application.`;
+  if(evidence.pendingProviderState)return"Ashby is still processing the application. Please review the open application when processing finishes.";
+  if(evidence.classification==="MISSING")return"Ashby has not made the final application control available. Please review the required fields in the open application.";
+  return"Ashby has not enabled the final application control. Please review the required fields in the open application.";}
 
 export async function waitForCareerOsCommand(deps:WorkerDependencies,sessionId:string,page:()=>Page|undefined):Promise<"CONTINUE"|"CANCEL">{
   for(;;){const session=await deps.client.getSupervisedBrowserSession(sessionId);if(session.command==="FOCUS"){const active=page();if(!active)throw new Error("Prepared provider page is unavailable");await active.bringToFront();await deps.client.acknowledgeSupervisedBrowserCommand(sessionId,session.commandVersion);}else if(session.command==="HAND_BACK"){await deps.client.setSupervisedBrowserSessionState(sessionId,"REVALIDATING");await deps.client.acknowledgeSupervisedBrowserCommand(sessionId,session.commandVersion);return"CONTINUE";}else if(session.command==="CANCEL"){await deps.client.acknowledgeSupervisedBrowserCommand(sessionId,session.commandVersion);return"CANCEL";}await new Promise(resolve=>setTimeout(resolve,500));}
