@@ -961,6 +961,18 @@ describe("AshbyAdapter", () => {
     await page.close();
   });
 
+  it("waits for exact provider option identities when a conditional multi-select attaches asynchronously",async()=>{
+    const page=await fixture(`<form data-ashby-application-form><div id="conditional"></div></form>`);
+    const question={externalQuestionId:"conditional-group",questionText:"Conditional group",answerType:"MULTI_SELECT" as const,required:false,pageKey:"application",displayOrder:0,
+      options:[{externalOptionId:"stable-a",value:"on",label:"One",displayOrder:0},{externalOptionId:"stable-b",value:"on",label:"Two",displayOrder:1}],fingerprint:"d".repeat(64),active:true};
+    await page.evaluate(()=>setTimeout(()=>{document.querySelector("#conditional")!.innerHTML='<input data-option-id="stable-a" type="checkbox"><input data-option-id="stable-b" type="checkbox">';},100));
+    const captured={externalId:"conditional-group",canonicalKey:null,inputType:"MULTI_SELECT" as const,approvedValue:JSON.stringify([{externalOptionId:"stable-b",value:"on"}]),valueFormat:"JSON" as const};
+    await adapter.restoreApplicationAnswers(page,[captured],[question]);
+    expect(await page.locator('[data-option-id="stable-a"]').isChecked()).toBe(false);
+    expect(await page.locator('[data-option-id="stable-b"]').isChecked()).toBe(true);
+    await page.close();
+  });
+
   it("does not inspect unrelated provider controls when there are no captured answers to restore",async()=>{
     await expect(adapter.restoreApplicationAnswers({} as Page,[],[])).resolves.toBeUndefined();
   });
