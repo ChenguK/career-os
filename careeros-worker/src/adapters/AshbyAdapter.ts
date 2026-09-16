@@ -511,7 +511,8 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
       const locator=page.locator(buildAshbyExactIdentitySelector(question.externalQuestionId));const count=await locator.count();
       const grouped=(question.answerType==="MULTI_SELECT"||question.answerType==="SINGLE_SELECT")&&question.options.length>0&&
         (await Promise.all(question.options.map(option=>this.optionLocator(page,option.externalOptionId).count()))).every(optionCount=>optionCount===1);
-      if(count!==1&&!grouped)throw new Error(`Captured field identity was ${count===0?"missing":"ambiguous"}`);
+      if(count!==1&&!grouped){if(count>1||question.required)throw new Error(`Captured field identity ${question.externalQuestionId} was ${count===0?"missing":"ambiguous"}`);
+        const value=emptyValue(question.answerType);captured.push({externalFieldId:question.externalQuestionId,questionFingerprint:question.fingerprint,canonicalKey:null,controlType:question.answerType,valueJson:JSON.stringify(value),provenance:"UNKNOWN"});continue;}
       let value:unknown;
       if(question.answerType==="TEXT"||question.answerType==="NUMBER")value=await locator.evaluate((element:HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement)=>element.value);
       else if(question.answerType==="BOOLEAN")value=await locator.evaluate((element:HTMLInputElement)=>element.checked);
@@ -533,7 +534,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
     if(answers.length===0)return;
     const byId=new Map(questions.map(question=>[question.externalQuestionId,question]));
     for(const answer of answers){const question=byId.get(answer.externalId);if(!question||question.answerType!==answer.inputType)throw new Error("Captured restoration identity does not match the observation");
-      const locator=page.locator(buildAshbyExactIdentitySelector(answer.externalId));const count=await locator.count();const grouped=(answer.inputType==="MULTI_SELECT"||answer.inputType==="SINGLE_SELECT")&&question.options.length>0&&(await Promise.all(question.options.map(option=>this.optionLocator(page,option.externalOptionId).count()))).every(optionCount=>optionCount===1);if(count!==1&&!grouped)throw new Error("Captured restoration field identity is missing or ambiguous");const value=JSON.parse(answer.approvedValue) as unknown;
+      const locator=page.locator(buildAshbyExactIdentitySelector(answer.externalId));const count=await locator.count();const grouped=(answer.inputType==="MULTI_SELECT"||answer.inputType==="SINGLE_SELECT")&&question.options.length>0&&(await Promise.all(question.options.map(option=>this.optionLocator(page,option.externalOptionId).count()))).every(optionCount=>optionCount===1);const value=JSON.parse(answer.approvedValue) as unknown;if(count!==1&&!grouped){if(count===0&&!question.required&&isEmptyCapturedValue(value,answer.inputType))continue;throw new Error("Captured restoration field identity is missing or ambiguous");}
       if(answer.inputType==="TEXT"||answer.inputType==="NUMBER"){if(typeof value!=="string")throw new Error("Captured scalar restoration value is invalid");await locator.fill(value);}
       else if(answer.inputType==="BOOLEAN"){if(typeof value!=="boolean")throw new Error("Captured Boolean restoration value is invalid");if(await locator.isChecked()!==value)await locator.click();}
       else if(answer.inputType==="SINGLE_SELECT"){await this.restoreSingleSelection(page,locator,question,value);}
@@ -654,6 +655,8 @@ async function hasSubmissionBlocker(root:import("playwright").Locator,page:Page)
 }
 
 function escapeUploadIdentity(value:string):string{return value.replace(/\\/g,"\\\\").replace(/"/g,'\\"');}
+function emptyValue(type:ObservedQuestionRecord["answerType"]):unknown{return type==="TEXT"||type==="NUMBER"?"":type==="BOOLEAN"?false:type==="MULTI_SELECT"?[]:null;}
+function isEmptyCapturedValue(value:unknown,type:ObservedQuestionRecord["answerType"]):boolean{return type==="TEXT"||type==="NUMBER"?value==="":type==="BOOLEAN"?value===false:type==="MULTI_SELECT"?Array.isArray(value)&&value.length===0:value===null;}
 function emptyRetention(candidateCount:number,duration:number){return {candidateCount,controlConnected:false,controlEnabled:false,
   rawControlNonEmpty:false,attachmentIndicatorPresent:false,removeIndicatorPresent:false,replaceIndicatorPresent:false,
   statusIndicatorPresent:false,typedFileStatePresent:false,requirementSatisfied:false,

@@ -950,6 +950,17 @@ describe("AshbyAdapter", () => {
     await page.close();
   });
 
+  it("captures a conditionally absent optional control as an explicit unknown empty value and still fails closed for a missing required control",async()=>{
+    const page=await fixture(`<form data-ashby-application-form><textarea name="present">kept</textarea></form>`);
+    const base={questionText:"Conditional answer",answerType:"TEXT" as const,pageKey:"application",displayOrder:1,options:[],fingerprint:"c".repeat(64),active:true};
+    const optional={...base,externalQuestionId:"conditional-optional",required:false};
+    const captured=await adapter.captureApplicationAnswers(page,[optional],new Map());
+    expect(captured).toEqual([{externalFieldId:"conditional-optional",questionFingerprint:"c".repeat(64),canonicalKey:null,controlType:"TEXT",valueJson:'""',provenance:"UNKNOWN"}]);
+    await expect(adapter.restoreApplicationAnswers(page,captured.map(item=>({externalId:item.externalFieldId,canonicalKey:null,inputType:item.controlType,approvedValue:item.valueJson,valueFormat:"JSON" as const})),[optional])).resolves.toBeUndefined();
+    await expect(adapter.captureApplicationAnswers(page,[{...optional,required:true}],new Map())).rejects.toThrow("conditional-optional was missing");
+    await page.close();
+  });
+
   it("does not inspect unrelated provider controls when there are no captured answers to restore",async()=>{
     await expect(adapter.restoreApplicationAnswers({} as Page,[],[])).resolves.toBeUndefined();
   });
