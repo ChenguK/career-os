@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
+import static com.chengukargbo.careeros.preparation.ObservationDtos.*;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,6 +23,17 @@ import com.chengukargbo.careeros.questions.QuestionEnums.AnswerType;
 class ObservedOptionIdentityPostgresTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private FormObservationService observations;
+    @Test
+    void customRequirednessPersistsAtomicallyAndUnknownDoesNotCreateSnapshot() {
+        Long applicationId=applicationFixture();
+        var q=new QuestionInput("provider:field","Sanitized field",AnswerType.TEXT,true,0,List.of());
+        var metadata=new CustomObservationContract("fixture-v1","provider:form",List.of(new ContractControl("provider:field",Requiredness.REQUIRED,null,null,null)),List.of(),true,"provider:submit",0);
+        var snapshot=observations.reconcile(applicationId,new SnapshotInput(null,List.of(q),List.of(),metadata));
+        assertThat(jdbc.queryForObject("select custom_contract_json from form_observation_snapshots where id=?",String.class,snapshot.id())).contains("REQUIRED").doesNotContain("Sanitized field");
+        var unknown=new CustomObservationContract("fixture-v1","provider:form",List.of(new ContractControl("provider:field",Requiredness.UNKNOWN,null,null,null)),List.of(),true,"provider:submit",0);
+        assertThatThrownBy(()->observations.reconcile(applicationId,new SnapshotInput(null,List.of(q),List.of(),unknown))).hasMessageContaining("unresolved");
+        assertThat(jdbc.queryForObject("select count(*) from form_observation_snapshots s join application_form_targets t on t.id=s.form_target_id where t.application_id=?",Integer.class,applicationId)).isEqualTo(1);
+    }
 
     @Test
     void persistsRepeatedProviderValuesByStableOptionIdentity() {

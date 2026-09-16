@@ -19,6 +19,10 @@ public class FormObservationController {
     List<SnapshotResponse> snapshots(@PathVariable Long applicationId) {
         return service.snapshots(applicationId);
     }
+    @GetMapping("/snapshots/{snapshotId}/custom-contract")
+    String customContract(@PathVariable Long applicationId, @PathVariable Long snapshotId) {
+        return service.customContract(applicationId, snapshotId);
+    }
 
     @GetMapping("/questions")
     List<QuestionResponse> questions(@PathVariable Long applicationId) {

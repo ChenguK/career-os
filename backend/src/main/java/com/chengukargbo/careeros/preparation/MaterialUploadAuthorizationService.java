@@ -169,6 +169,7 @@ public class MaterialUploadAuthorizationService {
         List<ObservedMaterialRequirement> matches=observed.stream().filter(r->r.getMaterialType()==expected).toList();
         if(matches.size()!=1)throw ineligible("UPLOAD_IDENTITY_MISSING","Exactly one observed "+expected.name().toLowerCase(Locale.ROOT)+" upload identity is required");
         ObservedMaterialRequirement requirement=matches.get(0);
+        MaterialFileCompatibility.require(requirement,material);
         PreparationApprovalItem approvalItem=approval.getItems().stream().filter(i->"UPLOAD".equals(i.getItemKind())&&Objects.equals(i.getMaterialId(),material.getId())).findFirst()
             .orElseThrow(()->ineligible("APPROVED_MATERIAL_MISSING","Approved material item not found"));
         if(!Objects.equals(requirement.getExternalFieldId(),approvalItem.getExternalId())||!("UPLOAD_"+expected.name()).equals(approvalItem.getInputType())

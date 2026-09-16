@@ -18,13 +18,13 @@ it("waits for an asynchronous application and excludes site search", async () =>
 it("rejects ambiguous application forms", async () => {
   const page = await browser.newPage();
   await page.setContent('<form><input id="a"></form><form><input id="b"></form>');
-  await expect(new GenericHtmlAdapter().collectObservation(page)).rejects.toThrow("unique standards-based");
+  await expect(new GenericHtmlAdapter().collectObservation(page)).rejects.toThrow("APPLICATION_FORM_AMBIGUOUS");
   await page.close();
 });
 
 it("fails closed for custom validation instead of inventing required state", async () => {
   const page = await browser.newPage();
   await page.setContent('<form novalidate><input id="a"></form>');
-  await expect(new GenericHtmlAdapter().collectObservation(page)).rejects.toThrow("explicit provider observation contract");
+  await expect(new GenericHtmlAdapter().collectObservation(page)).rejects.toThrow("CUSTOM_VALIDATION_UNSUPPORTED");
   await page.close();
 });

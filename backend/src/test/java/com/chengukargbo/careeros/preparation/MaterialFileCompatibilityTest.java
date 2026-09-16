@@ -1,0 +1,6 @@
+package com.chengukargbo.careeros.preparation;
+import static org.assertj.core.api.Assertions.*;import static org.mockito.Mockito.*;import org.junit.jupiter.api.Test;import com.chengukargbo.careeros.materials.CareerMaterial;
+class MaterialFileCompatibilityTest {
+ @Test void pdfOnlyCannotAcceptDocx(){assertThat(MaterialFileCompatibility.accepts(".pdf,application/pdf","Applicant.docx","application/vnd.openxmlformats-officedocument.wordprocessingml.document")).isFalse();assertThat(MaterialFileCompatibility.accepts(".pdf,application/pdf","Applicant.pdf","application/pdf")).isTrue();}
+ @Test void mismatchedMaterialSemanticsCannotCrossAuthorize(){var field=mock(ObservedMaterialRequirement.class);var material=mock(CareerMaterial.class);when(field.getMaterialType()).thenReturn(PreparationEnums.MaterialType.COVER_LETTER);when(material.getMaterialType()).thenReturn(CareerMaterial.MaterialType.RESUME);assertThatThrownBy(()->MaterialFileCompatibility.require(field,material)).hasMessageContaining("incompatible");when(field.getMaterialType()).thenReturn(PreparationEnums.MaterialType.RESUME);when(material.getMaterialType()).thenReturn(CareerMaterial.MaterialType.COVER_LETTER);assertThatThrownBy(()->MaterialFileCompatibility.require(field,material)).hasMessageContaining("incompatible");}
+}

@@ -1,0 +1,5 @@
+package com.chengukargbo.careeros.applications;
+import static org.mockito.Mockito.*;import org.junit.jupiter.api.Test;import org.springframework.jdbc.core.JdbcTemplate;import com.chengukargbo.careeros.humanreview.*;import com.chengukargbo.careeros.batch.ApplicationBatchService;
+class ManualSubmissionCleanupServiceTest {
+ @Test void scopesCleanupAndResolvesObsoleteTasksAndBatches(){var jdbc=mock(JdbcTemplate.class);var registry=mock(OwnedSupervisedWorkerRegistry.class);var humans=mock(HumanReviewService.class);var batches=mock(ApplicationBatchService.class);new ManualSubmissionCleanupService(jdbc,registry,humans,batches).cleanup(9L);verify(jdbc).update("update supervised_browser_sessions set state='CANCELLED',command='CANCEL',command_version=command_version+1,ended_at=current_timestamp,last_seen_at=current_timestamp where application_id=? and ended_at is null",9L);verify(humans).resolveForManualSubmission(9L);verify(batches).projectManualSubmission(9L);verify(registry).stop(9L);verify(registry,never()).stop(8L);}
+}

@@ -21,6 +21,7 @@ public class ManualSubmissionService {
     private final ApplicationStatusHistoryService statusHistory;
     private final ApplicationLockService locks;
     private GeneratedCoverLetterService coverLetters;
+    private ManualSubmissionCleanupService cleanup;
 
     public ManualSubmissionService(
         ApplicationRepository applications,
@@ -32,6 +33,7 @@ public class ManualSubmissionService {
         this.locks = locks;
     }
     @Autowired(required=false) void setCoverLetters(GeneratedCoverLetterService value){coverLetters=value;}
+    @Autowired(required=false) void setCleanup(ManualSubmissionCleanupService value){cleanup=value;}
 
     public Response markApplied(Long applicationId, LocalDate applicationDate) {
         if (applicationDate == null) {
@@ -44,6 +46,13 @@ public class ManualSubmissionService {
         Application application = applications.findById(applicationId)
             .orElseThrow(() -> new ApplicationNotFoundException(applicationId));
         ApplicationStatus previous = application.getStatus();
+        if(previous==ApplicationStatus.APPLIED&&applicationDate.equals(application.getApplicationDate())) {
+            var existing=locks.get(applicationId);
+            if(existing.lockState()!=com.chengukargbo.careeros.applications.lock.ApplicationLockState.SUBMITTED)
+                throw new BusinessValidationException("Applied application has inconsistent submission lock");
+            if(cleanup!=null)cleanup.cleanup(applicationId);
+            return new Response(ApplicationResponse.from(application),existing);
+        }
         if (previous != ApplicationStatus.SAVED
             && previous != ApplicationStatus.PREPARING) {
             throw new BusinessValidationException(
@@ -56,6 +65,7 @@ public class ManualSubmissionService {
         Application saved = applications.saveAndFlush(application);
         statusHistory.recordTransition(saved, previous, ApplicationTransitionSource.USER);
         var lock = locks.recordManualSubmission(applicationId);
+        if(cleanup!=null)cleanup.cleanup(applicationId);
         if(coverLetters!=null)coverLetters.cleanup(applicationId,"MANUAL_SUBMISSION_CONFIRMED");
         return new Response(ApplicationResponse.from(saved), lock);
     }

@@ -100,11 +100,12 @@ export class CareerOsClient {
 
   recordObservations(applicationId: number, sessionId: number,
     identity: FormIdentity, questions: ObservedQuestion[],
-    materialRequirements: ObservedMaterialRequirement[] = []): Promise<ObservationSnapshot> {
+    materialRequirements: ObservedMaterialRequirement[] = [],
+    customContract?: import("../ObservationContract.js").CustomObservationMetadata): Promise<ObservationSnapshot> {
     return this.call(
       `/api/applications/${applicationId}/preparation/sessions/${sessionId}/observations`,
       { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ identity, questions, materialRequirements }) },
+        body: JSON.stringify({ identity, questions, materialRequirements, customContract }) },
     ) as Promise<ObservationSnapshot>;
   }
 

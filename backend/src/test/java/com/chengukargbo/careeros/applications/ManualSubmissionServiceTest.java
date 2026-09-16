@@ -65,6 +65,17 @@ class ManualSubmissionServiceTest {
         verify(history).recordTransition(application, ApplicationStatus.PREPARING,
             ApplicationTransitionSource.USER);
     }
+    @Test
+    void repeatedManualCompletionIsIdempotentAndReconcilesCleanup() {
+        LocalDate date=LocalDate.now();
+        var cleanup=mock(ManualSubmissionCleanupService.class);service.setCleanup(cleanup);
+        service.markApplied(9L,date);
+        when(locks.get(9L)).thenReturn(new ApplicationLockDtos.Response(1L,9L,ApplicationLockState.SUBMITTED,null,"Manual",null,null));
+        service.markApplied(9L,date);
+        verify(history,times(1)).recordTransition(application,ApplicationStatus.SAVED,ApplicationTransitionSource.USER);
+        verify(cleanup,times(2)).cleanup(9L);
+        verify(locks,times(1)).recordManualSubmission(9L);
+    }
 
     @Test
     void rejectsFutureDateBeforeMutation() {

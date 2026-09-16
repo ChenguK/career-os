@@ -55,6 +55,7 @@ public class FormObservationService {
         confirmIdentity(target, input == null ? null : input.identity());
         List<QuestionSpec> incoming = normalize(input);
         List<MaterialRequirementSpec> incomingMaterials = normalizeMaterials(input);
+        String customContract = CustomObservationContracts.validateAndSerialize(input);
         FormObservationSnapshot previous = snapshots
             .findFirstByFormTargetApplicationIdOrderBySequenceNumberDesc(
                 applicationId
@@ -74,13 +75,14 @@ public class FormObservationService {
             .thenComparing(QuestionSpec::externalId));
 
         int sequence = previous == null ? 1 : previous.getSequenceNumber() + 1;
+        String snapshotHash = hash(target.getNormalizedFormUrl(),
+            Objects.toString(target.getExternalRequisitionId(), ""),
+            Objects.toString(target.getExternalFormKey(), ""), fingerprint(complete), incomingMaterials.toString());
+        if (customContract != null) snapshotHash = hash(snapshotHash, customContract);
         FormObservationSnapshot snapshot = new FormObservationSnapshot(
-            target, preparationSession, sequence,
-            hash(target.getNormalizedFormUrl(),
-                Objects.toString(target.getExternalRequisitionId(), ""),
-                Objects.toString(target.getExternalFormKey(), ""),
-                fingerprint(complete), incomingMaterials.toString())
+            target, preparationSession, sequence, snapshotHash
         );
+        snapshot.customContract(customContract);
         for (QuestionSpec spec : complete) {
             ObservedQuestion prior = previousById.get(spec.externalId());
             List<OptionSpec> reconciledOptions = reconcileOptions(spec, prior);
@@ -111,6 +113,11 @@ public class FormObservationService {
         return snapshots.findByFormTargetApplicationIdOrderBySequenceNumberDesc(
             applicationId
         ).stream().map(SnapshotResponse::from).toList();
+    }
+    @Transactional(readOnly = true)
+    public String customContract(Long applicationId, Long snapshotId) {
+        return snapshots.findByIdAndFormTargetApplicationId(snapshotId, applicationId)
+            .orElseThrow(() -> new BusinessValidationException("Form observation snapshot not found")).getCustomContractJson();
     }
 
     @Transactional(readOnly = true)

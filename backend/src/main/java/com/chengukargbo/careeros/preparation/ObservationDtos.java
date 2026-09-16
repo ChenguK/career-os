@@ -35,12 +35,23 @@ public final class ObservationDtos {
     public record SnapshotInput(
         FormIdentityInput identity,
         List<QuestionInput> questions,
-        List<MaterialRequirementInput> materialRequirements
+        List<MaterialRequirementInput> materialRequirements,
+        CustomObservationContract customContract
     ) {
+        public SnapshotInput(FormIdentityInput identity, List<QuestionInput> questions, List<MaterialRequirementInput> materials) {
+            this(identity, questions, materials, null);
+        }
         public SnapshotInput(FormIdentityInput identity, List<QuestionInput> questions) {
             this(identity, questions, List.of());
         }
     }
+    public enum Requiredness { REQUIRED, OPTIONAL, CONDITIONAL, UNKNOWN }
+    public record ObservationCondition(String externalFieldId, String externalOptionId, boolean active) {}
+    public record ContractControl(String externalId, Requiredness requiredness, ObservationCondition condition,
+        String groupId, Boolean multiple) {}
+    public record RepeatedGroup(String externalGroupId, List<String> childExternalIds, boolean repeatable) {}
+    public record CustomObservationContract(String contractVersion, String formExternalId, List<ContractControl> controls,
+        List<RepeatedGroup> groups, boolean challengePresent, String finalizationIdentity, int validationErrorCount) {}
 
     public record SnapshotResponse(
         Long id, Long preparationSessionId, FormIdentity formIdentity, int sequenceNumber,

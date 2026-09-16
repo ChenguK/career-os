@@ -1,6 +1,7 @@
 import type { AtsAdapter } from "./adapters/AtsAdapter.js";
 import { AshbyAdapter } from "./adapters/AshbyAdapter.js";
 import { GenericHtmlAdapter } from "./adapters/GenericHtmlAdapter.js";
+import { CorporateToolsAdapter } from "./adapters/CorporateToolsAdapter.js";
 import { GreenhouseAdapter } from "./adapters/GreenhouseAdapter.js";
 import { AtsAdapterRegistry } from "./adapters/AtsAdapterRegistry.js";
 import { CareerOsClient } from "./backend/CareerOsClient.js";
@@ -148,7 +149,7 @@ export async function runApplication(applicationId: number,
     await validateInspectionAuthority(dependencies.client, applicationId);
     const registry=adapterRegistry(dependencies);
     const adapter = registry.resolve(new URL(preparation.session.normalizedFormUrl));
-    const observation=registry.capability(adapter,"observation");
+    const observation=adapter.capabilities?.customValidationObservation ?? registry.capability(adapter,"observation");
     await dependencies.client.markOpening(applicationId, preparation.session.id);
     let browser: Browser | undefined;
     let context: BrowserContext | undefined;
@@ -177,7 +178,7 @@ export async function runApplication(applicationId: number,
       try {
         await dependencies.client.recordObservations(
           applicationId, preparation.session.id, identity,
-          observed.questions, observed.materialRequirements,
+          observed.questions, observed.materialRequirements, observed.customContract,
         );
       } catch (error) {
         throw new ProviderAdapterFailure(
@@ -357,6 +358,6 @@ export function defaultDependencies(baseUrl: string): WorkerDependencies {
   return {
     client: new CareerOsClient(baseUrl),
     // Specialized adapters precede the standards-based fallback.
-    createAdapters: () => [new AshbyAdapter(),new GreenhouseAdapter(),new GenericHtmlAdapter()],
+    createAdapters: () => [new AshbyAdapter(),new GreenhouseAdapter(),new CorporateToolsAdapter(),new GenericHtmlAdapter()],
   };
 }

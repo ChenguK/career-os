@@ -12,6 +12,10 @@ export interface ObservationCapability {
   inspectIdentity(page: Page): Promise<FormIdentity>;
   collectObservation(page: Page): Promise<FormObservation>;
 }
+/** Explicit edge contract for authoritative non-native validation; observation only. */
+export interface CustomValidationObservationCapability extends ObservationCapability {
+  readonly customValidationContractVersion: string;
+}
 
 export interface FieldPreparationCapability {
   openApplicationForm(page: Page): Promise<void>;
@@ -74,6 +78,7 @@ export interface SubmissionCapability {
 
 export interface AtsCapabilities {
   observation?: ObservationCapability;
+  customValidationObservation?: CustomValidationObservationCapability;
   fieldPreparation?: FieldPreparationCapability;
   singleFileUpload?: SingleFileUploadCapability;
   providerVerification?: ProviderVerificationCapability;

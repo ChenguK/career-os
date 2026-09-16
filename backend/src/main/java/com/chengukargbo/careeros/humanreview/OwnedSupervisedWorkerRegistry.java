@@ -1,0 +1,9 @@
+package com.chengukargbo.careeros.humanreview;
+import java.util.*;import java.util.concurrent.*;import org.springframework.stereotype.Service;
+/** Only handles registered by the owning launcher; never broad process discovery. */
+@Service public class OwnedSupervisedWorkerRegistry {
+ private final Map<Long,Set<Process>> owned=new ConcurrentHashMap<>();
+ public void register(Long id,Process process){owned.computeIfAbsent(id,k->ConcurrentHashMap.newKeySet()).add(process);process.onExit().thenRun(()->{var set=owned.get(id);if(set!=null){set.remove(process);if(set.isEmpty())owned.remove(id,set);}});}
+ public void stop(Long id){var processes=owned.remove(id);if(processes!=null)processes.forEach(OwnedSupervisedWorkerRegistry::stopProcess);}
+ static void stopProcess(Process process){var children=process.descendants().toList();try{if(!process.waitFor(2,TimeUnit.SECONDS)){process.destroy();if(!process.waitFor(2,TimeUnit.SECONDS))process.destroyForcibly();}}catch(InterruptedException e){Thread.currentThread().interrupt();process.destroyForcibly();}finally{children.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroy);children.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);}}
+}

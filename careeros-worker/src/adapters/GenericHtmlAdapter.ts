@@ -2,6 +2,7 @@ import type { Locator, Page } from "playwright";
 import type { ApprovedFieldPlanItem, FieldPreparationResult, FormObservation,
   ResumeUploadDiagnostic } from "../domain.js";
 import type { AtsAdapter, AtsCapabilities, FileControlState, SingleFilePayload } from "./AtsAdapter.js";
+import { ObservationContractError } from "../ObservationContract.js";
 
 /**
  * Standards-based fallback for deterministic HTML controls. External identities
@@ -27,11 +28,12 @@ export class GenericHtmlAdapter implements AtsAdapter {
 
   async openApplicationForm(page: Page): Promise<void> {
     const forms = page.locator('form:not([role="search"]):not([method="get" i])');
-    await forms.first().waitFor({ state: "visible", timeout: 15000 });
+    try { await forms.first().waitFor({ state: "visible", timeout: 15000 }); }
+    catch { throw new ObservationContractError("APPLICATION_FORM_NOT_FOUND"); }
     if (await forms.count() !== 1)
-      throw new Error("A unique standards-based application form was not found");
+      throw new ObservationContractError("APPLICATION_FORM_AMBIGUOUS");
     if (await forms.getAttribute("novalidate") !== null)
-      throw new Error("Custom application validation requires an explicit provider observation contract");
+      throw new ObservationContractError("CUSTOM_VALIDATION_UNSUPPORTED");
   }
 
   async inspectIdentity(page: Page) {

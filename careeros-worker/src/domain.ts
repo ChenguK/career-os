@@ -42,6 +42,7 @@ export interface ObservedMaterialRequirement {
 export interface FormObservation {
   questions: ObservedQuestion[];
   materialRequirements: ObservedMaterialRequirement[];
+  customContract?: import("./ObservationContract.js").CustomObservationMetadata;
 }
 
 export interface PreparationSession {

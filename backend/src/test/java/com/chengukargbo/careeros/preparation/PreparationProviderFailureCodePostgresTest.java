@@ -37,7 +37,15 @@ class PreparationProviderFailureCodePostgresTest {
     void searchableSelectFailuresCommitThroughTheWorkerService() {
         for (ProviderFailureCode code : new ProviderFailureCode[] {
             ProviderFailureCode.ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING,
-            ProviderFailureCode.ASHBY_SEARCHABLE_SELECT_IDENTITY_AMBIGUOUS
+            ProviderFailureCode.ASHBY_SEARCHABLE_SELECT_IDENTITY_AMBIGUOUS,
+            ProviderFailureCode.CUSTOM_VALIDATION_UNSUPPORTED,
+            ProviderFailureCode.CUSTOM_REQUIREDNESS_UNRESOLVED,
+            ProviderFailureCode.CUSTOM_FIELD_IDENTITY_MISSING,
+            ProviderFailureCode.CUSTOM_FIELD_IDENTITY_AMBIGUOUS,
+            ProviderFailureCode.CUSTOM_OPTION_IDENTITY_MISSING,
+            ProviderFailureCode.CUSTOM_OPTION_IDENTITY_AMBIGUOUS,
+            ProviderFailureCode.APPLICATION_FORM_NOT_FOUND,
+            ProviderFailureCode.APPLICATION_FORM_AMBIGUOUS
         }) {
             Fixture fixture = fixture(code);
 
