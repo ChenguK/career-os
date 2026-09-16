@@ -973,6 +973,35 @@ describe("AshbyAdapter", () => {
     await page.close();
   });
 
+  it("records exact per-field progress and verifies an empty optional group that rerenders away",async()=>{
+    const page=await fixture(`<form data-ashby-application-form><div id="conditional"><input data-option-id="stable-a" type="checkbox" checked onclick="this.parentElement.remove()"><input data-option-id="stable-b" type="checkbox" checked></div></form>`);
+    const question={externalQuestionId:"conditional-group",questionText:"Conditional group",answerType:"MULTI_SELECT" as const,required:false,pageKey:"application",displayOrder:0,
+      options:[{externalOptionId:"stable-a",value:"on",label:"One",displayOrder:0},{externalOptionId:"stable-b",value:"on",label:"Two",displayOrder:1}],fingerprint:"e".repeat(64),active:true};
+    const events:import("./AtsAdapter.js").RestorationProgress[]=[];
+    await adapter.restoreApplicationAnswers(page,[{externalId:"conditional-group",canonicalKey:null,inputType:"MULTI_SELECT",approvedValue:"[]",valueFormat:"JSON"}],[question],async event=>{events.push(event);});
+    expect(events.map(event=>event.state)).toEqual(["INTERACTION_STARTED","RESTORED","VERIFIED"]);
+    expect(events.every(event=>event.externalId==="conditional-group")).toBe(true);
+    await page.close();
+  });
+
+  it("records failure and later fields as not attempted without exposing captured values",async()=>{
+    const page=await fixture(`<form data-ashby-application-form><input name="present"></form>`);
+    const questions=[
+      {externalQuestionId:"missing",questionText:"Missing",answerType:"TEXT" as const,required:true,pageKey:"application",displayOrder:0,options:[],fingerprint:"f".repeat(64),active:true},
+      {externalQuestionId:"present",questionText:"Present",answerType:"TEXT" as const,required:true,pageKey:"application",displayOrder:1,options:[],fingerprint:"1".repeat(64),active:true},
+    ];
+    const events:import("./AtsAdapter.js").RestorationProgress[]=[];
+    await expect(adapter.restoreApplicationAnswers(page,[
+      {externalId:"missing",canonicalKey:null,inputType:"TEXT",approvedValue:'"private answer"',valueFormat:"JSON"},
+      {externalId:"present",canonicalKey:null,inputType:"TEXT",approvedValue:'"later answer"',valueFormat:"JSON"},
+    ],questions,async event=>{events.push(event);})).rejects.toThrow("field identity");
+    expect(events.map(event=>[event.externalId,event.state,event.failureCategory])).toEqual([
+      ["missing","FAILED","FIELD_NOT_FOUND"],["present","NOT_ATTEMPTED",null],
+    ]);
+    expect(JSON.stringify(events)).not.toContain("private answer");
+    await page.close();
+  });
+
   it("does not inspect unrelated provider controls when there are no captured answers to restore",async()=>{
     await expect(adapter.restoreApplicationAnswers({} as Page,[],[])).resolves.toBeUndefined();
   });

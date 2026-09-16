@@ -59,6 +59,8 @@ public class TextRestorationAuthorization {
     public Long getCapturedAnswerSetId(){return capturedAnswerSet==null?null:capturedAnswerSet.getId();}
     public List<TextRestorationAuthorizationItem> getItems(){return List.copyOf(items);}
     public String getNormalizedFormUrl(){return session.getFormTarget().getNormalizedFormUrl();}
+    public Long getFormTargetId(){return session.getFormTarget().getId();}
+    public String getProvider(){return capturedAnswerSet==null?"UNKNOWN":capturedAnswerSet.getProvider();}
 }
 
 @Entity @Immutable @Table(name="text_restoration_authorization_items")

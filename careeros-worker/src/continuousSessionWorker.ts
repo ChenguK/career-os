@@ -40,7 +40,7 @@ export async function runContinuousSupervisedPreparation(applicationId:number,de
         canonicalKey:item.canonicalKey,answerType:"TEXT",textValue:item.approvedValue,booleanValue:null,numberValue:null,
         source:"PREPARATION_APPROVAL",sourceRecordId:id.preparationApprovalId,sourceVerifiedAt:new Date().toISOString()})));
       if(results.some(result=>result.outcome!=="PREPARED"))throw new Error("Authorized text restoration failed");
-      await answers.restoreApplicationAnswers(page,captured,questions);begun.items.forEach(item=>restoredBaseline.set(item.externalId,item.valueFormat==="JSON"?item.approvedValue:JSON.stringify(item.approvedValue)));
+      await answers.restoreApplicationAnswers(page,captured,questions,event=>deps.client.recordTextRestorationProgress(applicationId,id.sessionId,restoration.id,event));begun.items.forEach(item=>restoredBaseline.set(item.externalId,item.valueFormat==="JSON"?item.approvedValue:JSON.stringify(item.approvedValue)));
       const resultById=new Map(raw.map((item,index)=>[item.externalId,results[index]]));
       await deps.client.recordTextRestorationResults(applicationId,id.sessionId,restoration.id,begun.items.map(item=>{const result=resultById.get(item.externalId);return{
         externalId:item.externalId,canonicalKey:item.canonicalKey,

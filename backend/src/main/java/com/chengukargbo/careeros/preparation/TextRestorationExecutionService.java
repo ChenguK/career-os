@@ -11,9 +11,11 @@ public class TextRestorationExecutionService {
     private final TextRestorationAuthorizationService authorizations;
     private final TextRestorationAuthorizationRepository repository;
     private final TextRestorationResultRepository results;
+    private final TextRestorationProgressEventRepository progress;
     TextRestorationExecutionService(TextRestorationAuthorizationService authorizations,
-        TextRestorationAuthorizationRepository repository,TextRestorationResultRepository results){
-        this.authorizations=authorizations;this.repository=repository;this.results=results;}
+        TextRestorationAuthorizationRepository repository,TextRestorationResultRepository results,
+        TextRestorationProgressEventRepository progress){
+        this.authorizations=authorizations;this.repository=repository;this.results=results;this.progress=progress;}
     @Transactional(readOnly=true)
     public RestorationExecutionContract contract(Long applicationId,Long authorizationId,Long sessionId){
         var value=authorizations.requireCurrent(authorizationId);identity(value,applicationId,sessionId);return contract(value,"CURRENT");}
@@ -31,6 +33,21 @@ public class TextRestorationExecutionService {
             TextRestorationResult.Outcome outcome;try{outcome=TextRestorationResult.Outcome.valueOf(item.outcome());}catch(IllegalArgumentException ex){throw error("Restoration result outcome is invalid");}
             results.save(new TextRestorationResult(value,item.externalId(),item.canonicalKey(),outcome,item.safeReason()));}
         results.flush();return List.copyOf(request.results());}
+    public void progress(Long applicationId,Long authorizationId,RestorationProgressRequest request){
+        var value=repository.findById(authorizationId).orElseThrow(()->error("Text restoration authorization not found"));
+        identity(value,applicationId,request.sessionId());if(value.getConsumedAt()==null)throw error("Restoration interaction has not begun");
+        if(request.externalId()!=null&&value.getItems().stream().noneMatch(item->item.getExternalId().equals(request.externalId())))
+            throw error("Restoration progress field identity is invalid");
+        try{
+            var phase=TextRestorationProgressEvent.Phase.valueOf(request.phase());
+            var state=TextRestorationProgressEvent.State.valueOf(request.state());
+            var category=request.failureCategory()==null?null:TextRestorationProgressEvent.FailureCategory.valueOf(request.failureCategory());
+            if((state==TextRestorationProgressEvent.State.FAILED)!=(category!=null)||request.operation().length()>80)
+                throw new IllegalArgumentException();
+            progress.saveAndFlush(new TextRestorationProgressEvent(value,request.externalId(),request.controlType(),request.externalOptionId(),
+                phase,state,request.operation(),category,request.safeMessage(),request.interactionBegan(),request.controlChanged()));
+        }catch(IllegalArgumentException ex){throw error("Restoration progress evidence is invalid");}
+    }
     private static void identity(TextRestorationAuthorization value,Long applicationId,Long sessionId){
         if(!Objects.equals(value.getApplicationId(),applicationId)||!Objects.equals(value.getSessionId(),sessionId)
             ||!value.isRefillAuthorized()||value.isUploadAuthorized()||value.isContextualAnswerAuthorized()||value.isSubmissionAuthorized())

@@ -45,8 +45,13 @@ export interface RequiredStateVerificationCapability {
 }
 export interface HumanAnswerCaptureCapability {
   captureApplicationAnswers(page:Page,questions:readonly ObservedQuestionRecord[],baseline:ReadonlyMap<string,string>):Promise<CapturedApplicationAnswer[]>;
-  restoreApplicationAnswers(page:Page,answers:readonly AuthorizedCapturedAnswer[],questions:readonly ObservedQuestionRecord[]):Promise<void>;
+  restoreApplicationAnswers(page:Page,answers:readonly AuthorizedCapturedAnswer[],questions:readonly ObservedQuestionRecord[],
+    progress?:(event:RestorationProgress)=>Promise<void>):Promise<void>;
 }
+export interface RestorationProgress {externalId:string;controlType:string;externalOptionId:string|null;
+  phase:"LOCATING"|"INTERACTING"|"READBACK"|"COMPLETE";
+  state:"NOT_ATTEMPTED"|"INTERACTION_STARTED"|"RESTORED"|"VERIFIED"|"FAILED";
+  operation:string;failureCategory:string|null;safeMessage:string|null;interactionBegan:boolean;controlChanged:boolean}
 
 export interface DraftPersistenceCapability { readonly draftPersistenceSupported: true }
 export type SubmissionControlState = "READY"|"MISSING"|"AMBIGUOUS"|"DISABLED";

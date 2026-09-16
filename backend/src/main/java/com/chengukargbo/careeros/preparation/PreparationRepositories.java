@@ -165,6 +165,10 @@ interface TextRestorationResultRepository extends JpaRepository<TextRestorationR
     boolean existsByAuthorizationId(Long authorizationId);
 }
 
+interface TextRestorationProgressEventRepository extends JpaRepository<TextRestorationProgressEvent,Long> {
+    List<TextRestorationProgressEvent> findByAuthorizationIdOrderByIdAsc(Long authorizationId);
+}
+
 interface SubmissionAuthorizationRepository extends JpaRepository<SubmissionAuthorization,Long> {
     List<SubmissionAuthorization> findByApplication_IdOrderByIssuedAtDescIdDesc(Long applicationId);
     List<SubmissionAuthorization> findBySession_IdOrderByIssuedAtDescIdDesc(Long sessionId);

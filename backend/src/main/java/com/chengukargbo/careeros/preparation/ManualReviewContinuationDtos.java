@@ -19,6 +19,9 @@ public final class ManualReviewContinuationDtos {
     public record RestorationResultRequest(@NotBlank String externalId,@NotBlank String canonicalKey,
         @NotBlank String outcome,String safeReason){}
     public record RecordRestorationResultsRequest(@NotNull Long sessionId,@NotNull @Size(min=1) List<RestorationResultRequest> results){}
+    public record RestorationProgressRequest(@NotNull Long sessionId,String externalId,String controlType,
+        String externalOptionId,@NotBlank String phase,@NotBlank String state,@NotBlank String operation,
+        String failureCategory,@Size(max=500) String safeMessage,boolean interactionBegan,boolean controlChanged){}
     public record TextRestorationResponse(Long id,Long applicationId,Long sessionId,Long snapshotId,
         String snapshotFingerprint,Long preparationApprovalId,int approvalVersion,String approvedPlanHash,
         Long approvedFieldPlanId,int expectedFieldCount,String status,String operation,
