@@ -984,6 +984,47 @@ describe("AshbyAdapter", () => {
     await page.close();
   });
 
+  it("reacquires the same exact option identities after a spontaneous pre-interaction rerender",async()=>{
+    const page=await fixture(`<form data-ashby-application-form><div id="group"><input data-option-id="stable-a" type="checkbox"><input data-option-id="stable-b" type="checkbox"></div></form>`);
+    const question={externalQuestionId:"group",questionText:"Group",answerType:"MULTI_SELECT" as const,required:true,pageKey:"application",displayOrder:0,
+      options:[{externalOptionId:"stable-a",value:"on",label:"One",displayOrder:0},{externalOptionId:"stable-b",value:"on",label:"Two",displayOrder:1}],fingerprint:"2".repeat(64),active:true};
+    await page.evaluate(()=>setTimeout(()=>{document.querySelector("#group")!.innerHTML='<input data-option-id="stable-a" type="checkbox"><input data-option-id="stable-b" type="checkbox">';},0));
+    await adapter.restoreApplicationAnswers(page,[{externalId:"group",canonicalKey:null,inputType:"MULTI_SELECT",approvedValue:JSON.stringify([{externalOptionId:"stable-b",value:"on"}]),valueFormat:"JSON"}],[question]);
+    expect(await page.locator('[data-option-id="stable-a"]').isChecked()).toBe(false);
+    expect(await page.locator('[data-option-id="stable-b"]').isChecked()).toBe(true);
+    await page.close();
+  });
+
+  it("fails closed when an exact intended option never returns after rerender",async()=>{
+    const page=await fixture(`<form data-ashby-application-form><div id="group"><input data-option-id="stable-a" type="checkbox"><input data-option-id="stable-b" type="checkbox"></div></form>`);
+    const question={externalQuestionId:"group",questionText:"Group",answerType:"MULTI_SELECT" as const,required:true,pageKey:"application",displayOrder:0,
+      options:[{externalOptionId:"stable-a",value:"on",label:"One",displayOrder:0},{externalOptionId:"stable-b",value:"on",label:"Two",displayOrder:1}],fingerprint:"3".repeat(64),active:true};
+    await page.evaluate(()=>setTimeout(()=>{document.querySelector("#group")!.innerHTML='<input data-option-id="stable-a" type="checkbox">';},0));
+    await expect(adapter.restoreApplicationAnswers(page,[{externalId:"group",canonicalKey:null,inputType:"MULTI_SELECT",approvedValue:JSON.stringify([{externalOptionId:"stable-b",value:"on"}]),valueFormat:"JSON"}],[question])).rejects.toThrow("missing");
+    expect(await page.locator('[data-option-id="stable-a"]').isChecked()).toBe(false);
+    await page.close();
+  });
+
+  it("fails closed when rerender makes an exact option identity ambiguous",async()=>{
+    const page=await fixture(`<form data-ashby-application-form><div id="group"><input data-option-id="stable-a" type="checkbox"><input data-option-id="stable-b" type="checkbox"></div></form>`);
+    const question={externalQuestionId:"group",questionText:"Group",answerType:"MULTI_SELECT" as const,required:true,pageKey:"application",displayOrder:0,
+      options:[{externalOptionId:"stable-a",value:"on",label:"One",displayOrder:0},{externalOptionId:"stable-b",value:"on",label:"Two",displayOrder:1}],fingerprint:"4".repeat(64),active:true};
+    await page.evaluate(()=>setTimeout(()=>{document.querySelector("#group")!.innerHTML='<input data-option-id="stable-a" type="checkbox"><input data-option-id="stable-b" type="checkbox"><input data-option-id="stable-b" type="checkbox">';},0));
+    await expect(adapter.restoreApplicationAnswers(page,[{externalId:"group",canonicalKey:null,inputType:"MULTI_SELECT",approvedValue:JSON.stringify([{externalOptionId:"stable-b",value:"on"}]),valueFormat:"JSON"}],[question])).rejects.toThrow("ambiguous");
+    await page.close();
+  });
+
+  it("reacquires after option A rerenders the group and never clicks A twice before selecting B",async()=>{
+    const page=await fixture(`<form data-ashby-application-form><div id="group"><input data-option-id="stable-a" type="checkbox"><input data-option-id="stable-b" type="checkbox"></div><output id="a">0</output><output id="b">0</output></form>`);
+    await page.evaluate(()=>{const install=()=>{const a=document.querySelector<HTMLInputElement>('[data-option-id="stable-a"]')!,b=document.querySelector<HTMLInputElement>('[data-option-id="stable-b"]')!;a.onclick=()=>{document.querySelector("#a")!.textContent=String(Number(document.querySelector("#a")!.textContent)+1);document.querySelector("#group")!.innerHTML='<input data-option-id="stable-a" type="checkbox" checked><input data-option-id="stable-b" type="checkbox">';install();};b.onclick=()=>{document.querySelector("#b")!.textContent=String(Number(document.querySelector("#b")!.textContent)+1);};};install();});
+    const question={externalQuestionId:"group",questionText:"Group",answerType:"MULTI_SELECT" as const,required:true,pageKey:"application",displayOrder:0,
+      options:[{externalOptionId:"stable-a",value:"on",label:"One",displayOrder:0},{externalOptionId:"stable-b",value:"on",label:"Two",displayOrder:1}],fingerprint:"5".repeat(64),active:true};
+    await adapter.restoreApplicationAnswers(page,[{externalId:"group",canonicalKey:null,inputType:"MULTI_SELECT",approvedValue:JSON.stringify([{externalOptionId:"stable-a",value:"on"},{externalOptionId:"stable-b",value:"on"}]),valueFormat:"JSON"}],[question]);
+    expect(await page.locator("#a").textContent()).toBe("1");expect(await page.locator("#b").textContent()).toBe("1");
+    expect(await page.locator('[data-option-id="stable-a"]').isChecked()).toBe(true);expect(await page.locator('[data-option-id="stable-b"]').isChecked()).toBe(true);
+    await page.close();
+  });
+
   it("records failure and later fields as not attempted without exposing captured values",async()=>{
     const page=await fixture(`<form data-ashby-application-form><input name="present"></form>`);
     const questions=[

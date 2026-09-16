@@ -542,7 +542,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
       if(answer.inputType==="TEXT"||answer.inputType==="NUMBER"){if(typeof value!=="string")throw new Error("Captured scalar restoration value is invalid");if(await locator.inputValue()!==value){await locator.fill(value);controlChanged=true;}}
       else if(answer.inputType==="BOOLEAN"){if(typeof value!=="boolean")throw new Error("Captured Boolean restoration value is invalid");if(await locator.isChecked()!==value){await locator.click();controlChanged=true;}}
       else if(answer.inputType==="SINGLE_SELECT"){await this.restoreSingleSelection(page,locator,question,value);controlChanged=true;}
-      else{if(!Array.isArray(value))throw new Error("Captured multi-select restoration value is invalid");const selected=new Set(value.map(item=>this.exactOption(question,item).externalOptionId));for(const option of question.options){const candidate=this.optionLocator(page,option.externalOptionId);if(await candidate.count()!==1){if(!question.required&&selected.size===0&&controlChanged)break;throw new Error("Captured multi-select option identity is missing or ambiguous");}if(await candidate.isChecked()!==selected.has(option.externalOptionId)){await candidate.click();controlChanged=true;}}}
+      else{if(!Array.isArray(value))throw new Error("Captured multi-select restoration value is invalid");const selected=new Set(value.map(item=>this.exactOption(question,item).externalOptionId));controlChanged=await this.restoreMultiSelection(page,question,selected);}
       await progress({externalId:answer.externalId,controlType:answer.inputType,externalOptionId:null,phase:"INTERACTING",state:"RESTORED",operation:"RESTORE_CAPTURED_VALUE",failureCategory:null,safeMessage:null,interactionBegan,controlChanged});
       const actual=(await this.captureApplicationAnswers(page,[question],new Map()))[0];if(!actual||actual.valueJson!==answer.approvedValue)throw new Error("Post-restoration provider readback did not match the captured answer");
       await progress({externalId:answer.externalId,controlType:answer.inputType,externalOptionId:null,phase:"READBACK",state:"VERIFIED",operation:"VERIFY_CAPTURED_VALUE",failureCategory:null,safeMessage:null,interactionBegan,controlChanged});
@@ -555,6 +555,36 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
 
   private restorationFailureCategory(message:string){if(message.includes("readback"))return"READBACK_MISMATCH";if(message.includes("field identity")&&message.includes("missing"))return"FIELD_NOT_FOUND";if(message.includes("field identity")||message.includes("identity does not match"))return"FIELD_IDENTITY_AMBIGUOUS";if(message.includes("searchable option"))return"SEARCHABLE_SELECT_RESTORATION_FAILED";if(message.includes("option identity")&&message.includes("missing"))return"OPTION_NOT_FOUND";if(message.includes("option identity"))return"OPTION_IDENTITY_AMBIGUOUS";if(message.includes("Timeout"))return"TIMEOUT";return"UNKNOWN_RESTORATION_FAILURE";}
   private safeRestorationMessage(externalId:string,category:string){return`CareerOS could not restore provider field ${externalId} (${category}).`;}
+
+  private async restoreMultiSelection(page:Page,question:ObservedQuestionRecord,intended:ReadonlySet<string>){
+    const maximumReacquisitions=3;let changed=false,reacquisitions=0;
+    for(let operations=0;operations<=question.options.length;operations++){
+      const current=await this.resolveExactOptionSet(page,question,maximumReacquisitions-reacquisitions);
+      reacquisitions+=current.reacquisitions;
+      if(current.state===null){if(!question.required&&intended.size===0)return changed;throw new Error("Captured multi-select option identity is missing after bounded exact reacquisition");}
+      if(this.sameSet(current.state,intended))return changed;
+      const target=question.options.find(option=>current.state!.has(option.externalOptionId)!==intended.has(option.externalOptionId));
+      if(!target)throw new Error("Post-restoration provider readback did not match the captured answer");
+      const candidate=this.optionLocator(page,target.externalOptionId);const count=await candidate.count();
+      if(count>1)throw new Error("Captured multi-select option identity is ambiguous");
+      if(count===0){if(reacquisitions>=maximumReacquisitions)throw new Error("Captured multi-select option identity is missing after bounded exact reacquisition");reacquisitions++;await this.waitForExactOption(page,target.externalOptionId);continue;}
+      if(await candidate.isChecked()===intended.has(target.externalOptionId))continue;
+      await candidate.click();changed=true;
+    }
+    throw new Error("Post-restoration provider readback did not match the captured answer");
+  }
+
+  private async resolveExactOptionSet(page:Page,question:ObservedQuestionRecord,remaining:number){
+    let reacquisitions=0;
+    for(;;){const counts=await Promise.all(question.options.map(option=>this.optionLocator(page,option.externalOptionId).count()));
+      if(counts.some(count=>count>1))throw new Error("Captured multi-select option identity is ambiguous");
+      if(counts.every(count=>count===1)){const selected=new Set<string>();for(const option of question.options)if(await this.optionLocator(page,option.externalOptionId).isChecked())selected.add(option.externalOptionId);return{state:selected,reacquisitions};}
+      if(reacquisitions>=remaining)return{state:null,reacquisitions};
+      reacquisitions++;await Promise.all(question.options.map(option=>this.waitForExactOption(page,option.externalOptionId)));
+    }
+  }
+  private async waitForExactOption(page:Page,id:string){await this.optionLocator(page,id).waitFor({state:"attached",timeout:500}).catch(()=>undefined);}
+  private sameSet(left:ReadonlySet<string>,right:ReadonlySet<string>){return left.size===right.size&&[...left].every(value=>right.has(value));}
 
   private exactOption(question:ObservedQuestionRecord,value:unknown){if(!value||typeof value!=="object")throw new Error("Captured option restoration value is invalid");const record=value as {externalOptionId?:unknown;value?:unknown};if(typeof record.externalOptionId!=="string"||!record.externalOptionId||typeof record.value!=="string")throw new Error("Captured option restoration value is invalid");if(question.options.length===0)return{externalOptionId:record.externalOptionId,value:record.value,label:record.value,displayOrder:0};const option=question.options.find(item=>item.externalOptionId===record.externalOptionId&&item.value===record.value);if(!option)throw new Error("Captured option restoration identity does not match observation");return option;}
   private async restoreSingleSelection(page:Page,locator:import("playwright").Locator,question:ObservedQuestionRecord,value:unknown){const tag=await locator.count()===1?await locator.first().evaluate(element=>element.tagName):null;if(value===null){if(question.required)throw new Error("Required captured selection is empty");if(tag==="SELECT"){await locator.selectOption({value:""});return;}if(question.options.length>0){for(const option of question.options){const candidate=this.optionLocator(page,option.externalOptionId);if(await candidate.count()!==1)throw new Error("Captured option identity is missing or ambiguous");if(await candidate.isChecked())await candidate.click();}return;}await locator.fill("");return;}const option=this.exactOption(question,value);if(tag==="SELECT"){await locator.selectOption({value:option.value});return;}if(question.options.length>0){const candidate=this.optionLocator(page,option.externalOptionId);if(await candidate.count()!==1)throw new Error("Captured option identity is missing or ambiguous");await candidate.click();return;}await locator.fill(option.value);const candidate=page.locator(`[role="option"][data-option-id="${option.externalOptionId.replace(/\\/g,"\\\\").replace(/"/g,'\\"')}"]`);if(await candidate.count()!==1)throw new Error("Captured searchable option identity is missing or ambiguous");await candidate.click();}
