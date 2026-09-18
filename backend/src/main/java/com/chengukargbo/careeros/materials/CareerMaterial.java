@@ -38,6 +38,7 @@ public class CareerMaterial {
     @Column(name="profile_fingerprint",length=64) private String profileFingerprint;
     @Column(name="resume_fingerprint",length=64) private String resumeFingerprint;
     @Column(name="generated_text",columnDefinition="TEXT") private String generatedText;
+    @Column(name="generation_lineage_json",columnDefinition="TEXT",updatable=false) private String generationLineageJson;
     @Column(name="deleted_at") private OffsetDateTime deletedAt;
     @Column(name="deletion_reason",length=80) private String deletionReason;
     @Column(name="cleanup_pending",nullable=false) private boolean cleanupPending;
@@ -56,17 +57,25 @@ public class CareerMaterial {
         this.active=true;
     }
 
-    static CareerMaterial generatedCoverLetter(ApplicantProfile profile,Application application,String filename,
+    static CareerMaterial generatedCoverLetter(ApplicantProfile profile,Application application,String filename,String mimeType,
         String storageKey,byte[] bytes,String digest,int version,String jobHash,String instructionsHash,
         String profileHash,String resumeHash,String text){CareerMaterial value=new CareerMaterial();value.applicantProfile=profile;
         value.application=application;value.materialType=MaterialType.COVER_LETTER;value.displayName="Cover Letter";
-        value.originalFilename=filename;value.storageKey=storageKey;value.mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        value.originalFilename=filename;value.storageKey=storageKey;value.mimeType=mimeType;
         value.fileSize=bytes.length;value.contentSha256=digest;value.active=true;value.artifactScope="APPLICATION_GENERATED";
         value.generationVersion=version;value.versionLabel="Generated v"+version;value.jobContextFingerprint=jobHash;
         value.instructionsFingerprint=instructionsHash;value.profileFingerprint=profileHash;value.resumeFingerprint=resumeHash;
         value.generatedText=text;return value;}
 
+    static CareerMaterial generatedCoverLetter(ApplicantProfile profile,Application application,String filename,
+        String storageKey,byte[] bytes,String digest,int version,String jobHash,String instructionsHash,
+        String profileHash,String resumeHash,String text){return generatedCoverLetter(profile,application,filename,
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",storageKey,bytes,digest,version,
+        jobHash,instructionsHash,profileHash,resumeHash,text);}
+
     void deactivate(){active=false;}
+    void generatedLineage(String json){if(generationLineageJson!=null)throw new IllegalStateException("Generated material lineage is immutable");generationLineageJson=json;}
+    public String getGenerationLineageJson(){return generationLineageJson;}
     void markDeleted(String reason){active=false;deletedAt=OffsetDateTime.now();deletionReason=reason;cleanupPending=false;}
     void markCleanupPending(){cleanupPending=true;}
     @PrePersist void create(){createdAt=updatedAt=OffsetDateTime.now();}

@@ -68,6 +68,19 @@ public class ApplicantProfileService {
         versions.save(new ApplicantProfileVersion(profile.getId(),Math.toIntExact(versions.countByApplicantProfileId(profile.getId())+1),hash,json,profile.getLastVerifiedAt()));
     }catch(Exception ex){throw new IllegalStateException("Verified profile authority could not be versioned",ex);}}
 
+    public record VerifiedVersion(Long id,int version,String authorityHash){}
+    @Transactional(readOnly=true) public java.util.Optional<String> verifiedAuthorityHash(){return profileRepository.findByProfileKey(ApplicantProfile.PRIMARY_PROFILE_KEY).filter(ApplicantProfile::isVerified).map(p->{try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(objectMapper.writeValueAsString(ApplicantProfileResponse.from(p)).getBytes(StandardCharsets.UTF_8)));}catch(Exception e){throw new IllegalStateException("Profile lineage cannot be inspected",e);}});}
+    /** Version the already-verified facts without changing verification or timestamps. */
+    public VerifiedVersion captureVerifiedVersion(){ApplicantProfile p=profileRepository.findByProfileKey(ApplicantProfile.PRIMARY_PROFILE_KEY)
+        .filter(ApplicantProfile::isVerified).filter(v->v.getLastVerifiedAt()!=null)
+        .orElseThrow(()->new BusinessValidationException("Verified Profile authority is required"));
+        try{String body=objectMapper.writeValueAsString(ApplicantProfileResponse.from(p));String hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(body.getBytes(StandardCharsets.UTF_8)));
+            ApplicantProfileVersion v=versions.findFirstByApplicantProfileIdAndAuthorityHashOrderByVersionNumberDesc(p.getId(),hash)
+                .orElseGet(()->versions.saveAndFlush(new ApplicantProfileVersion(p.getId(),Math.toIntExact(versions.countByApplicantProfileId(p.getId())+1),hash,body,p.getLastVerifiedAt())));
+            return new VerifiedVersion(v.getId(),v.getVersionNumber(),v.getAuthorityHash());
+        }catch(Exception e){throw new BusinessValidationException("Verified Profile lineage could not be captured");}
+    }
+
     private ApplicantProfile verifyAndPersist(ApplicantProfile profile) {
         profile.verify();
         return profileRepository.saveAndFlush(profile);

@@ -11,4 +11,5 @@ public class ApplicantProfileVersion {
  @Column(name="verified_at",nullable=false) private OffsetDateTime verifiedAt;
  @Column(name="created_at",nullable=false) private OffsetDateTime createdAt=OffsetDateTime.now();
  protected ApplicantProfileVersion(){} public ApplicantProfileVersion(Long id,int version,String hash,String json,OffsetDateTime verifiedAt){applicantProfileId=id;versionNumber=version;authorityHash=hash;profileJson=json;this.verifiedAt=verifiedAt;}
+ public Long getId(){return id;}public int getVersionNumber(){return versionNumber;}public String getAuthorityHash(){return authorityHash;}
 }

@@ -5,14 +5,14 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import com.chengukargbo.careeros.materials.*;
 class ObservedMaterialInspectionTest {
- @Test void pdfOnlyIsMaterialCapabilityNotProviderUnsupportedAndNeverGenerates(){
+ @Test void pdfCapabilityInspectsAbsenceWithoutGenerating(){
   var generated=mock(GeneratedCoverLetterService.class);
   var requirement=mock(ObservedMaterialRequirement.class);
   when(requirement.getMaterialType()).thenReturn(PreparationEnums.MaterialType.COVER_LETTER);
   when(requirement.getAcceptTypes()).thenReturn("application/pdf,.pdf");
   var readiness=new ObservedMaterialReadinessService(null,null,null,null,generated);
-  assertThat(readiness.readinessAuthority(1L,requirement).source()).isEqualTo("BLOCKED_MATERIAL_CAPABILITY");
-  verifyNoInteractions(generated);
+  assertThat(readiness.readinessAuthority(1L,requirement).source()).isEqualTo("NO_CURRENT_COVER_LETTER_ARTIFACT");
+  verify(generated).currentArtifact(1L);verifyNoMoreInteractions(generated);
  }
  @Test void absentExistingArtifactIsAValueAndDoesNotInvokeGeneration(){
   var generated=mock(GeneratedCoverLetterService.class);when(generated.currentArtifact(1L)).thenReturn(Optional.empty());

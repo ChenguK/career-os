@@ -23,7 +23,10 @@ class PreparationReadinessReconciliationPostgresTest {
             assertThat(state(fixture.applicationId())).isEqualTo("APPROVED_FOR_PREP");
 
             applications.update(fixture.applicationId(), request(fixture, null));
-            assertThat(state(fixture.applicationId())).isEqualTo("NEEDS_ANSWERS");
+            // Removing an application selection does not remove a user-controlled
+            // active Profile default. Never modify the real Profile to shape a fixture.
+            boolean hasDefault=Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM applicant_profiles p JOIN career_materials m ON m.id=p.default_resume_material_id WHERE p.profile_key='PRIMARY' AND m.active)",Boolean.class));
+            assertThat(state(fixture.applicationId())).isEqualTo(hasDefault?"APPROVED_FOR_PREP":"NEEDS_ANSWERS");
         } finally {
             cleanup(fixture);
         }

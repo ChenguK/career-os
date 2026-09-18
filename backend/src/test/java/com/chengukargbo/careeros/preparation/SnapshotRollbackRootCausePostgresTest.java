@@ -58,7 +58,10 @@ class SnapshotRollbackRootCausePostgresTest {
  }
  @Test void oldBeforeCommitReadinessLosesFirstMissingResumeExceptionAndRollsBackEntireSnapshot(){
   var first=new AtomicReference<Throwable>();var fixture=new AtomicReference<Fixture>();
-  doAnswer(invocation->{try{return invocation.callRealMethod();}catch(RuntimeException primary){first.compareAndSet(null,primary);throw primary;}}).when(contexts).build(anyLong(),isNull(),eq("Cover Letter"));
+  // Reintroduce the exact historical guard inside the real transactional proxy.
+  // Increment 131 intentionally removes this guard in production; the proof must
+  // not depend on today's user-controlled Profile default or extraction state.
+  doAnswer(invocation->{try{Long appId=invocation.getArgument(0);if(jdbc.queryForObject("SELECT resume_material_id IS NULL FROM applications WHERE id=?",Boolean.class,appId))throw new com.chengukargbo.careeros.common.exception.BusinessValidationException("The application requires a selected resume authority");return invocation.callRealMethod();}catch(RuntimeException primary){first.compareAndSet(null,primary);throw primary;}}).when(contexts).build(anyLong(),isNull(),eq("Cover Letter"));
   assertThatThrownBy(()->new TransactionTemplate(transactions).execute(status->{var f=fixture();fixture.set(f);workers.observations(f.app,f.session,input());
    // Reproduce the exact removed readiness pattern with the same real transactional services.
    try{generated.ensureCurrent(f.app,"fixture-cover","Cover Letter");}catch(RuntimeException caughtAndContinued){}

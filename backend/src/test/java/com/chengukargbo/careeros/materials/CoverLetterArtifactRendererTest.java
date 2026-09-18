@@ -1,0 +1,11 @@
+package com.chengukargbo.careeros.materials;
+import static org.assertj.core.api.Assertions.*;import static org.mockito.Mockito.*;
+import org.junit.jupiter.api.Test;import com.chengukargbo.careeros.profile.ApplicantProfile;
+import com.chengukargbo.careeros.common.exception.BusinessValidationException;
+class CoverLetterArtifactRendererTest {
+ private ApplicantProfile profile(){var p=mock(ApplicantProfile.class);when(p.getFirstName()).thenReturn("Ada");when(p.getLastName()).thenReturn("Example");when(p.getEmail()).thenReturn("ada@example.test");return p;}
+ private final String text="Dear Hiring Team,\n\nI am applying for Software Engineer at Example Co. My documented experience includes building React applications and API integrations.\n\nThank you for your consideration.\n\nSincerely,\nAda Example";
+ @Test void createsSearchableOnePageAndDeterministicExactBytes()throws Exception{var renderer=new CoverLetterArtifactRenderer();var p=profile();var first=renderer.pdf(text,p,5242880);Thread.sleep(20);var second=renderer.pdf(text,p,5242880);assertThat(first.bytes()).startsWith((byte)'%',(byte)'P',(byte)'D',(byte)'F');assertThat(first.bytes()).isEqualTo(second.bytes());assertThat(first.mimeType()).isEqualTo("application/pdf");assertThat(first.pageCount()).isEqualTo(1);assertThat(first.extractedText()).contains("Software Engineer","React applications","Ada Example").doesNotContain("generationRules","Cover Letter Instructions");assertThat(first.bytes().length).isLessThanOrEqualTo(5242880);String fixture=System.getProperty("careeros.pdfFixture");if(fixture!=null)java.nio.file.Files.write(java.nio.file.Path.of(fixture),first.bytes());}
+ @Test void checksProviderLimitAgainstExactFinalBytes(){var renderer=new CoverLetterArtifactRenderer();var p=profile();int size=renderer.pdf(text,p,5242880).bytes().length;assertThat(renderer.pdf(text,p,size).bytes()).hasSize(size);assertThatThrownBy(()->renderer.pdf(text,p,size-1)).isInstanceOf(BusinessValidationException.class).hasMessageContaining("file-size limit");}
+ @Test void overlongTextFailsClosedWithoutShrinkingOrClipping(){assertThatThrownBy(()->new CoverLetterArtifactRenderer().pdf("Dear Hiring Team,\n\n"+"Documented experience. ".repeat(1000),profile(),5242880)).isInstanceOf(BusinessValidationException.class).hasMessageContaining("one-page");}
+}

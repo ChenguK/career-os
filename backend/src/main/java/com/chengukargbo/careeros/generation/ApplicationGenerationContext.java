@@ -5,5 +5,7 @@ public record ApplicationGenerationContext(Long applicationId,Long profileId,jav
  String jobContextFingerprint,BoundedJobContext jobContext,String coverLetterInstructions,List<String> generationRules,
  String targetQuestion,boolean companySpecific,boolean applicationScoped){
  public record ReusableAnswer(String canonicalKey,String question,String answer){}
- public record BoundedJobContext(String company,String role,List<String> responsibilities,List<String> qualifications,List<String> technologies,List<String> companyFacts){}
+ public record BoundedJobContext(String company,String role,List<String> responsibilities,List<String> qualifications,List<String> technologies,List<String> companyFacts,Long jobId){
+  public BoundedJobContext(String company,String role,List<String> responsibilities,List<String> qualifications,List<String> technologies,List<String> companyFacts){this(company,role,responsibilities,qualifications,technologies,companyFacts,null);}
+ }
 }
