@@ -8,6 +8,7 @@ import { CareerOsClient,BackendRequestError } from "./backend/CareerOsClient.js"
 import { chromium, type Browser, type BrowserContext } from "playwright";
 import { createHash } from "node:crypto";
 import {failureEvidence,failurePrefix,ObservationRunFailure,type ObservationProgress,type ObservationPhase} from './ObservationFailure.js';
+import { classifyApprovedFieldIdentity, hasApprovedFieldValue } from "./ApprovedFieldExecutionIdentity.js";
 
 export interface WorkerDependencies {
   client: CareerOsClient;
@@ -321,11 +322,12 @@ function validateExecutionContract(applicationId:number,identity:ExecutionIdenti
     contract.approvedFieldPlanId<=0||contract.snapshotId<=0||!contract.schemaVersion||
     !/^[0-9a-f]{64}$/.test(contract.snapshotFingerprint)||
     contract.fields.some(field=>field.source!=="PREPARATION_APPROVAL"||
-      !field.canonicalKey?.trim()))
+      field.sourceRecordId!==contract.preparationApprovalId||
+      !Number.isFinite(Date.parse(field.sourceVerifiedAt))))
     throw new Error("Backend execution contract is incomplete or contains mutable authority");
   if(contract.authorizationStatus!=="CURRENT"||!Number.isFinite(Date.parse(contract.expiresAt)))
     throw new Error("Preparation execution authorization is inactive or malformed");
-  if(contract.fields.some(field=>!field.externalId?.trim()))
+  if(contract.fields.some(field=>classifyApprovedFieldIdentity(field)==="INSUFFICIENT_EXECUTION_IDENTITY"))
     throw new Error("EXECUTABLE_FIELD_EXTERNAL_ID_MISSING");
   if(!Number.isSafeInteger(contract.expectedExecutableFieldCount)||
     contract.expectedExecutableFieldCount<0||
@@ -335,6 +337,8 @@ function validateExecutionContract(applicationId:number,identity:ExecutionIdenti
     throw new Error("EXECUTABLE_FIELD_EXTERNAL_ID_DUPLICATE");
   if(contract.fields.some(field=>!["TEXT","BOOLEAN","NUMBER"].includes(field.answerType)))
     throw new Error("EXECUTABLE_FIELD_TYPE_UNSUPPORTED");
+  if(contract.fields.some(field=>!hasApprovedFieldValue(field)))
+    throw new Error("EXECUTABLE_FIELD_APPROVED_VALUE_MISSING");
   const excluded=new Set([...contract.intentionallyUnmappedOptionalIds,
     ...contract.materials.map(material=>material.externalId)]);
   if(contract.fields.some(field=>excluded.has(field.externalId)))

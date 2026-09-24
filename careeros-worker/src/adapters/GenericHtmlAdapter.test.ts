@@ -28,3 +28,34 @@ it("fails closed for custom validation instead of inventing required state", asy
   await expect(new GenericHtmlAdapter().collectObservation(page)).rejects.toThrow("CUSTOM_VALIDATION_UNSUPPORTED");
   await page.close();
 });
+
+it.each([
+  ["id identity",'<input id="company-question">',"id:company-question"],
+  ["name identity",'<input name="company-question">',"name:company-question"],
+])("prepares an approved external-identity-only field using deterministic %s",async(_case,control,externalId)=>{
+  const page=await browser.newPage();await page.setContent(`<form>${control}</form>`);
+  const [result]=await new GenericHtmlAdapter().prepareFields(page,[{id:1,externalId,canonicalKey:null,
+    answerType:"TEXT",textValue:"User-approved application answer",booleanValue:null,numberValue:null,
+    source:"PREPARATION_APPROVAL",sourceRecordId:4,sourceVerifiedAt:"2026-09-24T00:00:00Z"}]);
+  expect(result?.outcome).toBe("PREPARED");
+  expect(await page.locator("input").inputValue()).toBe("User-approved application answer");
+  await page.close();
+});
+
+it("does not use canonical identity as a selector fallback",async()=>{
+  const page=await browser.newPage();await page.setContent('<form><input id="canonical-looking-key"></form>');
+  const [result]=await new GenericHtmlAdapter().prepareFields(page,[{id:1,externalId:"",canonicalKey:"id:canonical-looking-key",
+    answerType:"TEXT",textValue:"approved",booleanValue:null,numberValue:null,
+    source:"PREPARATION_APPROVAL",sourceRecordId:4,sourceVerifiedAt:"2026-09-24T00:00:00Z"}]);
+  expect(result?.outcome).toBe("FAILED");expect(await page.locator("input").inputValue()).toBe("");
+  await page.close();
+});
+
+it("fails closed when an exact external identity resolves ambiguously",async()=>{
+  const page=await browser.newPage();await page.setContent('<form><input name="duplicate"><input name="duplicate"></form>');
+  const [result]=await new GenericHtmlAdapter().prepareFields(page,[{id:1,externalId:"name:duplicate",canonicalKey:null,
+    answerType:"TEXT",textValue:"approved",booleanValue:null,numberValue:null,
+    source:"PREPARATION_APPROVAL",sourceRecordId:4,sourceVerifiedAt:"2026-09-24T00:00:00Z"}]);
+  expect(result?.outcome).toBe("FAILED");expect(result?.safeMessage).toContain("ambiguous");
+  await page.close();
+});

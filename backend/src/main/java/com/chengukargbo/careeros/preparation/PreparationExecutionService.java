@@ -195,11 +195,7 @@ public class PreparationExecutionService {
         .orElseThrow(()->new ExecutionGateException("SESSION_NOT_FOUND","Preparation session not found for application"));}
     private Contract contract(PreparationApproval approval,FieldPreparationDtos.PlanResponse plan,
         PreparationExecutionAuthorization authorization){
-        int expectedExecutableFieldCount=(int)approval.getItems().stream()
-            .filter(i->"QUESTION".equals(i.getItemKind()))
-            .filter(i->"READY".equals(i.getReadinessState()))
-            .filter(i->i.getCanonicalKey()!=null&&i.getApprovedValue()!=null)
-            .count();
+        int expectedExecutableFieldCount=plan.fields().size();
         List<String> unmapped=approval.getItems().stream()
             .filter(i->!i.isRequired()&&"INTENTIONALLY_UNMAPPED".equals(i.getMappingState()))
             .map(PreparationApprovalItem::getExternalId).sorted().toList();
