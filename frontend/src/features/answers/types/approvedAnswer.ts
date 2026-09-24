@@ -32,6 +32,7 @@ export interface ApprovedAnswer {
   resolvedNumberValue: number | null;
   resolvedCurrency: string | null;
   notes: string | null;
+  firstFoundOn?: string;
   createdAt: string;
   updatedAt: string;
 }

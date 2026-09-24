@@ -1,0 +1,20 @@
+import {render,screen} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import {MemoryRouter} from "react-router-dom";
+import {beforeEach,describe,expect,it,vi} from "vitest";
+import HumanReviewControllerPage from "./HumanReviewControllerPage";
+import {getApplicationBatch,setBatchHumanAvailability} from "../api/applicationBatchesApi";
+import {getApplications,getHumanReviewTasks,reconcileHumanReviewQueue} from "../api/applicationsApi";
+
+vi.mock("../api/applicationBatchesApi",()=>({getApplicationBatch:vi.fn(),setBatchHumanAvailability:vi.fn()}));
+vi.mock("../api/applicationsApi",()=>({getApplications:vi.fn(),getHumanReviewTasks:vi.fn(),reconcileHumanReviewQueue:vi.fn()}));
+vi.mock("../components/LocalNeedsYouPanel",()=>({default:({applicationId}:{applicationId:number})=><div>Local packet {applicationId}</div>}));
+vi.mock("../components/HumanReviewPanel",()=>({default:({applicationId}:{applicationId:number})=><div>Provider review {applicationId}</div>}));
+
+const localTask={id:165,applicationId:2517,batchId:null,category:"REVIEW_GENERATED_WRITTEN_RESPONSE",compactStatus:"QUESTION" as const,explanation:"Question",state:"PENDING" as const,externalControlId:"principles",preparationSessionId:2907,taskKind:"HUMAN_ONLY_NARRATIVE" as const};
+
+describe("HumanReviewControllerPage",()=>{
+  beforeEach(()=>{vi.clearAllMocks();vi.mocked(getApplications).mockResolvedValue([{id:2517,companyName:"Corporate Tools",positionTitle:"Software Engineer"}] as never);vi.mocked(reconcileHumanReviewQueue).mockResolvedValue(localTask);vi.mocked(getHumanReviewTasks).mockResolvedValue([localTask]);});
+  it("manual tracker entry bypasses availability and opens the exact local packet",async()=>{render(<MemoryRouter initialEntries={["/human-review-controller?applicationId=2517"]}><HumanReviewControllerPage/></MemoryRouter>);expect(await screen.findByText("Local packet 2517")).toBeVisible();expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();expect(setBatchHumanAvailability).not.toHaveBeenCalled();});
+  it("batch entry retains the ten-second availability gate and Yes expands the packet",async()=>{vi.mocked(getApplicationBatch).mockResolvedValue({id:88,humanAvailabilityMode:"ASK_EACH_TIME",items:[{applicationId:2517,state:"WAITING_FOR_HUMAN",compactReason:"QUESTION"}]} as never);vi.mocked(setBatchHumanAvailability).mockResolvedValue({} as never);render(<MemoryRouter initialEntries={["/human-review-controller?batchId=88"]}><HumanReviewControllerPage/></MemoryRouter>);expect(await screen.findByRole("alertdialog")).toHaveTextContent("Are you there");await userEvent.click(screen.getByRole("button",{name:"Yes"}));expect(await screen.findByText("Local packet 2517")).toBeVisible();expect(setBatchHumanAvailability).toHaveBeenCalledWith(88,"YES");});
+});

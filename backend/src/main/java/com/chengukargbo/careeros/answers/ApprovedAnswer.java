@@ -75,6 +75,7 @@ public class ApprovedAnswer {
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
     @Column(name="removed_at") private OffsetDateTime removedAt;
+    @Column(name="first_found_on",length=200,updatable=false) private String firstFoundOn;
 
     protected ApprovedAnswer() {
     }
@@ -143,6 +144,7 @@ public class ApprovedAnswer {
         approvedAt = null;
     }
     public void removeAnswer(){revokeApproval();reusable=false;removedAt=OffsetDateTime.now();}
+    public void recordFirstOrigin(String origin){if(firstFoundOn==null&&origin!=null&&!origin.isBlank())firstFoundOn=origin.trim();}
 
     private void apply(
         String canonicalKey, String representativeQuestion,
@@ -201,4 +203,5 @@ public class ApprovedAnswer {
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public OffsetDateTime getUpdatedAt() { return updatedAt; }
     public OffsetDateTime getRemovedAt(){return removedAt;}
+    public String getFirstFoundOn(){return firstFoundOn;}
 }

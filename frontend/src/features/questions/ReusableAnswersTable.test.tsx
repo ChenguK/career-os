@@ -21,7 +21,7 @@ describe("ReusableAnswersTable", () => {
     const changed = vi.fn();
     vi.mocked(api.updateApprovedAnswer).mockResolvedValue({ ...answer, textValue: "https://new.test", userApproved: true });
     render(<ReusableAnswersTable answers={[answer]} onChange={changed} />);
-    expect(screen.getAllByRole("columnheader").map(element => element.textContent)).toEqual(["Question", "Answer", "Actions"]);
+    expect(screen.getAllByRole("columnheader").map(element => element.textContent)).toEqual(["Question", "Answer", "First Found On", "Actions"]);
     const edit = screen.getByRole("button", { name: "Edit" });
     expect(edit).toBeEnabled();
     await userEvent.click(edit);

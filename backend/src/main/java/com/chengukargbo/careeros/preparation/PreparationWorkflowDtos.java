@@ -20,6 +20,6 @@ public final class PreparationWorkflowDtos {
         List<HumanRequest> humanRequests,List<HumanRequest> optionalRequests,List<HumanResponse> responses,Advanced advanced){}
     public record Advanced(Long sessionId,Long snapshotId,String snapshotFingerprint,Long preparationApprovalId){}
     public record SaveResponseRequest(@NotBlank @Size(max=500) String requirementId,
-        @NotBlank @Size(max=10000) String answer,@NotNull PreparationHumanResponse.Scope answerScope,
+        @NotBlank String answer,@NotNull PreparationHumanResponse.Scope answerScope,
         @AssertTrue(message="Explicit confirmation is required") boolean userConfirmed){}
 }

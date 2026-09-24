@@ -19,15 +19,17 @@ public class GeneratedCoverLetterService {
  /** Readiness is inspection, not authority to generate an artifact. Absence is a value,
   * never a caught exception from another REQUIRED transaction. */
  @Transactional(readOnly=true) public Optional<CareerMaterial> currentArtifact(Long applicationId){
-  var app=applications.findById(applicationId).orElse(null);
-  var p=profiles.findByProfileKey(ApplicantProfile.PRIMARY_PROFILE_KEY).orElse(null);
-  if(app==null||p==null||!p.isVerified())return Optional.empty();
+ var app=applications.findById(applicationId).orElse(null);
+ var p=profiles.findByProfileKey(ApplicantProfile.PRIMARY_PROFILE_KEY).orElse(null);
+ if(app==null||p==null||!p.isVerified())return Optional.empty();
+  var active=materials.findFirstByApplication_IdAndMaterialTypeAndActiveTrueOrderByGenerationVersionDescIdDesc(applicationId,CareerMaterial.MaterialType.COVER_LETTER);
+  if(active.filter(m->"APPLICATION_USER".equals(m.getArtifactScope())&&m.getDeletedAt()==null&&m.getContentSha256()!=null&&m.getGenerationLineageJson()!=null).isPresent())return active;
   var resume=app.getResumeMaterial()!=null?app.getResumeMaterial():p.getDefaultResumeMaterial();
   if(resume==null||!resume.isActive()||resume.getContentSha256()==null)return Optional.empty();
   String jobFingerprint=contexts.currentJobFingerprint(applicationId);
   if(jobFingerprint==null)return Optional.empty();
   String profileHash=hash(String.join("|",safe(p.getFirstName()),safe(p.getLastName()),safe(p.getEmail()),safe(p.getPhone()),String.valueOf(p.getLastVerifiedAt())));
-  return materials.findFirstByApplication_IdAndMaterialTypeAndActiveTrueOrderByGenerationVersionDescIdDesc(applicationId,CareerMaterial.MaterialType.COVER_LETTER)
+  return active
    .filter(CareerMaterial::isApplicationGenerated).filter(m->m.getDeletedAt()==null)
    .filter(m->Objects.equals(m.getJobContextFingerprint(),jobFingerprint))
    .filter(m->Objects.equals(m.getInstructionsFingerprint(),hash(safe(p.getCoverLetterInstructions()))))

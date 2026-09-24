@@ -56,7 +56,7 @@ export default function ReusableAnswersTable({ answers, onChange }: {
     {error && <p role="alert">{error}</p>}
     {!answers.length ? <p>No reusable answers saved yet.</p> :
       <div className="application-table-container"><table className="application-table reusable-answers-table">
-        <thead><tr><th>Question</th><th>Answer</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Question</th><th>Answer</th><th>First Found On</th><th>Actions</th></tr></thead>
         <tbody>{answers.map(answer => {
           const isEditing = editing === answer.id && draft !== null;
           return <tr key={answer.id}>
@@ -73,6 +73,7 @@ export default function ReusableAnswersTable({ answers, onChange }: {
               {isEditing && <label className="reusable-answer-notes">Notes<textarea value={draft.notes ?? ""} onChange={event => set("notes", event.target.value || null)} /></label>}
               {!isEditing && answer.notes && <details className="reusable-answer-notes"><summary>Notes</summary><p>{answer.notes}</p></details>}
             </td>
+            <td>{answer.firstFoundOn || "Unknown"}</td>
             <td><div className="reusable-answer-actions">
               {isEditing ? <><LinkAction onClick={() => void save(answer)}>Save</LinkAction><LinkAction onClick={() => { setEditing(null); setDraft(null); }}>Cancel</LinkAction></> :
                 <LinkAction onClick={() => begin(answer)}>{hasCurrentValue(answer) ? "Edit" : "Add Answer"}</LinkAction>}

@@ -1,0 +1,79 @@
+package com.chengukargbo.careeros.humanreview;
+
+import java.util.*;
+import org.springframework.stereotype.Service;
+import com.chengukargbo.careeros.common.exception.BusinessValidationException;
+import com.chengukargbo.careeros.preparation.*;
+import tools.jackson.databind.ObjectMapper;
+
+@Service
+public class NeedsYouPacketService {
+    public record Item(Long taskId,String kind,String requirementId,String question,boolean required,
+        String answerType,boolean reusableAllowed,List<ObservedControlContractService.Option> options,
+        QuestionAssistanceService.Packet assistance,SourceReferenceService.Packet sources) {}
+    public record Packet(Long applicationId,String company,String role,String state,List<Item> items,
+        Long preparationApprovalId,List<String> errors) {}
+    public record Answer(Long taskId,String requirementId,String text,List<String> externalOptionIds,boolean reuse) {}
+    public record Submit(List<Answer> answers) {}
+
+    private final HumanReviewService reviews;
+    private final ApplicationPreparationWorkflowService workflow;
+    private final AtsPreparationPlanService plans;
+    private final ObservedControlContractService controls;
+    private final QuestionAssistanceService assistance;
+    private final SourceReferenceService sources;
+    private final PreparationApprovalService approvals;
+    private final ObjectMapper json;
+
+    public NeedsYouPacketService(HumanReviewService reviews,ApplicationPreparationWorkflowService workflow,
+        AtsPreparationPlanService plans,ObservedControlContractService controls,
+        QuestionAssistanceService assistance,SourceReferenceService sources,
+        PreparationApprovalService approvals,ObjectMapper json){this.reviews=reviews;this.workflow=workflow;
+        this.plans=plans;this.controls=controls;this.assistance=assistance;this.sources=sources;
+        this.approvals=approvals;this.json=json;}
+
+    public Packet reconcile(Long applicationId){reviews.reconcileQueue(applicationId);return packet(applicationId,List.of());}
+
+    public Packet submit(Long applicationId,Submit request){List<String> errors=new ArrayList<>();
+        Map<String,HumanReviewService.TaskView> active=new LinkedHashMap<>();reviews.details(applicationId).forEach(task->{if(task.externalControlId()!=null)active.put(task.externalControlId(),task);});
+        List<Answer> submitted=request.answers()==null?List.of():request.answers();
+        for(Answer answer:submitted)try{
+            var task=active.get(answer.requirementId());if(task==null||!Objects.equals(task.id(),answer.taskId()))throw new BusinessValidationException("Needs You item is no longer current");
+            if("HUMAN_COVER_LETTER_PDF".equals(answer.requirementId()))continue;
+            var control=controls.current(applicationId,answer.requirementId());String value=value(control,answer);
+            var run=workflow.get(applicationId);var human=run.humanRequests().stream().filter(item->item.requirementId().equals(answer.requirementId())).findFirst().orElseThrow(()->new BusinessValidationException("Needs You requirement is no longer unresolved"));
+            if(answer.reuse()&&!human.reusableAllowed())throw new BusinessValidationException("This answer is application-specific and cannot be reused");
+            workflow.save(applicationId,new PreparationWorkflowDtos.SaveResponseRequest(answer.requirementId(),value,answer.reuse()?PreparationHumanResponse.Scope.REUSABLE_WITH_EXPLICIT_APPROVAL:PreparationHumanResponse.Scope.APPLICATION_ONLY,true));
+            reviews.resolveLocal(applicationId,answer.taskId());
+        }catch(RuntimeException failure){errors.add(answer.requirementId()+": "+failure.getMessage());}
+        if(errors.isEmpty())try{finalizeLocal(applicationId);}catch(RuntimeException failure){errors.add(failure.getMessage());}
+        reviews.reconcileQueue(applicationId);return packet(applicationId,List.copyOf(errors));
+    }
+
+    private void finalizeLocal(Long applicationId){var plan=plans.get(applicationId);if(!plan.summary().automationReady())return;
+        for(var task:reviews.details(applicationId))if("HUMAN_COVER_LETTER_PDF".equals(task.externalControlId()))reviews.resolveLocal(applicationId,task.id());
+        String hash=approvals.currentPlanHash(applicationId);approvals.approve(applicationId,new PreparationApprovalDtos.ApproveRequest(hash,true));
+    }
+
+    private Packet packet(Long applicationId,List<String> errors){var run=workflow.get(applicationId);List<Item> items=new ArrayList<>();
+        Map<String,PreparationWorkflowDtos.HumanRequest> requests=new LinkedHashMap<>();run.humanRequests().forEach(item->requests.put(item.requirementId(),item));run.optionalRequests().forEach(item->requests.put(item.requirementId(),item));
+        for(var task:reviews.details(applicationId)){String id=task.externalControlId();if(id==null)continue;
+            if("HUMAN_COVER_LETTER_PDF".equals(id)){items.add(new Item(task.id(),"LOCAL_MATERIAL",id,task.explanation(),true,"PDF",false,List.of(),null,null));continue;}
+            var request=requests.get(id);if(request==null||id.startsWith("NARRATIVE:"))continue;var control=controls.current(applicationId,id);
+            QuestionAssistanceService.Packet help=assistance.get(applicationId,task.id());SourceReferenceService.Packet refs=sources.get(applicationId,task.id());
+            String normalized=request.question().toLowerCase(Locale.ROOT);boolean employerContext=normalized.contains("principle")||normalized.contains("value")||normalized.contains("essential")||normalized.contains("schedule")||normalized.contains("hours");
+            if(employerContext&&refs.references().stream().noneMatch(ref->ref.kind().startsWith("COMPANY_")||ref.kind().startsWith("JOB_")))throw new BusinessValidationException("Authoritative employer or job support is unavailable for "+request.question());
+            items.add(new Item(task.id(),help.mode()==QuestionAssistanceService.Mode.HUMAN_ONLY_NO_AI_ASSISTANCE?"HUMAN_ONLY_NARRATIVE":"APPLICANT_QUESTION",id,request.question(),request.required(),control.answerType(),request.reusableAllowed(),control.options(),help,refs));
+        }
+        items.sort(Comparator.comparing(item->item.kind().equals("LOCAL_MATERIAL")?Integer.MAX_VALUE:controls.current(applicationId,item.requirementId()).displayOrder()));
+        var approval=approvals.status(applicationId);String state=approval.status()==PreparationApprovalDtos.Status.CURRENT?"READY_FOR_PROVIDER_PREPARATION":run.state().name();return new Packet(applicationId,run.company(),run.role(),state,List.copyOf(items),approval.approvalId(),errors);
+    }
+
+    private String value(ObservedControlContractService.Control control,Answer answer){String type=control.answerType();
+        if("TEXT".equals(type)||"NUMBER".equals(type)){String value=Objects.toString(answer.text(),"").trim();if(control.required()&&value.isBlank())throw new BusinessValidationException("Answer is required");return value;}
+        List<String> ids=Objects.requireNonNullElse(answer.externalOptionIds(),List.of());if(control.required()&&ids.isEmpty())throw new BusinessValidationException("Select an answer");
+        if(("BOOLEAN".equals(type)||"SINGLE_SELECT".equals(type))&&ids.size()!=1)throw new BusinessValidationException("Select exactly one answer");
+        var selected=ids.stream().map(id->control.options().stream().filter(option->option.externalOptionId().equals(id)).findFirst().orElseThrow(()->new BusinessValidationException("Selected option does not match the observation"))).toList();
+        try{if("MULTI_SELECT".equals(type))return json.writeValueAsString(selected.stream().map(option->Map.of("externalOptionId",option.externalOptionId(),"value",option.providerValue())).toList());var option=selected.getFirst();return json.writeValueAsString(Map.of("externalOptionId",option.externalOptionId(),"value",option.providerValue()));}catch(Exception failure){throw new BusinessValidationException("Selected answer could not be preserved");}
+    }
+}

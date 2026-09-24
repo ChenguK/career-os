@@ -63,11 +63,14 @@ export function automationAction(id: number, action: "approve-prep" | "mark-read
 export function setApplicationAtsType(id: number, atsType: ApplicationAutomation["atsType"]): Promise<ApplicationAutomation> {
   return apiRequest<ApplicationAutomation>(`/api/applications/${id}/automation/ats-type`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ atsType }) });
 }
-export interface HumanReviewTask {id:number;applicationId:number;batchId:number|null;category:string;compactStatus:"CAPTCHA"|"QUESTION"|"REVIEW"|"MANUAL";explanation:string;state:"PENDING"|"IN_PROGRESS"|"RESOLVED";externalControlId:string|null;preparationSessionId:number|null}
+export interface HumanReviewTask {id:number;applicationId:number;batchId:number|null;category:string;compactStatus:"CAPTCHA"|"QUESTION"|"REVIEW"|"MANUAL";explanation:string;state:"PENDING"|"IN_PROGRESS"|"RESOLVED";externalControlId:string|null;preparationSessionId:number|null;taskKind?:"APPLICANT_QUESTION"|"HUMAN_ONLY_NARRATIVE"|"LOCAL_MATERIAL"|"PROVIDER_INTERACTION"|"CAPTCHA"|"FINAL_REVIEW"}
 export interface QuestionAssistance {taskId:number;employerQuestion:string;mode:"FULL_AI_ASSISTANCE"|"LIMITED_HUMAN_AUTHORSHIP_ASSISTANCE"|"HUMAN_ONLY_NO_AI_ASSISTANCE";employerInstruction:string|null;savedAnswer?:string|null;suggestion:string|null;relevantFacts:string[];jobContext:string[];ideaPrompts:string[];disclosureReminder:string|null;insufficientContext:boolean}
 export const getHumanReviewTasks=(applicationId:number)=>apiRequest<HumanReviewTask[]>(`/api/applications/${applicationId}/human-review`);
 export const reconcileHumanReviewQueue=(applicationId:number)=>apiRequest<HumanReviewTask|null>(`/api/applications/${applicationId}/human-review/reconcile`,{method:"POST"});
 export const getQuestionAssistance=(applicationId:number,taskId:number)=>apiRequest<QuestionAssistance>(`/api/applications/${applicationId}/human-review/${taskId}/assistance`);
+export interface SourceReference {kind:string;title:string;text:string;sourceIdentity:string|null;materialId:number|null;digest:string|null;extractionId:number|null;schemaVersion:string|null;startLine:number|null;endLine:number|null}
+export interface SourceReferencePacket {applicationId:number;taskId:number;employerInstruction:string;allAiAssistanceProhibited:boolean;references:SourceReference[]}
+export const getSourceReferences=(applicationId:number,taskId:number)=>apiRequest<SourceReferencePacket>(`/api/applications/${applicationId}/human-review/${taskId}/source-references`);
 export const startHumanReviewTask=(applicationId:number,taskId:number)=>apiRequest<HumanReviewTask>(`/api/applications/${applicationId}/human-review/${taskId}/start`,{method:"POST"});
 export const saveHumanReviewTask=(applicationId:number,taskId:number)=>apiRequest<HumanReviewTask>(`/api/applications/${applicationId}/human-review/${taskId}/save-for-later`,{method:"POST"});
 export interface HumanReviewTransition{outcome:"NEXT_HUMAN_TASK"|"HUMAN_REVIEW_COMPLETE"|"STILL_UNRESOLVED"|"BLOCKED";completedTask:HumanReviewTask|null;nextTask:HumanReviewTask|null;workflowState:string;message:string}
@@ -79,6 +82,14 @@ export const getSupervisedBrowserSession=(sessionId:string)=>apiRequest<Supervis
 export const reconcileCompletedHandBack=(applicationId:number,taskId:number)=>apiRequest<HumanReviewTransition>(`/api/applications/${applicationId}/human-review/${taskId}/reconcile-completed-hand-back`,{method:"POST"});
 export const commandSupervisedBrowserSession=(sessionId:string,applicationId:number,taskId:number,command:"focus"|"hand-back"|"cancel")=>apiRequest<SupervisedBrowserSession>(`/api/supervised-browser-sessions/${sessionId}/commands/${command}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({applicationId,taskId})});
 export const continueSupervisedPreparation=(applicationId:number)=>apiRequest<{state:string;message:string}>(`/api/applications/${applicationId}/preparation/workflow/continue`,{method:"POST"});
+export interface HumanCoverLetterResult {materialId:number;filename:string;mimeType:string;bytes:number;sha256:string;artifactScope:string;planFingerprint:string}
+export const saveHumanCoverLetter=(applicationId:number,file:File)=>{const body=new FormData();body.append("file",file);return apiRequest<HumanCoverLetterResult>(`/api/applications/${applicationId}/human-materials/cover-letter`,{method:"POST",body});};
+export interface NeedsYouOption {externalOptionId:string;providerValue:string;label:string;displayOrder:number}
+export interface NeedsYouItem {taskId:number;kind:"APPLICANT_QUESTION"|"HUMAN_ONLY_NARRATIVE"|"LOCAL_MATERIAL";requirementId:string;question:string;required:boolean;answerType:string;reusableAllowed:boolean;options:NeedsYouOption[];assistance:QuestionAssistance|null;sources:SourceReferencePacket|null}
+export interface NeedsYouPacket {applicationId:number;company:string;role:string;state:string;items:NeedsYouItem[];preparationApprovalId:number|null;errors:string[]}
+export interface NeedsYouAnswer {taskId:number;requirementId:string;text:string|null;externalOptionIds:string[];reuse:boolean}
+export const reconcileNeedsYouPacket=(applicationId:number)=>apiRequest<NeedsYouPacket>(`/api/applications/${applicationId}/needs-you/reconcile`,{method:"POST"});
+export const submitNeedsYouPacket=(applicationId:number,answers:NeedsYouAnswer[])=>apiRequest<NeedsYouPacket>(`/api/applications/${applicationId}/needs-you/submit`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({answers})});
 
 export type PreparationCapability = "NONE" | "SESSION_ONLY" | "INSPECTION" |
   "FIELD_PREPARATION" | "READY_FOR_REVIEW";

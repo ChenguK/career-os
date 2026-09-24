@@ -73,6 +73,13 @@ public class CareerMaterial {
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",storageKey,bytes,digest,version,
         jobHash,instructionsHash,profileHash,resumeHash,text);}
 
+    static CareerMaterial humanCoverLetter(ApplicantProfile profile,Application application,String filename,
+        String storageKey,byte[] bytes,String digest,String lineage){CareerMaterial value=new CareerMaterial();
+        value.applicantProfile=profile;value.application=application;value.materialType=MaterialType.COVER_LETTER;
+        value.displayName="Cover Letter";value.originalFilename=filename;value.storageKey=storageKey;
+        value.mimeType="application/pdf";value.fileSize=bytes.length;value.contentSha256=digest;value.active=true;
+        value.artifactScope="APPLICATION_USER";value.versionLabel="User authored";value.generationLineageJson=lineage;return value;}
+
     void deactivate(){active=false;}
     void generatedLineage(String json){if(generationLineageJson!=null)throw new IllegalStateException("Generated material lineage is immutable");generationLineageJson=json;}
     public String getGenerationLineageJson(){return generationLineageJson;}

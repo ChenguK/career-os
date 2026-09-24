@@ -10,5 +10,5 @@ public class LocalPreparationPlan{
  @Column(name="created_at",nullable=false,updatable=false)private OffsetDateTime createdAt;
  protected LocalPreparationPlan(){}
  LocalPreparationPlan(Long application,Long snapshot,String fingerprint,String json){this.applicationId=application;this.snapshotId=snapshot;this.fingerprint=fingerprint;this.json=json;createdAt=OffsetDateTime.now();}
- public Long getId(){return id;}public String getJson(){return json;}public String getFingerprint(){return fingerprint;}
+ public Long getId(){return id;}public Long getSnapshotId(){return snapshotId;}public String getJson(){return json;}public String getFingerprint(){return fingerprint;}
 }

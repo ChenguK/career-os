@@ -1,0 +1,68 @@
+package com.chengukargbo.careeros.humanreview;
+
+import java.util.*;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import com.chengukargbo.careeros.applications.ApplicationRepository;
+import com.chengukargbo.careeros.common.exception.BusinessValidationException;
+import com.chengukargbo.careeros.generation.ApplicantResumeContextResolver;
+import com.chengukargbo.careeros.generation.ApplicationGenerationContextService;
+import com.chengukargbo.careeros.generation.CompanySourceReferenceRepository;
+import com.chengukargbo.careeros.preparation.LocalPreparationPlanRepository;
+import com.chengukargbo.careeros.resume.*;
+import tools.jackson.databind.ObjectMapper;
+
+/** Original source excerpts only: not a writer, recommender or interest classifier. */
+@Service @Transactional(readOnly=true)
+public class SourceReferenceService {
+ public record Reference(String kind,String title,String text,String sourceIdentity,Long materialId,String digest,
+   Long extractionId,String schemaVersion,Integer startLine,Integer endLine){}
+ public record Packet(Long applicationId,Long taskId,String employerInstruction,
+   boolean allAiAssistanceProhibited,List<Reference> references){}
+ private final HumanReviewTaskRepository tasks;
+ private final ApplicationRepository applications;
+ private final ApplicantResumeContextResolver resolver;
+ private final ResumeExtractionService extractions;
+ private final ResumeExtractionRepository repository;
+ private final ObjectMapper json;
+ private final ApplicationGenerationContextService generationContexts;
+ private final CompanySourceReferenceRepository companyReferences;
+ private final LocalPreparationPlanRepository localPlans;
+ @org.springframework.beans.factory.annotation.Autowired
+ public SourceReferenceService(HumanReviewTaskRepository tasks,ApplicationRepository applications,
+   ApplicantResumeContextResolver resolver,ResumeExtractionService extractions,
+   ResumeExtractionRepository repository,ObjectMapper json,ApplicationGenerationContextService generationContexts,
+   CompanySourceReferenceRepository companyReferences,LocalPreparationPlanRepository localPlans){this.tasks=tasks;this.applications=applications;
+   this.resolver=resolver;this.extractions=extractions;this.repository=repository;this.json=json;this.generationContexts=generationContexts;this.companyReferences=companyReferences;this.localPlans=localPlans;}
+ public SourceReferenceService(HumanReviewTaskRepository tasks,ApplicationRepository applications,ApplicantResumeContextResolver resolver,ResumeExtractionService extractions,ResumeExtractionRepository repository,ObjectMapper json){this(tasks,applications,resolver,extractions,repository,json,null,null,null);}
+ public Packet get(Long applicationId,Long taskId){
+  var task=tasks.findById(taskId).filter(t->Objects.equals(t.getApplicationId(),applicationId))
+   .orElseThrow(()->new BusinessValidationException("Needs You task does not belong to this application"));
+  String instruction=Objects.toString(task.getExplanation(),"");
+  if(prohibitsAllAssistance(instruction))return new Packet(applicationId,taskId,instruction,true,List.of());
+  var app=applications.findById(applicationId).orElseThrow(()->new BusinessValidationException("Application not found"));
+  var material=resolver.resolve(app);var extraction=extractions.current(material.getId());
+  var stored=repository.findById(extraction.id()).orElseThrow(()->new BusinessValidationException("Reference source is unavailable"));
+  StructuredResume structure;try{structure=json.readValue(extraction.structuredJson(),StructuredResume.class);}
+  catch(Exception invalid){throw new BusinessValidationException("Reference provenance is invalid");}
+  List<Reference> references=new ArrayList<>();
+  String normalized=instruction.toLowerCase(Locale.ROOT);
+  if(companyReferences!=null&&(normalized.contains("principle")||normalized.contains("value")))for(var ref:companyReferences.findByApplicationIdAndCategoryOrderByIdAsc(applicationId,"COMPANY_PRINCIPLE"))references.add(new Reference("COMPANY_PRINCIPLE",ref.getTitle(),ref.getFactualText(),ref.getSourceIdentity(),null,ref.getSourceFingerprint(),null,null,null,null));
+  if(generationContexts!=null&&(normalized.contains("essential")||normalized.contains("schedule")||normalized.contains("hours"))){var context=generationContexts.build(applicationId,null,instruction);String source=jobSource(applicationId,app.getJobOpportunity().getApplicationUrl());for(String fact:context.jobContext().responsibilities())references.add(new Reference("JOB_FUNCTION","Verified core job function",fact,source,null,context.jobContextFingerprint(),null,null,null,null));for(String fact:context.jobContext().qualifications())references.add(new Reference("JOB_QUALIFICATION","Verified job qualification",fact,source,null,context.jobContextFingerprint(),null,null,null,null));}
+  boolean employerContextQuestion=normalized.contains("principle")||normalized.contains("value")||normalized.contains("essential")||normalized.contains("schedule")||normalized.contains("hours");
+  // Fixed source order, no personalized argument selection. Principles may show original applicant evidence separately without asserting a match.
+  if(!employerContextQuestion||normalized.contains("principle")||normalized.contains("value")||normalized.contains("cover letter")){for(var role:structure.employment())add(references,"RESUME_EMPLOYMENT","Original résumé employment entry",role.provenance(),stored,extraction);for(var project:structure.projects())add(references,"RESUME_PROJECT","Original résumé project",project.provenance(),stored,extraction);}
+ return new Packet(applicationId,taskId,instruction,false,List.copyOf(references));
+ }
+ private String jobSource(Long applicationId,String fallback){if(localPlans==null)return fallback;return localPlans.findFirstByApplicationIdOrderByIdDesc(applicationId).map(plan->{try{String source=json.readTree(plan.getJson()).path("jobSourceIdentity").asText("");return source.isBlank()?fallback:source;}catch(Exception ignored){return fallback;}}).orElse(fallback);}
+ private void add(List<Reference> out,String kind,String title,StructuredResume.Provenance provenance,
+   ResumeExtraction stored,ResumeExtractionService.View view){
+  if(provenance==null)return;
+  var lines=stored.getExtractedText().split("\\R",-1);int start=provenance.startLine(),end=provenance.endLine();
+  if(start<1||end<start||end>lines.length)throw new BusinessValidationException("Reference provenance is out of bounds");
+  String original=String.join("\n",Arrays.copyOfRange(lines,start-1,end));
+  out.add(new Reference(kind,title,original,"Career Material "+view.careerMaterialId(),view.careerMaterialId(),view.materialDigest(),view.id(),view.schemaVersion(),start,end));
+ }
+ static boolean prohibitsAllAssistance(String text){String value=Objects.toString(text,"").toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+"," ");
+  return value.contains("all ai assistance")||value.contains("any ai use is prohibited")||value.contains("no ai assistance of any kind")||value.contains("without any ai assistance");}
+}

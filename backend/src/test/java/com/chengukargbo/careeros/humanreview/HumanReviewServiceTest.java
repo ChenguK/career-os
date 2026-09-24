@@ -11,6 +11,7 @@ import com.chengukargbo.careeros.applications.ApplicationRepository;
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import com.chengukargbo.careeros.handoff.HumanActionRequest.Category;
 import com.chengukargbo.careeros.preparation.ApplicationPreparationWorkflowService;
+import com.chengukargbo.careeros.preparation.LocalPreparationPlanRepository;
 import com.chengukargbo.careeros.preparation.PreparationWorkflowDtos;
 
 @ExtendWith(MockitoExtension.class)
@@ -20,4 +21,13 @@ class HumanReviewServiceTest {
  @Test void summaryUsesQuestionCaptchaReviewManualPriorityAndExposesEveryTaskCount(){var manual=new HumanReviewTask(7L,null,Category.PROVIDER_MANUAL_ACTION,"manual",null,null);var captcha=new HumanReviewTask(7L,null,Category.COMPLETE_HUMAN_CHALLENGE,"captcha",null,null);var question=new HumanReviewTask(7L,null,Category.REVIEW_GENERATED_WRITTEN_RESPONSE,"question",null,null);when(tasks.findByApplicationIdAndStateNotOrderByCreatedAtAsc(7L,HumanReviewTask.State.RESOLVED)).thenReturn(List.of(manual,captcha,question));assertThat(service.summary(7L)).isEqualTo(new HumanReviewService.Summary("QUESTION","question",3));assertThat(service.details(7L)).hasSize(3);}
  @Test void continueAloneCannotResolveFinalReviewAndFailureReturnsItToQueue(){var task=new HumanReviewTask(8L,null,Category.FINAL_APPLICATION_REVIEW,"review",null,null);task.start();when(tasks.findById(2L)).thenReturn(Optional.of(task));assertThatThrownBy(()->service.handBack(8L,2L,true,false)).isInstanceOf(BusinessValidationException.class);assertThat(service.technicalFailure(8L,2L).state()).isEqualTo("PENDING");var ready=mock(PreparationWorkflowDtos.RunView.class);when(ready.state()).thenReturn(PreparationWorkflowDtos.WorkflowState.READY_FOR_SUBMISSION);when(workflow.completeReview(8L)).thenReturn(ready);when(workflow.get(8L)).thenReturn(ready);when(tasks.findByApplicationIdAndStateNotOrderByCreatedAtAsc(8L,HumanReviewTask.State.RESOLVED)).thenReturn(List.of());assertThat(service.handBack(8L,2L,true,true).outcome()).isEqualTo("HUMAN_REVIEW_COMPLETE");}
  @Test void completedQuestionAdvancesToFinalReviewInTheSameQueue(){var question=new HumanReviewTask(9L,4L,Category.REVIEW_GENERATED_WRITTEN_RESPONSE,"question",null,33L);question.start();var review=new HumanReviewTask(9L,4L,Category.FINAL_APPLICATION_REVIEW,"review",null,33L);when(tasks.findById(3L)).thenReturn(Optional.of(question));var ready=mock(PreparationWorkflowDtos.RunView.class);when(ready.state()).thenReturn(PreparationWorkflowDtos.WorkflowState.READY_FOR_REVIEW);when(workflow.get(9L)).thenReturn(ready);when(tasks.save(any(HumanReviewTask.class))).thenReturn(review);when(tasks.findByApplicationIdAndStateNotOrderByCreatedAtAsc(9L,HumanReviewTask.State.RESOLVED)).thenReturn(List.of(),List.of(review));var transition=service.handBack(9L,3L,true,false);assertThat(transition.outcome()).isEqualTo("NEXT_HUMAN_TASK");assertThat(transition.nextTask().compactStatus()).isEqualTo("REVIEW");assertThat(question.getState()).isEqualTo(HumanReviewTask.State.RESOLVED);}
+ @Test void currentPreparationApprovalPreventsCompletedCoverTaskFromBeingRecreated(){
+  LocalPreparationPlanRepository plans=mock(LocalPreparationPlanRepository.class);
+  service=new HumanReviewService(tasks,batches,applications,workflow,plans);
+  var run=mock(PreparationWorkflowDtos.RunView.class);var advanced=new PreparationWorkflowDtos.Advanced(2907L,2678L,"fingerprint",2601L);
+  when(run.state()).thenReturn(PreparationWorkflowDtos.WorkflowState.PREPARING);when(run.advanced()).thenReturn(advanced);when(workflow.get(2517L)).thenReturn(run);
+  when(tasks.findByApplicationIdAndStateNotOrderByCreatedAtAsc(2517L,HumanReviewTask.State.RESOLVED)).thenReturn(List.of());
+  when(tasks.findFirstByApplicationIdOrderByCreatedAtDescIdDesc(2517L)).thenReturn(Optional.empty());
+  assertThat(service.reconcileQueue(2517L)).isNull();verify(tasks,never()).save(any(HumanReviewTask.class));verifyNoInteractions(plans);
+ }
 }

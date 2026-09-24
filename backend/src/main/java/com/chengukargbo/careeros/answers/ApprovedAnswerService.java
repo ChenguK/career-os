@@ -53,6 +53,9 @@ public class ApprovedAnswerService {
     }
 
     public ApprovedAnswerResponse create(ApprovedAnswerRequest request) {
+        return create(request,"CareerOS");
+    }
+    public ApprovedAnswerResponse create(ApprovedAnswerRequest request,String firstFoundOn) {
         Values values = validateAndNormalize(request, null);
         ApprovedAnswer answer = new ApprovedAnswer(
             values.canonicalKey(), values.representativeQuestion(),
@@ -60,6 +63,7 @@ public class ApprovedAnswerService {
             values.numberValue(), values.classification(), values.reusable(),
             values.answerSource(), values.profileField(), values.notes()
         );
+        answer.recordFirstOrigin(firstFoundOn);
         autoApprove(answer,currentProfile());ApprovedAnswerResponse response = response(answerRepository.saveAndFlush(answer), currentProfile());preserve(response);
         changed();
         return response;
