@@ -7,7 +7,7 @@ import { runApplication } from "./worker.js";
 
 const executionEvidence=()=>({
   startPreparationExecutionAttempt:vi.fn().mockResolvedValue({attemptId:6}),
-  markPreparationProviderStarted:vi.fn().mockResolvedValue({attemptId:6}),
+  markPreparationExecutionStage:vi.fn().mockResolvedValue({attemptId:6}),
   finishPreparationExecutionAttempt:vi.fn().mockResolvedValue({attemptId:6}),
 });
 
@@ -106,13 +106,15 @@ describe("runApplication", () => {
     expect(client.completeFieldPreparation).toHaveBeenCalledWith(12,contract);
     expect(client.beginPreparationExecution).toHaveBeenCalledOnce();
     expect(client.startPreparationExecutionAttempt).toHaveBeenCalledOnce();
-    expect(client.markPreparationProviderStarted).toHaveBeenCalledOnce();
+    expect(client.markPreparationExecutionStage).toHaveBeenCalledWith(12,4,6,"BROWSER_STARTED");
+    expect(client.markPreparationExecutionStage).toHaveBeenCalledWith(12,4,6,"FIELD_INTERACTION_STARTED");
+    expect(client.markPreparationExecutionStage).toHaveBeenCalledWith(12,4,6,"PROVIDER_MUTATION_STARTED");
     expect(client.finishPreparationExecutionAttempt).toHaveBeenCalledWith(12,4,6,"COMPLETED",null);
     expect(vi.mocked(client.beginPreparationExecution).mock.invocationCallOrder[0])
       .toBeLessThan(vi.mocked(client.startPreparationExecutionAttempt).mock.invocationCallOrder[0] ?? 0);
     expect(vi.mocked(client.startPreparationExecutionAttempt).mock.invocationCallOrder[0])
-      .toBeLessThan(vi.mocked(client.markPreparationProviderStarted).mock.invocationCallOrder[0] ?? 0);
-    expect(vi.mocked(client.markPreparationProviderStarted).mock.invocationCallOrder[0])
+      .toBeLessThan(vi.mocked(client.markPreparationExecutionStage).mock.invocationCallOrder[0] ?? 0);
+    expect(vi.mocked(client.markPreparationExecutionStage).mock.invocationCallOrder[0])
       .toBeLessThan(vi.mocked(adapter.openApplicationForm).mock.invocationCallOrder[0] ?? 0);
     expect(context.close).toHaveBeenCalledOnce();
     expect(browser.close).toHaveBeenCalledOnce();
@@ -243,8 +245,12 @@ describe("runApplication", () => {
     expect(createAdapters).not.toHaveBeenCalled();expect(launchBrowser).not.toHaveBeenCalled();
   });
 
-  it("records a pre-provider terminal failure when provider-boundary evidence cannot persist",async()=>{
-    const createAdapters=vi.fn(),launchBrowser=vi.fn(),hash="a".repeat(64);
+  it("records a local terminal failure when browser-start evidence cannot persist",async()=>{
+    const adapter:AtsAdapter={provider:"SYNTHETIC",canHandle:()=>true,
+      openApplicationForm:vi.fn(),prepareFields:vi.fn()};
+    const browser={newContext:vi.fn(),close:vi.fn()};
+    const createAdapters=vi.fn().mockReturnValue([adapter]);
+    const launchBrowser=vi.fn().mockResolvedValue(browser),hash="a".repeat(64);
     const contract={applicationId:12,sessionId:7,preparationApprovalId:3,executionAuthorizationId:4,
       approvedFieldPlanId:5,approvalVersion:1,schemaVersion:"1",planHash:hash,snapshotId:6,
       snapshotFingerprint:"b".repeat(64),normalizedFormUrl:"https://jobs.ashbyhq.com/acme/1",
@@ -257,12 +263,12 @@ describe("runApplication", () => {
       resumeWithApproval:vi.fn().mockResolvedValue(contract),
       beginPreparationExecution:vi.fn().mockResolvedValue({status:"CONSUMED",executable:false,uploadAuthorized:false,contextualAnswerAuthorized:false,submissionAuthorized:false,submissionMode:"PREPARE_ONLY"}),
       startPreparationExecutionAttempt:vi.fn().mockResolvedValue({attemptId:6}),
-      markPreparationProviderStarted:vi.fn().mockRejectedValue(new Error("provider evidence unavailable")),
-      finishPreparationExecutionAttempt:finish} as unknown as CareerOsClient;
+      markPreparationExecutionStage:vi.fn().mockRejectedValue(new Error("browser evidence unavailable")),
+      finishPreparationExecutionAttempt:finish,markFailed:vi.fn()} as unknown as CareerOsClient;
     await expect(runApplication(12,{client,createAdapters,launchBrowser},
-      {sessionId:7,preparationApprovalId:3,planHash:hash})).rejects.toThrow("boundary evidence");
-    expect(finish).toHaveBeenCalledWith(12,4,6,"FAILED_BEFORE_PROVIDER","PROVIDER_BOUNDARY_PERSIST_FAILED");
-    expect(createAdapters).not.toHaveBeenCalled();expect(launchBrowser).not.toHaveBeenCalled();
+      {sessionId:7,preparationApprovalId:3,planHash:hash})).rejects.toThrow("Approved field preparation failed");
+    expect(finish).toHaveBeenCalledWith(12,4,6,"FAILED_LOCAL","LOCAL_PRE_PROVIDER_FAILURE");
+    expect(createAdapters).toHaveBeenCalledOnce();expect(launchBrowser).toHaveBeenCalledOnce();
   });
 
   it("rejects an approved field contract without frozen ATS external identity", async()=>{

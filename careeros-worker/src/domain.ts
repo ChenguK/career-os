@@ -113,11 +113,17 @@ export interface PreparationExecutionAuthorization {
   executable:boolean;uploadAuthorized:false;contextualAnswerAuthorized:false;
   submissionAuthorized:false;submissionMode:"PREPARE_ONLY";
 }
-export type PreparationExecutionTerminalStatus = "COMPLETED" | "FAILED_BEFORE_PROVIDER" | "FAILED_AFTER_PROVIDER";
+export type PreparationExecutionStage = "BROWSER_STARTED" | "PROVIDER_CONTACT_STARTED" |
+  "PROVIDER_MUTATION_STARTED" | "FIELD_INTERACTION_STARTED";
+export type PreparationExecutionTerminalStatus = "COMPLETED" | "FAILED_LOCAL" |
+  "FAILED_AFTER_CONTACT" | "FAILED_AFTER_MUTATION" |
+  "FAILED_BEFORE_PROVIDER" | "FAILED_AFTER_PROVIDER";
 export interface PreparationExecutionAttempt {
   attemptId:number;applicationId:number;sessionId:number;snapshotId:number;
   preparationApprovalId:number;executionAuthorizationId:number;fieldPlanId:number;planHash:string;
-  workerStartedAt:string;providerInteractionStartedAt:string|null;terminalAt:string|null;
+  workerStartedAt:string;browserStartedAt:string|null;providerContactStartedAt:string|null;
+  providerMutationStartedAt:string|null;fieldInteractionStartedAt:string|null;
+  providerInteractionStartedAt:string|null;terminalAt:string|null;
   terminalStatus:PreparationExecutionTerminalStatus|null;safeFailureClassification:string|null;
   recoveryEligibility:string;events:{type:string;occurredAt:string;safeFailureClassification:string|null}[];
 }

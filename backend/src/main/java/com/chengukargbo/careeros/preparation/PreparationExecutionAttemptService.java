@@ -32,9 +32,22 @@ public class PreparationExecutionAttemptService {
         if(!approval.getApplication().getId().equals(applicationId)||!approval.getSession().getId().equals(request.sessionId())||
             !approval.getSnapshot().getId().equals(request.snapshotId())||!approval.getPlanHash().equals(request.planHash())||
             !plan.getSession().getId().equals(request.sessionId()))throw error("EXECUTION_ATTEMPT_LINEAGE_MISMATCH");
-        return response(attempts.saveAndFlush(new PreparationExecutionAttempt(applicationId,request.sessionId(),
+        PreparationExecutionAttempt attempt=attempts.saveAndFlush(new PreparationExecutionAttempt(applicationId,request.sessionId(),
             request.snapshotId(),request.preparationApprovalId(),authorizationId,request.fieldPlanId(),request.planHash(),
-            OffsetDateTime.now())));
+            OffsetDateTime.now()));
+        events.saveAndFlush(new PreparationExecutionAttemptEvent(attempt,
+            PreparationExecutionAttemptEvent.Type.EXECUTION_STARTED,OffsetDateTime.now(),null));
+        return response(attempt);
+    }
+
+    public Response stage(Long applicationId,Long authorizationId,Long attemptId,Stage stage){
+        PreparationExecutionAttempt attempt=requireAttempt(applicationId,authorizationId,attemptId);
+        if(terminal(attempt)!=null)throw error("EXECUTION_ATTEMPT_TERMINAL");
+        PreparationExecutionAttemptEvent.Type type=PreparationExecutionAttemptEvent.Type.valueOf(stage.name());
+        validateStageOrder(attempt,type);
+        if(events.findByAttemptIdAndEventType(attemptId,type).isEmpty())
+            events.saveAndFlush(new PreparationExecutionAttemptEvent(attempt,type,OffsetDateTime.now(),null));
+        return response(attempt);
     }
 
     public Response providerStarted(Long applicationId,Long authorizationId,Long attemptId){
@@ -50,9 +63,15 @@ public class PreparationExecutionAttemptService {
     public Response terminal(Long applicationId,Long authorizationId,Long attemptId,TerminalRequest request){
         PreparationExecutionAttempt attempt=requireAttempt(applicationId,authorizationId,attemptId);
         boolean provider=providerEvent(attempt)!=null;
+        boolean contact=event(attempt,PreparationExecutionAttemptEvent.Type.PROVIDER_CONTACT_STARTED)!=null;
+        boolean mutation=event(attempt,PreparationExecutionAttemptEvent.Type.PROVIDER_MUTATION_STARTED)!=null;
+        if(request.status()==TerminalStatus.FAILED_LOCAL&&(contact||mutation))throw error("PROVIDER_CONTACT_ALREADY_STARTED");
+        if(request.status()==TerminalStatus.FAILED_AFTER_CONTACT&&(!contact||mutation))throw error("PROVIDER_CONTACT_EVIDENCE_INCONSISTENT");
+        if(request.status()==TerminalStatus.FAILED_AFTER_MUTATION&&!mutation)throw error("PROVIDER_MUTATION_NOT_STARTED");
+        if(request.status()==TerminalStatus.COMPLETED&&!provider&&!mutation)throw error("PROVIDER_MUTATION_NOT_STARTED");
         if(request.status()==TerminalStatus.FAILED_BEFORE_PROVIDER&&provider)
             throw error("PROVIDER_INTERACTION_ALREADY_STARTED");
-        if((request.status()==TerminalStatus.FAILED_AFTER_PROVIDER||request.status()==TerminalStatus.COMPLETED)&&!provider)
+        if(request.status()==TerminalStatus.FAILED_AFTER_PROVIDER&&!provider)
             throw error("PROVIDER_INTERACTION_NOT_STARTED");
         String classification=normalize(request.safeFailureClassification());
         if(classification!=null&&!classification.matches("^[A-Z][A-Z0-9_]{0,79}$"))
@@ -106,25 +125,53 @@ public class PreparationExecutionAttemptService {
     }
     private PreparationExecutionAttemptEvent providerEvent(PreparationExecutionAttempt attempt){return events.findByAttemptIdAndEventType(
         attempt.getId(),PreparationExecutionAttemptEvent.Type.PROVIDER_INTERACTION_STARTED).orElse(null);}
+    private PreparationExecutionAttemptEvent event(PreparationExecutionAttempt attempt,PreparationExecutionAttemptEvent.Type type){
+        return events.findByAttemptIdAndEventType(attempt.getId(),type).orElse(null);}
+    private void validateStageOrder(PreparationExecutionAttempt attempt,PreparationExecutionAttemptEvent.Type type){
+        if(type==PreparationExecutionAttemptEvent.Type.PROVIDER_CONTACT_STARTED&&event(attempt,PreparationExecutionAttemptEvent.Type.BROWSER_STARTED)==null)
+            throw error("BROWSER_NOT_STARTED");
+        if((type==PreparationExecutionAttemptEvent.Type.PROVIDER_MUTATION_STARTED||type==PreparationExecutionAttemptEvent.Type.FIELD_INTERACTION_STARTED)
+            &&event(attempt,PreparationExecutionAttemptEvent.Type.PROVIDER_CONTACT_STARTED)==null)throw error("PROVIDER_CONTACT_NOT_STARTED");
+    }
     private PreparationExecutionAttemptEvent terminal(PreparationExecutionAttempt attempt){return events.findByAttemptIdOrderByOccurredAtAscIdAsc(
-        attempt.getId()).stream().filter(e->e.getEventType()!=PreparationExecutionAttemptEvent.Type.PROVIDER_INTERACTION_STARTED).findFirst().orElse(null);}
+        attempt.getId()).stream().filter(e->switch(e.getEventType()){
+            case EXECUTION_STARTED,BROWSER_STARTED,PROVIDER_CONTACT_STARTED,PROVIDER_MUTATION_STARTED,
+                FIELD_INTERACTION_STARTED,PROVIDER_INTERACTION_STARTED->false;
+            default->true;
+        }).findFirst().orElse(null);}
     private RecoveryEligibility eligibility(PreparationExecutionAttempt attempt){var terminal=terminal(attempt);
         if(terminal!=null)return switch(terminal.getEventType()){
-            case FAILED_BEFORE_PROVIDER->RecoveryEligibility.RECOVERABLE_FAILED_BEFORE_PROVIDER;
+            case FAILED_LOCAL,FAILED_BEFORE_PROVIDER->RecoveryEligibility.RECOVERABLE_FAILED_BEFORE_PROVIDER;
+            case FAILED_AFTER_CONTACT->RecoveryEligibility.REQUIRES_RECONCILIATION_PROVIDER_CONTACT_NO_MUTATION;
+            case FAILED_AFTER_MUTATION->RecoveryEligibility.NOT_RECOVERABLE_PROVIDER_MUTATION_STARTED;
             case COMPLETED->RecoveryEligibility.NOT_RECOVERABLE_COMPLETED;
             case FAILED_AFTER_PROVIDER->RecoveryEligibility.NOT_RECOVERABLE_PROVIDER_INTERACTION_STARTED;
             default->throw new IllegalStateException("Unexpected execution attempt event");};
+        if(event(attempt,PreparationExecutionAttemptEvent.Type.PROVIDER_MUTATION_STARTED)!=null)
+            return RecoveryEligibility.NOT_RECOVERABLE_PROVIDER_MUTATION_STARTED;
+        if(event(attempt,PreparationExecutionAttemptEvent.Type.PROVIDER_CONTACT_STARTED)!=null)
+            return RecoveryEligibility.REQUIRES_RECONCILIATION_PROVIDER_CONTACT_NO_MUTATION;
         return providerEvent(attempt)!=null?RecoveryEligibility.NOT_RECOVERABLE_PROVIDER_INTERACTION_STARTED:
             RecoveryEligibility.NOT_RECOVERABLE_WORKER_IN_PROGRESS;}
     private Response response(PreparationExecutionAttempt attempt){List<PreparationExecutionAttemptEvent> values=
         events.findByAttemptIdOrderByOccurredAtAscIdAsc(attempt.getId());
         var provider=values.stream().filter(e->e.getEventType()==PreparationExecutionAttemptEvent.Type.PROVIDER_INTERACTION_STARTED).findFirst().orElse(null);
-        var terminal=values.stream().filter(e->e.getEventType()!=PreparationExecutionAttemptEvent.Type.PROVIDER_INTERACTION_STARTED).findFirst().orElse(null);
+        Set<PreparationExecutionAttemptEvent.Type> stages=Set.of(PreparationExecutionAttemptEvent.Type.EXECUTION_STARTED,
+            PreparationExecutionAttemptEvent.Type.BROWSER_STARTED,PreparationExecutionAttemptEvent.Type.PROVIDER_CONTACT_STARTED,
+            PreparationExecutionAttemptEvent.Type.PROVIDER_MUTATION_STARTED,PreparationExecutionAttemptEvent.Type.FIELD_INTERACTION_STARTED,
+            PreparationExecutionAttemptEvent.Type.PROVIDER_INTERACTION_STARTED);
+        var terminal=values.stream().filter(e->!stages.contains(e.getEventType())).findFirst().orElse(null);
         return new Response(attempt.getId(),attempt.getApplicationId(),attempt.getSessionId(),attempt.getSnapshotId(),
             attempt.getPreparationApprovalId(),attempt.getExecutionAuthorizationId(),attempt.getFieldPlanId(),attempt.getPlanHash(),
-            attempt.getStartedAt(),provider==null?null:provider.getOccurredAt(),terminal==null?null:terminal.getOccurredAt(),
+            attempt.getStartedAt(),time(values,PreparationExecutionAttemptEvent.Type.BROWSER_STARTED),
+            time(values,PreparationExecutionAttemptEvent.Type.PROVIDER_CONTACT_STARTED),
+            time(values,PreparationExecutionAttemptEvent.Type.PROVIDER_MUTATION_STARTED),
+            time(values,PreparationExecutionAttemptEvent.Type.FIELD_INTERACTION_STARTED),
+            provider==null?null:provider.getOccurredAt(),terminal==null?null:terminal.getOccurredAt(),
             terminal==null?null:TerminalStatus.valueOf(terminal.getEventType().name()),terminal==null?null:terminal.getSafeFailureClassification(),
             eligibility(attempt),values.stream().map(e->new Event(e.getEventType().name(),e.getOccurredAt(),e.getSafeFailureClassification())).toList());}
+    private OffsetDateTime time(List<PreparationExecutionAttemptEvent> values,PreparationExecutionAttemptEvent.Type type){
+        return values.stream().filter(e->e.getEventType()==type).map(PreparationExecutionAttemptEvent::getOccurredAt).findFirst().orElse(null);}
     private String normalize(String value){if(value==null||value.isBlank())return null;return value.trim();}
     private ExecutionGateException error(String reason){return new ExecutionGateException(reason,
         "Preparation execution attempt evidence is unavailable or inconsistent");}

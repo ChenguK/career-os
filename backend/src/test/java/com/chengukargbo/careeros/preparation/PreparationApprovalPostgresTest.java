@@ -153,13 +153,13 @@ class PreparationApprovalPostgresTest {
         assertThatThrownBy(()->executionAttempts.start(fixture.applicationId(),contract.executionAuthorizationId(),new PreparationExecutionAttemptDtos.StartRequest(fixture.sessionId(),fixture.snapshotId(),approved.approvalId(),contract.approvedFieldPlanId()+1,hash))).hasMessageContaining("inconsistent");
         assertThatThrownBy(()->executionAttempts.terminal(fixture.applicationId(),contract.executionAuthorizationId(),attempt.attemptId(),new PreparationExecutionAttemptDtos.TerminalRequest(PreparationExecutionAttemptDtos.TerminalStatus.COMPLETED,null))).hasMessageContaining("inconsistent");
         var provider=executionAttempts.providerStarted(fixture.applicationId(),contract.executionAuthorizationId(),attempt.attemptId());
-        assertThat(executionAttempts.providerStarted(fixture.applicationId(),contract.executionAuthorizationId(),attempt.attemptId()).events()).hasSize(1);
+        assertThat(executionAttempts.providerStarted(fixture.applicationId(),contract.executionAuthorizationId(),attempt.attemptId()).events()).hasSize(2);
         assertThat(provider.providerInteractionStartedAt()).isNotNull();
         var completed=executionAttempts.terminal(fixture.applicationId(),contract.executionAuthorizationId(),attempt.attemptId(),new PreparationExecutionAttemptDtos.TerminalRequest(PreparationExecutionAttemptDtos.TerminalStatus.COMPLETED,null));
         assertThat(completed.recoveryEligibility()).isEqualTo(PreparationExecutionAttemptDtos.RecoveryEligibility.NOT_RECOVERABLE_COMPLETED);
         entityManager.clear();var reloaded=executionAttempts.evidence(fixture.applicationId(),contract.executionAuthorizationId());
         assertThat(reloaded.attempt().terminalStatus()).isEqualTo(PreparationExecutionAttemptDtos.TerminalStatus.COMPLETED);
-        assertThat(reloaded.attempt().events()).extracting(PreparationExecutionAttemptDtos.Event::type).containsExactly("PROVIDER_INTERACTION_STARTED","COMPLETED");
+        assertThat(reloaded.attempt().events()).extracting(PreparationExecutionAttemptDtos.Event::type).containsExactly("EXECUTION_STARTED","PROVIDER_INTERACTION_STARTED","COMPLETED");
     }finally{deleteFixture(fixture);}}
     @Test void executionAttemptFailureEvidenceDistinguishesProviderBoundary(){Fixture before=createFixture();try{
         when(plans.get(before.applicationId())).thenReturn(plan(before,"Sanitized Approved Value"));String hash=service.currentPlanHash(before.applicationId());var approved=service.approve(before.applicationId(),new PreparationApprovalDtos.ApproveRequest(hash,true));
@@ -176,6 +176,27 @@ class PreparationApprovalPostgresTest {
         var failed=executionAttempts.terminal(after.applicationId(),contract.executionAuthorizationId(),attempt.attemptId(),new PreparationExecutionAttemptDtos.TerminalRequest(PreparationExecutionAttemptDtos.TerminalStatus.FAILED_AFTER_PROVIDER,"PROVIDER_RUN_FAILED"));
         assertThat(failed.recoveryEligibility()).isEqualTo(PreparationExecutionAttemptDtos.RecoveryEligibility.NOT_RECOVERABLE_PROVIDER_INTERACTION_STARTED);
     }finally{deleteFixture(after);}}
+    @Test void refinedExecutionStagesDistinguishLocalContactAndMutationFailures(){
+      Fixture local=createFixture();try{
+        when(plans.get(local.applicationId())).thenReturn(plan(local,"Sanitized Approved Value"));String hash=service.currentPlanHash(local.applicationId());var approved=service.approve(local.applicationId(),new PreparationApprovalDtos.ApproveRequest(hash,true));
+        var contract=execution.authorize(local.applicationId(),new PreparationExecutionDtos.ResumeRequest(local.sessionId(),approved.approvalId(),hash));execution.begin(local.applicationId(),contract.executionAuthorizationId(),new PreparationExecutionDtos.BeginRequest(local.sessionId(),approved.approvalId(),hash));
+        var attempt=executionAttempts.start(local.applicationId(),contract.executionAuthorizationId(),new PreparationExecutionAttemptDtos.StartRequest(local.sessionId(),local.snapshotId(),approved.approvalId(),contract.approvedFieldPlanId(),hash));
+        executionAttempts.stage(local.applicationId(),contract.executionAuthorizationId(),attempt.attemptId(),PreparationExecutionAttemptDtos.Stage.BROWSER_STARTED);
+        var failed=executionAttempts.terminal(local.applicationId(),contract.executionAuthorizationId(),attempt.attemptId(),new PreparationExecutionAttemptDtos.TerminalRequest(PreparationExecutionAttemptDtos.TerminalStatus.FAILED_LOCAL,"BROWSER_CONTEXT_FAILED"));
+        assertThat(failed.providerContactStartedAt()).isNull();assertThat(failed.providerMutationStartedAt()).isNull();
+        assertThat(failed.recoveryEligibility()).isEqualTo(PreparationExecutionAttemptDtos.RecoveryEligibility.RECOVERABLE_FAILED_BEFORE_PROVIDER);
+      }finally{deleteFixture(local);}
+      Fixture contact=createFixture();try{
+        when(plans.get(contact.applicationId())).thenReturn(plan(contact,"Sanitized Approved Value"));String hash=service.currentPlanHash(contact.applicationId());var approved=service.approve(contact.applicationId(),new PreparationApprovalDtos.ApproveRequest(hash,true));
+        var contract=execution.authorize(contact.applicationId(),new PreparationExecutionDtos.ResumeRequest(contact.sessionId(),approved.approvalId(),hash));execution.begin(contact.applicationId(),contract.executionAuthorizationId(),new PreparationExecutionDtos.BeginRequest(contact.sessionId(),approved.approvalId(),hash));
+        var attempt=executionAttempts.start(contact.applicationId(),contract.executionAuthorizationId(),new PreparationExecutionAttemptDtos.StartRequest(contact.sessionId(),contact.snapshotId(),approved.approvalId(),contract.approvedFieldPlanId(),hash));
+        executionAttempts.stage(contact.applicationId(),contract.executionAuthorizationId(),attempt.attemptId(),PreparationExecutionAttemptDtos.Stage.BROWSER_STARTED);
+        executionAttempts.stage(contact.applicationId(),contract.executionAuthorizationId(),attempt.attemptId(),PreparationExecutionAttemptDtos.Stage.PROVIDER_CONTACT_STARTED);
+        var failed=executionAttempts.terminal(contact.applicationId(),contract.executionAuthorizationId(),attempt.attemptId(),new PreparationExecutionAttemptDtos.TerminalRequest(PreparationExecutionAttemptDtos.TerminalStatus.FAILED_AFTER_CONTACT,"NAVIGATION_FAILED"));
+        assertThat(failed.providerContactStartedAt()).isNotNull();assertThat(failed.providerMutationStartedAt()).isNull();
+        assertThat(failed.recoveryEligibility()).isEqualTo(PreparationExecutionAttemptDtos.RecoveryEligibility.REQUIRES_RECONCILIATION_PROVIDER_CONTACT_NO_MUTATION);
+      }finally{deleteFixture(contact);}
+    }
     @Test void consumedPreV37ExecutionIsAbandonedUncertainWithoutRewritingHistoryAndCanStartFreshLineage(){Fixture fixture=createFixture();try{
         when(plans.get(fixture.applicationId())).thenReturn(plan(fixture,"Sanitized Approved Value"));
         String hash=service.currentPlanHash(fixture.applicationId());var approved=service.approve(fixture.applicationId(),new PreparationApprovalDtos.ApproveRequest(hash,true));

@@ -6,7 +6,14 @@ import jakarta.persistence.*;
 @Entity
 @Table(name="preparation_execution_attempt_events")
 class PreparationExecutionAttemptEvent {
-    enum Type { PROVIDER_INTERACTION_STARTED, COMPLETED, FAILED_BEFORE_PROVIDER, FAILED_AFTER_PROVIDER }
+    enum Type {
+        EXECUTION_STARTED, BROWSER_STARTED, PROVIDER_CONTACT_STARTED, PROVIDER_MUTATION_STARTED,
+        FIELD_INTERACTION_STARTED,
+        /** Historical pre-V68 marker: intent to enter provider code, not proof of contact. */
+        PROVIDER_INTERACTION_STARTED,
+        COMPLETED, FAILED_LOCAL, FAILED_AFTER_CONTACT, FAILED_AFTER_MUTATION,
+        FAILED_BEFORE_PROVIDER, FAILED_AFTER_PROVIDER
+    }
     @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
     @ManyToOne(optional=false,fetch=FetchType.LAZY) @JoinColumn(name="attempt_id",nullable=false,updatable=false)
     private PreparationExecutionAttempt attempt;

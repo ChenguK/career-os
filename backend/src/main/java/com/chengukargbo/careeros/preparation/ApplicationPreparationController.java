@@ -67,6 +67,13 @@ public class ApplicationPreparationController {
     PreparationExecutionAttemptDtos.Response providerStart(@PathVariable Long applicationId,@PathVariable Long authorizationId,
         @PathVariable Long attemptId){return attempts.providerStarted(applicationId,authorizationId,attemptId);}
 
+    @PostMapping("/execution-authorizations/{authorizationId}/attempts/{attemptId}/stages/{stage}")
+    PreparationExecutionAttemptDtos.Response executionStage(@PathVariable Long applicationId,
+        @PathVariable Long authorizationId,@PathVariable Long attemptId,
+        @PathVariable PreparationExecutionAttemptDtos.Stage stage){
+        return attempts.stage(applicationId,authorizationId,attemptId,stage);
+    }
+
     @PostMapping("/execution-authorizations/{authorizationId}/attempts/{attemptId}/terminal")
     PreparationExecutionAttemptDtos.Response terminalAttempt(@PathVariable Long applicationId,@PathVariable Long authorizationId,
         @PathVariable Long attemptId,@jakarta.validation.Valid @RequestBody PreparationExecutionAttemptDtos.TerminalRequest request){

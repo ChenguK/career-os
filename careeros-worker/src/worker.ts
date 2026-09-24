@@ -1,6 +1,7 @@
 import type { AtsAdapter } from "./adapters/AtsAdapter.js";
 import { AshbyAdapter } from "./adapters/AshbyAdapter.js";
 import { GenericHtmlAdapter } from "./adapters/GenericHtmlAdapter.js";
+import {classifyPreparationFailure} from "./PreparationExecutionBoundary.js";
 import { CorporateToolsAdapter } from "./adapters/CorporateToolsAdapter.js";
 import { GreenhouseAdapter } from "./adapters/GreenhouseAdapter.js";
 import { AtsAdapterRegistry } from "./adapters/AtsAdapterRegistry.js";
@@ -243,22 +244,20 @@ export async function runApplication(applicationId: number,
       begun.submissionMode!=="PREPARE_ONLY")
       throw new Error("Preparation execution did not cross the approved single-use begin boundary");
     const attempt=await dependencies.client.startPreparationExecutionAttempt(applicationId,contract);
-    try{await dependencies.client.markPreparationProviderStarted(applicationId,
-      contract.executionAuthorizationId,attempt.attemptId);}
-    catch(error){
-      await dependencies.client.finishPreparationExecutionAttempt(applicationId,
-        contract.executionAuthorizationId,attempt.attemptId,"FAILED_BEFORE_PROVIDER","PROVIDER_BOUNDARY_PERSIST_FAILED");
-      throw new Error("Preparation provider boundary evidence could not be persisted",{cause:error});
-    }
     let adapter:AtsAdapter|undefined;
     let browser: Browser | undefined;
     let context: BrowserContext | undefined;
     let results: import("./domain.js").FieldPreparationResult[] | undefined;
+    let browserStarted=false,providerContactStarted=false,providerMutationStarted=false,fieldInteractionStarted=false;
+    let contactEvidence:Promise<void>|undefined;
     try {
       const registry=adapterRegistry(dependencies);
       adapter=registry.resolve(new URL(contract.normalizedFormUrl));
       const fieldPreparation=registry.capability(adapter,"fieldPreparation");
       browser = await (dependencies.launchBrowser ?? (() => chromium.launch()))();
+      await dependencies.client.markPreparationExecutionStage(applicationId,
+        contract.executionAuthorizationId,attempt.attemptId,"BROWSER_STARTED");
+      browserStarted=true;
       context = await browser.newContext();
       await context.route("**/*", async route => {
         const request = route.request();
@@ -266,6 +265,11 @@ export async function runApplication(applicationId: number,
           let allowed: boolean;
           try { allowed = adapter!.canHandle(new URL(request.url())); } catch { allowed = false; }
           if (!allowed) { await route.abort("blockedbyclient"); return; }
+          if(!contactEvidence){contactEvidence=dependencies.client.markPreparationExecutionStage(applicationId,
+            contract.executionAuthorizationId,attempt.attemptId,"PROVIDER_CONTACT_STARTED").then(()=>{
+              providerContactStarted=true;
+            });}
+          await contactEvidence;
         }
         await route.continue();
       });
@@ -278,11 +282,20 @@ export async function runApplication(applicationId: number,
       if (!adapter.canHandle(new URL(page.url()))) {
         throw new Error("Application form redirected outside the approved ATS");
       }
+      await dependencies.client.markPreparationExecutionStage(applicationId,
+        contract.executionAuthorizationId,attempt.attemptId,"FIELD_INTERACTION_STARTED");
+      fieldInteractionStarted=true;
+      await dependencies.client.markPreparationExecutionStage(applicationId,
+        contract.executionAuthorizationId,attempt.attemptId,"PROVIDER_MUTATION_STARTED");
+      providerMutationStarted=true;
       results = await fieldPreparation.prepareFields(page, contract.fields);
       await dependencies.client.recordFieldResults(applicationId, contract.sessionId, results);
     } catch (error) {
+      const failure=classifyPreparationFailure({browserStarted,providerContactStarted,
+        providerMutationStarted,fieldInteractionStarted});
       try{await dependencies.client.finishPreparationExecutionAttempt(applicationId,
-        contract.executionAuthorizationId,attempt.attemptId,"FAILED_AFTER_PROVIDER","PREPARATION_EXECUTION_FAILED");}
+        contract.executionAuthorizationId,attempt.attemptId,failure.terminalStatus,
+        failure.safeFailureClassification);}
       catch{/* Preserve the original bounded execution failure. */}
       const failureCode=providerFailureCode(error);
       if(failureCode)await dependencies.client.markFailed(applicationId,contract.sessionId,
@@ -301,7 +314,7 @@ export async function runApplication(applicationId: number,
       catch(error){throw new Error("Approved fields were persisted but manual review completion failed",{cause:error});}
     }else if(results){
       await dependencies.client.finishPreparationExecutionAttempt(applicationId,
-        contract.executionAuthorizationId,attempt.attemptId,"FAILED_AFTER_PROVIDER","FIELD_RESULTS_NOT_ALL_PREPARED");
+        contract.executionAuthorizationId,attempt.attemptId,"FAILED_AFTER_MUTATION","FIELD_RESULTS_NOT_ALL_PREPARED");
     }
     return adapter!.provider;
   } else {

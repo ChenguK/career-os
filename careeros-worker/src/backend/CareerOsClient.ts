@@ -11,7 +11,7 @@ import type {
   ObservationSnapshot,
   PreparationExecutionContract,
   PreparationExecutionAuthorization,
-  PreparationExecutionAttempt,PreparationExecutionTerminalStatus,
+  PreparationExecutionAttempt,PreparationExecutionStage,PreparationExecutionTerminalStatus,
   PreparationCompletion,
   ResumeUploadExecutionContract,
   ResumeUploadResult,
@@ -77,6 +77,11 @@ export class CareerOsClient {
 
   markPreparationProviderStarted(applicationId:number,authorizationId:number,attemptId:number):Promise<PreparationExecutionAttempt>{
     return this.call(`/api/applications/${applicationId}/preparation/execution-authorizations/${authorizationId}/attempts/${attemptId}/provider-start`,{method:"POST"}) as Promise<PreparationExecutionAttempt>;
+  }
+
+  markPreparationExecutionStage(applicationId:number,authorizationId:number,attemptId:number,
+    stage:PreparationExecutionStage):Promise<PreparationExecutionAttempt>{
+    return this.call(`/api/applications/${applicationId}/preparation/execution-authorizations/${authorizationId}/attempts/${attemptId}/stages/${stage}`,{method:"POST"}) as Promise<PreparationExecutionAttempt>;
   }
 
   finishPreparationExecutionAttempt(applicationId:number,authorizationId:number,attemptId:number,
