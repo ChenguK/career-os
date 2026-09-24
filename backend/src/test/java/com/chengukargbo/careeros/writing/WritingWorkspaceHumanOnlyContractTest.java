@@ -1,0 +1,5 @@
+package com.chengukargbo.careeros.writing;
+import static org.assertj.core.api.Assertions.*;import static org.mockito.Mockito.*;import java.util.*;import org.junit.jupiter.api.Test;import com.chengukargbo.careeros.materials.GeneratedCoverLetterService;
+class WritingWorkspaceHumanOnlyContractTest{
+ @Test void prohibitedPolicyCannotInvokeAiDrafting(){var contents=mock(WritingContentRepository.class);var owner=mock(WritingContent.class);when(owner.getApplicationId()).thenReturn(2517L);when(owner.getAiPolicy()).thenReturn(WritingContent.AiPolicy.AI_PROHIBITED);when(contents.findById(1L)).thenReturn(Optional.of(owner));var generated=mock(GeneratedCoverLetterService.class);var service=new WritingWorkspaceService(contents,mock(WritingRevisionRepository.class),mock(WritingSampleRepository.class),mock(WritingArtifactRepository.class),mock(WritingCheckRepository.class),new WritingInstructionClassifier(),new WritingDocumentRenderer(),null,null,null,null,null,null,new tools.jackson.databind.ObjectMapper(),generated);assertThatThrownBy(()->service.generateDraft(2517L,1L)).hasMessageContaining("not permitted");verifyNoInteractions(generated);}
+}

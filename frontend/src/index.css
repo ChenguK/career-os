@@ -177,6 +177,75 @@ button {
   resize: vertical;
 }
 
+.writing-workspace {
+  width: min(1180px, calc(100vw - 2rem));
+  display: grid;
+  gap: 1rem;
+}
+
+.writing-policy {
+  padding: 1rem;
+  border: 1px solid #9fb3c8;
+  border-radius: 0.6rem;
+  background: #f0f4f8;
+}
+
+.writing-policy--human {
+  border-color: #d69e2e;
+  background: #fffaf0;
+}
+
+.writing-layout {
+  display: grid;
+  grid-template-columns: minmax(260px, 0.8fr) minmax(420px, 1.6fr);
+  gap: 1.25rem;
+}
+
+.writing-layout > aside,
+.writing-layout > main {
+  padding: 1rem;
+  border: 1px solid #d9e2ec;
+  border-radius: 0.75rem;
+  background: white;
+}
+
+.writing-layout aside section + section {
+  border-top: 1px solid #d9e2ec;
+  margin-top: 1rem;
+  padding-top: 1rem;
+}
+
+.writing-layout textarea {
+  width: 100%;
+  resize: vertical;
+  padding: 1rem;
+  line-height: 1.6;
+  border: 1px solid #9fb3c8;
+  border-radius: 0.4rem;
+}
+
+.writing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.writing-preview {
+  white-space: pre-wrap;
+  padding: 1.25rem;
+  border: 1px solid #bcccdc;
+  background: #fff;
+  font-family: Arial, sans-serif;
+}
+
+.writing-check--style {
+  color: #744210;
+}
+
+@media (max-width: 800px) {
+  .writing-layout { grid-template-columns: 1fr; }
+}
+
 .checkbox-field {
   display: flex !important;
   align-items: center;

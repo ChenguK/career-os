@@ -39,7 +39,7 @@ public class SourceReferenceService {
   var task=tasks.findById(taskId).filter(t->Objects.equals(t.getApplicationId(),applicationId))
    .orElseThrow(()->new BusinessValidationException("Needs You task does not belong to this application"));
   String instruction=Objects.toString(task.getExplanation(),"");
-  if(prohibitsAllAssistance(instruction))return new Packet(applicationId,taskId,instruction,true,List.of());
+  boolean allAiAssistanceProhibited=prohibitsAllAssistance(instruction);
   var app=applications.findById(applicationId).orElseThrow(()->new BusinessValidationException("Application not found"));
   var material=resolver.resolve(app);var extraction=extractions.current(material.getId());
   var stored=repository.findById(extraction.id()).orElseThrow(()->new BusinessValidationException("Reference source is unavailable"));
@@ -47,12 +47,12 @@ public class SourceReferenceService {
   catch(Exception invalid){throw new BusinessValidationException("Reference provenance is invalid");}
   List<Reference> references=new ArrayList<>();
   String normalized=instruction.toLowerCase(Locale.ROOT);
-  if(companyReferences!=null&&(normalized.contains("principle")||normalized.contains("value")))for(var ref:companyReferences.findByApplicationIdAndCategoryOrderByIdAsc(applicationId,"COMPANY_PRINCIPLE"))references.add(new Reference("COMPANY_PRINCIPLE",ref.getTitle(),ref.getFactualText(),ref.getSourceIdentity(),null,ref.getSourceFingerprint(),null,null,null,null));
-  if(generationContexts!=null&&(normalized.contains("essential")||normalized.contains("schedule")||normalized.contains("hours"))){var context=generationContexts.build(applicationId,null,instruction);String source=jobSource(applicationId,app.getJobOpportunity().getApplicationUrl());for(String fact:context.jobContext().responsibilities())references.add(new Reference("JOB_FUNCTION","Verified core job function",fact,source,null,context.jobContextFingerprint(),null,null,null,null));for(String fact:context.jobContext().qualifications())references.add(new Reference("JOB_QUALIFICATION","Verified job qualification",fact,source,null,context.jobContextFingerprint(),null,null,null,null));}
+  if(companyReferences!=null&&(normalized.contains("principle")||normalized.contains("value")||normalized.contains("cover letter")))for(var ref:normalized.contains("cover letter")?companyReferences.findByApplicationIdOrderByIdAsc(applicationId):companyReferences.findByApplicationIdAndCategoryOrderByIdAsc(applicationId,"COMPANY_PRINCIPLE"))references.add(new Reference(ref.getCategory(),ref.getTitle(),ref.getFactualText(),ref.getSourceIdentity(),null,ref.getSourceFingerprint(),null,null,null,null));
+  if(generationContexts!=null&&(normalized.contains("essential")||normalized.contains("schedule")||normalized.contains("hours")||normalized.contains("cover letter"))){var context=generationContexts.build(applicationId,null,instruction);String source=jobSource(applicationId,app.getJobOpportunity().getApplicationUrl());for(String fact:context.jobContext().responsibilities())references.add(new Reference("JOB_FUNCTION","Verified core job function",fact,source,null,context.jobContextFingerprint(),null,null,null,null));for(String fact:context.jobContext().qualifications())references.add(new Reference("JOB_QUALIFICATION","Verified job qualification",fact,source,null,context.jobContextFingerprint(),null,null,null,null));}
   boolean employerContextQuestion=normalized.contains("principle")||normalized.contains("value")||normalized.contains("essential")||normalized.contains("schedule")||normalized.contains("hours");
   // Fixed source order, no personalized argument selection. Principles may show original applicant evidence separately without asserting a match.
   if(!employerContextQuestion||normalized.contains("principle")||normalized.contains("value")||normalized.contains("cover letter")){for(var role:structure.employment())add(references,"RESUME_EMPLOYMENT","Original résumé employment entry",role.provenance(),stored,extraction);for(var project:structure.projects())add(references,"RESUME_PROJECT","Original résumé project",project.provenance(),stored,extraction);}
- return new Packet(applicationId,taskId,instruction,false,List.copyOf(references));
+ return new Packet(applicationId,taskId,instruction,allAiAssistanceProhibited,List.copyOf(references));
  }
  private String jobSource(Long applicationId,String fallback){if(localPlans==null)return fallback;return localPlans.findFirstByApplicationIdOrderByIdDesc(applicationId).map(plan->{try{String source=json.readTree(plan.getJson()).path("jobSourceIdentity").asText("");return source.isBlank()?fallback:source;}catch(Exception ignored){return fallback;}}).orElse(fallback);}
  private void add(List<Reference> out,String kind,String title,StructuredResume.Provenance provenance,

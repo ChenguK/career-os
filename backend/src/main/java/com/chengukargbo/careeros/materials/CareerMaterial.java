@@ -80,7 +80,16 @@ public class CareerMaterial {
         value.mimeType="application/pdf";value.fileSize=bytes.length;value.contentSha256=digest;value.active=true;
         value.artifactScope="APPLICATION_USER";value.versionLabel="User authored";value.generationLineageJson=lineage;return value;}
 
-    void deactivate(){active=false;}
+    public static CareerMaterial userWritingArtifact(ApplicantProfile profile,Application application,String filename,
+        String mimeType,String storageKey,byte[] bytes,String digest,String lineage,String authoritativeText){CareerMaterial value=new CareerMaterial();
+        value.applicantProfile=profile;value.application=application;value.materialType=MaterialType.COVER_LETTER;
+        value.displayName="Application Writing";value.originalFilename=filename;value.storageKey=storageKey;
+        value.mimeType=mimeType;value.fileSize=bytes.length;value.contentSha256=digest;value.active=false;
+        value.artifactScope="APPLICATION_USER";value.versionLabel="User writing";value.generationLineageJson=lineage;
+        value.generatedText=authoritativeText;return value;}
+
+    public void activate(){active=true;}
+    public void deactivate(){active=false;}
     void generatedLineage(String json){if(generationLineageJson!=null)throw new IllegalStateException("Generated material lineage is immutable");generationLineageJson=json;}
     public String getGenerationLineageJson(){return generationLineageJson;}
     void markDeleted(String reason){active=false;deletedAt=OffsetDateTime.now();deletionReason=reason;cleanupPending=false;}

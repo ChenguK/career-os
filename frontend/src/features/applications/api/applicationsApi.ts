@@ -90,6 +90,20 @@ export interface NeedsYouPacket {applicationId:number;company:string;role:string
 export interface NeedsYouAnswer {taskId:number;requirementId:string;text:string|null;externalOptionIds:string[];reuse:boolean}
 export const reconcileNeedsYouPacket=(applicationId:number)=>apiRequest<NeedsYouPacket>(`/api/applications/${applicationId}/needs-you/reconcile`,{method:"POST"});
 export const submitNeedsYouPacket=(applicationId:number,answers:NeedsYouAnswer[])=>apiRequest<NeedsYouPacket>(`/api/applications/${applicationId}/needs-you/submit`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({answers})});
+export interface WritingReference {kind:string;title:string;text:string;sourceIdentity:string|null;materialId:number|null;digest:string|null;extractionId:number|null;schemaVersion:string|null;startLine:number|null;endLine:number|null}
+export interface WritingSample {id:number;title:string;archetypes:string[];content:string}
+export interface WritingArtifact {id:number;format:"PDF"|"DOCX";filename:string;mimeType:string;bytes:number;sha256:string;selected:boolean}
+export interface WritingCheck {key:string;category:"SPELLING"|"GRAMMAR"|"STYLE"|"READINESS";message:string;state:"OPEN"|"USER_CHANGED"|"RECHECKED"|"RESOLVED"}
+export interface WritingWorkspace {id:number;applicationId:number;taskId:number;requirementId:string;title:string;employerInstruction:string;aiPolicy:"AI_ALLOWED"|"AI_PROHIBITED"|"AI_POLICY_UNKNOWN";requestType:string;aiGenerationAvailable:boolean;revisionId:number;revisionNumber:number;content:string;authorship:string;words:number;characters:number;applicantFacts:WritingReference[];companyContext:WritingReference[];possibleStories:WritingReference[];samples:WritingSample[];artifacts:WritingArtifact[];checks:WritingCheck[]}
+export const openWritingWorkspace=(applicationId:number,taskId:number)=>apiRequest<WritingWorkspace>(`/api/applications/${applicationId}/writing/tasks/${taskId}`,{method:"POST"});
+export const saveWritingWorkspace=(applicationId:number,contentId:number,content:string)=>apiRequest<WritingWorkspace>(`/api/applications/${applicationId}/writing/${contentId}`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({content})});
+export const copyWritingSample=(applicationId:number,contentId:number,sampleId:number)=>apiRequest<WritingWorkspace>(`/api/applications/${applicationId}/writing/${contentId}/samples/${sampleId}`,{method:"POST"});
+export const approveWritingSample=(applicationId:number,contentId:number,title:string,archetypes:string[])=>apiRequest<WritingWorkspace>(`/api/applications/${applicationId}/writing/${contentId}/samples`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title,archetypes})});
+export const generateWritingDraft=(applicationId:number,contentId:number)=>apiRequest<WritingWorkspace>(`/api/applications/${applicationId}/writing/${contentId}/draft`,{method:"POST"});
+export const runWritingCheck=(applicationId:number,contentId:number)=>apiRequest<WritingWorkspace>(`/api/applications/${applicationId}/writing/${contentId}/check`,{method:"POST"});
+export const generateWritingArtifact=(applicationId:number,contentId:number,format:"PDF"|"DOCX")=>apiRequest<WritingWorkspace>(`/api/applications/${applicationId}/writing/${contentId}/artifacts`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({format})});
+export const selectWritingArtifact=(applicationId:number,contentId:number,artifactId:number)=>apiRequest<WritingWorkspace>(`/api/applications/${applicationId}/writing/${contentId}/artifacts/${artifactId}/select`,{method:"POST"});
+export const writingArtifactDownloadUrl=(applicationId:number,artifactId:number)=>`/api/applications/${applicationId}/writing/artifacts/${artifactId}/download`;
 
 export type PreparationCapability = "NONE" | "SESSION_ONLY" | "INSPECTION" |
   "FIELD_PREPARATION" | "READY_FOR_REVIEW";
