@@ -126,3 +126,19 @@ creates no execution attempt and makes no claim about whether provider
 interaction occurred. The historical session becomes terminal, and any later
 execution requires a new session with its own session-bound observation,
 approval, and authorization.
+# Application writing authority
+
+Provider observation, application-writing meaning, and provider execution are separate authority layers:
+
+1. A provider adapter observes bounded controls and application-level or question-level instruction evidence.
+2. The provider-neutral writing layer classifies semantic question intent.
+3. Bounded employer/application instructions establish an employer writing policy; absence of evidence remains `UNKNOWN`.
+4. Answer provenance records whether text is user-authored, imported user-authored, AI-assisted, AI-generated, or historically unknown.
+5. The user explicitly approves the exact response.
+6. Preparation approval separately freezes the current plan and snapshot.
+7. Execution authority separately permits exact provider interactions.
+8. Submission authority remains an independent final boundary.
+
+Provider adapters determine how CareerOS interacts with a site. They do not determine what an application question means, whether AI-written prose is permitted, or whether the user has approved an answer.
+
+Historical text is never inferred to be user-authored merely because it exists. Employer-interest generation requires bounded employer context; qualification evidence alone is not an employer-interest answer. Explicit user-authorship requirements prevent generated submission prose while still permitting the user to enter and explicitly approve exact text.

@@ -54,9 +54,14 @@ import tools.jackson.databind.ObjectMapper;import com.chengukargbo.careeros.narr
     key=CorporateToolsSchemaMappings.ELIGIBILITY.get(id);var resolved=authority.resolve(key);
     if(resolved.available()){optionId=options.resolve(question,resolved.safeValue()).getExternalOptionId();items.add(new Item(id,question.isRequired(),"READY_AUTOMATICALLY",key,resolved.safeValue(),optionId,resolved.source().name(),assistance,"Exact eligible applicant answer only"));continue;}
    }
-   if(id.equals("id:jobs-app-field-why_want_to_work_here")&&assistance.equals("FULL_AI_ASSISTANCE")&&profiles.findByProfileKey(ApplicantProfile.PRIMARY_PROFILE_KEY).map(ApplicantProfile::getNarrativePolicy).orElse(ApplicantProfile.NarrativePolicy.ASK_ME)==ApplicantProfile.NarrativePolicy.ALWAYS_WHEN_AVAILABLE){
-    var draft=narratives.generate(applicationId,new NarrativeDtos.GenerateRequest(id,question.getQuestionText(),question.isRequired(),null));
-    items.add(new Item(id,question.isRequired(),"HUMAN_REVIEW_LATER",null,draft.text(),null,"APPLICATION_SCOPED_NARRATIVE_"+draft.id(),assistance,"Editable factual draft; existing narrative approval remains required, never reusable Q&A"));continue;
+   var writingIntent=narratives.classify(new NarrativeDtos.ClassificationRequest(null,question.getQuestionText(),question.isRequired())).questionIntent();
+   if(EnumSet.of(ApplicationWritingSemantics.QuestionIntent.EMPLOYER_INTEREST,ApplicationWritingSemantics.QuestionIntent.ROLE_INTEREST,
+       ApplicationWritingSemantics.QuestionIntent.QUALIFICATION,ApplicationWritingSemantics.QuestionIntent.EXPERIENCE_EXAMPLE,
+       ApplicationWritingSemantics.QuestionIntent.TECHNICAL_EXPLANATION,ApplicationWritingSemantics.QuestionIntent.VALUES_ALIGNMENT,
+       ApplicationWritingSemantics.QuestionIntent.CAREER_MOTIVATION,ApplicationWritingSemantics.QuestionIntent.OTHER_NARRATIVE).contains(writingIntent)
+       &&profiles.findByProfileKey(ApplicantProfile.PRIMARY_PROFILE_KEY).map(ApplicantProfile::getNarrativePolicy).orElse(ApplicantProfile.NarrativePolicy.ASK_ME)==ApplicantProfile.NarrativePolicy.ALWAYS_WHEN_AVAILABLE){
+    items.add(new Item(id,question.isRequired(),"HUMAN_REVIEW_LATER",null,null,null,"APPLICATION_SCOPED_NARRATIVE",assistance,
+      "Application writing intent "+writingIntent+" requires a policy-authorized response and explicit approval; never reusable Q&A"));continue;
    }
    String category=question.isRequired()?"NEEDS_USER_ANSWER":"OPTIONAL_UNRESOLVED";
    String explanation=question.isRequired()?"No authoritative applicant answer; project QUESTION, do not infer from job or resume":"May remain blank without blocking provider-required preparation";

@@ -4,6 +4,7 @@ import java.time.OffsetDateTime;
 import com.chengukargbo.careeros.applications.Application;
 import com.chengukargbo.careeros.narratives.NarrativeEnums.ResponseStatus;
 import com.chengukargbo.careeros.narratives.NarrativeEnums.SemanticCategory;
+import com.chengukargbo.careeros.narratives.ApplicationWritingSemantics.*;
 import jakarta.persistence.*;
 
 @Entity
@@ -22,6 +23,11 @@ public class GeneratedApplicationResponse {
     @Column(name="profile_authority_hash",nullable=false,length=64) private String profileAuthorityHash;
     @Column(name="instructions_hash",nullable=false,length=64) private String instructionsHash;
     @Column(name="generated_text",nullable=false,columnDefinition="TEXT") private String generatedText;
+    @Enumerated(EnumType.STRING) @Column(name="question_intent",nullable=false,length=50) private QuestionIntent questionIntent;
+    @Enumerated(EnumType.STRING) @Column(name="answer_provenance",nullable=false,length=40) private AnswerProvenance answerProvenance;
+    @Enumerated(EnumType.STRING) @Column(name="employer_writing_policy",nullable=false,length=40) private EmployerWritingPolicy employerWritingPolicy;
+    @Enumerated(EnumType.STRING) @Column(name="response_readiness",nullable=false,length=50) private ResponseReadiness responseReadiness;
+    @Column(name="policy_evidence_hash",length=64) private String policyEvidenceHash;
     @Enumerated(EnumType.STRING) @Column(nullable=false,length=20) private ResponseStatus status;
     @Column(name="generated_at",nullable=false) private OffsetDateTime generatedAt;
     @Column(name="updated_at",nullable=false) private OffsetDateTime updatedAt;
@@ -29,13 +35,21 @@ public class GeneratedApplicationResponse {
     protected GeneratedApplicationResponse() {}
     public GeneratedApplicationResponse(Application application,String externalControlId,String promptText,boolean providerRequired,
         boolean policyRequired,SemanticCategory semanticCategory,double confidence,String jobHash,String resumeHash,
-        String profileHash,String instructionsHash,String text){this.application=application;this.externalControlId=externalControlId;
+        String profileHash,String instructionsHash,String text){this(application,externalControlId,promptText,providerRequired,policyRequired,
+            semanticCategory,confidence,jobHash,resumeHash,profileHash,instructionsHash,text,QuestionIntent.UNKNOWN,
+            AnswerProvenance.AI_GENERATED,EmployerWritingPolicy.UNKNOWN,ResponseReadiness.AI_RESPONSE_AWAITING_APPROVAL,null);}
+    public GeneratedApplicationResponse(Application application,String externalControlId,String promptText,boolean providerRequired,
+        boolean policyRequired,SemanticCategory semanticCategory,double confidence,String jobHash,String resumeHash,
+        String profileHash,String instructionsHash,String text,QuestionIntent intent,AnswerProvenance provenance,
+        EmployerWritingPolicy writingPolicy,ResponseReadiness readiness,String policyEvidenceHash){this.application=application;this.externalControlId=externalControlId;
         this.promptText=promptText;this.providerRequired=providerRequired;this.policyRequired=policyRequired;
         this.semanticCategory=semanticCategory;this.classificationConfidence=confidence;this.jobDescriptionHash=jobHash;
         this.resumeAuthorityHash=resumeHash;this.profileAuthorityHash=profileHash;this.instructionsHash=instructionsHash;
-        this.generatedText=text;this.status=ResponseStatus.DRAFT;this.generatedAt=this.updatedAt=OffsetDateTime.now();}
-    public void revise(String text){generatedText=text;status=ResponseStatus.REVISED;updatedAt=OffsetDateTime.now();}
-    public void approve(){status=ResponseStatus.APPROVED;updatedAt=OffsetDateTime.now();}
+        this.generatedText=text;questionIntent=intent;answerProvenance=provenance;employerWritingPolicy=writingPolicy;
+        responseReadiness=readiness;this.policyEvidenceHash=policyEvidenceHash;this.status=ResponseStatus.DRAFT;this.generatedAt=this.updatedAt=OffsetDateTime.now();}
+    public void reviseAsUser(String text){generatedText=text;status=ResponseStatus.REVISED;answerProvenance=AnswerProvenance.USER_AUTHORED;
+        responseReadiness=ResponseReadiness.USER_AUTHORED_AWAITING_APPROVAL;updatedAt=OffsetDateTime.now();}
+    public void approve(){status=ResponseStatus.APPROVED;responseReadiness=ResponseReadiness.APPROVED;updatedAt=OffsetDateTime.now();}
     public void reject(){status=ResponseStatus.REJECTED;updatedAt=OffsetDateTime.now();}
     public void stale(){status=ResponseStatus.STALE;updatedAt=OffsetDateTime.now();}
     public Long getId(){return id;} public Application getApplication(){return application;} public String getExternalControlId(){return externalControlId;}
@@ -44,5 +58,8 @@ public class GeneratedApplicationResponse {
     public String getJobDescriptionHash(){return jobDescriptionHash;} public String getResumeAuthorityHash(){return resumeAuthorityHash;}
     public String getProfileAuthorityHash(){return profileAuthorityHash;} public String getInstructionsHash(){return instructionsHash;}
     public String getGeneratedText(){return generatedText;} public ResponseStatus getStatus(){return status;}
+    public QuestionIntent getQuestionIntent(){return questionIntent;} public AnswerProvenance getAnswerProvenance(){return answerProvenance;}
+    public EmployerWritingPolicy getEmployerWritingPolicy(){return employerWritingPolicy;} public ResponseReadiness getResponseReadiness(){return responseReadiness;}
+    public String getPolicyEvidenceHash(){return policyEvidenceHash;}
     public OffsetDateTime getGeneratedAt(){return generatedAt;} public OffsetDateTime getUpdatedAt(){return updatedAt;}
 }

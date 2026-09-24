@@ -12,4 +12,6 @@ class NarrativeSemanticClassifierTest {
         assertThat(classifier.classify(null,"Why this company?").category()).isEqualTo(SemanticCategory.WHY_THIS_COMPANY);}
     @Test void ambiguousTextRequiresReviewAndIsNotCoverLetter(){var value=classifier.classify("Describe a deeply explored subject",null);
         assertThat(value.category()).isEqualTo(SemanticCategory.CUSTOM_APPLICATION_RESPONSE);assertThat(value.reviewRequired()).isTrue();}
+    @Test void unknownDoesNotBecomeQualification(){assertThat(classifier.intent(null,"Write something memorable").intent())
+        .isEqualTo(ApplicationWritingSemantics.QuestionIntent.UNKNOWN);}
 }
