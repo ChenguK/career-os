@@ -26,5 +26,10 @@ describe("approved field execution identity",()=>{
     expect(hasApprovedFieldValue({...field("id:text",null),textValue:null})).toBe(false);
     expect(hasApprovedFieldValue({...field("id:bool",null),answerType:"BOOLEAN",textValue:null,booleanValue:false})).toBe(true);
     expect(hasApprovedFieldValue({...field("id:number",null),answerType:"NUMBER",textValue:null,numberValue:0})).toBe(true);
+    const selection=JSON.stringify({externalOptionId:"opaque-option",value:"provider-value"});
+    expect(hasApprovedFieldValue({...field("id:select",null),answerType:"SINGLE_SELECT",textValue:selection})).toBe(true);
+    expect(hasApprovedFieldValue({...field("id:select",null),answerType:"SINGLE_SELECT",textValue:null})).toBe(false);
+    expect(hasApprovedFieldValue({...field("id:select",null),answerType:"SINGLE_SELECT",textValue:"visible label"})).toBe(false);
+    expect(hasApprovedFieldValue({...field("id:select",null),answerType:"SINGLE_SELECT",textValue:JSON.stringify({externalOptionId:"",value:"provider-value"})})).toBe(false);
   });
 });

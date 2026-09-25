@@ -18,5 +18,13 @@ export function hasApprovedFieldValue(field: ApprovedFieldPlanItem): boolean {
   if (field.answerType === "BOOLEAN") return field.booleanValue !== null;
   if (field.answerType === "NUMBER")
     return field.numberValue !== null && Number.isFinite(field.numberValue);
+  if (field.answerType === "SINGLE_SELECT") {
+    if (field.textValue === null) return false;
+    try {
+      const selection=JSON.parse(field.textValue) as {externalOptionId?:unknown;value?:unknown};
+      return typeof selection.externalOptionId==="string" && selection.externalOptionId.length>0 &&
+        typeof selection.value==="string";
+    } catch { return false; }
+  }
   return false;
 }

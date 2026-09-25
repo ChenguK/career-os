@@ -238,6 +238,7 @@ public class ApprovedAnswerService {
             case TEXT -> text != null && bool == null && number == null;
             case BOOLEAN -> text == null && bool != null && number == null;
             case NUMBER -> text == null && bool == null && number != null;
+            case SINGLE_SELECT -> false;
         };
         if (!valid) {
             throw new BusinessValidationException(

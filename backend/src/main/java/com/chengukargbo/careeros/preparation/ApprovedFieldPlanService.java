@@ -72,7 +72,8 @@ public class ApprovedFieldPlanService {
         if(type==AnswerType.BOOLEAN)bool=Boolean.valueOf(item.getApprovedValue());
         else if(type==AnswerType.NUMBER){try{number=new BigDecimal(item.getApprovedValue());}
             catch(NumberFormatException exception){throw new BusinessValidationException("Approved numeric field is invalid");}}
-        else{text=item.getApprovedValue();if(type!=AnswerType.TEXT)type=AnswerType.TEXT;}
+        else if(type==AnswerType.TEXT||type==AnswerType.SINGLE_SELECT)text=item.getApprovedValue();
+        else throw new BusinessValidationException("Approved field type is not executable");
         plan.add(item.getExternalId(),item.getCanonicalKey(),type,text,bool,number,ValueSource.PREPARATION_APPROVAL,
             approval.getId(),approval.getApprovedAt());
     }

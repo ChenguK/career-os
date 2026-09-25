@@ -385,7 +385,7 @@ function validateExecutionContract(applicationId:number,identity:ExecutionIdenti
     throw new Error("EXECUTABLE_FIELD_COUNT_MISMATCH");
   if(new Set(contract.fields.map(field=>field.externalId)).size!==contract.fields.length)
     throw new Error("EXECUTABLE_FIELD_EXTERNAL_ID_DUPLICATE");
-  if(contract.fields.some(field=>!["TEXT","BOOLEAN","NUMBER"].includes(field.answerType)))
+  if(contract.fields.some(field=>!["TEXT","BOOLEAN","NUMBER","SINGLE_SELECT"].includes(field.answerType)))
     throw new Error("EXECUTABLE_FIELD_TYPE_UNSUPPORTED");
   if(contract.fields.some(field=>!hasApprovedFieldValue(field)))
     throw new Error("EXECUTABLE_FIELD_APPROVED_VALUE_MISSING");

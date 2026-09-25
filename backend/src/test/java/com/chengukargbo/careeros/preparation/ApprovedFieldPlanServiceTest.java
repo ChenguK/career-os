@@ -87,6 +87,16 @@ class ApprovedFieldPlanServiceTest {
         assertEquals("User approved narrative",plan.fields().getFirst().textValue());
     }
 
+    @Test void preservesStructuredSingleSelectTypeAndProviderOptionAuthority() {
+        String selection="{\"externalOptionId\":\"opaque-choice\",\"value\":\"provider-value\"}";
+        PreparationApproval approval=approvalWith(new PreparationApprovalService.FrozenItem(
+            "QUESTION","provider-select",true,"SINGLE_SELECT","UNCONFIRMED",null,
+            "APPLICATION_APPROVED_ANSWER","READY",false,selection,null,null,null,null,null));
+        PlanResponse plan=service.createFromApproval(12L,7L,approval);
+        assertEquals(AnswerType.SINGLE_SELECT,plan.fields().getFirst().answerType());
+        assertEquals(selection,plan.fields().getFirst().textValue());
+    }
+
     @Test void rejectsMissingFrozenExternalIdentityWithoutCreatingPlan() {
         PreparationApproval approval=approvalWith(
             frozen(null,"full_name","Ada Lovelace"));
