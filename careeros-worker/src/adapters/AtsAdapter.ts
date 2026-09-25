@@ -93,10 +93,21 @@ export interface AtsCapabilities {
   humanAnswerCapture?:HumanAnswerCaptureCapability;
 }
 
+/**
+ * A reusable standards implementation may supply a capability only when the
+ * selected provider explicitly opts into the same profile for that capability.
+ * Missing declarations are intentionally unsupported; there is no implicit
+ * fallback from a specialized adapter to generic browser behavior.
+ */
+export type StandardsCapabilityProfile = "NATIVE_HTML";
+export type StandardsCapabilityCompatibility = Partial<Record<keyof AtsCapabilities, StandardsCapabilityProfile>>;
+
 export interface AtsAdapter {
   readonly provider: string;
   canHandle(url: URL): boolean;
   readonly capabilities?: AtsCapabilities;
+  readonly standardsCapabilityProvider?: StandardsCapabilityProfile;
+  readonly standardsCompatibility?: StandardsCapabilityCompatibility;
   /** Compatibility surface for injected test adapters; production declares capabilities. */
   openApplicationForm?(page: Page): Promise<void>;
   inspectIdentity?(page: Page): Promise<FormIdentity>;

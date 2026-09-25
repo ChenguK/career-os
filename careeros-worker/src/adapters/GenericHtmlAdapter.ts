@@ -11,6 +11,7 @@ import { ObservationContractError } from "../ObservationContract.js";
  */
 export class GenericHtmlAdapter implements AtsAdapter {
   readonly provider = "GENERIC_HTML";
+  readonly standardsCapabilityProvider = "NATIVE_HTML" as const;
   private approvedOrigin: string | null = null;
   readonly capabilities: AtsCapabilities = {
     observation: this,

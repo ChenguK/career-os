@@ -15,6 +15,10 @@ interface SiteConfig {initialPublishingId:string;template:{formType:string;steps
 /** Public application-config schema consumed by the site's renderer and submit validator. */
 export class CorporateToolsAdapter implements AtsAdapter, CustomValidationObservationCapability {
   readonly provider = "CORPORATE_TOOLS";
+  readonly standardsCompatibility = {
+    fieldPreparation: "NATIVE_HTML",
+    singleFileUpload: "NATIVE_HTML",
+  } as const;
   readonly customValidationContractVersion = "corporate-tools-application-config-v2";
   readonly capabilities: AtsCapabilities = { observation: this, customValidationObservation: this };
   async beforeObservationNavigation(page: Page): Promise<void> {

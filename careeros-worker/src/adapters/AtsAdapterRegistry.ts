@@ -16,8 +16,32 @@ export class AtsAdapterRegistry {
     if (declared) return declared as NonNullable<AtsCapabilities[K]>;
     const legacy = legacyCapability(adapter, name);
     if (legacy) return legacy as NonNullable<AtsCapabilities[K]>;
+    const profile = adapter.standardsCompatibility?.[name];
+    if (profile) {
+      const sources = this.adapters.filter(candidate =>
+        candidate.standardsCapabilityProvider === profile && candidate.capabilities?.[name]);
+      if (sources.length !== 1)
+        throw new Error(`Selected ATS adapter has no unique ${profile} implementation for ${name}`);
+      return composeCapability(adapter, name, sources[0]!.capabilities![name]) as NonNullable<AtsCapabilities[K]>;
+    }
     throw new Error(`Selected ATS adapter does not support ${name}`);
   }
+}
+
+function composeCapability(adapter:AtsAdapter,name:CapabilityName,source:unknown):unknown {
+  const opener=adapter.capabilities?.observation?.openApplicationForm;
+  if(!opener)throw new Error(`Selected ATS adapter cannot preserve its form boundary for composed ${name}`);
+  if(name==="fieldPreparation"){
+    const native=source as NonNullable<AtsCapabilities["fieldPreparation"]>;
+    return {openApplicationForm:opener.bind(adapter.capabilities!.observation),
+      prepareFields:native.prepareFields.bind(native)};
+  }
+  if(name==="singleFileUpload"){
+    const native=source as NonNullable<AtsCapabilities["singleFileUpload"]>;
+    return {openApplicationForm:opener.bind(adapter.capabilities!.observation),
+      inspectFileControl:native.inspectFileControl.bind(native),prepareSingleFile:native.prepareSingleFile.bind(native)};
+  }
+  throw new Error(`Selected ATS adapter declared unsupported standards composition for ${name}`);
 }
 
 function legacyCapability(adapter: AtsAdapter, name: CapabilityName): unknown {

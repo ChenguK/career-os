@@ -7,6 +7,7 @@ import { AtsAdapterRegistry } from "./AtsAdapterRegistry.js";
 import { GenericHtmlAdapter } from "./GenericHtmlAdapter.js";
 import { AshbyAdapter } from "./AshbyAdapter.js";
 import { GreenhouseAdapter } from "./GreenhouseAdapter.js";
+import { CorporateToolsAdapter } from "./CorporateToolsAdapter.js";
 import { runResumeUpload } from "../worker.js";
 
 describe("provider capability architecture", () => {
@@ -32,8 +33,10 @@ describe("provider capability architecture", () => {
     const generic = new GenericHtmlAdapter();
     const registry = new AtsAdapterRegistry([generic]);
     const resolved = registry.resolve(new URL("https://careers.example.test/apply"));
-    expect(registry.capability(resolved, "fieldPreparation")).toBe(generic);
-    expect(registry.capability(resolved, "singleFileUpload")).toBe(generic);
+    const field=registry.capability(resolved, "fieldPreparation");
+    const upload=registry.capability(resolved, "singleFileUpload");
+    expect(field).toBe(generic);
+    expect(upload).toBe(generic);
     expect(() => registry.capability(resolved, "submission")).toThrow("does not support submission");
     const specialized = new AshbyAdapter();
     expect(specialized.capabilities.singleFileUpload).toBe(specialized);
@@ -44,6 +47,72 @@ describe("provider capability architecture", () => {
     expect(greenhouse.capabilities.fieldPreparation).toBe(greenhouse);
     expect(greenhouse.capabilities.singleFileUpload).toBe(greenhouse);
     expect(greenhouse.capabilities.submission).toBeUndefined();
+  });
+
+  it("composes explicitly compatible native capabilities without blind fallback", () => {
+    const generic = new GenericHtmlAdapter();
+    const specializedObservation = {
+      openApplicationForm: vi.fn(), inspectIdentity: vi.fn(), collectObservation: vi.fn(),
+    };
+    const specializedVerification = { observeSingleFileInteraction: vi.fn() };
+    const specialized: AtsAdapter = {
+      provider: "SYNTHETIC_COMPOSED",
+      canHandle: url => url.hostname === "composed.test",
+      capabilities: { observation: specializedObservation, providerVerification: specializedVerification },
+      standardsCompatibility: { fieldPreparation: "NATIVE_HTML", singleFileUpload: "NATIVE_HTML" },
+    };
+    const registry = new AtsAdapterRegistry([specialized, generic]);
+    const resolved = registry.resolve(new URL("https://composed.test/apply"));
+    expect(registry.capability(resolved, "observation")).toBe(specializedObservation);
+    const field=registry.capability(resolved, "fieldPreparation");
+    const upload=registry.capability(resolved, "singleFileUpload");
+    expect(field).not.toBe(generic);
+    expect(upload).not.toBe(generic);
+    expect(registry.capability(resolved, "providerVerification")).toBe(specializedVerification);
+    expect(() => registry.capability(resolved, "submission")).toThrow("does not support submission");
+  });
+
+  it("fails closed when specialized observation does not declare native compatibility", () => {
+    const specialized: AtsAdapter = {
+      provider: "SYNTHETIC_INCOMPATIBLE",
+      canHandle: url => url.hostname === "incompatible.test",
+      capabilities: { observation: {
+        openApplicationForm: vi.fn(), inspectIdentity: vi.fn(), collectObservation: vi.fn(),
+      } },
+    };
+    const registry = new AtsAdapterRegistry([specialized, new GenericHtmlAdapter()]);
+    const resolved = registry.resolve(new URL("https://incompatible.test/apply"));
+    expect(() => registry.capability(resolved, "fieldPreparation"))
+      .toThrow("does not support fieldPreparation");
+  });
+
+  it("resolves Corporate Tools observation separately from declared native preparation capabilities", async () => {
+    const corporate = new CorporateToolsAdapter();
+    const generic = new GenericHtmlAdapter();
+    const registry = new AtsAdapterRegistry([corporate, generic]);
+    const resolved = registry.resolve(new URL("https://www.corporatetools.com/jobs/apply/?id=e0727cec-ee2b-4ee3-b876-55509774f64f"));
+    expect(registry.capability(resolved, "observation")).toBe(corporate);
+    const field=registry.capability(resolved, "fieldPreparation");
+    const upload=registry.capability(resolved, "singleFileUpload");
+    expect(field).not.toBe(generic);
+    expect(upload).not.toBe(generic);
+    expect(() => registry.capability(resolved, "providerVerification")).toThrow("does not support providerVerification");
+    expect(() => registry.capability(resolved, "submission")).toThrow("does not support submission");
+
+    const page = await browser.newPage();
+    await page.setContent(`<form novalidate><label for="jobs-app-field-approved">Approved</label>
+      <input id="jobs-app-field-approved"><label for="jobs-app-field-cover_letter">Cover letter</label>
+      <input id="jobs-app-field-cover_letter" type="file" accept="application/pdf,.pdf"></form>`);
+    await field.openApplicationForm(page);
+    const result = await field.prepareFields(page, [{
+      id: 71, externalId: "id:jobs-app-field-approved", canonicalKey: null, answerType: "TEXT",
+      textValue: "sanitized approved value", booleanValue: null, numberValue: null,
+      source: "PREPARATION_APPROVAL", sourceRecordId: 3063, sourceVerifiedAt: "2026-09-25T00:00:00Z",
+    }]);
+    expect(result[0]?.outcome).toBe("PREPARED");
+    await upload.openApplicationForm(page);
+    expect(await upload.inspectFileControl(page, "id:jobs-app-field-cover_letter")).toBe("EMPTY");
+    await page.close();
   });
 
   it("registers Ashby, Greenhouse, synthetic REST, and Generic HTML without provider switches", () => {
