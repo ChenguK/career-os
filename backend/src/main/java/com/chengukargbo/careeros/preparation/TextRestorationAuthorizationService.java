@@ -59,8 +59,8 @@ public class TextRestorationAuthorizationService {
         var externalIds=new HashSet<String>();
         for(var field:fields){if(field.getValueSource()!=ApprovedFieldPlan.ValueSource.PREPARATION_APPROVAL
             ||!approval.getId().equals(field.getSourceRecordId())||field.getExternalId()==null
-            ||!externalIds.add(field.getExternalId())||field.getAnswerType()!=com.chengukargbo.careeros.answers.AnswerType.TEXT
-            ||field.getTextValue()==null)throw error("Approved field plan contains an unauthorized restoration item");}
+            ||!externalIds.add(field.getExternalId())||!supported(field))
+            throw error("Approved field plan contains an unauthorized restoration item");}
         if(terminal.stream()
             .anyMatch(r->r.getOutcome()!=FieldPreparationResult.Outcome.PREPARED))throw error("Only historically PREPARED fields may be restored");
         OffsetDateTime issued=OffsetDateTime.now();
@@ -97,5 +97,11 @@ public class TextRestorationAuthorizationService {
         value.getExpectedFieldCount(),"CURRENT",value.getOperation(),value.getIssuedAt(),value.getExpiresAt(),
         value.isRefillAuthorized(),value.isUploadAuthorized(),value.isContextualAnswerAuthorized(),value.isSubmissionAuthorized(),
         value.getItems().stream().map(i->new RestorationItem(i.getExternalId(),i.getCanonicalKey(),i.getInputType(),i.getValueFormat())).toList());}
+    private static boolean supported(ApprovedFieldPlanItem item){return switch(item.getAnswerType()){
+        case TEXT,SINGLE_SELECT->item.getTextValue()!=null;
+        case BOOLEAN->item.getBooleanValue()!=null;
+        case NUMBER->item.getNumberValue()!=null;
+        default->false;
+    };}
     private static BusinessValidationException error(String message){return new BusinessValidationException(message);}
 }

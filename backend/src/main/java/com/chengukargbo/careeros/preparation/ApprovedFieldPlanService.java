@@ -43,15 +43,13 @@ public class ApprovedFieldPlanService {
         if(session.getState()!=SessionState.PREPARING_FIELDS)
             throw new BusinessValidationException("Preparation session must be executing approved fields");
         ApprovedFieldPlan plan=new ApprovedFieldPlan(session);
-        List<PreparationApprovalItem> executable=approval.getItems().stream()
-            .filter(i->"QUESTION".equals(i.getItemKind()))
-            .filter(i->"READY".equals(i.getReadinessState()))
-            .filter(i->i.getApprovedValue()!=null)
-            .filter(i->i.getCanonicalKey()!=null||"APPLICATION_APPROVED_ANSWER".equals(i.getAuthoritySource()))
-            .toList();
-        if(executable.stream().anyMatch(i->i.getExternalId()==null||i.getExternalId().isBlank()))
+        List<PreparationApprovalItem> approvedReady=approval.getItems().stream()
+            .filter(PreparationExecutableItemPolicy::isApprovedReadyQuestion).toList();
+        if(approvedReady.stream().anyMatch(i->i.getExternalId()==null||i.getExternalId().isBlank()))
             throw new ExecutionGateException("APPROVED_FIELD_EXTERNAL_ID_MISSING",
                 "Approved executable field is missing its frozen ATS identity");
+        List<PreparationApprovalItem> executable=approvedReady.stream()
+            .filter(PreparationExecutableItemPolicy::isExecutableQuestion).toList();
         Set<String> externalIds=new HashSet<>();
         if(executable.stream().map(PreparationApprovalItem::getExternalId)
             .anyMatch(id->!externalIds.add(id)))

@@ -40,6 +40,29 @@ class PreparationCompletionServiceTest {
     }
 
     @Test void eligibilityIsReadOnlyAndUsesCompletionInvariants(){var response=service.eligibility(12L,7L);assertThat(response.eligible()).isTrue();assertThat(response.alreadyCompleted()).isFalse();assertThat(response.plannedCount()).isEqualTo(1);assertThat(response.preparedCount()).isEqualTo(1);assertThat(response.failedCount()).isZero();assertThat(response.skippedCount()).isZero();assertThat(response.intentionallyUnmappedCount()).isEqualTo(1);assertThat(response.materialCount()).isEqualTo(1);assertThat(session.getState()).isEqualTo(SessionState.PREPARING_FIELDS);verify(sessions,never()).saveAndFlush(any());verify(events,never()).save(any());verify(automation,never()).reviewPackageReady(any());}
+    @Test void countsAllThirteenApprovedExecutableItemsIncludingFiveWithoutCanonicalKeys(){
+        for(int index=1;index<13;index++){
+            String external="provider-field-"+index;
+            String canonical=index<8?"canonical-"+index:null;
+            approval.add(new PreparationApprovalItem(approval,new PreparationApprovalService.FrozenItem(
+                "QUESTION",external,true,"TEXT","CONFIRMED",canonical,"APPLICATION_APPROVED_ANSWER",
+                "READY",false,"approved-"+index,null,null,null,null,null),index+2));
+            plan.add(external,canonical,AnswerType.TEXT,"approved-"+index,null,null,
+                ApprovedFieldPlan.ValueSource.PREPARATION_APPROVAL,9L,approval.getApprovedAt());
+            setId(plan.getItems().getLast(),20L+index);
+        }
+        List<FieldPreparationResult> allResults=new ArrayList<>();
+        for(ApprovedFieldPlanItem item:plan.getItems())allResults.add(new FieldPreparationResult(item,Outcome.PREPARED,null,OffsetDateTime.now()));
+        when(items.findByPlanIdOrderByDisplayOrderAscIdAsc(10L)).thenReturn(plan.getItems());
+        when(results.findByPlanItemPlanIdOrderByPlanItemDisplayOrderAscIdAsc(10L)).thenReturn(allResults);
+        var eligibility=service.eligibility(12L,7L);
+        assertThat(eligibility.eligible()).isTrue();
+        assertThat(eligibility.plannedCount()).isEqualTo(13);
+        assertThat(eligibility.preparedCount()).isEqualTo(13);
+        var response=service.complete(12L,7L,10L,copy(9L,13L,10L,hash,13,false,"PREPARE_ONLY"));
+        assertThat(response.plannedCount()).isEqualTo(13);
+        assertThat(response.preparedCount()).isEqualTo(13);
+    }
     @Test void eligibilityExplainsFailedSkippedMissingAndDuplicateResults(){when(results.findByPlanItemPlanIdOrderByPlanItemDisplayOrderAscIdAsc(10L)).thenReturn(List.of());assertIneligible("exactly one");when(results.findByPlanItemPlanIdOrderByPlanItemDisplayOrderAscIdAsc(10L)).thenReturn(List.of(new FieldPreparationResult(field,Outcome.FAILED,"safe",null)));assertIneligible("must be PREPARED");when(results.findByPlanItemPlanIdOrderByPlanItemDisplayOrderAscIdAsc(10L)).thenReturn(List.of(new FieldPreparationResult(field,Outcome.SKIPPED,"safe",null)));assertIneligible("must be PREPARED");when(results.findByPlanItemPlanIdOrderByPlanItemDisplayOrderAscIdAsc(10L)).thenReturn(List.of(prepared,prepared));assertIneligible("duplicate");}
     @Test void completesPreparedPlanWithoutChangingAutomationAndIsIdempotent(){var response=service.complete(12L,7L,10L,request());assertThat(response.state()).isEqualTo("READY_FOR_REVIEW");assertThat(response.preparedCount()).isEqualTo(1);assertThat(response.intentionallyUnmappedCount()).isEqualTo(1);assertThat(response.materials()).singleElement().extracting(PreparationCompletionDtos.Material::materialType).isEqualTo("RESUME");service.complete(12L,7L,10L,request());verify(events,times(1)).save(argThat(e->e.getEventType()==EventType.FIELD_PREPARATION_READY_FOR_REVIEW));verify(automation,never()).reviewPackageReady(any());}
     @Test void refusesMissingFailedSkippedAndDuplicateResults(){when(results.findByPlanItemPlanIdOrderByPlanItemDisplayOrderAscIdAsc(10L)).thenReturn(List.of());fails(request(),"exactly one");when(results.findByPlanItemPlanIdOrderByPlanItemDisplayOrderAscIdAsc(10L)).thenReturn(List.of(new FieldPreparationResult(field,Outcome.FAILED,"safe",null)));fails(request(),"must be PREPARED");when(results.findByPlanItemPlanIdOrderByPlanItemDisplayOrderAscIdAsc(10L)).thenReturn(List.of(new FieldPreparationResult(field,Outcome.SKIPPED,"safe",null)));fails(request(),"must be PREPARED");when(results.findByPlanItemPlanIdOrderByPlanItemDisplayOrderAscIdAsc(10L)).thenReturn(List.of(prepared,prepared));fails(request(),"duplicate");}

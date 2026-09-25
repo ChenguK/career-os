@@ -151,11 +151,19 @@ public class PreparationExecutionAttemptService {
             throw error("BROWSER_NOT_STARTED");
         if((type==PreparationExecutionAttemptEvent.Type.PROVIDER_MUTATION_STARTED||type==PreparationExecutionAttemptEvent.Type.FIELD_INTERACTION_STARTED)
             &&event(attempt,PreparationExecutionAttemptEvent.Type.PROVIDER_CONTACT_STARTED)==null)throw error("PROVIDER_CONTACT_NOT_STARTED");
+        if(type==PreparationExecutionAttemptEvent.Type.FIELD_PREPARATION_COMPLETED
+            &&event(attempt,PreparationExecutionAttemptEvent.Type.FIELD_INTERACTION_STARTED)==null)throw error("FIELD_INTERACTION_NOT_STARTED");
+        if(type==PreparationExecutionAttemptEvent.Type.MATERIAL_INTERACTION_STARTED
+            &&event(attempt,PreparationExecutionAttemptEvent.Type.FIELD_PREPARATION_COMPLETED)==null)throw error("FIELD_PREPARATION_NOT_COMPLETED");
+        if((type==PreparationExecutionAttemptEvent.Type.MATERIAL_INTERACTION_COMPLETED
+            ||type==PreparationExecutionAttemptEvent.Type.PROVIDER_VERIFICATION_COMPLETED)
+            &&event(attempt,PreparationExecutionAttemptEvent.Type.MATERIAL_INTERACTION_STARTED)==null)throw error("MATERIAL_INTERACTION_NOT_STARTED");
     }
     private PreparationExecutionAttemptEvent terminal(PreparationExecutionAttempt attempt){return events.findByAttemptIdOrderByOccurredAtAscIdAsc(
         attempt.getId()).stream().filter(e->switch(e.getEventType()){
             case EXECUTION_STARTED,LOCAL_STAGE_ENTERED,LOCAL_STAGE_FAILED,BROWSER_STARTED,PROVIDER_CONTACT_STARTED,PROVIDER_MUTATION_STARTED,
-                FIELD_INTERACTION_STARTED,PROVIDER_INTERACTION_STARTED->false;
+                FIELD_INTERACTION_STARTED,FIELD_PREPARATION_COMPLETED,MATERIAL_INTERACTION_STARTED,MATERIAL_INTERACTION_COMPLETED,
+                PROVIDER_VERIFICATION_COMPLETED,PROVIDER_INTERACTION_STARTED->false;
             default->true;
         }).findFirst().orElse(null);}
     private RecoveryEligibility eligibility(PreparationExecutionAttempt attempt){var terminal=terminal(attempt);
@@ -178,6 +186,8 @@ public class PreparationExecutionAttemptService {
         Set<PreparationExecutionAttemptEvent.Type> stages=Set.of(PreparationExecutionAttemptEvent.Type.EXECUTION_STARTED,
             PreparationExecutionAttemptEvent.Type.BROWSER_STARTED,PreparationExecutionAttemptEvent.Type.PROVIDER_CONTACT_STARTED,
             PreparationExecutionAttemptEvent.Type.PROVIDER_MUTATION_STARTED,PreparationExecutionAttemptEvent.Type.FIELD_INTERACTION_STARTED,
+            PreparationExecutionAttemptEvent.Type.FIELD_PREPARATION_COMPLETED,PreparationExecutionAttemptEvent.Type.MATERIAL_INTERACTION_STARTED,
+            PreparationExecutionAttemptEvent.Type.MATERIAL_INTERACTION_COMPLETED,PreparationExecutionAttemptEvent.Type.PROVIDER_VERIFICATION_COMPLETED,
             PreparationExecutionAttemptEvent.Type.PROVIDER_INTERACTION_STARTED,PreparationExecutionAttemptEvent.Type.LOCAL_STAGE_ENTERED,
             PreparationExecutionAttemptEvent.Type.LOCAL_STAGE_FAILED);
         var terminal=values.stream().filter(e->!stages.contains(e.getEventType())).findFirst().orElse(null);

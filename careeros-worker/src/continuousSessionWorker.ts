@@ -14,6 +14,29 @@ export interface ContinuousExecutionIdentity {sessionId:number;snapshotId:number
   optionalExternalIds:readonly string[]}
 
 export async function runContinuousSupervisedPreparation(applicationId:number,deps:WorkerDependencies,id:ContinuousExecutionIdentity,submission?:SubmissionExecutionContract,reconstructionOnly=false){
+  const evidence=await deps.client.getPreparationExecutionEvidence(applicationId,id.executionAuthorizationId);
+  const attemptId=evidence.attemptId;
+  if(!attemptId||!evidence.attempt)throw new Error("Preparation execution attempt evidence is unavailable");
+  const ownsTerminal=evidence.attempt.terminalStatus===null;
+  try{
+    const outcome=await runContinuousSupervisedPreparationInternal(applicationId,deps,id,attemptId,submission,reconstructionOnly);
+    if(ownsTerminal){
+      await deps.client.markPreparationLocalExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"EXECUTION_COMPLETION");
+      await deps.client.finishPreparationExecutionAttempt(applicationId,id.executionAuthorizationId,attemptId,"COMPLETED",null);
+    }
+    return outcome;
+  }catch(error){
+    if(ownsTerminal){
+      try{await deps.client.finishPreparationExecutionAttempt(applicationId,id.executionAuthorizationId,attemptId,
+        "FAILED_AFTER_MUTATION","SUPERVISED_CONTINUATION_FAILED","EXECUTION_COMPLETION","SUPERVISED_CONTINUATION_FAILED");}
+      catch{/* Preserve the original bounded continuation failure. */}
+    }
+    throw error;
+  }
+}
+
+async function runContinuousSupervisedPreparationInternal(applicationId:number,deps:WorkerDependencies,id:ContinuousExecutionIdentity,
+  attemptId:number,submission?:SubmissionExecutionContract,reconstructionOnly=false){
   const supervised=await deps.client.createSupervisedBrowserSession(applicationId,id.sessionId);let providerPage:Page|undefined;let challengeQueued=false;
   const questions=await deps.client.getSnapshotQuestions(applicationId,id.snapshotId);
   const restoration=await deps.client.authorizeTextRestoration(applicationId,{sessionId:id.sessionId,
@@ -22,7 +45,7 @@ export async function runContinuousSupervisedPreparation(applicationId:number,de
   if(restorationContract.applicationId!==applicationId||restorationContract.sessionId!==id.sessionId||restorationContract.status!=="CURRENT"||
     !restorationContract.refillAuthorized||restorationContract.uploadAuthorized||restorationContract.contextualAnswerAuthorized||
     restorationContract.submissionAuthorized||restorationContract.items.length===0||restorationContract.items.length!==restorationContract.expectedFieldCount||
-    restorationContract.items.some(item=>!item.externalId||item.approvedValue===null||!(["TEXT","NUMBER","BOOLEAN","SINGLE_SELECT","MULTI_SELECT"] as string[]).includes(item.inputType))||
+    restorationContract.items.some(item=>!item.externalId||item.approvedValue===null||!(["TEXT","NUMBER","BOOLEAN","SINGLE_SELECT"] as string[]).includes(item.inputType))||
     new Set(restorationContract.items.map(item=>item.externalId)).size!==restorationContract.items.length)
     throw new Error("Text restoration contract exceeds its authority");
   const adapters=deps.createAdapters?.()??deps.adapters??[];const registry=new AtsAdapterRegistry(adapters);
@@ -38,7 +61,10 @@ export async function runContinuousSupervisedPreparation(applicationId:number,de
       if(begun.status!=="CONSUMED")throw new Error("Text restoration authorization was not consumed");
       const raw=begun.items.filter(item=>item.valueFormat==="RAW_TEXT");const captured=begun.items.filter((item):item is typeof item & {valueFormat:"JSON"}=>item.valueFormat==="JSON");
       const results=await field.prepareFields(page,raw.map((item,index)=>({id:index+1,externalId:item.externalId,
-        canonicalKey:item.canonicalKey,answerType:"TEXT",textValue:item.approvedValue,booleanValue:null,numberValue:null,
+        canonicalKey:item.canonicalKey,answerType:item.inputType as "TEXT"|"NUMBER"|"BOOLEAN"|"SINGLE_SELECT",
+        textValue:item.inputType==="TEXT"||item.inputType==="SINGLE_SELECT"?item.approvedValue:null,
+        booleanValue:item.inputType==="BOOLEAN"?item.approvedValue==="true":null,
+        numberValue:item.inputType==="NUMBER"?Number(item.approvedValue):null,
         source:"PREPARATION_APPROVAL",sourceRecordId:id.preparationApprovalId,sourceVerifiedAt:new Date().toISOString()})));
       if(results.some(result=>result.outcome!=="PREPARED"))throw new Error("Authorized text restoration failed");
       await answers.restoreApplicationAnswers(page,captured,questions,event=>deps.client.recordTextRestorationProgress(applicationId,id.sessionId,restoration.id,event));begun.items.forEach(item=>restoredBaseline.set(item.externalId,item.valueFormat==="JSON"?item.approvedValue:JSON.stringify(item.approvedValue)));
@@ -47,7 +73,7 @@ export async function runContinuousSupervisedPreparation(applicationId:number,de
         externalId:item.externalId,canonicalKey:item.canonicalKey,
         outcome:result&&result.outcome!=="PREPARED"?result.outcome==="SKIPPED"?"SKIPPED_AFTER_ABORT":"FAILED_SETTING":"RESTORED",safeReason:result?.safeMessage??null};}));
       },
-    executeSingleFileUpload:async(page:Page)=>{const satisfactions=[];for(const material of id.materials){const authorization=await deps.client.authorizeResumeUpload(applicationId,{sessionId:id.sessionId,
+    executeSingleFileUpload:async(page:Page)=>{await deps.client.markPreparationLocalExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"MATERIAL_UPLOAD");const satisfactions=[];for(const material of id.materials){const authorization=await deps.client.authorizeResumeUpload(applicationId,{sessionId:id.sessionId,
       snapshotId:id.snapshotId,preparationApprovalId:id.preparationApprovalId,executionAuthorizationId:id.executionAuthorizationId,
       approvedFieldPlanId:id.approvedFieldPlanId,careerMaterialId:material.materialId,expectedPlanHash:id.planHash,acknowledged:true});
       uploadAuthorizationIds.push(authorization.authorizationId);const contract=await deps.client.getResumeUploadContract(applicationId,id.sessionId,authorization.authorizationId);
@@ -56,13 +82,17 @@ export async function runContinuousSupervisedPreparation(applicationId:number,de
       if(await upload.inspectFileControl(page,contract.externalId)!=="EMPTY")throw new Error("Approved resume control is not empty and unique");
       const bytes=await deps.client.getAuthorizedMaterial(applicationId,authorization.authorizationId,contract.byteCapability);
       if(bytes.byteLength!==contract.materialSize)throw new Error("Authorized material byte count does not match");
+      await deps.client.markPreparationExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"MATERIAL_INTERACTION_STARTED");
       await deps.client.beginResumeUploadInteraction(applicationId,id.sessionId,authorization.authorizationId);
       const attempt=await upload.prepareSingleFile(page,contract.externalId,{name:contract.materialFilename,mimeType:contract.materialMimeType,buffer:Buffer.from(bytes)});
       const persisted=await deps.client.recordResumeUploadResult(applicationId,authorization.authorizationId,attempt.result);
       await deps.client.recordResumeUploadProviderVerification(applicationId,persisted.resultId,verificationRequest(persisted.resultId,attempt.diagnostic));
+      await deps.client.markPreparationLocalExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"PROVIDER_VERIFICATION");
+      await deps.client.markPreparationExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"PROVIDER_VERIFICATION_COMPLETED");
       if(attempt.diagnostic.triggerBoundary)await deps.client.recordResumeUploadTriggerDiagnostic(applicationId,persisted.resultId,triggerDiagnosticRequest(persisted.resultId,attempt.diagnostic));
       const satisfaction=evaluateMaterialSatisfaction(true,attempt,contract.maximumUploadInteractions);
       if(satisfaction==="NOT_SATISFIED")throw new Error("Required material upload did not satisfy policy");
+      await deps.client.markPreparationExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"MATERIAL_INTERACTION_COMPLETED");
       satisfactions.push({externalId:contract.externalId,state:satisfaction});}return satisfactions;},
     onProviderPageReady:async page=>{providerPage=page;await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"ACTIVE");},
     waitForContinue:async()=>waitForCareerOsCommand(deps,supervised.sessionId,()=>providerPage),

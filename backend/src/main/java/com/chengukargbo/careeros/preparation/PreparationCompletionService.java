@@ -110,7 +110,8 @@ public class PreparationCompletionService {
         if(byItem.values().stream().anyMatch(result->result.getOutcome()!=Outcome.PREPARED))fail("All approved fields must be PREPARED before manual review");
         return new Validated(approval,authorization,plan,planned,recorded);
     }
-    private List<PreparationApprovalItem> executable(PreparationApproval approval){return approval.getItems().stream().filter(i->"QUESTION".equals(i.getItemKind())&&"READY".equals(i.getReadinessState())&&i.getCanonicalKey()!=null&&i.getApprovedValue()!=null).toList();}
+    private List<PreparationApprovalItem> executable(PreparationApproval approval){return approval.getItems().stream()
+        .filter(PreparationExecutableItemPolicy::isExecutableQuestion).toList();}
     private Response response(Validated value,ApplicationPreparationSession session){
         Map<Long,FieldPreparationResult> recorded=new HashMap<>();value.results().forEach(r->recorded.put(r.getPlanItem().getId(),r));
         List<Field> fields=value.items().stream().map(i->{var r=recorded.get(i.getId());return new Field(i.getExternalId(),i.getCanonicalKey(),i.getAnswerType().name(),r.getOutcome().name(),r.getSafeMessage(),r.getPreparedAt());}).toList();

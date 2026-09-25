@@ -76,13 +76,18 @@ class TextRestorationAuthorizationItem {
     protected TextRestorationAuthorizationItem(){}
     TextRestorationAuthorizationItem(TextRestorationAuthorization authorization,ApprovedFieldPlanItem item,int order){
         this.authorization=authorization;externalId=item.getExternalId();canonicalKey=item.getCanonicalKey();
-        inputType=item.getAnswerType().name();approvedValue=item.getTextValue();displayOrder=order;
+        inputType=item.getAnswerType().name();approvedValue=switch(item.getAnswerType()){
+            case TEXT,SINGLE_SELECT->item.getTextValue();
+            case BOOLEAN->item.getBooleanValue()==null?null:item.getBooleanValue().toString();
+            case NUMBER->item.getNumberValue()==null?null:item.getNumberValue().toPlainString();
+            default->null;
+        };displayOrder=order;
         if(externalId==null||externalId.isBlank()||approvedValue==null)throw new IllegalArgumentException("Restoration item is incomplete");
     }
     TextRestorationAuthorizationItem(TextRestorationAuthorization authorization,PreparationApprovalItem item,int order){
         this.authorization=authorization;externalId=item.getExternalId();canonicalKey=item.getCanonicalKey();
         inputType=item.getInputType();approvedValue=item.getApprovedValue();displayOrder=order;
-        if(externalId==null||externalId.isBlank()||!"TEXT".equals(inputType)||approvedValue==null)
+        if(externalId==null||externalId.isBlank()||!PreparationExecutableItemPolicy.isExecutableQuestion(item)||approvedValue==null)
             throw new IllegalArgumentException("Restoration item is incomplete");
     }
     TextRestorationAuthorizationItem(TextRestorationAuthorization authorization,HumanApplicationAnswerValue item,int order){

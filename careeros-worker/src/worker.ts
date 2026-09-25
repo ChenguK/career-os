@@ -328,10 +328,17 @@ export async function runApplication(applicationId: number,
     }
     if(results?.every(result=>result.outcome==="PREPARED")){
       await enter("EXECUTION_COMPLETION");
-      await dependencies.client.finishPreparationExecutionAttempt(applicationId,
-        contract.executionAuthorizationId,attempt.attemptId,"COMPLETED",null);
       try{await dependencies.client.completeFieldPreparation(applicationId,contract);}
-      catch(error){throw new Error("Approved fields were persisted but manual review completion failed",{cause:error});}
+      catch(error){
+        await dependencies.client.finishPreparationExecutionAttempt(applicationId,
+          contract.executionAuthorizationId,attempt.attemptId,"FAILED_AFTER_MUTATION","PREPARATION_COMPLETION_FAILED",
+          "EXECUTION_COMPLETION","PREPARATION_COMPLETION_FAILED");
+        throw new Error("Approved fields were persisted but manual review completion failed",{cause:error});
+      }
+      await dependencies.client.markPreparationExecutionStage(applicationId,
+        contract.executionAuthorizationId,attempt.attemptId,"FIELD_PREPARATION_COMPLETED");
+      if(contract.materials.length===0)await dependencies.client.finishPreparationExecutionAttempt(applicationId,
+        contract.executionAuthorizationId,attempt.attemptId,"COMPLETED",null);
     }else if(results){
       await dependencies.client.finishPreparationExecutionAttempt(applicationId,
         contract.executionAuthorizationId,attempt.attemptId,"FAILED_AFTER_MUTATION","FIELD_RESULTS_NOT_ALL_PREPARED",

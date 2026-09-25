@@ -47,6 +47,17 @@ class TextRestorationAuthorizationServiceTest {
  @Test void freezesExactlyThreeExternalIdentitiesWithRestorationOnlyPermissions(){assertCardinality(3);}
  @Test void derivesOneTwoAndMoreThanThreeFieldsFromImmutablePlan(){assertCardinality(1);assertCardinality(2);assertCardinality(4);}
  @Test void includesFrozenApplicationApprovedTextWithoutFabricatingCanonicalIdentity(){PreparationApprovalItem narrative=mock(PreparationApprovalItem.class);when(narrative.getItemKind()).thenReturn("QUESTION");when(narrative.getExternalId()).thenReturn("provider-question-1");when(narrative.getCanonicalKey()).thenReturn(null);when(narrative.getInputType()).thenReturn("TEXT");when(narrative.getAuthoritySource()).thenReturn("APPLICATION_APPROVED_ANSWER");when(narrative.getReadinessState()).thenReturn("READY");when(narrative.getApprovedValue()).thenReturn("User approved narrative");when(approval.getItems()).thenReturn(List.of(narrative));var response=service.authorize(9L,new AuthorizeTextRestorationRequest(33L,28L,15L,true));assertThat(response.expectedFieldCount()).isEqualTo(4);assertThat(response.items()).anySatisfy(item->{assertThat(item.externalId()).isEqualTo("provider-question-1");assertThat(item.canonicalKey()).isNull();assertThat(item.inputType()).isEqualTo("TEXT");});}
+ @Test void preservesStructuredSingleSelectAuthorityWithoutCanonicalIdentity(){
+  ApprovedFieldPlanItem select=mock(ApprovedFieldPlanItem.class);when(select.getId()).thenReturn(8L);
+  when(select.getExternalId()).thenReturn("id:provider-owned-select");when(select.getCanonicalKey()).thenReturn(null);
+  when(select.getAnswerType()).thenReturn(AnswerType.SINGLE_SELECT);when(select.getTextValue()).thenReturn("provider-option-identity");
+  when(select.getValueSource()).thenReturn(ApprovedFieldPlan.ValueSource.PREPARATION_APPROVAL);when(select.getSourceRecordId()).thenReturn(28L);
+  when(items.findByPlanIdOrderByDisplayOrderAscIdAsc(15L)).thenReturn(List.of(select));
+  FieldPreparationResult prepared=result();
+  when(results.findByPlanItemPlanIdOrderByPlanItemDisplayOrderAscIdAsc(15L)).thenReturn(List.of(prepared));
+  var response=service.authorize(9L,new AuthorizeTextRestorationRequest(33L,28L,15L,true));
+  assertThat(response.items()).singleElement().satisfies(item->{assertThat(item.externalId()).isEqualTo("id:provider-owned-select");assertThat(item.canonicalKey()).isNull();assertThat(item.inputType()).isEqualTo("SINGLE_SELECT");});
+ }
  @Test void refusesEmptyRestorationPlan(){when(items.findByPlanIdOrderByDisplayOrderAscIdAsc(15L)).thenReturn(List.of());when(results.findByPlanItemPlanIdOrderByPlanItemDisplayOrderAscIdAsc(15L)).thenReturn(List.of());assertThatThrownBy(()->service.authorize(9L,new AuthorizeTextRestorationRequest(33L,28L,15L,true))).hasMessageContaining("incomplete");}
  @Test void refusesWrongSessionSnapshotApprovalAndPlan(){when(approval.getSession()).thenReturn(mock(ApplicationPreparationSession.class));assertThatThrownBy(()->service.authorize(9L,new AuthorizeTextRestorationRequest(33L,28L,15L,true))).isInstanceOf(BusinessValidationException.class);}
  @Test void refusesDuplicateExternalIdentity(){fields=List.of(field(1L,"same","one"),field(2L,"same","two"),field(3L,"three","three"));when(items.findByPlanIdOrderByDisplayOrderAscIdAsc(15L)).thenReturn(fields);assertThatThrownBy(()->service.authorize(9L,new AuthorizeTextRestorationRequest(33L,28L,15L,true))).hasMessageContaining("unauthorized restoration item");}

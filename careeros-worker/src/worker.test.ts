@@ -110,7 +110,8 @@ describe("runApplication", () => {
     expect(client.markPreparationExecutionStage).toHaveBeenCalledWith(12,4,6,"BROWSER_STARTED");
     expect(client.markPreparationExecutionStage).toHaveBeenCalledWith(12,4,6,"FIELD_INTERACTION_STARTED");
     expect(client.markPreparationExecutionStage).toHaveBeenCalledWith(12,4,6,"PROVIDER_MUTATION_STARTED");
-    expect(client.finishPreparationExecutionAttempt).toHaveBeenCalledWith(12,4,6,"COMPLETED",null);
+    expect(client.markPreparationExecutionStage).toHaveBeenCalledWith(12,4,6,"FIELD_PREPARATION_COMPLETED");
+    expect(client.finishPreparationExecutionAttempt).not.toHaveBeenCalled();
     expect(vi.mocked(client.beginPreparationExecution).mock.invocationCallOrder[0])
       .toBeLessThan(vi.mocked(client.startPreparationExecutionAttempt).mock.invocationCallOrder[0] ?? 0);
     expect(vi.mocked(client.startPreparationExecutionAttempt).mock.invocationCallOrder[0])
@@ -152,6 +153,7 @@ describe("runApplication", () => {
 
     expect(adapter.prepareFields).toHaveBeenCalledWith(page,fields);
     expect(client.recordFieldResults).toHaveBeenCalledWith(12,7,results);
+    expect(client.finishPreparationExecutionAttempt).toHaveBeenCalledWith(12,4,6,"COMPLETED",null);
   });
 
   it("does not automatically resume a paused session", async () => {

@@ -11,7 +11,7 @@ import type {
   ObservationSnapshot,
   PreparationExecutionContract,
   PreparationExecutionAuthorization,
-  PreparationExecutionAttempt,PreparationExecutionStage,PreparationLocalExecutionStage,PreparationExecutionTerminalStatus,
+  PreparationExecutionAttempt,PreparationExecutionEvidence,PreparationExecutionStage,PreparationLocalExecutionStage,PreparationExecutionTerminalStatus,
   PreparationCompletion,
   ResumeUploadExecutionContract,
   ResumeUploadResult,
@@ -96,6 +96,10 @@ export class CareerOsClient {
       method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({status,safeFailureClassification,
         failedStage,sanitizedErrorCode}),
     }) as Promise<PreparationExecutionAttempt>;
+  }
+
+  getPreparationExecutionEvidence(applicationId:number,authorizationId:number):Promise<PreparationExecutionEvidence>{
+    return this.call(`/api/applications/${applicationId}/preparation/execution-authorizations/${authorizationId}/evidence`) as Promise<PreparationExecutionEvidence>;
   }
 
   getLock(applicationId: number): Promise<ApplicationLock> {
