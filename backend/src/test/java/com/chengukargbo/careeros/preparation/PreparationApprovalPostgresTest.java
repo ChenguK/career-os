@@ -182,7 +182,8 @@ class PreparationApprovalPostgresTest {
         var contract=execution.authorize(local.applicationId(),new PreparationExecutionDtos.ResumeRequest(local.sessionId(),approved.approvalId(),hash));execution.begin(local.applicationId(),contract.executionAuthorizationId(),new PreparationExecutionDtos.BeginRequest(local.sessionId(),approved.approvalId(),hash));
         var attempt=executionAttempts.start(local.applicationId(),contract.executionAuthorizationId(),new PreparationExecutionAttemptDtos.StartRequest(local.sessionId(),local.snapshotId(),approved.approvalId(),contract.approvedFieldPlanId(),hash));
         executionAttempts.stage(local.applicationId(),contract.executionAuthorizationId(),attempt.attemptId(),PreparationExecutionAttemptDtos.Stage.BROWSER_STARTED);
-        var failed=executionAttempts.terminal(local.applicationId(),contract.executionAuthorizationId(),attempt.attemptId(),new PreparationExecutionAttemptDtos.TerminalRequest(PreparationExecutionAttemptDtos.TerminalStatus.FAILED_LOCAL,"BROWSER_CONTEXT_FAILED"));
+        executionAttempts.localStage(local.applicationId(),contract.executionAuthorizationId(),attempt.attemptId(),PreparationExecutionAttemptDtos.LocalStage.BROWSER_CONTEXT_CREATION);
+        var failed=executionAttempts.terminal(local.applicationId(),contract.executionAuthorizationId(),attempt.attemptId(),new PreparationExecutionAttemptDtos.TerminalRequest(PreparationExecutionAttemptDtos.TerminalStatus.FAILED_LOCAL,"BROWSER_CONTEXT_FAILED",PreparationExecutionAttemptDtos.LocalStage.BROWSER_CONTEXT_CREATION,"BROWSER_CONTEXT_CREATION_FAILED"));
         assertThat(failed.providerContactStartedAt()).isNull();assertThat(failed.providerMutationStartedAt()).isNull();
         assertThat(failed.recoveryEligibility()).isEqualTo(PreparationExecutionAttemptDtos.RecoveryEligibility.RECOVERABLE_FAILED_BEFORE_PROVIDER);
       }finally{deleteFixture(local);}
@@ -192,7 +193,8 @@ class PreparationApprovalPostgresTest {
         var attempt=executionAttempts.start(contact.applicationId(),contract.executionAuthorizationId(),new PreparationExecutionAttemptDtos.StartRequest(contact.sessionId(),contact.snapshotId(),approved.approvalId(),contract.approvedFieldPlanId(),hash));
         executionAttempts.stage(contact.applicationId(),contract.executionAuthorizationId(),attempt.attemptId(),PreparationExecutionAttemptDtos.Stage.BROWSER_STARTED);
         executionAttempts.stage(contact.applicationId(),contract.executionAuthorizationId(),attempt.attemptId(),PreparationExecutionAttemptDtos.Stage.PROVIDER_CONTACT_STARTED);
-        var failed=executionAttempts.terminal(contact.applicationId(),contract.executionAuthorizationId(),attempt.attemptId(),new PreparationExecutionAttemptDtos.TerminalRequest(PreparationExecutionAttemptDtos.TerminalStatus.FAILED_AFTER_CONTACT,"NAVIGATION_FAILED"));
+        executionAttempts.localStage(contact.applicationId(),contract.executionAuthorizationId(),attempt.attemptId(),PreparationExecutionAttemptDtos.LocalStage.NAVIGATION_REQUEST);
+        var failed=executionAttempts.terminal(contact.applicationId(),contract.executionAuthorizationId(),attempt.attemptId(),new PreparationExecutionAttemptDtos.TerminalRequest(PreparationExecutionAttemptDtos.TerminalStatus.FAILED_AFTER_CONTACT,"NAVIGATION_FAILED",PreparationExecutionAttemptDtos.LocalStage.NAVIGATION_REQUEST,"NAVIGATION_REQUEST_FAILED"));
         assertThat(failed.providerContactStartedAt()).isNotNull();assertThat(failed.providerMutationStartedAt()).isNull();
         assertThat(failed.recoveryEligibility()).isEqualTo(PreparationExecutionAttemptDtos.RecoveryEligibility.REQUIRES_RECONCILIATION_PROVIDER_CONTACT_NO_MUTATION);
       }finally{deleteFixture(contact);}

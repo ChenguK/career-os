@@ -120,15 +120,18 @@ describe("CareerOsClient", () => {
       expectedExecutableFieldCount:0,fields:[],intentionallyUnmappedOptionalIds:[],materials:[],
       uploadAuthorized:false as const,submissionMode:"PREPARE_ONLY" as const};
     await client.startPreparationExecutionAttempt(12,contract);
+    await client.markPreparationLocalExecutionStage(12,5,9,"ADAPTER_RESOLUTION");
     await client.markPreparationProviderStarted(12,5,9);
     await client.finishPreparationExecutionAttempt(12,5,9,"FAILED_AFTER_PROVIDER","BOUNDED_FAILURE");
     expect(request.mock.calls.map(([url])=>url)).toEqual([
       "http://localhost/api/applications/12/preparation/execution-authorizations/5/attempts",
+      "http://localhost/api/applications/12/preparation/execution-authorizations/5/attempts/9/local-stages/ADAPTER_RESOLUTION",
       "http://localhost/api/applications/12/preparation/execution-authorizations/5/attempts/9/provider-start",
       "http://localhost/api/applications/12/preparation/execution-authorizations/5/attempts/9/terminal",
     ]);
-    expect(request.mock.calls[2]?.[1]).toEqual(expect.objectContaining({body:JSON.stringify({
-      status:"FAILED_AFTER_PROVIDER",safeFailureClassification:"BOUNDED_FAILURE"})}));
+    expect(request.mock.calls[3]?.[1]).toEqual(expect.objectContaining({body:JSON.stringify({
+      status:"FAILED_AFTER_PROVIDER",safeFailureClassification:"BOUNDED_FAILURE",
+      failedStage:null,sanitizedErrorCode:null})}));
   });
 
   it("retries only the idempotent provider-verification POST with the identical request",async()=>{

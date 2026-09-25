@@ -11,7 +11,7 @@ import type {
   ObservationSnapshot,
   PreparationExecutionContract,
   PreparationExecutionAuthorization,
-  PreparationExecutionAttempt,PreparationExecutionStage,PreparationExecutionTerminalStatus,
+  PreparationExecutionAttempt,PreparationExecutionStage,PreparationLocalExecutionStage,PreparationExecutionTerminalStatus,
   PreparationCompletion,
   ResumeUploadExecutionContract,
   ResumeUploadResult,
@@ -84,10 +84,17 @@ export class CareerOsClient {
     return this.call(`/api/applications/${applicationId}/preparation/execution-authorizations/${authorizationId}/attempts/${attemptId}/stages/${stage}`,{method:"POST"}) as Promise<PreparationExecutionAttempt>;
   }
 
+  markPreparationLocalExecutionStage(applicationId:number,authorizationId:number,attemptId:number,
+    stage:PreparationLocalExecutionStage):Promise<PreparationExecutionAttempt>{
+    return this.call(`/api/applications/${applicationId}/preparation/execution-authorizations/${authorizationId}/attempts/${attemptId}/local-stages/${stage}`,{method:"POST"}) as Promise<PreparationExecutionAttempt>;
+  }
+
   finishPreparationExecutionAttempt(applicationId:number,authorizationId:number,attemptId:number,
-    status:PreparationExecutionTerminalStatus,safeFailureClassification:string|null):Promise<PreparationExecutionAttempt>{
+    status:PreparationExecutionTerminalStatus,safeFailureClassification:string|null,
+    failedStage:PreparationLocalExecutionStage|null=null,sanitizedErrorCode:string|null=null):Promise<PreparationExecutionAttempt>{
     return this.call(`/api/applications/${applicationId}/preparation/execution-authorizations/${authorizationId}/attempts/${attemptId}/terminal`,{
-      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({status,safeFailureClassification}),
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({status,safeFailureClassification,
+        failedStage,sanitizedErrorCode}),
     }) as Promise<PreparationExecutionAttempt>;
   }
 

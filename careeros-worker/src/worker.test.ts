@@ -8,6 +8,7 @@ import { runApplication } from "./worker.js";
 const executionEvidence=()=>({
   startPreparationExecutionAttempt:vi.fn().mockResolvedValue({attemptId:6}),
   markPreparationExecutionStage:vi.fn().mockResolvedValue({attemptId:6}),
+  markPreparationLocalExecutionStage:vi.fn().mockResolvedValue({attemptId:6}),
   finishPreparationExecutionAttempt:vi.fn().mockResolvedValue({attemptId:6}),
 });
 
@@ -263,11 +264,13 @@ describe("runApplication", () => {
       resumeWithApproval:vi.fn().mockResolvedValue(contract),
       beginPreparationExecution:vi.fn().mockResolvedValue({status:"CONSUMED",executable:false,uploadAuthorized:false,contextualAnswerAuthorized:false,submissionAuthorized:false,submissionMode:"PREPARE_ONLY"}),
       startPreparationExecutionAttempt:vi.fn().mockResolvedValue({attemptId:6}),
+      markPreparationLocalExecutionStage:vi.fn().mockResolvedValue({attemptId:6}),
       markPreparationExecutionStage:vi.fn().mockRejectedValue(new Error("browser evidence unavailable")),
       finishPreparationExecutionAttempt:finish,markFailed:vi.fn()} as unknown as CareerOsClient;
     await expect(runApplication(12,{client,createAdapters,launchBrowser},
       {sessionId:7,preparationApprovalId:3,planHash:hash})).rejects.toThrow("Approved field preparation failed");
-    expect(finish).toHaveBeenCalledWith(12,4,6,"FAILED_LOCAL","LOCAL_PRE_PROVIDER_FAILURE");
+    expect(finish).toHaveBeenCalledWith(12,4,6,"FAILED_LOCAL","LOCAL_PRE_PROVIDER_FAILURE",
+      "BROWSER_LAUNCH","BROWSER_LAUNCH_FAILED");
     expect(createAdapters).toHaveBeenCalledOnce();expect(launchBrowser).toHaveBeenCalledOnce();
   });
 

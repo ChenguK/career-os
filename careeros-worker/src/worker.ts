@@ -2,6 +2,7 @@ import type { AtsAdapter } from "./adapters/AtsAdapter.js";
 import { AshbyAdapter } from "./adapters/AshbyAdapter.js";
 import { GenericHtmlAdapter } from "./adapters/GenericHtmlAdapter.js";
 import {classifyPreparationFailure} from "./PreparationExecutionBoundary.js";
+import type {PreparationLocalExecutionStage} from "./domain.js";
 import { CorporateToolsAdapter } from "./adapters/CorporateToolsAdapter.js";
 import { GreenhouseAdapter } from "./adapters/GreenhouseAdapter.js";
 import { AtsAdapterRegistry } from "./adapters/AtsAdapterRegistry.js";
@@ -250,30 +251,47 @@ export async function runApplication(applicationId: number,
     let results: import("./domain.js").FieldPreparationResult[] | undefined;
     let browserStarted=false,providerContactStarted=false,providerMutationStarted=false,fieldInteractionStarted=false;
     let contactEvidence:Promise<void>|undefined;
+    let currentStage:PreparationLocalExecutionStage="AUTHORIZATION_VALIDATION";
+    const enter=async(stage:PreparationLocalExecutionStage)=>{
+      currentStage=stage;
+      await dependencies.client.markPreparationLocalExecutionStage(applicationId,
+        contract.executionAuthorizationId,attempt.attemptId,stage);
+    };
     try {
+      await enter("AUTHORIZATION_VALIDATION");
+      await enter("EXECUTION_CONTRACT_VALIDATION");
+      await enter("ADAPTER_RESOLUTION");
       const registry=adapterRegistry(dependencies);
       adapter=registry.resolve(new URL(contract.normalizedFormUrl));
+      await enter("CAPABILITY_RESOLUTION");
       const fieldPreparation=registry.capability(adapter,"fieldPreparation");
+      await enter("BROWSER_LAUNCH");
       browser = await (dependencies.launchBrowser ?? (() => chromium.launch()))();
       await dependencies.client.markPreparationExecutionStage(applicationId,
         contract.executionAuthorizationId,attempt.attemptId,"BROWSER_STARTED");
       browserStarted=true;
+      await enter("BROWSER_CONTEXT_CREATION");
       context = await browser.newContext();
+      await enter("NAVIGATION_SETUP");
       await context.route("**/*", async route => {
         const request = route.request();
         if (request.isNavigationRequest() && request.frame() === request.frame().page().mainFrame()) {
           let allowed: boolean;
           try { allowed = adapter!.canHandle(new URL(request.url())); } catch { allowed = false; }
           if (!allowed) { await route.abort("blockedbyclient"); return; }
-          if(!contactEvidence){contactEvidence=dependencies.client.markPreparationExecutionStage(applicationId,
-            contract.executionAuthorizationId,attempt.attemptId,"PROVIDER_CONTACT_STARTED").then(()=>{
-              providerContactStarted=true;
-            });}
+          if(!contactEvidence){contactEvidence=(async()=>{
+            await enter("PROVIDER_CONTACT");
+            await dependencies.client.markPreparationExecutionStage(applicationId,
+              contract.executionAuthorizationId,attempt.attemptId,"PROVIDER_CONTACT_STARTED");
+            providerContactStarted=true;
+          })();}
           await contactEvidence;
         }
         await route.continue();
       });
+      await enter("PAGE_CREATION");
       const page = await context.newPage();
+      await enter("NAVIGATION_REQUEST");
       await page.goto(contract.normalizedFormUrl, { waitUntil: "domcontentloaded" });
       if (!adapter.canHandle(new URL(page.url()))) {
         throw new Error("Application form redirected outside the approved ATS");
@@ -282,6 +300,7 @@ export async function runApplication(applicationId: number,
       if (!adapter.canHandle(new URL(page.url()))) {
         throw new Error("Application form redirected outside the approved ATS");
       }
+      await enter("FIELD_EXECUTION");
       await dependencies.client.markPreparationExecutionStage(applicationId,
         contract.executionAuthorizationId,attempt.attemptId,"FIELD_INTERACTION_STARTED");
       fieldInteractionStarted=true;
@@ -295,7 +314,7 @@ export async function runApplication(applicationId: number,
         providerMutationStarted,fieldInteractionStarted});
       try{await dependencies.client.finishPreparationExecutionAttempt(applicationId,
         contract.executionAuthorizationId,attempt.attemptId,failure.terminalStatus,
-        failure.safeFailureClassification);}
+        failure.safeFailureClassification,currentStage,sanitizedExecutionError(currentStage,error));}
       catch{/* Preserve the original bounded execution failure. */}
       const failureCode=providerFailureCode(error);
       if(failureCode)await dependencies.client.markFailed(applicationId,contract.sessionId,
@@ -308,18 +327,36 @@ export async function runApplication(applicationId: number,
       await browser?.close();
     }
     if(results?.every(result=>result.outcome==="PREPARED")){
+      await enter("EXECUTION_COMPLETION");
       await dependencies.client.finishPreparationExecutionAttempt(applicationId,
         contract.executionAuthorizationId,attempt.attemptId,"COMPLETED",null);
       try{await dependencies.client.completeFieldPreparation(applicationId,contract);}
       catch(error){throw new Error("Approved fields were persisted but manual review completion failed",{cause:error});}
     }else if(results){
       await dependencies.client.finishPreparationExecutionAttempt(applicationId,
-        contract.executionAuthorizationId,attempt.attemptId,"FAILED_AFTER_MUTATION","FIELD_RESULTS_NOT_ALL_PREPARED");
+        contract.executionAuthorizationId,attempt.attemptId,"FAILED_AFTER_MUTATION","FIELD_RESULTS_NOT_ALL_PREPARED",
+        "FIELD_EXECUTION","FIELD_RESULTS_NOT_ALL_PREPARED");
     }
     return adapter!.provider;
   } else {
     throw new Error("Preparation must be explicitly resumed before worker execution");
   }
+}
+
+function sanitizedExecutionError(stage:PreparationLocalExecutionStage,error:unknown):string{
+  if(stage==="ADAPTER_RESOLUTION")return "ADAPTER_UNAVAILABLE";
+  if(stage==="CAPABILITY_RESOLUTION")return "REQUIRED_CAPABILITY_UNAVAILABLE";
+  if(stage==="BROWSER_LAUNCH")return "BROWSER_LAUNCH_FAILED";
+  if(stage==="BROWSER_CONTEXT_CREATION")return "BROWSER_CONTEXT_CREATION_FAILED";
+  if(stage==="PAGE_CREATION")return "PAGE_CREATION_FAILED";
+  if(stage==="NAVIGATION_SETUP")return "NAVIGATION_SETUP_FAILED";
+  if(stage==="NAVIGATION_REQUEST")return "NAVIGATION_REQUEST_FAILED";
+  if(stage==="PROVIDER_CONTACT")return "PROVIDER_CONTACT_FAILED";
+  if(stage==="FIELD_EXECUTION")return providerFailureCode(error)??"FIELD_OPERATION_FAILED";
+  if(stage==="MATERIAL_UPLOAD")return "MATERIAL_CAPABILITY_FAILED";
+  if(stage==="PROVIDER_VERIFICATION")return "PROVIDER_VERIFICATION_FAILED";
+  if(stage==="EXECUTION_COMPLETION")return "EXECUTION_COMPLETION_FAILED";
+  return "LOCAL_EXECUTION_VALIDATION_FAILED";
 }
 
 function adapterRegistry(dependencies: WorkerDependencies): AtsAdapterRegistry {

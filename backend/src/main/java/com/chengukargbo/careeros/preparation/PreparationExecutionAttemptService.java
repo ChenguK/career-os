@@ -50,6 +50,16 @@ public class PreparationExecutionAttemptService {
         return response(attempt);
     }
 
+    public Response localStage(Long applicationId,Long authorizationId,Long attemptId,LocalStage stage){
+        PreparationExecutionAttempt attempt=requireAttempt(applicationId,authorizationId,attemptId);
+        if(terminal(attempt)!=null)throw error("EXECUTION_ATTEMPT_TERMINAL");
+        boolean exists=events.findByAttemptIdOrderByOccurredAtAscIdAsc(attemptId).stream()
+            .anyMatch(e->e.getEventType()==PreparationExecutionAttemptEvent.Type.LOCAL_STAGE_ENTERED&&e.getExecutionStage()==stage);
+        if(!exists)events.saveAndFlush(new PreparationExecutionAttemptEvent(attempt,
+            PreparationExecutionAttemptEvent.Type.LOCAL_STAGE_ENTERED,OffsetDateTime.now(),stage,null));
+        return response(attempt);
+    }
+
     public Response providerStarted(Long applicationId,Long authorizationId,Long attemptId){
         PreparationExecutionAttempt attempt=requireAttempt(applicationId,authorizationId,attemptId);
         if(terminal(attempt)!=null)throw error("EXECUTION_ATTEMPT_TERMINAL");
@@ -84,6 +94,15 @@ public class PreparationExecutionAttemptService {
         if(existing!=null){if(!existing.getEventType().name().equals(request.status().name())||
             !Objects.equals(existing.getSafeFailureClassification(),classification))throw error("EXECUTION_ATTEMPT_ALREADY_TERMINAL");
             return response(attempt);}
+        if(request.status()==TerminalStatus.FAILED_LOCAL||request.status()==TerminalStatus.FAILED_AFTER_CONTACT||
+            request.status()==TerminalStatus.FAILED_AFTER_MUTATION){
+            String code=normalize(request.sanitizedErrorCode());
+            if(request.failedStage()==null||code==null)throw error("LOCAL_FAILURE_EVIDENCE_REQUIRED");
+            if(!code.matches("^[A-Z][A-Z0-9_]{0,79}$"))throw error("INVALID_SANITIZED_ERROR_CODE");
+            events.saveAndFlush(new PreparationExecutionAttemptEvent(attempt,
+                PreparationExecutionAttemptEvent.Type.LOCAL_STAGE_FAILED,OffsetDateTime.now(),request.failedStage(),code));
+        }else if(request.failedStage()!=null||request.sanitizedErrorCode()!=null)
+            throw error("COMPLETED_LOCAL_FAILURE_FORBIDDEN");
         events.saveAndFlush(new PreparationExecutionAttemptEvent(attempt,
             PreparationExecutionAttemptEvent.Type.valueOf(request.status().name()),OffsetDateTime.now(),classification));
         return response(attempt);
@@ -135,7 +154,7 @@ public class PreparationExecutionAttemptService {
     }
     private PreparationExecutionAttemptEvent terminal(PreparationExecutionAttempt attempt){return events.findByAttemptIdOrderByOccurredAtAscIdAsc(
         attempt.getId()).stream().filter(e->switch(e.getEventType()){
-            case EXECUTION_STARTED,BROWSER_STARTED,PROVIDER_CONTACT_STARTED,PROVIDER_MUTATION_STARTED,
+            case EXECUTION_STARTED,LOCAL_STAGE_ENTERED,LOCAL_STAGE_FAILED,BROWSER_STARTED,PROVIDER_CONTACT_STARTED,PROVIDER_MUTATION_STARTED,
                 FIELD_INTERACTION_STARTED,PROVIDER_INTERACTION_STARTED->false;
             default->true;
         }).findFirst().orElse(null);}
@@ -159,7 +178,8 @@ public class PreparationExecutionAttemptService {
         Set<PreparationExecutionAttemptEvent.Type> stages=Set.of(PreparationExecutionAttemptEvent.Type.EXECUTION_STARTED,
             PreparationExecutionAttemptEvent.Type.BROWSER_STARTED,PreparationExecutionAttemptEvent.Type.PROVIDER_CONTACT_STARTED,
             PreparationExecutionAttemptEvent.Type.PROVIDER_MUTATION_STARTED,PreparationExecutionAttemptEvent.Type.FIELD_INTERACTION_STARTED,
-            PreparationExecutionAttemptEvent.Type.PROVIDER_INTERACTION_STARTED);
+            PreparationExecutionAttemptEvent.Type.PROVIDER_INTERACTION_STARTED,PreparationExecutionAttemptEvent.Type.LOCAL_STAGE_ENTERED,
+            PreparationExecutionAttemptEvent.Type.LOCAL_STAGE_FAILED);
         var terminal=values.stream().filter(e->!stages.contains(e.getEventType())).findFirst().orElse(null);
         return new Response(attempt.getId(),attempt.getApplicationId(),attempt.getSessionId(),attempt.getSnapshotId(),
             attempt.getPreparationApprovalId(),attempt.getExecutionAuthorizationId(),attempt.getFieldPlanId(),attempt.getPlanHash(),
@@ -169,7 +189,8 @@ public class PreparationExecutionAttemptService {
             time(values,PreparationExecutionAttemptEvent.Type.FIELD_INTERACTION_STARTED),
             provider==null?null:provider.getOccurredAt(),terminal==null?null:terminal.getOccurredAt(),
             terminal==null?null:TerminalStatus.valueOf(terminal.getEventType().name()),terminal==null?null:terminal.getSafeFailureClassification(),
-            eligibility(attempt),values.stream().map(e->new Event(e.getEventType().name(),e.getOccurredAt(),e.getSafeFailureClassification())).toList());}
+            eligibility(attempt),values.stream().map(e->new Event(e.getEventType().name(),e.getOccurredAt(),
+                e.getSafeFailureClassification(),e.getExecutionStage(),e.getSanitizedErrorCode())).toList());}
     private OffsetDateTime time(List<PreparationExecutionAttemptEvent> values,PreparationExecutionAttemptEvent.Type type){
         return values.stream().filter(e->e.getEventType()==type).map(PreparationExecutionAttemptEvent::getOccurredAt).findFirst().orElse(null);}
     private String normalize(String value){if(value==null||value.isBlank())return null;return value.trim();}

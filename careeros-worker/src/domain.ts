@@ -115,6 +115,10 @@ export interface PreparationExecutionAuthorization {
 }
 export type PreparationExecutionStage = "BROWSER_STARTED" | "PROVIDER_CONTACT_STARTED" |
   "PROVIDER_MUTATION_STARTED" | "FIELD_INTERACTION_STARTED";
+export type PreparationLocalExecutionStage = "AUTHORIZATION_VALIDATION" | "EXECUTION_CONTRACT_VALIDATION" |
+  "ADAPTER_RESOLUTION" | "CAPABILITY_RESOLUTION" | "BROWSER_LAUNCH" | "BROWSER_CONTEXT_CREATION" |
+  "PAGE_CREATION" | "NAVIGATION_SETUP" | "NAVIGATION_REQUEST" | "PROVIDER_CONTACT" |
+  "FIELD_EXECUTION" | "MATERIAL_UPLOAD" | "PROVIDER_VERIFICATION" | "EXECUTION_COMPLETION";
 export type PreparationExecutionTerminalStatus = "COMPLETED" | "FAILED_LOCAL" |
   "FAILED_AFTER_CONTACT" | "FAILED_AFTER_MUTATION" |
   "FAILED_BEFORE_PROVIDER" | "FAILED_AFTER_PROVIDER";
@@ -125,7 +129,8 @@ export interface PreparationExecutionAttempt {
   providerMutationStartedAt:string|null;fieldInteractionStartedAt:string|null;
   providerInteractionStartedAt:string|null;terminalAt:string|null;
   terminalStatus:PreparationExecutionTerminalStatus|null;safeFailureClassification:string|null;
-  recoveryEligibility:string;events:{type:string;occurredAt:string;safeFailureClassification:string|null}[];
+  recoveryEligibility:string;events:{type:string;occurredAt:string;safeFailureClassification:string|null;
+    executionStage:PreparationLocalExecutionStage|null;sanitizedErrorCode:string|null}[];
 }
 export interface PreparationCompletion {
   applicationId:number; sessionId:number; preparationApprovalId:number; approvalVersion:number;
