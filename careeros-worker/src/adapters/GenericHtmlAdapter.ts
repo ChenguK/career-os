@@ -89,7 +89,8 @@ export class GenericHtmlAdapter implements AtsAdapter {
         count === 0 ? "Approved field identity was not found" : "Approved field identity was ambiguous")); blocked = true; continue; }
       try {
         if (await locator.evaluate(element => element instanceof HTMLSelectElement)) {
-          await locator.selectOption(field.textValue ?? "");
+          const option = await approvedNativeOption(locator, field.externalId, field.textValue);
+          await locator.selectOption({ value: option.value });
         } else if (await locator.evaluate(element => element instanceof HTMLInputElement && element.type === "radio")) {
           await locator.check();
         } else if (field.answerType === "BOOLEAN") {
@@ -140,6 +141,32 @@ function exactLocator(page: Page, externalId: string, type?: string, selectedVal
   return page.locator(`${control}[${attribute}="${css(value)}"]${selectedValue === undefined ? "" : `[value="${css(selectedValue)}"]`}`);
 }
 function css(value: string): string { return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"'); }
+async function approvedNativeOption(locator: Locator, externalId: string, approvedValue: string | null) {
+  if (approvedValue === null) return { value: "" };
+  let value = approvedValue, externalOptionId: string | null = null;
+  try {
+    const parsed = JSON.parse(approvedValue) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const candidate = parsed as { externalOptionId?: unknown; value?: unknown };
+      if (typeof candidate.externalOptionId !== "string" || !candidate.externalOptionId ||
+          typeof candidate.value !== "string") throw new Error("Approved selection identity is invalid");
+      externalOptionId = candidate.externalOptionId; value = candidate.value;
+    }
+  } catch (error) {
+    if (approvedValue.trim().startsWith("{")) throw error;
+  }
+  const options = await locator.locator("option").evaluateAll(elements => elements.map(element => ({
+    id: (element as HTMLOptionElement).id,
+    value: (element as HTMLOptionElement).value,
+  })));
+  const matches = options.filter(option => option.value === value);
+  if (matches.length !== 1) throw new Error("Approved selection value is missing or ambiguous");
+  if (externalOptionId !== null) {
+    const expected = matches[0]!.id ? `id:${matches[0]!.id}` : `${externalId}:value:${value}`;
+    if (externalOptionId !== expected) throw new Error("Approved selection identity does not match the provider control");
+  }
+  return { value };
+}
 function fieldResult(planItemId: number, outcome: FieldPreparationResult["outcome"], safeMessage: string | null,
   preparedAt: string | null = null): FieldPreparationResult { return { planItemId, outcome, safeMessage, preparedAt }; }
 function indeterminateDiagnostic(candidateCount: number): ResumeUploadDiagnostic {

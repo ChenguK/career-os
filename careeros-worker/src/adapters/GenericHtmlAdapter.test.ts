@@ -59,3 +59,21 @@ it("fails closed when an exact external identity resolves ambiguously",async()=>
   expect(result?.outcome).toBe("FAILED");expect(result?.safeMessage).toContain("ambiguous");
   await page.close();
 });
+
+it("prepares a native select from an approved exact structured option identity",async()=>{
+  const page=await browser.newPage();await page.setContent('<form><select id="eligibility"><option value="">Choose</option><option value="Yes">Yes</option><option value="No">No</option></select></form>');
+  const [result]=await new GenericHtmlAdapter().prepareFields(page,[{id:1,externalId:"id:eligibility",canonicalKey:null,
+    answerType:"SINGLE_SELECT",textValue:JSON.stringify({externalOptionId:"id:eligibility:value:Yes",value:"Yes"}),
+    booleanValue:null,numberValue:null,source:"PREPARATION_APPROVAL",sourceRecordId:4,sourceVerifiedAt:"2026-09-24T00:00:00Z"}]);
+  expect(result?.outcome).toBe("PREPARED");expect(await page.locator("select").inputValue()).toBe("Yes");
+  await page.close();
+});
+
+it("refuses a structured native selection whose approved option identity drifted",async()=>{
+  const page=await browser.newPage();await page.setContent('<form><select id="eligibility"><option value="">Choose</option><option value="Yes">Yes</option></select></form>');
+  const [result]=await new GenericHtmlAdapter().prepareFields(page,[{id:1,externalId:"id:eligibility",canonicalKey:null,
+    answerType:"SINGLE_SELECT",textValue:JSON.stringify({externalOptionId:"id:other:value:Yes",value:"Yes"}),
+    booleanValue:null,numberValue:null,source:"PREPARATION_APPROVAL",sourceRecordId:4,sourceVerifiedAt:"2026-09-24T00:00:00Z"}]);
+  expect(result?.outcome).toBe("FAILED");expect(await page.locator("select").inputValue()).toBe("");
+  await page.close();
+});
