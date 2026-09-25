@@ -17,6 +17,7 @@ export async function runContinuousSupervisedPreparation(applicationId:number,de
   const evidence=await deps.client.getPreparationExecutionEvidence(applicationId,id.executionAuthorizationId);
   const attemptId=evidence.attemptId;
   if(!attemptId||!evidence.attempt)throw new Error("Preparation execution attempt evidence is unavailable");
+  if(evidence.attempt.terminalStatus!==null)throw new Error("Terminal preparation execution cannot enter supervised continuation");
   const ownsTerminal=evidence.attempt.terminalStatus===null;
   try{
     const outcome=await runContinuousSupervisedPreparationInternal(applicationId,deps,id,attemptId,submission,reconstructionOnly);
@@ -38,6 +39,7 @@ export async function runContinuousSupervisedPreparation(applicationId:number,de
 async function runContinuousSupervisedPreparationInternal(applicationId:number,deps:WorkerDependencies,id:ContinuousExecutionIdentity,
   attemptId:number,submission?:SubmissionExecutionContract,reconstructionOnly=false){
   const supervised=await deps.client.createSupervisedBrowserSession(applicationId,id.sessionId);let providerPage:Page|undefined;let challengeQueued=false;
+  try{
   const questions=await deps.client.getSnapshotQuestions(applicationId,id.snapshotId);
   const restoration=await deps.client.authorizeTextRestoration(applicationId,{sessionId:id.sessionId,
     preparationApprovalId:id.preparationApprovalId,approvedFieldPlanId:id.approvedFieldPlanId,acknowledged:true});
@@ -54,7 +56,7 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
   const answers=registry.capability(adapter,"humanAnswerCapture");const observation=registry.capability(adapter,"observation");
   const restoredBaseline=new Map<string,string>();
   const uploadAuthorizationIds:number[]=[];let finalizationReviewQueued=false;
-  return runContinuousSupervisedApplicationSession({normalizedFormUrl:restorationContract.normalizedFormUrl,adapters,
+  const outcome=await runContinuousSupervisedApplicationSession({normalizedFormUrl:restorationContract.normalizedFormUrl,adapters,
     launchHeadedBrowser:deps.launchBrowser??(()=>chromium.launch({headless:false})),
     requiredExternalIds:[...questions.filter(question=>question.active&&question.required).map(question=>question.externalQuestionId),...id.materials.map(item=>item.externalId)],optionalExternalIds:[...new Set([...id.optionalExternalIds,...questions.filter(question=>question.active&&!question.required).map(question=>question.externalQuestionId)])],
     executeTextRestoration:async(page:Page)=>{const begun=await deps.client.beginTextRestoration(applicationId,id.sessionId,restoration.id);
@@ -109,7 +111,10 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
       if(attempt.interactionAttempted)await deps.client.recordSubmissionVerification(applicationId,result.resultId,{verificationKey:createHash("sha256").update(`${submission.authorizationId}:${result.resultId}:${attempt.outcome}`).digest("hex"),outcome:attempt.outcome,providerSubmissionReferenceHash:attempt.providerSubmissionReferenceHash,confirmationStatePresent:attempt.confirmationStatePresent,observedAt:new Date().toISOString()});
     }:undefined,
     onState:state=>{stdout.write(`CareerOS supervised state: ${state}\n`);const mapped=state==="WAITING_FOR_HUMAN_CHALLENGE"||state==="READY_FOR_HUMAN_FINAL_REVIEW"?"WAITING_FOR_HUMAN":state==="FAILED"?"FAILED":state==="CANCELLED"?"CANCELLED":"ACTIVE";void deps.client.setSupervisedBrowserSessionState(supervised.sessionId,mapped);if(submission&&state==="WAITING_FOR_HUMAN_CHALLENGE"&&!challengeQueued){challengeQueued=true;void deps.client.queueHumanChallenge(applicationId,id.sessionId);}},waitTimeoutMs:15*60_000,
-  }).then(async outcome=>{await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"ENDED");return{...outcome,supervisedBrowserSessionId:supervised.sessionId,textRestorationAuthorizationId:restoration.id,uploadAuthorizationIds};},async error=>{await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"FAILED").catch(()=>undefined);throw error;});
+  });
+  await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"ENDED");
+  return{...outcome,supervisedBrowserSessionId:supervised.sessionId,textRestorationAuthorizationId:restoration.id,uploadAuthorizationIds};
+  }catch(error){await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"FAILED").catch(()=>undefined);throw error;}
 }
 
 function finalizationExplanation(evidence:FinalizationEvidence):string{const field=evidence.invalidRequiredControls[0]?.externalId;

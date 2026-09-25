@@ -16,6 +16,8 @@ import static com.chengukargbo.careeros.preparation.PreparationExecutionDtos.*;
 public class SupervisedPreparationContinuationService {
     private com.chengukargbo.careeros.humanreview.OwnedSupervisedWorkerRegistry workers;
     @org.springframework.beans.factory.annotation.Autowired void setWorkers(com.chengukargbo.careeros.humanreview.OwnedSupervisedWorkerRegistry value){workers=value;}
+    private com.chengukargbo.careeros.humanreview.SupervisedBrowserSessionService browserSessions;
+    @org.springframework.beans.factory.annotation.Autowired void setBrowserSessions(com.chengukargbo.careeros.humanreview.SupervisedBrowserSessionService value){browserSessions=value;}
     public record Result(String state,Long preparationApprovalId,Long executionAuthorizationId,Long approvedFieldPlanId,String message){}
     private final AtsPreparationPlanService plans;private final PreparationApprovalService approvals;private final PreparationExecutionService executions;private final ApplicationAutomationService automation;
     private final Set<Long> launching=ConcurrentHashMap.newKeySet();private final Path workerDirectory;private final String nodeExecutable;
@@ -56,7 +58,7 @@ public class SupervisedPreparationContinuationService {
             var materials=contract.materials().stream().filter(FrozenMaterial::required).toList();if(materials.isEmpty())throw new BusinessValidationException("A current approved required material is required");
             env.put("CAREEROS_MATERIAL_UPLOADS",materials.stream().map(value->value.materialId()+"|"+value.materialType()+"|"+value.externalId()).collect(java.util.stream.Collectors.joining(";")));
             materials.stream().filter(value->"RESUME".equals(value.materialType())).findFirst().ifPresent(resume->env.put("CAREEROS_CAREER_MATERIAL_ID",resume.materialId().toString()));
-            env.put("CAREEROS_OPTIONAL_EXTERNAL_IDS",String.join(",",contract.intentionallyUnmappedOptionalIds()));Process process=builder.start();if(workers!=null)workers.register(applicationId,process);Thread.ofVirtual().start(()->{try{process.waitFor();}catch(InterruptedException interrupted){Thread.currentThread().interrupt();}finally{launching.remove(applicationId);}});
+            env.put("CAREEROS_OPTIONAL_EXTERNAL_IDS",String.join(",",contract.intentionallyUnmappedOptionalIds()));Process process=builder.start();if(workers!=null)workers.register(applicationId,process,()->{if(browserSessions!=null)browserSessions.failActive(applicationId,contract.sessionId());});Thread.ofVirtual().start(()->{try{process.waitFor();}catch(InterruptedException interrupted){Thread.currentThread().interrupt();}finally{launching.remove(applicationId);}});
         }catch(IOException failure){launching.remove(applicationId);throw new BusinessValidationException("CareerOS could not start the supervised worker: "+failure.getMessage());}
     }
 }
