@@ -234,6 +234,29 @@ class PreparationApprovalPostgresTest {
         assertThatThrownBy(()->legacyReconciliations.reconcile(fixture.applicationId(),contract.executionAuthorizationId(),
             new LegacyPreparationExecutionReconciliationDtos.Request(true))).hasMessageContaining("legacy-incomplete");
     }finally{deleteFixture(fixture);}}
+    @Test void terminalFieldOnlyAttemptCanBeAbandonedWithoutRewritingAttemptEvidence(){Fixture fixture=createFixture();try{
+        when(plans.get(fixture.applicationId())).thenReturn(plan(fixture,"Sanitized Approved Value"));
+        String hash=service.currentPlanHash(fixture.applicationId());var approved=service.approve(fixture.applicationId(),new PreparationApprovalDtos.ApproveRequest(hash,true));
+        var contract=execution.authorize(fixture.applicationId(),new PreparationExecutionDtos.ResumeRequest(fixture.sessionId(),approved.approvalId(),hash));
+        execution.begin(fixture.applicationId(),contract.executionAuthorizationId(),new PreparationExecutionDtos.BeginRequest(fixture.sessionId(),approved.approvalId(),hash));
+        var attempt=executionAttempts.start(fixture.applicationId(),contract.executionAuthorizationId(),new PreparationExecutionAttemptDtos.StartRequest(
+            fixture.sessionId(),fixture.snapshotId(),approved.approvalId(),contract.approvedFieldPlanId(),hash));
+        executionAttempts.stage(fixture.applicationId(),contract.executionAuthorizationId(),attempt.attemptId(),PreparationExecutionAttemptDtos.Stage.BROWSER_STARTED);
+        executionAttempts.stage(fixture.applicationId(),contract.executionAuthorizationId(),attempt.attemptId(),PreparationExecutionAttemptDtos.Stage.PROVIDER_CONTACT_STARTED);
+        executionAttempts.stage(fixture.applicationId(),contract.executionAuthorizationId(),attempt.attemptId(),PreparationExecutionAttemptDtos.Stage.PROVIDER_MUTATION_STARTED);
+        var field=contract.fields().getFirst();fieldPlans.record(fixture.applicationId(),fixture.sessionId(),
+            new FieldPreparationDtos.ResultsRequest(List.of(new FieldPreparationDtos.ResultInput(field.id(),
+                FieldPreparationResult.Outcome.PREPARED,null,java.time.OffsetDateTime.now()))));
+        executionAttempts.terminal(fixture.applicationId(),contract.executionAuthorizationId(),attempt.attemptId(),
+            new PreparationExecutionAttemptDtos.TerminalRequest(PreparationExecutionAttemptDtos.TerminalStatus.COMPLETED,null,null,null));
+        var value=legacyReconciliations.reconcile(fixture.applicationId(),contract.executionAuthorizationId(),
+            new LegacyPreparationExecutionReconciliationDtos.Request(true));
+        assertThat(value.classification()).isEqualTo("TERMINAL_FIELD_ONLY_EXECUTION_ABANDONED_UNCERTAIN");
+        assertThat(value.sessionState()).isEqualTo("ABANDONED_UNCERTAIN");
+        assertThat(jdbc.queryForObject("select count(*) from preparation_execution_attempt_events where attempt_id=? and event_type='COMPLETED'",Integer.class,attempt.attemptId())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from field_preparation_results where plan_item_id=? and outcome='PREPARED'",Integer.class,field.id())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from preparation_session_events where session_id=? and event_type='TERMINAL_FIELD_ONLY_EXECUTION_ABANDONED_UNCERTAIN'",Integer.class,fixture.sessionId())).isEqualTo(1);
+    }finally{jdbc.update("delete from legacy_preparation_execution_reconciliations where application_id=?",fixture.applicationId());deleteFixture(fixture);}}
     @Test void submittedApplicationCannotUseLegacyUncertainReconciliation(){Fixture fixture=createFixture();try{
         when(plans.get(fixture.applicationId())).thenReturn(plan(fixture,"Sanitized Approved Value"));
         String hash=service.currentPlanHash(fixture.applicationId());var approved=service.approve(fixture.applicationId(),new PreparationApprovalDtos.ApproveRequest(hash,true));

@@ -8,7 +8,10 @@ import org.hibernate.annotations.Immutable;
 @Immutable
 @Table(name="legacy_preparation_execution_reconciliations")
 class LegacyPreparationExecutionReconciliation {
-    enum Classification { LEGACY_EXECUTION_ABANDONED_UNCERTAIN }
+    enum Classification {
+        LEGACY_EXECUTION_ABANDONED_UNCERTAIN,
+        TERMINAL_FIELD_ONLY_EXECUTION_ABANDONED_UNCERTAIN
+    }
     @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
     @Column(name="application_id",nullable=false,updatable=false) private Long applicationId;
     @Column(name="session_id",nullable=false,updatable=false) private Long sessionId;
@@ -20,9 +23,9 @@ class LegacyPreparationExecutionReconciliation {
     @Column(name="acknowledged_at",nullable=false,updatable=false) private OffsetDateTime acknowledgedAt;
     protected LegacyPreparationExecutionReconciliation() {}
     LegacyPreparationExecutionReconciliation(Long applicationId,Long sessionId,Long approvalId,
-        Long authorizationId,Long planId,int resultCount){this.applicationId=applicationId;this.sessionId=sessionId;
+        Long authorizationId,Long planId,int resultCount,Classification classification){this.applicationId=applicationId;this.sessionId=sessionId;
         preparationApprovalId=approvalId;executionAuthorizationId=authorizationId;approvedFieldPlanId=planId;
-        classification=Classification.LEGACY_EXECUTION_ABANDONED_UNCERTAIN;
+        this.classification=classification;
         observedFieldResultCount=resultCount;acknowledgedAt=OffsetDateTime.now();}
     Long getId(){return id;} Long getApplicationId(){return applicationId;} Long getSessionId(){return sessionId;}
     Long getPreparationApprovalId(){return preparationApprovalId;} Long getExecutionAuthorizationId(){return executionAuthorizationId;}

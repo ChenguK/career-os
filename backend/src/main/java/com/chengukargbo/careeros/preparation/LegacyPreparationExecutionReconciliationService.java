@@ -15,20 +15,24 @@ import com.chengukargbo.careeros.preparation.PreparationEnums.*;
 class LegacyPreparationExecutionReconciliationService {
     private final ApplicationRepository applications; private final ApplicationPreparationSessionRepository sessions;
     private final PreparationExecutionAuthorizationRepository authorizations; private final PreparationExecutionAttemptRepository attempts;
+    private final PreparationExecutionAttemptEventRepository attemptEvents;
     private final ApprovedFieldPlanRepository plans; private final FieldPreparationResultRepository results;
     private final SubmissionAuthorizationRepository submissions; private final SubmissionAttemptResultRepository submissionResults;
     private final LegacyPreparationExecutionReconciliationRepository reconciliations;
+    private final TextRestorationAuthorizationRepository restorations; private final MaterialUploadAuthorizationRepository uploads;
     private final PreparationSessionEventRepository events; private final ApplicationLockGuard locks;
     private final ApplicationAutomationService automation;
     LegacyPreparationExecutionReconciliationService(ApplicationRepository applications,
         ApplicationPreparationSessionRepository sessions,PreparationExecutionAuthorizationRepository authorizations,
-        PreparationExecutionAttemptRepository attempts,ApprovedFieldPlanRepository plans,
+        PreparationExecutionAttemptRepository attempts,PreparationExecutionAttemptEventRepository attemptEvents,ApprovedFieldPlanRepository plans,
         FieldPreparationResultRepository results,SubmissionAuthorizationRepository submissions,
         SubmissionAttemptResultRepository submissionResults,
-        LegacyPreparationExecutionReconciliationRepository reconciliations,PreparationSessionEventRepository events,
+        LegacyPreparationExecutionReconciliationRepository reconciliations,TextRestorationAuthorizationRepository restorations,
+        MaterialUploadAuthorizationRepository uploads,PreparationSessionEventRepository events,
         ApplicationLockGuard locks,ApplicationAutomationService automation){this.applications=applications;this.sessions=sessions;
-        this.authorizations=authorizations;this.attempts=attempts;this.plans=plans;this.results=results;
+        this.authorizations=authorizations;this.attempts=attempts;this.attemptEvents=attemptEvents;this.plans=plans;this.results=results;
         this.submissions=submissions;this.submissionResults=submissionResults;this.reconciliations=reconciliations;
+        this.restorations=restorations;this.uploads=uploads;
         this.events=events;this.locks=locks;this.automation=automation;}
 
     Response reconcile(Long applicationId,Long authorizationId,Request request){
@@ -37,9 +41,12 @@ class LegacyPreparationExecutionReconciliationService {
         var authorization=authorizations.findForAttempt(authorizationId).orElseThrow(()->error("Execution authorization not found"));
         if(!authorization.getApplicationId().equals(applicationId))fail("Execution authorization identity mismatch");
         var application=applications.findById(applicationId).orElseThrow(()->new ApplicationNotFoundException(applicationId));
-        if(authorization.getBegunAt()==null||!authorization.isLegacyExecutionEvidence()
-            ||attempts.findByExecutionAuthorizationId(authorizationId).isPresent())
-            fail("Only a consumed legacy-incomplete authorization without V37 attempt evidence can be reconciled");
+        var attempt=attempts.findByExecutionAuthorizationId(authorizationId).orElse(null);
+        boolean legacy=authorization.getBegunAt()!=null&&authorization.isLegacyExecutionEvidence()&&attempt==null;
+        boolean terminalFieldOnly=authorization.getBegunAt()!=null&&!authorization.isLegacyExecutionEvidence()
+            &&attempt!=null&&terminalFieldOnly(attempt);
+        if(!legacy&&!terminalFieldOnly)
+            fail("Only a consumed legacy-incomplete or terminal field-only execution can be reconciled");
         if(application.getStatus()!=ApplicationStatus.SAVED||application.getApplicationDate()!=null
             ||locks.state(applicationId)!=ApplicationLockState.NOT_SUBMITTED
             ||automation.get(applicationId).submissionMode()!=SubmissionMode.PREPARE_ONLY)
@@ -51,12 +58,20 @@ class LegacyPreparationExecutionReconciliationService {
         if(submissions.existsBySession_Id(session.getId())||submissionResults.existsByApplicationIdAndStatus(
             applicationId,SubmissionAttemptResult.Status.SUBMISSION_VERIFIED))
             fail("Submission evidence prevents legacy preparation reconciliation");
+        if(restorations.existsBySession_Id(session.getId())
+            ||!uploads.findBySession_IdOrderByIssuedAtDescIdDesc(session.getId()).isEmpty())
+            fail("Material or restoration authority prevents preparation reconciliation");
         int resultCount=results.findByPlanItemPlanIdOrderByPlanItemDisplayOrderAscIdAsc(plan.getId()).size();
+        var classification=legacy
+            ?LegacyPreparationExecutionReconciliation.Classification.LEGACY_EXECUTION_ABANDONED_UNCERTAIN
+            :LegacyPreparationExecutionReconciliation.Classification.TERMINAL_FIELD_ONLY_EXECUTION_ABANDONED_UNCERTAIN;
         var value=reconciliations.saveAndFlush(new LegacyPreparationExecutionReconciliation(applicationId,
-            session.getId(),authorization.getAuthorizedApprovalId(),authorization.getId(),plan.getId(),resultCount));
+            session.getId(),authorization.getAuthorizedApprovalId(),authorization.getId(),plan.getId(),resultCount,classification));
         session.abandonUncertainLegacyExecution();sessions.saveAndFlush(session);
-        events.saveAndFlush(new PreparationSessionEvent(session,EventType.LEGACY_EXECUTION_ABANDONED_UNCERTAIN,false,
-            "Historical preparation execution abandoned without asserting provider interaction state",
+        events.saveAndFlush(new PreparationSessionEvent(session,legacy?EventType.LEGACY_EXECUTION_ABANDONED_UNCERTAIN:
+            EventType.TERMINAL_FIELD_ONLY_EXECUTION_ABANDONED_UNCERTAIN,false,
+            legacy?"Historical preparation execution abandoned without asserting provider interaction state":
+            "Historical field preparation cannot continue because its execution authority is exhausted before material continuation",
             session.getCurrentPage(),session.getCurrentQuestion()));
         return response(value);
     }
@@ -71,4 +86,11 @@ class LegacyPreparationExecutionReconciliationService {
             authorization.getBegunAt()!=null,false);}
     private static BusinessValidationException error(String message){return new BusinessValidationException(message);}
     private static void fail(String message){throw error(message);}
+    private boolean terminalFieldOnly(PreparationExecutionAttempt attempt){
+        var values=attemptEvents.findByAttemptIdOrderByOccurredAtAscIdAsc(attempt.getId());
+        boolean completed=values.stream().anyMatch(value->value.getEventType()==PreparationExecutionAttemptEvent.Type.COMPLETED);
+        boolean mutated=values.stream().anyMatch(value->value.getEventType()==PreparationExecutionAttemptEvent.Type.PROVIDER_MUTATION_STARTED);
+        boolean material=values.stream().anyMatch(value->value.getEventType()==PreparationExecutionAttemptEvent.Type.MATERIAL_INTERACTION_STARTED);
+        return completed&&mutated&&!material;
+    }
 }

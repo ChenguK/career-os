@@ -117,6 +117,7 @@ interface LegacyPreparationExecutionReconciliationRepository extends JpaReposito
 
 interface TextRestorationAuthorizationRepository extends JpaRepository<TextRestorationAuthorization,Long> {
     List<TextRestorationAuthorization> findByApplicationIdOrderByIssuedAtDescIdDesc(Long applicationId);
+    boolean existsBySession_Id(Long sessionId);
 }
 
 interface HumanApplicationAnswerCaptureRepository extends JpaRepository<HumanApplicationAnswerCapture,Long>{
