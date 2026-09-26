@@ -94,6 +94,27 @@ class MaterialUploadAuthorizationServiceTest {
   assertThat(value.contextualAnswerAuthorized()).isFalse();assertThat(value.submissionAuthorized()).isFalse();
   assertThat(value.toString()).doesNotContain("storage-key").doesNotContain("c".repeat(64)).doesNotContain("approved text");}
 
+ @Test void authorizesMatchingApplicationUserMaterialWithoutGrantingSubmission(){applicationMaterial("APPLICATION_USER");
+  AuthorizationResponse value=service.authorize(9L,request());
+  assertThat(value.materialType()).isEqualTo("COVER_LETTER");assertThat(value.uploadAuthorized()).isTrue();
+  assertThat(value.refillAuthorized()).isFalse();assertThat(value.contextualAnswerAuthorized()).isFalse();assertThat(value.submissionAuthorized()).isFalse();}
+
+ @Test void authorizesMatchingApplicationGeneratedMaterial(){applicationMaterial("APPLICATION_GENERATED");when(upload.getMaterialGenerationVersion()).thenReturn(2);when(material.getGenerationVersion()).thenReturn(2);
+  assertThat(service.authorize(9L,request()).materialType()).isEqualTo("COVER_LETTER");}
+
+ @Test void rejectsApplicationMaterialOwnedByAnotherApplication(){applicationMaterial("APPLICATION_USER");Application other=mock(Application.class);when(other.getId()).thenReturn(10L);when(material.getApplication()).thenReturn(other);assertCode("MATERIAL_IDENTITY_MISMATCH");}
+
+ @Test void rejectsApplicationMaterialWithFrozenScopeDriftOrProfileScope(){applicationMaterial("APPLICATION_USER");when(upload.getMaterialArtifactScope()).thenReturn("APPLICATION_GENERATED");assertCode("MATERIAL_IDENTITY_MISMATCH");
+  when(upload.getMaterialArtifactScope()).thenReturn("PROFILE");when(material.getArtifactScope()).thenReturn("PROFILE");when(material.isApplicationScoped()).thenReturn(false);assertCode("MATERIAL_IDENTITY_MISMATCH");}
+
+ @Test void rejectsApplicationMaterialFrozenIdentityAndContentDrift(){applicationMaterial("APPLICATION_USER");when(upload.getMaterialId()).thenReturn(2L);assertCode("APPROVED_MATERIAL_MISSING");
+  when(upload.getMaterialId()).thenReturn(1L);when(upload.getMaterialOriginalFilename()).thenReturn("other.pdf");assertCode("MATERIAL_IDENTITY_MISMATCH");
+  when(upload.getMaterialOriginalFilename()).thenReturn("cover-letter.pdf");when(upload.getMaterialFileSize()).thenReturn(41903L);assertCode("MATERIAL_IDENTITY_MISMATCH");
+  when(upload.getMaterialFileSize()).thenReturn(41902L);when(upload.getMaterialSha256()).thenReturn("d".repeat(64));assertCode("MATERIAL_IDENTITY_MISMATCH");}
+
+ @Test void rejectsApplicationMaterialProviderFieldAndFrozenPlanMismatch(){applicationMaterial("APPLICATION_USER");when(upload.getExternalId()).thenReturn("other");assertCode("UPLOAD_CONTRACT_MISMATCH");
+  when(upload.getExternalId()).thenReturn("cover_letter");when(approval.getItems()).thenReturn(List.of());assertCode("APPROVED_MATERIAL_MISSING");}
+
  @Test void duplicateActiveRequestIsIdempotent(){AuthorizationResponse first=service.authorize(9L,request());
   ArgumentCaptor<MaterialUploadAuthorization> capture=ArgumentCaptor.forClass(MaterialUploadAuthorization.class);verify(authorizations).saveAndFlush(capture.capture());
   when(authorizations.findBySession_IdOrderByIssuedAtDescIdDesc(33L)).thenReturn(List.of(capture.getValue()));
@@ -142,6 +163,14 @@ class MaterialUploadAuthorizationServiceTest {
 
  private void assertCode(String code){assertThat(service.eligibility(9L).reasonCode()).isEqualTo(code);}
  private void setupAutomation(){when(automation.get(9L)).thenReturn(new AutomationDtos.Response(1L,9L,State.APPROVED_FOR_PREP,SubmissionMode.PREPARE_ONLY,AtsType.ASHBY,0,0,0,null,null,null,null,OffsetDateTime.now()));}
+ private void applicationMaterial(String scope){
+  when(material.getMaterialType()).thenReturn(CareerMaterial.MaterialType.COVER_LETTER);when(material.getApplication()).thenReturn(app);
+  when(material.getArtifactScope()).thenReturn(scope);when(material.isApplicationScoped()).thenReturn(true);when(material.getOriginalFilename()).thenReturn("cover-letter.pdf");
+  when(requirement.getMaterialType()).thenReturn(MaterialType.COVER_LETTER);when(requirement.getExternalFieldId()).thenReturn("cover_letter");
+  when(upload.getExternalId()).thenReturn("cover_letter");when(upload.getInputType()).thenReturn("UPLOAD_COVER_LETTER");when(upload.getMaterialType()).thenReturn("COVER_LETTER");
+  when(upload.getMaterialOriginalFilename()).thenReturn("cover-letter.pdf");when(upload.getMaterialArtifactScope()).thenReturn(scope);
+  when(providerPolicies.authorize(any())).thenReturn(new MaterialUploadProviderPolicy.AuthorizationDescriptor("GENERIC","SINGLE_FILE_UPLOAD","cover_letter","FILE",1));
+ }
  private AuthorizeRequest request(){return new AuthorizeRequest(33L,40L,28L,27L,15L,1L,"b".repeat(64),true);}
  private MaterialUploadAuthorization capture(){ArgumentCaptor<MaterialUploadAuthorization> capture=ArgumentCaptor.forClass(MaterialUploadAuthorization.class);verify(authorizations,atLeastOnce()).saveAndFlush(capture.capture());return capture.getValue();}
  private ApprovedFieldPlanItem field(){ApprovedFieldPlanItem f=mock(ApprovedFieldPlanItem.class);when(f.getValueSource()).thenReturn(ApprovedFieldPlan.ValueSource.PREPARATION_APPROVAL);when(f.getSourceRecordId()).thenReturn(28L);when(f.getAnswerType()).thenReturn(AnswerType.TEXT);when(f.getExternalId()).thenReturn(UUID.randomUUID().toString());when(f.getTextValue()).thenReturn("approved text");return f;}

@@ -111,4 +111,5 @@ public class CareerMaterial {
     public String getResumeFingerprint(){return resumeFingerprint;} public String getGeneratedText(){return generatedText;}
     public OffsetDateTime getDeletedAt(){return deletedAt;} public String getDeletionReason(){return deletionReason;}
     public boolean isCleanupPending(){return cleanupPending;} public boolean isApplicationGenerated(){return "APPLICATION_GENERATED".equals(artifactScope);}
+    public boolean isApplicationScoped(){return "APPLICATION_GENERATED".equals(artifactScope)||"APPLICATION_USER".equals(artifactScope);}
 }

@@ -177,19 +177,20 @@ public class MaterialUploadAuthorizationService {
             throw ineligible("UPLOAD_CONTRACT_MISMATCH","Approved upload-control contract does not match");
 
         boolean correctScope=expected==MaterialType.RESUME?application.getResumeMaterial()!=null&&material.getId().equals(application.getResumeMaterial().getId())
-            :material.isApplicationGenerated()&&material.getApplication()!=null&&material.getApplication().getId().equals(applicationId);
+            :material.isApplicationScoped()&&material.getApplication()!=null&&material.getApplication().getId().equals(applicationId);
         if(material.getContentSha256()==null||!material.getContentSha256().matches("[0-9a-f]{64}"))
             throw ineligible("MATERIAL_DIGEST_MISSING","Material does not have a valid verified digest");
-        boolean frozenGenerated="APPLICATION_GENERATED".equals(approvalItem.getMaterialArtifactScope());
+        boolean frozenApplicationScope="APPLICATION_GENERATED".equals(approvalItem.getMaterialArtifactScope())
+            ||"APPLICATION_USER".equals(approvalItem.getMaterialArtifactScope());
         if(!correctScope
             ||!material.isActive()
             ||!Objects.equals(approvalItem.getMaterialId(),material.getId())
             ||!Objects.equals(approvalItem.getMaterialStorageKey(),material.getStorageKey())
             ||!Objects.equals(approvalItem.getMaterialFileSize(),material.getFileSize())
-            ||frozenGenerated&&!Objects.equals(approvalItem.getMaterialSha256(),material.getContentSha256())
-            ||frozenGenerated&&!Objects.equals(approvalItem.getMaterialOriginalFilename(),material.getOriginalFilename())
-            ||frozenGenerated&&!Objects.equals(approvalItem.getMaterialArtifactScope(),material.getArtifactScope())
-            ||frozenGenerated&&!Objects.equals(approvalItem.getMaterialGenerationVersion(),material.getGenerationVersion())
+            ||frozenApplicationScope&&!Objects.equals(approvalItem.getMaterialSha256(),material.getContentSha256())
+            ||frozenApplicationScope&&!Objects.equals(approvalItem.getMaterialOriginalFilename(),material.getOriginalFilename())
+            ||frozenApplicationScope&&!Objects.equals(approvalItem.getMaterialArtifactScope(),material.getArtifactScope())
+            ||frozenApplicationScope&&!Objects.equals(approvalItem.getMaterialGenerationVersion(),material.getGenerationVersion())
             ||approvalItem.getMaterialUpdatedAt()==null
             ||!approvalItem.getMaterialUpdatedAt().toInstant().equals(material.getUpdatedAt().toInstant()))
             throw ineligible("MATERIAL_IDENTITY_MISMATCH","Frozen material identity no longer matches");
