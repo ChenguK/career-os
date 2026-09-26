@@ -17,14 +17,80 @@ async function fixture(change?:(config:Config)=>void):Promise<Page>{
   await page.route(url,route=>route.fulfill({contentType:'text/html',body:`
     <form role="search" method="get"><input id="search" required></form>
     <div class="jobs-application-app" data-bootstrap='{"restRoot":"https://www.corporatetools.com/wp-json/frontend-toolbox-plugin/jobs/v1","nonce":"fixture","template":""}'></div>
-    <script>setTimeout(async()=>{await fetch('/wp-json/frontend-toolbox-plugin/jobs/v1/application-config?publishing_id=11111111-2222-3333-4444-555555555555').then(r=>r.json());document.body.insertAdjacentHTML('beforeend',\`<form novalidate>
+    <script>setTimeout(async()=>{await fetch('/wp-json/frontend-toolbox-plugin/jobs/v1/application-config?publishing_id=11111111-2222-3333-4444-555555555555').then(r=>r.json());document.body.insertAdjacentHTML('beforeend',\`<form novalidate method="post" enctype="multipart/form-data">
     <label for="jobs-app-field-first_name">Applicant name</label><input id="jobs-app-field-first_name">
     <label for="jobs-app-field-extra">Optional detail</label><textarea id="jobs-app-field-extra"></textarea>
-    <label for="jobs-app-field-cover_letter">Cover letter</label><input id="jobs-app-field-cover_letter" type="file" accept="application/pdf,.pdf">
+    <div class="jobs-application-form__field"><label for="jobs-app-field-cover_letter">Cover letter</label><input id="jobs-app-field-cover_letter" type="file" accept="application/pdf,.pdf"></div>
     <div class="jobs-application-form__captcha"></div><button type="submit" class="jobs-application-form__submit">Finalize</button></form>\`);},100)</script>`}));
   await new CorporateToolsAdapter().beforeObservationNavigation(page);
   await page.goto(url);return page;
 }
+const coverLetter={name:"approved-cover-letter.pdf",mimeType:"application/pdf",buffer:Buffer.alloc(19370,1)};
+it("owns Corporate Tools native upload evidence and verifies exact browser-local attachment",async()=>{
+  const page=await fixture();const a=new CorporateToolsAdapter();await a.openApplicationForm(page);
+  expect(a.capabilities.singleFileUpload).toBe(a);
+  const attempt=await a.prepareSingleFile(page,"id:jobs-app-field-cover_letter",coverLetter);
+  expect(attempt.result).toMatchObject({status:"INTERACTION_COMPLETED_PENDING_PROVIDER_VERIFICATION",interactionAttempted:true});
+  expect(attempt.result.safeMessage).toContain("transfer is deferred until submission");
+  expect(attempt.diagnostic).toMatchObject({outcome:"PROVIDER_ACCEPTED",network:[],uploadTargetPresent:true,
+    directTransferAttempted:false,directTransferSucceeded:false,fileAssociationRecognized:true,
+    targetFieldCorrelated:true,fileValueAttached:true,providerErrorsPresent:false,
+    widget:{candidateCount:1,enabled:true,attachmentPresent:true,successState:true,errorState:false}});
+  expect(await page.locator('#jobs-app-field-cover_letter').evaluate((e:HTMLInputElement)=>({name:e.files?.[0]?.name,size:e.files?.[0]?.size,type:e.files?.[0]?.type})))
+    .toEqual({name:coverLetter.name,size:coverLetter.buffer.length,type:coverLetter.mimeType});await page.close();
+});
+it("rejects a Corporate Tools file interaction whose exact file value is cleared",async()=>{
+  const page=await fixture();const a=new CorporateToolsAdapter();await a.openApplicationForm(page);
+  await page.locator('#jobs-app-field-cover_letter').evaluate((e:HTMLInputElement)=>e.addEventListener('change',()=>{e.value='';}));
+  const attempt=await a.prepareSingleFile(page,"id:jobs-app-field-cover_letter",coverLetter);
+  expect(attempt.diagnostic).toMatchObject({outcome:"PROVIDER_REJECTED",fileValueAttached:false,
+    fileAssociationRecognized:false,directTransferAttempted:false,widget:{candidateCount:1,errorState:true,successState:false}});
+  await page.close();
+});
+it.each([
+  ["filename","different.pdf",coverLetter.buffer.length,coverLetter.mimeType],
+  ["size",coverLetter.name,7,coverLetter.mimeType],
+  ["MIME",coverLetter.name,coverLetter.buffer.length,"text/plain"],
+] as const)("rejects Corporate Tools %s mismatch",async(_case,name,size,type)=>{
+  const page=await fixture();const a=new CorporateToolsAdapter();await a.openApplicationForm(page);
+  await page.locator('#jobs-app-field-cover_letter').evaluate((e:HTMLInputElement,replacement)=>e.addEventListener('change',()=>{
+    const transfer=new DataTransfer();transfer.items.add(new File([new Uint8Array(replacement.size)],replacement.name,{type:replacement.type}));
+    e.files=transfer.files;
+  }),{name,size,type});
+  const attempt=await a.prepareSingleFile(page,"id:jobs-app-field-cover_letter",coverLetter);
+  expect(attempt.diagnostic).toMatchObject({outcome:"PROVIDER_REJECTED",fileValueAttached:false,
+    fileAssociationRecognized:false,widget:{errorState:true,successState:false}});await page.close();
+});
+it("rejects multiple retained files and does not loosen the authorized field identity",async()=>{
+  const page=await fixture();const a=new CorporateToolsAdapter();await a.openApplicationForm(page);
+  await page.locator('#jobs-app-field-cover_letter').evaluate((e:HTMLInputElement)=>{e.multiple=true;e.addEventListener('change',()=>{
+    const transfer=new DataTransfer();transfer.items.add(new File(['a'],'approved-cover-letter.pdf',{type:'application/pdf'}));
+    transfer.items.add(new File(['b'],'other.pdf',{type:'application/pdf'}));e.files=transfer.files;
+  });});
+  const multiple=await a.prepareSingleFile(page,"id:jobs-app-field-cover_letter",coverLetter);
+  expect(multiple.diagnostic.outcome).toBe("PROVIDER_REJECTED");
+  const wrongField=await a.prepareSingleFile(page,"id:jobs-app-field-resume",coverLetter);
+  expect(wrongField.result).toMatchObject({status:"FAILED_MISSING",interactionAttempted:false});await page.close();
+});
+it("rejects explicit field errors after Corporate Tools file selection",async()=>{
+  const page=await fixture();const a=new CorporateToolsAdapter();await a.openApplicationForm(page);
+  await page.locator('#jobs-app-field-cover_letter').evaluate((e:HTMLInputElement)=>e.addEventListener('change',()=>
+    e.parentElement?.insertAdjacentHTML('beforeend','<div role="alert">File rejected</div>')));
+  const attempt=await a.prepareSingleFile(page,"id:jobs-app-field-cover_letter",coverLetter);
+  expect(attempt.diagnostic).toMatchObject({outcome:"PROVIDER_REJECTED",providerErrorsPresent:true,
+    fileValueAttached:true,widget:{errorState:true,successState:false}});await page.close();
+});
+it("fails closed when the exact Corporate Tools file control is replaced or ambiguous",async()=>{
+  const page=await fixture();const a=new CorporateToolsAdapter();await a.openApplicationForm(page);
+  await page.locator('#jobs-app-field-cover_letter').evaluate((e:HTMLInputElement)=>e.addEventListener('change',()=>e.replaceWith(e.cloneNode(true))));
+  const replaced=await a.prepareSingleFile(page,"id:jobs-app-field-cover_letter",coverLetter);
+  expect(replaced.diagnostic).toMatchObject({outcome:"PROVIDER_STATE_INDETERMINATE",fileValueAttached:false,
+    targetFieldCorrelated:false,directTransferAttempted:false});
+  await page.locator('#jobs-app-field-cover_letter').evaluate(e=>e.after(e.cloneNode(true)));
+  const ambiguous=await a.prepareSingleFile(page,"id:jobs-app-field-cover_letter",coverLetter);
+  expect(ambiguous.result).toMatchObject({status:"FAILED_AMBIGUOUS",interactionAttempted:false});
+  expect(ambiguous.diagnostic.widget.candidateCount).toBe(2);await page.close();
+});
 it("identifies only the exact official requisition destination",()=>{const adapter=new CorporateToolsAdapter();expect(adapter.canHandle(new URL(url))).toBe(true);expect(adapter.canHandle(new URL("https://www.corporatetools.com/jobs/"))).toBe(false);expect(adapter.canHandle(new URL(url.replace("www.corporatetools.com","attacker.example")))).toBe(false);});
 it("ignores earlier search and consumes explicit JavaScript requiredness",async()=>{const page=await fixture();const o=await new CorporateToolsAdapter().collectObservation(page);expect(o.questions.map(q=>q.externalQuestionId)).toEqual(["id:jobs-app-field-first_name","id:jobs-app-field-extra"]);expect(o.questions.map(q=>q.required)).toEqual([true,false]);expect(o.materialRequirements[0].acceptTypes).toBe("application/pdf,.pdf");expect(o.materialRequirements[0].materialType).toBe("COVER_LETTER");expect(o.customContract?.controls.find(c=>c.externalId==='id:jobs-app-field-cover_letter')?.maxFileSize).toBe(5242880);await page.close();});
 it("missing requiredness fails closed without devtools metadata",async()=>{const page=await fixture(c=>{delete (c.template.steps[0].items[1] as {required?:boolean}).required;});await expect(new CorporateToolsAdapter().collectObservation(page)).rejects.toThrow("CUSTOM_REQUIREDNESS_UNRESOLVED");await page.close();});

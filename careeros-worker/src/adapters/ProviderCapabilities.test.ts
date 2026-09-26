@@ -99,6 +99,7 @@ describe("provider capability architecture", () => {
     const required=registry.capability(resolved,"requiredStateVerification");
     expect(field).not.toBe(generic);
     expect(upload).not.toBe(generic);
+    expect(upload).toBe(corporate);
     expect(required).not.toBe(generic);
     expect(registry.capability(resolved,"humanChallenge")).toBe(corporate);
     expect(() => registry.capability(resolved,"humanAnswerCapture")).toThrow("does not support humanAnswerCapture");

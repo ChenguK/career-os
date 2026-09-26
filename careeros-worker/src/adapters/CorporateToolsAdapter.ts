@@ -1,5 +1,7 @@
-import type { Page } from "playwright";
-import type { AtsAdapter, AtsCapabilities, CustomValidationObservationCapability } from "./AtsAdapter.js";
+import type { ElementHandle, Locator, Page } from "playwright";
+import type { AtsAdapter, AtsCapabilities, CustomValidationObservationCapability, FileControlState,
+  SingleFilePayload, SingleFileUploadCapability } from "./AtsAdapter.js";
+import type { ResumeUploadDiagnostic } from "../domain.js";
 import { normalizeCustomObservation, ObservationContractError, type CustomValidationObservationContract,
   type ObservationFailureCode } from "../ObservationContract.js";
 import type {ObservationPhase} from '../ObservationFailure.js';
@@ -13,15 +15,15 @@ interface SiteConfig {initialPublishingId:string;template:{formType:string;steps
   states:{value:string}[];positions:{id:string}[]}
 
 /** Public application-config schema consumed by the site's renderer and submit validator. */
-export class CorporateToolsAdapter implements AtsAdapter, CustomValidationObservationCapability {
+export class CorporateToolsAdapter implements AtsAdapter, CustomValidationObservationCapability, SingleFileUploadCapability {
   readonly provider = "CORPORATE_TOOLS";
   readonly standardsCompatibility = {
     fieldPreparation: "NATIVE_HTML",
-    singleFileUpload: "NATIVE_HTML",
     requiredStateVerification: "NATIVE_HTML",
   } as const;
   readonly customValidationContractVersion = "corporate-tools-application-config-v2";
-  readonly capabilities: AtsCapabilities = { observation: this, customValidationObservation: this, humanChallenge:this };
+  readonly capabilities: AtsCapabilities = { observation: this, customValidationObservation: this,
+    singleFileUpload:this, humanChallenge:this };
   async inspectHumanChallenge(page:Page){
     const challenge=page.locator('.jobs-application-form__captcha');
     if(await challenge.count()===0)return "NO_HUMAN_CHALLENGE" as const;
@@ -51,6 +53,33 @@ export class CorporateToolsAdapter implements AtsAdapter, CustomValidationObserv
     try { await this.form(page).first().waitFor({ state: "visible", timeout: 15000 }); }
     catch { throw new ObservationContractError("APPLICATION_FORM_NOT_FOUND"); }
     if (await this.form(page).count() !== 1) throw new ObservationContractError("APPLICATION_FORM_AMBIGUOUS");
+  }
+  private fileControl(page:Page,externalId:string){
+    const id=externalId.startsWith("id:")?externalId.slice(3):"";
+    if(!/^jobs-app-field-[A-Za-z0-9_-]+$/.test(id))return page.locator(":not(*)");
+    return page.locator(`input[type="file"][id="${id}"]`);
+  }
+  async inspectFileControl(page:Page,externalId:string):Promise<FileControlState>{
+    const input=this.fileControl(page,externalId),count=await input.count();
+    if(count===0)return "MISSING";if(count>1)return "AMBIGUOUS";
+    return input.evaluate((element:HTMLInputElement)=>element.files?.length?"EXISTING_FILE_PRESENT":"EMPTY");
+  }
+  async prepareSingleFile(page:Page,externalId:string,payload:SingleFilePayload){
+    const input=this.fileControl(page,externalId),count=await input.count();
+    if(count!==1)return {result:{status:count===0?"FAILED_MISSING" as const:"FAILED_AMBIGUOUS" as const,
+      interactionAttempted:false,safeMessage:"The authorized Corporate Tools file control was not unique"},
+      diagnostic:corporateDiagnostic(count,"PROVIDER_STATE_INDETERMINATE")};
+    const original=await input.elementHandle() as ElementHandle<HTMLInputElement>|null;
+    if(!original)return {result:{status:"FAILED_PROVIDER" as const,interactionAttempted:false,
+      safeMessage:"The authorized Corporate Tools file control was unavailable"},
+      diagnostic:corporateDiagnostic(1,"PROVIDER_STATE_INDETERMINATE")};
+    try{await input.setInputFiles(payload);const diagnostic=await inspectCorporateAttachment(page,input,original,externalId,payload);
+      return {result:{status:"INTERACTION_COMPLETED_PENDING_PROVIDER_VERIFICATION" as const,interactionAttempted:true,
+        safeMessage:diagnostic.outcome==="PROVIDER_ACCEPTED"?"File attached to the provider form; transfer is deferred until submission":
+          diagnostic.outcome==="PROVIDER_REJECTED"?"The provider form did not retain the authorized file":"The provider form attachment state is indeterminate"},diagnostic};
+    }catch{return {result:{status:"FAILED_PROVIDER" as const,interactionAttempted:true,
+      safeMessage:"The provider did not complete the authorized file interaction"},
+      diagnostic:corporateDiagnostic(await input.count(),"PROVIDER_STATE_INDETERMINATE")};}
   }
   async inspectIdentity(page: Page) {
     const url = new URL(page.url());
@@ -178,4 +207,47 @@ export class CorporateToolsAdapter implements AtsAdapter, CustomValidationObserv
     await progress?.('CONTROL_NORMALIZATION',result.contract.controls.length);
     return normalizeCustomObservation(result.contract as CustomValidationObservationContract);
   }
+}
+
+function corporateDiagnostic(candidateCount:number,outcome:ResumeUploadDiagnostic["outcome"],providerError=false):ResumeUploadDiagnostic{
+  const accepted=outcome==="PROVIDER_ACCEPTED",rejected=outcome==="PROVIDER_REJECTED";
+  return {outcome,network:[],timedOut:false,observationDurationMs:0,pendingRequestCount:0,
+    widget:{candidateCount,enabled:false,attachmentPresent:false,removeControlPresent:false,
+      replaceControlPresent:false,statusRolePresent:false,progressPresent:false,errorState:rejected,
+      successState:accepted,additionalActionPresent:false},uploadHandleCreated:false,fileValueAttached:false,
+    uploadTargetPresent:candidateCount===1,directTransferAttempted:false,directTransferSucceeded:false,
+    directTransferFailed:false,directTransferDurationMs:0,fileAssociationRecognized:false,
+    targetFieldCorrelated:false,providerErrorsPresent:providerError};
+}
+
+async function inspectCorporateAttachment(page:Page,input:Locator,original:ElementHandle<HTMLInputElement>,
+  externalId:string,payload:SingleFilePayload):Promise<ResumeUploadDiagnostic>{
+  const candidateCount=await input.count();
+  if(candidateCount!==1)return corporateDiagnostic(candidateCount,"PROVIDER_STATE_INDETERMINATE");
+  const originalConnected=await original.evaluate(element=>element.isConnected).catch(()=>false);
+  const currentIsOriginal=await input.evaluate((element,originalElement)=>element===originalElement,original).catch(()=>false);
+  if(!originalConnected||!currentIsOriginal)return corporateDiagnostic(candidateCount,"PROVIDER_STATE_INDETERMINATE");
+  const expectedId=externalId.slice(3);
+  const state=await input.evaluate((element:HTMLInputElement)=>{
+    const file=element.files?.item(0)??null;
+    const form=element.closest('form:not([role="search"]):has([id^="jobs-app-field-"])');
+    const field=element.closest('.jobs-application-form__field')??element.parentElement;
+    const explicitError=Array.from(field?.querySelectorAll('[role="alert"],.jobs-application-form__error')??[])
+      .some(node=>(node.textContent??'').trim().length>0);
+    return {id:element.id,enabled:!element.disabled,multiple:element.multiple,formOwned:!!form,
+      fileCount:element.files?.length??0,name:file?.name??null,size:file?.size??null,type:file?.type??null,explicitError};
+  });
+  const base=corporateDiagnostic(1,state.explicitError?"PROVIDER_REJECTED":"PROVIDER_STATE_INDETERMINATE",state.explicitError);
+  base.widget.enabled=state.enabled;base.uploadTargetPresent=true;
+  base.targetFieldCorrelated=state.id===expectedId&&state.formOwned;
+  const exactFile=state.fileCount===1&&state.name===payload.name&&state.size===payload.buffer.length&&state.type===payload.mimeType;
+  base.fileValueAttached=exactFile;base.fileAssociationRecognized=exactFile;
+  base.widget.attachmentPresent=exactFile;
+  if(state.enabled&&!state.multiple&&base.targetFieldCorrelated&&exactFile&&!state.explicitError){
+    base.outcome="PROVIDER_ACCEPTED";base.widget.successState=true;base.widget.errorState=false;
+  }else if(state.explicitError||state.fileCount!==1||!exactFile){
+    base.outcome="PROVIDER_REJECTED";base.widget.errorState=true;base.widget.successState=false;
+  }
+  // Native file selection is browser-local. No provider transfer occurs before later form submission.
+  return base;
 }
