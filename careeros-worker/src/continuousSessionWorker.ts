@@ -38,8 +38,6 @@ export async function runContinuousSupervisedPreparation(applicationId:number,de
 
 async function runContinuousSupervisedPreparationInternal(applicationId:number,deps:WorkerDependencies,id:ContinuousExecutionIdentity,
   attemptId:number,submission?:SubmissionExecutionContract,reconstructionOnly=false){
-  const supervised=await deps.client.createSupervisedBrowserSession(applicationId,id.sessionId);let providerPage:Page|undefined;let challengeQueued=false;
-  try{
   const questions=await deps.client.getSnapshotQuestions(applicationId,id.snapshotId);
   const restoration=await deps.client.authorizeTextRestoration(applicationId,{sessionId:id.sessionId,
     preparationApprovalId:id.preparationApprovalId,approvedFieldPlanId:id.approvedFieldPlanId,acknowledged:true});
@@ -50,6 +48,8 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
     restorationContract.items.some(item=>!item.externalId||item.approvedValue===null||!(["TEXT","NUMBER","BOOLEAN","SINGLE_SELECT"] as string[]).includes(item.inputType))||
     new Set(restorationContract.items.map(item=>item.externalId)).size!==restorationContract.items.length)
     throw new Error("Text restoration contract exceeds its authority");
+  const supervised=await deps.client.createSupervisedBrowserSession(applicationId,id.sessionId);let providerPage:Page|undefined;let challengeQueued=false;
+  try{
   const adapters=deps.createAdapters?.()??deps.adapters??[];const registry=new AtsAdapterRegistry(adapters);
   const adapter=registry.resolve(new URL(restorationContract.normalizedFormUrl));const field=registry.capability(adapter,"fieldPreparation");
   const upload=registry.capability(adapter,"singleFileUpload");

@@ -1,8 +1,10 @@
 package com.chengukargbo.careeros.preparation;
 
 import static com.chengukargbo.careeros.preparation.ManualReviewContinuationDtos.*;
+import java.time.Duration;
 import java.time.OffsetDateTime;
-import java.util.HashSet;
+import java.util.*;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.chengukargbo.careeros.applications.*;
@@ -14,6 +16,10 @@ import com.chengukargbo.careeros.preparation.PreparationEnums.SessionState;
 
 @Service @Transactional
 public class TextRestorationAuthorizationService {
+    static final Duration AUTHORIZATION_LIFETIME=Duration.ofMinutes(15);
+    /** Avoid beginning supervised work with authority that is predictably about to expire. */
+    @Value("${careeros.restoration.minimum-safe-lifetime:PT2M}")
+    private Duration minimumSafeLifetime=Duration.ofMinutes(2);
     private final ApplicationRepository applications;private final ApplicationPreparationSessionRepository sessions;
     private final FormObservationSnapshotRepository snapshots;private final PreparationApprovalRepository approvals;
     private final PreparationApprovalRevocationRepository revocations;private final ApprovedFieldPlanRepository plans;
@@ -39,7 +45,7 @@ public class TextRestorationAuthorizationService {
         var permission=automation.get(applicationId);
         if(permission.submissionMode()!=SubmissionMode.PREPARE_ONLY||permission.state()!=State.APPROVED_FOR_PREP)
             throw error("Automation permission does not permit preparation-only restoration");
-        ApplicationPreparationSession session=sessions.findByIdAndApplicationId(request.sessionId(),applicationId)
+        ApplicationPreparationSession session=sessions.findForExecution(request.sessionId(),applicationId)
             .orElseThrow(()->error("Preparation session not found"));
         if(session.getState()!=SessionState.READY_FOR_REVIEW)throw error("Session is not ready for manual-review continuation");
         PreparationApproval approval=approvals.findById(request.preparationApprovalId())
@@ -64,19 +70,28 @@ public class TextRestorationAuthorizationService {
         if(terminal.stream()
             .anyMatch(r->r.getOutcome()!=FieldPreparationResult.Outcome.PREPARED))throw error("Only historically PREPARED fields may be restored");
         OffsetDateTime issued=OffsetDateTime.now();
-        TextRestorationAuthorization authorization=new TextRestorationAuthorization(application,session,snapshot,
-            approval,plan,issued,issued.plusMinutes(15));fields.forEach(authorization::add);
+        TextRestorationAuthorization requested=new TextRestorationAuthorization(application,session,snapshot,
+            approval,plan,issued,issued.plus(AUTHORIZATION_LIFETIME));fields.forEach(requested::add);
         approval.getItems().stream().filter(item->"QUESTION".equals(item.getItemKind()))
             .filter(item->"READY".equals(item.getReadinessState()))
             .filter(item->"APPLICATION_APPROVED_ANSWER".equals(item.getAuthoritySource()))
             .filter(item->"TEXT".equals(item.getInputType())&&item.getApprovedValue()!=null)
             .filter(item->externalIds.add(item.getExternalId()))
             .sorted(java.util.Comparator.comparing(PreparationApprovalItem::getExternalId))
-            .forEach(authorization::add);
+            .forEach(requested::add);
         captures.findFirstByApplicationIdOrderByIdDesc(applicationId)
             .filter(capture->capture.getSnapshotId().equals(snapshot.getId())&&capture.getApprovalId().equals(approval.getId()))
-            .ifPresent(capture->{authorization.bind(capture);capture.getValues().forEach(authorization::add);});
-        return response(authorizations.saveAndFlush(authorization));
+            .ifPresent(capture->{requested.bind(capture);capture.getValues().forEach(requested::add);});
+        var existing=authorizations.findBySession_IdOrderByIssuedAtDescIdDesc(session.getId()).stream()
+            .filter(value->compatible(value,requested)).findFirst().orElse(null);
+        if(existing!=null){
+            if(existing.getConsumedAt()!=null)throw error("Compatible text restoration authorization is consumed; fresh user authority is required");
+            if(existing.getRevokedAt()!=null)throw error("Compatible text restoration authorization is revoked; fresh user authority is required");
+            if(existing.getExpiresAt().isAfter(issued.plus(minimumSafeLifetime)))return response(existing);
+            if(!existing.isRefillAuthorized())throw error("Compatible text restoration authorization cannot be refilled");
+            if(existing.getExpiresAt().isAfter(issued)){existing.revoke();authorizations.saveAndFlush(existing);}
+        }
+        return response(authorizations.saveAndFlush(requested));
     }
 
     @Transactional(readOnly=true) public TextRestorationAuthorization requireCurrent(Long id){
@@ -91,6 +106,27 @@ public class TextRestorationAuthorizationService {
     }
     public void revoke(Long id){var value=requireCurrent(id);value.revoke();authorizations.saveAndFlush(value);}
     public void consume(Long id){var value=requireCurrent(id);value.consume();authorizations.saveAndFlush(value);}
+    private static boolean compatible(TextRestorationAuthorization existing,TextRestorationAuthorization requested){
+        if(!Objects.equals(existing.getApplicationId(),requested.getApplicationId())
+            ||!Objects.equals(existing.getSessionId(),requested.getSessionId())
+            ||!Objects.equals(existing.getSnapshotId(),requested.getSnapshotId())
+            ||!Objects.equals(existing.getSnapshotFingerprint(),requested.getSnapshotFingerprint())
+            ||!Objects.equals(existing.getPreparationApprovalId(),requested.getPreparationApprovalId())
+            ||existing.getApprovalVersion()!=requested.getApprovalVersion()
+            ||!Objects.equals(existing.getApprovedPlanHash(),requested.getApprovedPlanHash())
+            ||!Objects.equals(existing.getApprovedFieldPlanId(),requested.getApprovedFieldPlanId())
+            ||!Objects.equals(existing.getOperation(),requested.getOperation())
+            ||existing.isRefillAuthorized()!=requested.isRefillAuthorized()
+            ||existing.isUploadAuthorized()!=requested.isUploadAuthorized()
+            ||existing.isContextualAnswerAuthorized()!=requested.isContextualAnswerAuthorized()
+            ||existing.isSubmissionAuthorized()!=requested.isSubmissionAuthorized()
+            ||!Objects.equals(existing.getCapturedAnswerSetId(),requested.getCapturedAnswerSetId()))return false;
+        return itemScope(existing).equals(itemScope(requested));
+    }
+    private static List<String> itemScope(TextRestorationAuthorization value){return value.getItems().stream()
+        .map(item->String.join("\0",Objects.toString(item.getExternalId(),""),Objects.toString(item.getCanonicalKey(),""),
+            Objects.toString(item.getInputType(),""),Objects.toString(item.getValueFormat(),""),Objects.toString(item.getApprovedValue(),"")))
+        .sorted().toList();}
     private TextRestorationResponse response(TextRestorationAuthorization value){return new TextRestorationResponse(
         value.getId(),value.getApplicationId(),value.getSessionId(),value.getSnapshotId(),value.getSnapshotFingerprint(),
         value.getPreparationApprovalId(),value.getApprovalVersion(),value.getApprovedPlanHash(),value.getApprovedFieldPlanId(),

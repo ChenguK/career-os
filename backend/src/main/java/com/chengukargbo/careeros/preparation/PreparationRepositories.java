@@ -117,6 +117,10 @@ interface LegacyPreparationExecutionReconciliationRepository extends JpaReposito
 
 interface TextRestorationAuthorizationRepository extends JpaRepository<TextRestorationAuthorization,Long> {
     List<TextRestorationAuthorization> findByApplicationIdOrderByIssuedAtDescIdDesc(Long applicationId);
+    List<TextRestorationAuthorization> findBySession_IdOrderByIssuedAtDescIdDesc(Long sessionId);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from TextRestorationAuthorization a where a.id=:id")
+    Optional<TextRestorationAuthorization> findForUpdate(@Param("id") Long id);
     boolean existsBySession_Id(Long sessionId);
 }
 

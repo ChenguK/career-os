@@ -10,17 +10,20 @@ import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 public class TextRestorationExecutionService {
     private final TextRestorationAuthorizationService authorizations;
     private final TextRestorationAuthorizationRepository repository;
+    private final ApplicationPreparationSessionRepository sessions;
     private final TextRestorationResultRepository results;
     private final TextRestorationProgressEventRepository progress;
     TextRestorationExecutionService(TextRestorationAuthorizationService authorizations,
-        TextRestorationAuthorizationRepository repository,TextRestorationResultRepository results,
+        TextRestorationAuthorizationRepository repository,ApplicationPreparationSessionRepository sessions,TextRestorationResultRepository results,
         TextRestorationProgressEventRepository progress){
-        this.authorizations=authorizations;this.repository=repository;this.results=results;this.progress=progress;}
+        this.authorizations=authorizations;this.repository=repository;this.sessions=sessions;this.results=results;this.progress=progress;}
     @Transactional(readOnly=true)
     public RestorationExecutionContract contract(Long applicationId,Long authorizationId,Long sessionId){
         var value=authorizations.requireCurrent(authorizationId);identity(value,applicationId,sessionId);return contract(value,"CURRENT");}
     public RestorationExecutionContract begin(Long applicationId,Long authorizationId,BeginRestorationRequest request){
-        var value=authorizations.requireCurrent(authorizationId);identity(value,applicationId,request.sessionId());
+        sessions.findForExecution(request.sessionId(),applicationId).orElseThrow(()->error("Preparation session not found"));
+        var value=repository.findForUpdate(authorizationId).orElseThrow(()->error("Text restoration authorization not found"));
+        current(value);identity(value,applicationId,request.sessionId());
         value.consume();repository.saveAndFlush(value);return contract(value,"CONSUMED");}
     public List<RestorationResultRequest> record(Long applicationId,Long authorizationId,RecordRestorationResultsRequest request){
         var value=repository.findById(authorizationId).orElseThrow(()->error("Text restoration authorization not found"));
@@ -52,6 +55,10 @@ public class TextRestorationExecutionService {
         if(!Objects.equals(value.getApplicationId(),applicationId)||!Objects.equals(value.getSessionId(),sessionId)
             ||!value.isRefillAuthorized()||value.isUploadAuthorized()||value.isContextualAnswerAuthorized()||value.isSubmissionAuthorized())
             throw error("Text restoration authorization identity is invalid");}
+    private static void current(TextRestorationAuthorization value){
+        if(value.getRevokedAt()!=null)throw error("Text restoration authorization is revoked");
+        if(value.getConsumedAt()!=null)throw error("Text restoration authorization is consumed");
+        if(!value.getExpiresAt().isAfter(java.time.OffsetDateTime.now()))throw error("Text restoration authorization is expired");}
     private static RestorationExecutionContract contract(TextRestorationAuthorization value,String status){return new RestorationExecutionContract(
         value.getId(),value.getApplicationId(),value.getSessionId(),value.getNormalizedFormUrl(),value.getExpectedFieldCount(),status,
         value.isRefillAuthorized(),value.isUploadAuthorized(),value.isContextualAnswerAuthorized(),value.isSubmissionAuthorized(),
