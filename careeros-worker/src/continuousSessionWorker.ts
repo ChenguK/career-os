@@ -53,7 +53,7 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
   const adapters=deps.createAdapters?.()??deps.adapters??[];const registry=new AtsAdapterRegistry(adapters);
   const adapter=registry.resolve(new URL(restorationContract.normalizedFormUrl));const field=registry.capability(adapter,"fieldPreparation");
   const upload=registry.capability(adapter,"singleFileUpload");
-  const answers=registry.capability(adapter,"humanAnswerCapture");const observation=registry.capability(adapter,"observation");
+  const observation=registry.capability(adapter,"observation");
   const restoredBaseline=new Map<string,string>();
   const uploadAuthorizationIds:number[]=[];let finalizationReviewQueued=false;
   const outcome=await runContinuousSupervisedApplicationSession({normalizedFormUrl:restorationContract.normalizedFormUrl,adapters,
@@ -69,7 +69,7 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
         numberValue:item.inputType==="NUMBER"?Number(item.approvedValue):null,
         source:"PREPARATION_APPROVAL",sourceRecordId:id.preparationApprovalId,sourceVerifiedAt:new Date().toISOString()})));
       if(results.some(result=>result.outcome!=="PREPARED"))throw new Error("Authorized text restoration failed");
-      await answers.restoreApplicationAnswers(page,captured,questions,event=>deps.client.recordTextRestorationProgress(applicationId,id.sessionId,restoration.id,event));begun.items.forEach(item=>restoredBaseline.set(item.externalId,item.valueFormat==="JSON"?item.approvedValue:JSON.stringify(item.approvedValue)));
+      if(captured.length)await registry.capability(adapter,"humanAnswerCapture").restoreApplicationAnswers(page,captured,questions,event=>deps.client.recordTextRestorationProgress(applicationId,id.sessionId,restoration.id,event));begun.items.forEach(item=>restoredBaseline.set(item.externalId,item.valueFormat==="JSON"?item.approvedValue:JSON.stringify(item.approvedValue)));
       const resultById=new Map(raw.map((item,index)=>[item.externalId,results[index]]));
       await deps.client.recordTextRestorationResults(applicationId,id.sessionId,restoration.id,begun.items.map(item=>{const result=resultById.get(item.externalId);return{
         externalId:item.externalId,canonicalKey:item.canonicalKey,
@@ -98,7 +98,7 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
       satisfactions.push({externalId:contract.externalId,state:satisfaction});}return satisfactions;},
     onProviderPageReady:async page=>{providerPage=page;await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"ACTIVE");},
     waitForContinue:async()=>waitForCareerOsCommand(deps,supervised.sessionId,()=>providerPage),
-    onHumanHandBack:async page=>{if(reconstructionOnly)return;try{const identity=await observation.inspectIdentity(page);if(!identity.externalFormKey)throw new Error("Provider form identity is unavailable for answer capture");const values=await answers.captureApplicationAnswers(page,questions,restoredBaseline);await deps.client.captureHumanApplicationAnswers(applicationId,{preparationSessionId:id.sessionId,snapshotId:id.snapshotId,preparationApprovalId:id.preparationApprovalId,supervisedBrowserSessionId:supervised.sessionId,provider:adapter.provider,formExternalKey:identity.externalFormKey,capturedAt:new Date().toISOString(),values});}catch(error){console.error(`CareerOS application-answer persistence failed: ${error instanceof Error?error.message:"unknown persistence error"}`);throw error;}},
+    onHumanHandBack:async page=>{if(reconstructionOnly)return;try{const identity=await observation.inspectIdentity(page);if(!identity.externalFormKey)throw new Error("Provider form identity is unavailable for answer capture");const values=await registry.capability(adapter,"humanAnswerCapture").captureApplicationAnswers(page,questions,restoredBaseline);await deps.client.captureHumanApplicationAnswers(applicationId,{preparationSessionId:id.sessionId,snapshotId:id.snapshotId,preparationApprovalId:id.preparationApprovalId,supervisedBrowserSessionId:supervised.sessionId,provider:adapter.provider,formExternalKey:identity.externalFormKey,capturedAt:new Date().toISOString(),values});}catch(error){console.error(`CareerOS application-answer persistence failed: ${error instanceof Error?error.message:"unknown persistence error"}`);throw error;}},
     inspectFinalizationReadiness:reconstructionOnly?async page=>{const capability=registry.capability(adapter,"submission");const evidence=await capability.inspectFinalizationEvidence(page,"ashby:public-applicant-submit");await deps.client.recordSupervisedBrowserFinalizationEvidence(supervised.sessionId,adapter.provider,evidence);if(evidence.classification==="READY")return{ready:true};
       const explanation=finalizationExplanation(evidence);if(!finalizationReviewQueued){finalizationReviewQueued=true;await deps.client.queueProviderFinalizationReview(applicationId,id.sessionId,explanation,evidence.invalidRequiredControls[0]?.externalId??null);}
       return{ready:false,request:{category:evidence.challengePresent?"COMPLETE_HUMAN_CHALLENGE":"PROVIDER_MANUAL_ACTION",heading:"Action needed in the open application",explanation,

@@ -18,9 +18,18 @@ export class CorporateToolsAdapter implements AtsAdapter, CustomValidationObserv
   readonly standardsCompatibility = {
     fieldPreparation: "NATIVE_HTML",
     singleFileUpload: "NATIVE_HTML",
+    requiredStateVerification: "NATIVE_HTML",
   } as const;
   readonly customValidationContractVersion = "corporate-tools-application-config-v2";
-  readonly capabilities: AtsCapabilities = { observation: this, customValidationObservation: this };
+  readonly capabilities: AtsCapabilities = { observation: this, customValidationObservation: this, humanChallenge:this };
+  async inspectHumanChallenge(page:Page){
+    const challenge=page.locator('.jobs-application-form__captcha');
+    if(await challenge.count()===0)return "NO_HUMAN_CHALLENGE" as const;
+    if(await challenge.count()!==1)return "HUMAN_CHALLENGE_STATE_INDETERMINATE" as const;
+    const response=challenge.locator('textarea[name="g-recaptcha-response"]');
+    if(await response.count()!==1)return "HUMAN_CHALLENGE_STATE_INDETERMINATE" as const;
+    return (await response.inputValue()).trim()?"HUMAN_CHALLENGE_CLEARED" as const:"HUMAN_CHALLENGE_PRESENT" as const;
+  }
   async beforeObservationNavigation(page: Page): Promise<void> {
     if (configurations.has(page)) throw new ObservationContractError('CUSTOM_VALIDATION_UNSUPPORTED');
     const state = {responses:[] as {url:string;body:Promise<unknown>}[]};

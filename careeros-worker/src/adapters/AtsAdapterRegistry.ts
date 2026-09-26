@@ -41,6 +41,10 @@ function composeCapability(adapter:AtsAdapter,name:CapabilityName,source:unknown
     return {openApplicationForm:opener.bind(adapter.capabilities!.observation),
       inspectFileControl:native.inspectFileControl.bind(native),prepareSingleFile:native.prepareSingleFile.bind(native)};
   }
+  if(name==="requiredStateVerification"){
+    const native=source as NonNullable<AtsCapabilities["requiredStateVerification"]>;
+    return {inspectRequiredState:native.inspectRequiredState.bind(native)};
+  }
   throw new Error(`Selected ATS adapter declared unsupported standards composition for ${name}`);
 }
 

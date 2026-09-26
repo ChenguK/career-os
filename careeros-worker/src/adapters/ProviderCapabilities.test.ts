@@ -35,8 +35,10 @@ describe("provider capability architecture", () => {
     const resolved = registry.resolve(new URL("https://careers.example.test/apply"));
     const field=registry.capability(resolved, "fieldPreparation");
     const upload=registry.capability(resolved, "singleFileUpload");
+    const required=registry.capability(resolved,"requiredStateVerification");
     expect(field).toBe(generic);
     expect(upload).toBe(generic);
+    expect(required).toBe(generic);
     expect(() => registry.capability(resolved, "submission")).toThrow("does not support submission");
     const specialized = new AshbyAdapter();
     expect(specialized.capabilities.singleFileUpload).toBe(specialized);
@@ -94,8 +96,12 @@ describe("provider capability architecture", () => {
     expect(registry.capability(resolved, "observation")).toBe(corporate);
     const field=registry.capability(resolved, "fieldPreparation");
     const upload=registry.capability(resolved, "singleFileUpload");
+    const required=registry.capability(resolved,"requiredStateVerification");
     expect(field).not.toBe(generic);
     expect(upload).not.toBe(generic);
+    expect(required).not.toBe(generic);
+    expect(registry.capability(resolved,"humanChallenge")).toBe(corporate);
+    expect(() => registry.capability(resolved,"humanAnswerCapture")).toThrow("does not support humanAnswerCapture");
     expect(() => registry.capability(resolved, "providerVerification")).toThrow("does not support providerVerification");
     expect(() => registry.capability(resolved, "submission")).toThrow("does not support submission");
 

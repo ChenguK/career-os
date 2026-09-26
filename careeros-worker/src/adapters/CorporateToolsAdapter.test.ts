@@ -64,6 +64,13 @@ it("challenge-owned token control is not an applicant question and never read",a
   await page.locator('.jobs-application-form__captcha').evaluate(e=>e.insertAdjacentHTML('beforeend','<textarea name="g-recaptcha-response"></textarea>'));
   expect((await a.collectObservation(page)).questions).toHaveLength(2);await page.close();
 });
+it("reports only exact provider-owned challenge state",async()=>{
+  const page=await fixture();const a=new CorporateToolsAdapter();
+  await page.locator('.jobs-application-form__captcha').evaluate(e=>e.insertAdjacentHTML('beforeend','<textarea name="g-recaptcha-response"></textarea>'));
+  expect(await a.inspectHumanChallenge(page)).toBe('HUMAN_CHALLENGE_PRESENT');
+  await page.locator('textarea[name="g-recaptcha-response"]').fill('verified-token');
+  expect(await a.inspectHumanChallenge(page)).toBe('HUMAN_CHALLENGE_CLEARED');await page.close();
+});
 it("missing original response is unsupported, never refetched",async()=>{
   const page=await browser.newPage();await page.route(url,r=>r.fulfill({contentType:'text/html',body:'<div class="jobs-application-app" data-bootstrap=\'{"restRoot":"https://www.corporatetools.com/wp-json/frontend-toolbox-plugin/jobs/v1","nonce":"fixture","template":""}\'></div><form><input id="jobs-app-field-a"></form>'}));
   await page.goto(url);await expect(new CorporateToolsAdapter().collectObservation(page)).rejects.toThrow('CUSTOM_VALIDATION_UNSUPPORTED');await page.close();
