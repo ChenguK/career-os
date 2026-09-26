@@ -13,13 +13,16 @@ public class ApplicationPreparationController {
     private final PreparationExecutionService execution;
     private final PreparationExecutionAttemptService attempts;
     private final LegacyPreparationExecutionReconciliationService legacyReconciliations;
+    private final HistoricalPreparationContinuationService historicalContinuation;
 
     public ApplicationPreparationController(ApplicationPreparationService service,PreparationExecutionService execution,
-        PreparationExecutionAttemptService attempts,LegacyPreparationExecutionReconciliationService legacyReconciliations) {
+        PreparationExecutionAttemptService attempts,LegacyPreparationExecutionReconciliationService legacyReconciliations,
+        HistoricalPreparationContinuationService historicalContinuation) {
         this.service = service;
         this.execution=execution;
         this.attempts=attempts;
         this.legacyReconciliations=legacyReconciliations;
+        this.historicalContinuation=historicalContinuation;
     }
 
     @PostMapping("/initialize")
@@ -89,6 +92,11 @@ public class ApplicationPreparationController {
     @GetMapping("/execution-authorizations/{authorizationId}/evidence")
     PreparationExecutionAttemptDtos.EvidenceResponse executionEvidence(@PathVariable Long applicationId,
         @PathVariable Long authorizationId){return attempts.evidence(applicationId,authorizationId);}
+
+    @GetMapping("/execution-authorizations/{authorizationId}/continuation-eligibility")
+    HistoricalPreparationContinuationService.Response continuationEligibility(@PathVariable Long applicationId,
+        @PathVariable Long authorizationId,@RequestParam HistoricalPreparationContinuationService.Operation operation){
+        return historicalContinuation.evaluate(applicationId,authorizationId,operation);}
 
     @PostMapping("/execution-authorizations/{authorizationId}/legacy-reconciliation")
     LegacyPreparationExecutionReconciliationDtos.Response reconcileLegacyExecution(@PathVariable Long applicationId,

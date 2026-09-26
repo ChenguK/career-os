@@ -23,6 +23,7 @@ class ApplicationPreparationControllerTest {
     @MockitoBean private PreparationExecutionService execution;
     @MockitoBean private PreparationExecutionAttemptService attempts;
     @MockitoBean private LegacyPreparationExecutionReconciliationService legacyReconciliations;
+    @MockitoBean private HistoricalPreparationContinuationService historicalContinuation;
 
     @Test
     void exposesCapabilitySessionActionsAndImmutableEvents() throws Exception {

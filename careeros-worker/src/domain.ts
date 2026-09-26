@@ -137,6 +137,9 @@ export interface PreparationExecutionEvidence {
   authorizationId:number;consumed:boolean;historicalEvidenceIncomplete:boolean;
   attemptId:number|null;recoveryEligibility:string;attempt:PreparationExecutionAttempt|null;
 }
+export interface PreparationContinuationEligibility {eligible:boolean;reasonCode:string|null;reason:string|null;
+  anchorMode:"ACTIVE_EXECUTION"|"HISTORICAL_PREPARATION"|null;attemptId:number|null;applicationId:number|null;
+  sessionId:number|null;snapshotId:number|null;preparationApprovalId:number|null;approvedFieldPlanId:number|null;planHash:string|null}
 export interface PreparationCompletion {
   applicationId:number; sessionId:number; preparationApprovalId:number; approvalVersion:number;
   executionAuthorizationId:number; approvedFieldPlanId:number; planHash:string; snapshotId:number;

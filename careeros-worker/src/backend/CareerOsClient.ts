@@ -11,7 +11,7 @@ import type {
   ObservationSnapshot,
   PreparationExecutionContract,
   PreparationExecutionAuthorization,
-  PreparationExecutionAttempt,PreparationExecutionEvidence,PreparationExecutionStage,PreparationLocalExecutionStage,PreparationExecutionTerminalStatus,
+  PreparationExecutionAttempt,PreparationExecutionEvidence,PreparationContinuationEligibility,PreparationExecutionStage,PreparationLocalExecutionStage,PreparationExecutionTerminalStatus,
   PreparationCompletion,
   ResumeUploadExecutionContract,
   ResumeUploadResult,
@@ -100,6 +100,9 @@ export class CareerOsClient {
 
   getPreparationExecutionEvidence(applicationId:number,authorizationId:number):Promise<PreparationExecutionEvidence>{
     return this.call(`/api/applications/${applicationId}/preparation/execution-authorizations/${authorizationId}/evidence`) as Promise<PreparationExecutionEvidence>;
+  }
+  getPreparationContinuationEligibility(applicationId:number,authorizationId:number):Promise<PreparationContinuationEligibility>{
+    return this.call(`/api/applications/${applicationId}/preparation/execution-authorizations/${authorizationId}/continuation-eligibility?operation=MATERIAL`) as Promise<PreparationContinuationEligibility>;
   }
 
   getLock(applicationId: number): Promise<ApplicationLock> {

@@ -101,6 +101,7 @@ interface PreparationExecutionAuthorizationRepository extends JpaRepository<Prep
 
 interface PreparationExecutionAttemptRepository extends JpaRepository<PreparationExecutionAttempt,Long> {
     Optional<PreparationExecutionAttempt> findByExecutionAuthorizationId(Long authorizationId);
+    List<PreparationExecutionAttempt> findBySessionIdOrderByStartedAtDescIdDesc(Long sessionId);
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from PreparationExecutionAttempt a where a.id=:id")
     Optional<PreparationExecutionAttempt> findForUpdate(@Param("id") Long id);

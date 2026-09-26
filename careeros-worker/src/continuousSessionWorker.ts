@@ -17,10 +17,11 @@ export async function runContinuousSupervisedPreparation(applicationId:number,de
   const evidence=await deps.client.getPreparationExecutionEvidence(applicationId,id.executionAuthorizationId);
   const attemptId=evidence.attemptId;
   if(!attemptId||!evidence.attempt)throw new Error("Preparation execution attempt evidence is unavailable");
-  if(evidence.attempt.terminalStatus!==null)throw new Error("Terminal preparation execution cannot enter supervised continuation");
-  const ownsTerminal=evidence.attempt.terminalStatus===null;
+  const eligibility=await deps.client.getPreparationContinuationEligibility(applicationId,id.executionAuthorizationId);
+  if(!eligibility.eligible||eligibility.attemptId!==attemptId)throw new Error(`Preparation continuation is ineligible: ${eligibility.reasonCode??"UNKNOWN"}`);
+  const ownsTerminal=eligibility.anchorMode==="ACTIVE_EXECUTION";
   try{
-    const outcome=await runContinuousSupervisedPreparationInternal(applicationId,deps,id,attemptId,submission,reconstructionOnly);
+    const outcome=await runContinuousSupervisedPreparationInternal(applicationId,deps,id,attemptId,ownsTerminal,submission,reconstructionOnly);
     if(ownsTerminal){
       await deps.client.markPreparationLocalExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"EXECUTION_COMPLETION");
       await deps.client.finishPreparationExecutionAttempt(applicationId,id.executionAuthorizationId,attemptId,"COMPLETED",null);
@@ -37,7 +38,7 @@ export async function runContinuousSupervisedPreparation(applicationId:number,de
 }
 
 async function runContinuousSupervisedPreparationInternal(applicationId:number,deps:WorkerDependencies,id:ContinuousExecutionIdentity,
-  attemptId:number,submission?:SubmissionExecutionContract,reconstructionOnly=false){
+  attemptId:number,tracksExecution:boolean,submission?:SubmissionExecutionContract,reconstructionOnly=false){
   const questions=await deps.client.getSnapshotQuestions(applicationId,id.snapshotId);
   const restoration=await deps.client.authorizeTextRestoration(applicationId,{sessionId:id.sessionId,
     preparationApprovalId:id.preparationApprovalId,approvedFieldPlanId:id.approvedFieldPlanId,acknowledged:true});
@@ -75,7 +76,7 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
         externalId:item.externalId,canonicalKey:item.canonicalKey,
         outcome:result&&result.outcome!=="PREPARED"?result.outcome==="SKIPPED"?"SKIPPED_AFTER_ABORT":"FAILED_SETTING":"RESTORED",safeReason:result?.safeMessage??null};}));
       },
-    executeSingleFileUpload:async(page:Page)=>{await deps.client.markPreparationLocalExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"MATERIAL_UPLOAD");const satisfactions=[];for(const material of id.materials){const authorization=await deps.client.authorizeResumeUpload(applicationId,{sessionId:id.sessionId,
+    executeSingleFileUpload:async(page:Page)=>{if(tracksExecution)await deps.client.markPreparationLocalExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"MATERIAL_UPLOAD");const satisfactions=[];for(const material of id.materials){const authorization=await deps.client.authorizeResumeUpload(applicationId,{sessionId:id.sessionId,
       snapshotId:id.snapshotId,preparationApprovalId:id.preparationApprovalId,executionAuthorizationId:id.executionAuthorizationId,
       approvedFieldPlanId:id.approvedFieldPlanId,careerMaterialId:material.materialId,expectedPlanHash:id.planHash,acknowledged:true});
       uploadAuthorizationIds.push(authorization.authorizationId);const contract=await deps.client.getResumeUploadContract(applicationId,id.sessionId,authorization.authorizationId);
@@ -84,17 +85,17 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
       if(await upload.inspectFileControl(page,contract.externalId)!=="EMPTY")throw new Error("Approved resume control is not empty and unique");
       const bytes=await deps.client.getAuthorizedMaterial(applicationId,authorization.authorizationId,contract.byteCapability);
       if(bytes.byteLength!==contract.materialSize)throw new Error("Authorized material byte count does not match");
-      await deps.client.markPreparationExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"MATERIAL_INTERACTION_STARTED");
+      if(tracksExecution)await deps.client.markPreparationExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"MATERIAL_INTERACTION_STARTED");
       await deps.client.beginResumeUploadInteraction(applicationId,id.sessionId,authorization.authorizationId);
       const attempt=await upload.prepareSingleFile(page,contract.externalId,{name:contract.materialFilename,mimeType:contract.materialMimeType,buffer:Buffer.from(bytes)});
       const persisted=await deps.client.recordResumeUploadResult(applicationId,authorization.authorizationId,attempt.result);
       await deps.client.recordResumeUploadProviderVerification(applicationId,persisted.resultId,verificationRequest(persisted.resultId,attempt.diagnostic));
-      await deps.client.markPreparationLocalExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"PROVIDER_VERIFICATION");
-      await deps.client.markPreparationExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"PROVIDER_VERIFICATION_COMPLETED");
+      if(tracksExecution)await deps.client.markPreparationLocalExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"PROVIDER_VERIFICATION");
+      if(tracksExecution)await deps.client.markPreparationExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"PROVIDER_VERIFICATION_COMPLETED");
       if(attempt.diagnostic.triggerBoundary)await deps.client.recordResumeUploadTriggerDiagnostic(applicationId,persisted.resultId,triggerDiagnosticRequest(persisted.resultId,attempt.diagnostic));
       const satisfaction=evaluateMaterialSatisfaction(true,attempt,contract.maximumUploadInteractions);
       if(satisfaction==="NOT_SATISFIED")throw new Error("Required material upload did not satisfy policy");
-      await deps.client.markPreparationExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"MATERIAL_INTERACTION_COMPLETED");
+      if(tracksExecution)await deps.client.markPreparationExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"MATERIAL_INTERACTION_COMPLETED");
       satisfactions.push({externalId:contract.externalId,state:satisfaction});}return satisfactions;},
     onProviderPageReady:async page=>{providerPage=page;await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"ACTIVE");},
     waitForContinue:async()=>waitForCareerOsCommand(deps,supervised.sessionId,()=>providerPage),
