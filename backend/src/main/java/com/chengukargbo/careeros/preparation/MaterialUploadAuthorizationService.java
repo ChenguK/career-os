@@ -77,10 +77,11 @@ public class MaterialUploadAuthorizationService {
     @Transactional(readOnly=true)
     MaterialUploadAuthorization requireExecution(Long applicationId,Long sessionId,Long authorizationId){
         MaterialUploadAuthorization authorization=requireCurrent(authorizationId);
-        Validated current=validate(applicationId,null);
+        Validated current=validate(applicationId,null,authorization);
         if(!Objects.equals(authorization.getApplicationId(),applicationId)
             ||!Objects.equals(authorization.getSessionId(),sessionId)
-            ||!sameIdentity(authorization,current))
+            ||!sameIdentity(authorization,current)
+            ||!sameFrozenMaterial(authorization,current.material()))
             throw error("Resume upload authorization identity no longer matches");
         if(!authorization.isUploadAuthorized()||authorization.isRefillAuthorized()
             ||authorization.isContextualAnswerAuthorized()||authorization.isSubmissionAuthorized()
@@ -108,7 +109,8 @@ public class MaterialUploadAuthorizationService {
         if(!value.getExpiresAt().isAfter(OffsetDateTime.now()))throw error("Resume upload authorization is expired");
         return value;}
 
-    private Validated validate(Long applicationId,AuthorizeRequest request){
+    private Validated validate(Long applicationId,AuthorizeRequest request){return validate(applicationId,request,null);}
+    private Validated validate(Long applicationId,AuthorizeRequest request,MaterialUploadAuthorization frozen){
         Application application=applications.findById(applicationId).orElseThrow(()->ineligible("APPLICATION_NOT_FOUND","Application not found"));
         if(application.getStatus()!=ApplicationStatus.SAVED||application.getApplicationDate()!=null)
             throw ineligible("APPLICATION_NOT_SAVED","Only an unsubmitted SAVED application can authorize resume upload");
@@ -118,8 +120,9 @@ public class MaterialUploadAuthorizationService {
         if(permission.state()!=State.APPROVED_FOR_PREP||permission.submissionMode()!=SubmissionMode.PREPARE_ONLY)
             throw ineligible("AUTOMATION_PERMISSION","Automation permission must be APPROVED_FOR_PREP and PREPARE_ONLY");
 
-        ApplicationPreparationSession session=request==null
-            ?sessions.findFirstByApplicationIdOrderByCreatedAtDescIdDesc(applicationId).orElseThrow(()->ineligible("SESSION_MISSING","Preparation session not found"))
+        ApplicationPreparationSession session=frozen!=null
+            ?sessions.findByIdAndApplicationId(frozen.getSessionId(),applicationId).orElseThrow(()->ineligible("SESSION_MISSING","Preparation session not found"))
+            :request==null?sessions.findFirstByApplicationIdOrderByCreatedAtDescIdDesc(applicationId).orElseThrow(()->ineligible("SESSION_MISSING","Preparation session not found"))
             :sessions.findByIdAndApplicationId(request.sessionId(),applicationId).orElseThrow(()->ineligible("SESSION_MISSING","Preparation session not found"));
         if(session.getState()!=SessionState.READY_FOR_REVIEW)
             throw ineligible("SESSION_NOT_READY_FOR_REVIEW","Session is not ready for manual-review continuation");
@@ -161,7 +164,8 @@ public class MaterialUploadAuthorizationService {
 
         if(request!=null&&approval.getItems().stream().noneMatch(i->"UPLOAD".equals(i.getItemKind())&&Objects.equals(i.getMaterialId(),request.careerMaterialId())))
             throw ineligible("REQUEST_IDENTITY_MISMATCH","Requested resume-upload continuation identity does not match");
-        CareerMaterial material=request==null?application.getResumeMaterial():materials.findById(request.careerMaterialId()).orElse(null);
+        CareerMaterial material=frozen!=null?materials.findById(frozen.getMaterialId()).orElse(null)
+            :request==null?application.getResumeMaterial():materials.findById(request.careerMaterialId()).orElse(null);
         if(material==null)throw ineligible(request==null?"MATERIAL_IDENTITY_MISMATCH":"MATERIAL_MISSING",request==null?"Frozen material identity no longer matches":"Approved career material not found");
         if(material.getMaterialType()==null)throw ineligible("MATERIAL_IDENTITY_MISMATCH","Frozen material identity no longer matches");
         MaterialType expected=MaterialType.valueOf(material.getMaterialType().name());
@@ -231,10 +235,24 @@ public class MaterialUploadAuthorizationService {
         if(value.getConsumedAt()!=null)return "CONSUMED";if(!value.getExpiresAt().isAfter(now))return "EXPIRED";return "CURRENT";}
     private boolean sameIdentity(MaterialUploadAuthorization existing,Validated value){return Objects.equals(existing.getApplicationId(),value.application().getId())
         &&Objects.equals(existing.getSessionId(),value.session().getId())&&Objects.equals(existing.getSnapshotId(),value.snapshot().getId())
-        &&Objects.equals(existing.getPreparationApprovalId(),value.approval().getId())&&Objects.equals(existing.getApprovedPlanHash(),value.approval().getPlanHash())
+        &&Objects.equals(existing.getSnapshotFingerprint(),value.snapshot().getSnapshotFingerprint())
+        &&Objects.equals(existing.getPreparationApprovalId(),value.approval().getId())&&existing.getApprovalVersion()==value.approval().getVersionNumber()
+        &&Objects.equals(existing.getApprovalItemId(),value.approvalItem().getId())&&Objects.equals(existing.getApprovedPlanHash(),value.approval().getPlanHash())
         &&Objects.equals(existing.getExecutionAuthorizationId(),value.execution().getId())&&Objects.equals(existing.getApprovedFieldPlanId(),value.plan().getId())
+        &&Objects.equals(existing.getFormTargetId(),value.target().getId())&&Objects.equals(existing.getFormNormalizedUrl(),value.target().getNormalizedFormUrl())
+        &&Objects.equals(existing.getFormExternalKey(),value.target().getExternalFormKey())
         &&Objects.equals(existing.getMaterialId(),value.material().getId())&&Objects.equals(existing.getProvider(),value.provider().provider())
-        &&Objects.equals(existing.getOperation(),value.provider().capability())&&Objects.equals(existing.getExternalId(),value.provider().externalId());}
+        &&Objects.equals(existing.getOperation(),value.provider().capability())&&Objects.equals(existing.getExternalId(),value.provider().externalId())
+        &&Objects.equals(existing.getExpectedControlType(),value.provider().expectedControlType())
+        &&existing.getMaximumUploadInteractions()==value.provider().maximumInteractions();}
+    private boolean sameFrozenMaterial(MaterialUploadAuthorization authorization,CareerMaterial material){return
+        Objects.equals(authorization.getMaterialId(),material.getId())
+        &&Objects.equals(authorization.getMaterialType(),material.getMaterialType().name())
+        &&Objects.equals(authorization.getMaterialStorageKey(),material.getStorageKey())
+        &&authorization.getMaterialFileSize()==material.getFileSize()
+        &&Objects.equals(authorization.getMaterialSha256(),material.getContentSha256())
+        &&Objects.equals(authorization.getMaterialOriginalFilename(),material.getOriginalFilename())
+        &&authorization.getMaterialUpdatedAt().toInstant().equals(material.getUpdatedAt().toInstant());}
     private AuthorizationResponse response(MaterialUploadAuthorization value,OffsetDateTime now){return new AuthorizationResponse(
         value.getId(),value.getOperation(),status(value,now),value.getApplicationId(),value.getSessionId(),value.getSnapshotId(),
         value.getSnapshotFingerprint(),value.getPreparationApprovalId(),value.getApprovalVersion(),value.getApprovedPlanHash(),
