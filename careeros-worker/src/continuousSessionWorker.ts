@@ -88,7 +88,7 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
       if(tracksExecution)await deps.client.markPreparationExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"MATERIAL_INTERACTION_STARTED");
       await deps.client.beginResumeUploadInteraction(applicationId,id.sessionId,authorization.authorizationId);
       const attempt=await upload.prepareSingleFile(page,contract.externalId,{name:contract.materialFilename,mimeType:contract.materialMimeType,buffer:Buffer.from(bytes)});
-      const persisted=await deps.client.recordResumeUploadResult(applicationId,authorization.authorizationId,attempt.result);
+      const persisted=await deps.client.recordResumeUploadResult(applicationId,authorization.authorizationId,attempt.result,supervised.sessionId);
       await deps.client.recordResumeUploadProviderVerification(applicationId,persisted.resultId,verificationRequest(persisted.resultId,attempt.diagnostic));
       if(tracksExecution)await deps.client.markPreparationLocalExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"PROVIDER_VERIFICATION");
       if(tracksExecution)await deps.client.markPreparationExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"PROVIDER_VERIFICATION_COMPLETED");

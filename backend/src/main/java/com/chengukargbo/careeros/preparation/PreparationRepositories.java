@@ -155,6 +155,11 @@ interface MaterialUploadProviderVerificationRepository extends JpaRepository<Mat
     Optional<MaterialUploadProviderVerification> findByVerificationKey(String verificationKey);
 }
 
+interface MaterialVerificationRecoveryAssessmentRepository extends JpaRepository<MaterialVerificationRecoveryAssessment,Long> {
+    Optional<MaterialVerificationRecoveryAssessment> findByVerification_Id(Long verificationId);
+    Optional<MaterialVerificationRecoveryAssessment> findByUploadResult_Id(Long resultId);
+}
+
 interface MaterialUploadRetentionVerificationRepository extends JpaRepository<MaterialUploadRetentionVerification,Long> {
     Optional<MaterialUploadRetentionVerification> findByVerificationKey(String verificationKey);
     Optional<MaterialUploadRetentionVerification> findFirstByUploadResultIdOrderByObservedAtDescIdDesc(Long resultId);

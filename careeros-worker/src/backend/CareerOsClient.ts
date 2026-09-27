@@ -208,9 +208,9 @@ export class CareerOsClient {
     });
   }
 
-  recordResumeUploadResult(applicationId:number,authorizationId:number,result:ResumeUploadResult):Promise<ResumeUploadResultResponse>{
+  recordResumeUploadResult(applicationId:number,authorizationId:number,result:ResumeUploadResult,supervisedBrowserSessionId?:string):Promise<ResumeUploadResultResponse>{
     return this.call(`/api/applications/${applicationId}/manual-review/resume-upload-authorizations/${authorizationId}/result`,{
-      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(result),
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...result,supervisedBrowserSessionId}),
     }) as Promise<ResumeUploadResultResponse>;
   }
 

@@ -19,13 +19,15 @@ public class ResumeUploadExecutionService {
     private final CareerMaterialRepository materials;private final CareerMaterialStorage storage;
     private final MaterialContentVerificationService verification;
     private final MaterialUploadProviderPolicyRegistry providerPolicies;
+    private final com.chengukargbo.careeros.humanreview.SupervisedBrowserSessionRepository browserSessions;
     private final SecureRandom random=new SecureRandom();
     public ResumeUploadExecutionService(MaterialUploadAuthorizationService authorizations,
         MaterialUploadByteCapabilityRepository capabilities,MaterialUploadResultRepository results,
         CareerMaterialRepository materials,CareerMaterialStorage storage,
-        MaterialContentVerificationService verification,MaterialUploadProviderPolicyRegistry providerPolicies){this.authorizations=authorizations;
+        MaterialContentVerificationService verification,MaterialUploadProviderPolicyRegistry providerPolicies,
+        com.chengukargbo.careeros.humanreview.SupervisedBrowserSessionRepository browserSessions){this.authorizations=authorizations;
         this.capabilities=capabilities;this.results=results;this.materials=materials;
-        this.storage=storage;this.verification=verification;this.providerPolicies=providerPolicies;}
+        this.storage=storage;this.verification=verification;this.providerPolicies=providerPolicies;this.browserSessions=browserSessions;}
 
     public Contract contract(Long applicationId,Long authorizationId,ContractRequest request){
         MaterialUploadAuthorization authorization=authorizations.requireExecution(applicationId,request.sessionId(),authorizationId);
@@ -81,8 +83,11 @@ public class ResumeUploadExecutionService {
         if(request.interactionAttempted()){
             if(authorization.getConsumedAt()==null)throw error("Resume upload interaction was not authorized to begin");
         }else if(authorization.getConsumedAt()==null)authorizations.revoke(authorizationId);
+        var browser=request.supervisedBrowserSessionId()==null?null:browserSessions.findByOpaqueId(request.supervisedBrowserSessionId())
+            .filter(value->value.getApplicationId().equals(applicationId)&&value.getPreparationSessionId().equals(authorization.getSessionId()))
+            .orElseThrow(()->error("Supervised browser lifecycle does not match upload evidence"));
         MaterialUploadResult result=results.saveAndFlush(new MaterialUploadResult(authorization,status,count,
-            clean(request.safeMessage()),OffsetDateTime.now()));
+            clean(request.safeMessage()),OffsetDateTime.now(),browser));
         return response(result,authorization);
     }
 

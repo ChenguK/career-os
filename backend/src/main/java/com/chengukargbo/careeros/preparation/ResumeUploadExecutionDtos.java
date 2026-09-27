@@ -13,7 +13,8 @@ public final class ResumeUploadExecutionDtos {
         int maximumUploadInteractions,boolean uploadAuthorized,boolean refillAuthorized,
         boolean contextualAnswerAuthorized,boolean submissionAuthorized,String submissionMode){}
     public record ResultRequest(@NotBlank String status,boolean interactionAttempted,
-        @Size(max=500) String safeMessage){}
+        @Size(max=500) String safeMessage,@Size(max=36) String supervisedBrowserSessionId){
+        public ResultRequest(String status,boolean interactionAttempted,String safeMessage){this(status,interactionAttempted,safeMessage,null);}}
     public record ResultResponse(Long resultId,Long authorizationId,String status,int interactionCount,
         String safeMessage,OffsetDateTime occurredAt,boolean authorizationConsumed,boolean authorizationRevoked){}
 }

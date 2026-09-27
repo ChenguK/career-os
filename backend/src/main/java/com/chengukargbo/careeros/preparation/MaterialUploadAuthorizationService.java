@@ -24,6 +24,7 @@ public class MaterialUploadAuthorizationService {
     private final CareerMaterialRepository materials;private final MaterialContentVerificationService verification;
     private final MaterialUploadAuthorizationRepository authorizations;private final ApplicationLockGuard locks;
     private final ApplicationAutomationService automation;private final MaterialUploadProviderPolicyRegistry providerPolicies;
+    private final MaterialUploadResultRepository uploadResults;private final MaterialVerificationRecoveryAssessmentRepository recoveryAssessments;
 
     public MaterialUploadAuthorizationService(ApplicationRepository applications,
         ApplicationPreparationSessionRepository sessions,FormObservationSnapshotRepository snapshots,
@@ -33,11 +34,13 @@ public class MaterialUploadAuthorizationService {
         FieldPreparationResultRepository results,CareerMaterialRepository materials,
         MaterialContentVerificationService verification,MaterialUploadAuthorizationRepository authorizations,
         ApplicationLockGuard locks,ApplicationAutomationService automation,
-        MaterialUploadProviderPolicyRegistry providerPolicies){this.applications=applications;
+        MaterialUploadProviderPolicyRegistry providerPolicies,MaterialUploadResultRepository uploadResults,
+        MaterialVerificationRecoveryAssessmentRepository recoveryAssessments){this.applications=applications;
         this.sessions=sessions;this.snapshots=snapshots;this.requirements=requirements;this.approvals=approvals;
         this.revocations=revocations;this.executions=executions;this.plans=plans;this.planItems=planItems;
         this.results=results;this.materials=materials;this.verification=verification;
-        this.authorizations=authorizations;this.locks=locks;this.automation=automation;this.providerPolicies=providerPolicies;}
+        this.authorizations=authorizations;this.locks=locks;this.automation=automation;this.providerPolicies=providerPolicies;
+        this.uploadResults=uploadResults;this.recoveryAssessments=recoveryAssessments;}
 
     @Transactional(readOnly=true)
     public Eligibility eligibility(Long applicationId){
@@ -164,8 +167,12 @@ public class MaterialUploadAuthorizationService {
 
         if(request!=null&&approval.getItems().stream().noneMatch(i->"UPLOAD".equals(i.getItemKind())&&Objects.equals(i.getMaterialId(),request.careerMaterialId())))
             throw ineligible("REQUEST_IDENTITY_MISMATCH","Requested resume-upload continuation identity does not match");
+        MaterialUploadResult recovered=request==null?uploadResults.findByApplicationIdOrderByOccurredAtDescIdDesc(applicationId).stream()
+            .filter(r->recoveryAssessments.findByUploadResult_Id(r.getId()).map(a->a.getDisposition()==MaterialVerificationRecoveryAssessment.Disposition.FRESH_AUTHORITY_REQUIRED).orElse(false))
+            .findFirst().orElse(null):null;
         CareerMaterial material=frozen!=null?materials.findById(frozen.getMaterialId()).orElse(null)
-            :request==null?application.getResumeMaterial():materials.findById(request.careerMaterialId()).orElse(null);
+            :request==null?recovered==null?application.getResumeMaterial():materials.findById(recovered.getMaterialId()).orElse(null)
+            :materials.findById(request.careerMaterialId()).orElse(null);
         if(material==null)throw ineligible(request==null?"MATERIAL_IDENTITY_MISMATCH":"MATERIAL_MISSING",request==null?"Frozen material identity no longer matches":"Approved career material not found");
         if(material.getMaterialType()==null)throw ineligible("MATERIAL_IDENTITY_MISMATCH","Frozen material identity no longer matches");
         MaterialType expected=MaterialType.valueOf(material.getMaterialType().name());
@@ -218,6 +225,12 @@ public class MaterialUploadAuthorizationService {
             ||!Objects.equals(request.careerMaterialId(),material.getId())
             ||!Objects.equals(request.expectedPlanHash(),approval.getPlanHash())))
             throw ineligible("REQUEST_IDENTITY_MISMATCH","Requested resume-upload continuation identity does not match");
+        var prior=uploadResults.findByApplicationIdOrderByOccurredAtDescIdDesc(applicationId).stream()
+            .filter(r->Objects.equals(r.getSessionId(),session.getId())&&Objects.equals(r.getSnapshotId(),snapshot.getId())
+                &&Objects.equals(r.getMaterialId(),material.getId())&&Objects.equals(r.getExternalId(),requirement.getExternalFieldId())).findFirst();
+        if(prior.isPresent()&&recoveryAssessments.findByUploadResult_Id(prior.get().getId())
+            .map(a->a.getDisposition()!=MaterialVerificationRecoveryAssessment.Disposition.FRESH_AUTHORITY_REQUIRED).orElse(true))
+            throw ineligible("FRESH_AUTHORITY_NOT_PERMITTED","Prior material interaction does not permit fresh authority");
         return new Validated(application,session,snapshot,approval,approvalItem,execution,plan,material,requirement,target,provider);
     }
 

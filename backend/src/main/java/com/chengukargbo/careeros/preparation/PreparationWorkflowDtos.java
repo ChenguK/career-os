@@ -18,7 +18,9 @@ public final class PreparationWorkflowDtos {
         int readyCount,int completedCount,int needsInputCount,int waitingMaterialCount,int waitingVerificationCount,
         List<String> blockers,boolean manualReviewComplete,boolean readyForSubmission,NextAction nextAction,
         List<HumanRequest> humanRequests,List<HumanRequest> optionalRequests,List<HumanResponse> responses,Advanced advanced){}
-    public record Advanced(Long sessionId,Long snapshotId,String snapshotFingerprint,Long preparationApprovalId){}
+    public record Recovery(Long assessmentId,String evidenceDurability,String recoveryDisposition,String reasonCode){}
+    public record Advanced(Long sessionId,Long snapshotId,String snapshotFingerprint,Long preparationApprovalId,Recovery recovery){
+        public Advanced(Long sessionId,Long snapshotId,String snapshotFingerprint,Long preparationApprovalId){this(sessionId,snapshotId,snapshotFingerprint,preparationApprovalId,null);}}
     public record SaveResponseRequest(@NotBlank @Size(max=500) String requirementId,
         @NotBlank String answer,@NotNull PreparationHumanResponse.Scope answerScope,
         @AssertTrue(message="Explicit confirmation is required") boolean userConfirmed){}

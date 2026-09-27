@@ -31,6 +31,7 @@ class MaterialUploadAuthorizationServiceTest {
  @Mock CareerMaterialRepository materials;@Mock MaterialContentVerificationService verification;
  @Mock MaterialUploadAuthorizationRepository authorizations;@Mock ApplicationLockGuard locks;
  @Mock ApplicationAutomationService automation;@Mock MaterialUploadProviderPolicyRegistry providerPolicies;
+ @Mock MaterialUploadResultRepository uploadResults;@Mock MaterialVerificationRecoveryAssessmentRepository recoveryAssessments;
  @InjectMocks MaterialUploadAuthorizationService service;
  Application app;ApplicationPreparationSession session;ApplicationFormTarget target;FormObservationSnapshot snapshot;
  PreparationApproval approval;PreparationApprovalItem upload;PreparationExecutionAuthorization execution;
