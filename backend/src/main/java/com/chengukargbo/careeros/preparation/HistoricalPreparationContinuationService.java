@@ -68,10 +68,22 @@ public class HistoricalPreparationContinuationService {
             &&has(history,PreparationExecutionAttemptEvent.Type.FIELD_PREPARATION_COMPLETED)&&!has(history,PreparationExecutionAttemptEvent.Type.MATERIAL_INTERACTION_STARTED);
         return usable?yes(AnchorMode.HISTORICAL_PREPARATION,attempt,applicationId):no("HISTORICAL_EVIDENCE_INELIGIBLE","Terminal attempt does not contain eligible completed preparation evidence");
     }
+    boolean permitsFreshRestorationSuccessor(Long applicationId,Long sessionId,Long snapshotId,Long approvalId,Long planId){
+        var authorization=authorizations.findFirstBySessionIdAndResultOrderByOccurredAtDescIdDesc(sessionId,PreparationExecutionAuthorization.Result.AUTHORIZED).orElse(null);
+        if(authorization==null)return false;
+        var decision=evaluate(applicationId,authorization.getId(),Operation.MATERIAL);
+        return decision.eligible()&&decision.anchorMode()==AnchorMode.HISTORICAL_PREPARATION
+            &&Objects.equals(decision.sessionId(),sessionId)&&Objects.equals(decision.snapshotId(),snapshotId)
+            &&Objects.equals(decision.preparationApprovalId(),approvalId)&&Objects.equals(decision.approvedFieldPlanId(),planId)
+            &&permitsRecoveryMaterialContinuation(workflow.get(applicationId),applicationId,sessionId,snapshotId);
+    }
     private static boolean has(List<PreparationExecutionAttemptEvent> values,PreparationExecutionAttemptEvent.Type type){return values.stream().anyMatch(e->e.getEventType()==type);}
     private boolean permitsMaterialContinuation(RunView run,Long applicationId,Long sessionId,Long snapshotId){
         if(run.nextAction()!=NextAction.MATERIAL_UPLOAD_AUTHORIZATION_REQUIRED)return false;
         if(run.state()==WorkflowState.WAITING_FOR_MATERIAL)return true;
+        return permitsRecoveryMaterialContinuation(run,applicationId,sessionId,snapshotId);
+    }
+    private boolean permitsRecoveryMaterialContinuation(RunView run,Long applicationId,Long sessionId,Long snapshotId){
         if(run.state()!=WorkflowState.WAITING_FOR_PROVIDER_VERIFICATION||run.advanced()==null||run.advanced().recovery()==null)return false;
         var recoveryView=run.advanced().recovery();
         if(!MaterialVerificationRecoveryAssessment.Durability.EPHEMERAL_BROWSER.name().equals(recoveryView.evidenceDurability())
