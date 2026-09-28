@@ -53,6 +53,10 @@ public class HumanInterventionRecoveryOperation {
     void authorize(String actor,OffsetDateTime now,OffsetDateTime expires){if(state!=State.AUTHORIZATION_REQUIRED&&state!=State.AUTHORIZED)throw invalid();if(actor==null||actor.isBlank())throw new IllegalArgumentException("Authorizing identity is required");state=State.AUTHORIZED;authorizedAt=updatedAt=now;authorizedBy=actor;authorizationExpiresAt=expires;}
     void begin(OffsetDateTime now){if(state!=State.AUTHORIZED||authorizationExpiresAt==null||!authorizationExpiresAt.isAfter(now))throw new IllegalStateException("Recovery authorization is unavailable or expired");state=State.STARTING;startedAt=updatedAt=now;}
     void inProgress(){transition(State.STARTING,State.IN_PROGRESS);}
+    void returnToStartingAfterAbandonedDispatch(){
+        if(state!=State.IN_PROGRESS||resultingSupervisedBrowserSessionId!=null||resultingHumanReviewTaskId!=null)throw invalid();
+        state=State.STARTING;updatedAt=OffsetDateTime.now();
+    }
     void waitingForHuman(Long lifecycleId,Long taskId){if(state!=State.IN_PROGRESS)throw invalid();bindLifecycle(lifecycleId);bindReplacementTask(taskId);state=State.WAITING_FOR_HUMAN;updatedAt=OffsetDateTime.now();}
     void resume(){transition(State.WAITING_FOR_HUMAN,State.IN_PROGRESS);}
     void complete(){if(state!=State.IN_PROGRESS)throw invalid();state=State.COMPLETED;completedAt=updatedAt=OffsetDateTime.now();}

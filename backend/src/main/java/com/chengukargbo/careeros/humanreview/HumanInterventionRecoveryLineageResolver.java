@@ -45,6 +45,23 @@ class HumanInterventionRecoveryLineageResolver {
             )""",Boolean.class,l.sessionId(),l.lifecycleId(),l.taskId(),l.applicationId());
         return Boolean.TRUE.equals(valid);
     }
+    boolean executionStateValidForDispatch(HumanInterventionRecoveryOperation.Lineage l,Long operationId){
+        Boolean valid=jdbc.queryForObject("""
+            select exists(
+              select 1 from applications a
+              join application_locks k on k.application_id=a.id
+              join application_automation c on c.application_id=a.id
+              join application_preparation_sessions s on s.id=? and s.application_id=a.id
+              join supervised_browser_sessions old on old.id=? and old.application_id=a.id and old.preparation_session_id=s.id
+              join application_human_review_tasks t on t.id=? and t.application_id=a.id and t.preparation_session_id=s.id and t.supervised_browser_session_id=old.id
+             where a.id=? and a.status='SAVED' and a.application_date is null and k.lock_state='NOT_SUBMITTED'
+               and c.state='APPROVED_FOR_PREP' and c.submission_mode='PREPARE_ONLY' and t.intervention_state='RECOVERY_REQUIRED' and old.ended_at is not null
+               and not exists(select 1 from supervised_browser_sessions live where live.application_id=a.id and live.ended_at is null and live.human_intervention_recovery_operation_id is distinct from ?)
+               and not exists(select 1 from submission_authorizations sa where sa.application_id=a.id and sa.submission_authorized=true)
+               and not exists(select 1 from submission_attempt_results sr where sr.application_id=a.id)
+            )""",Boolean.class,l.sessionId(),l.lifecycleId(),l.taskId(),l.applicationId(),operationId);
+        return Boolean.TRUE.equals(valid);
+    }
     private static Long n(Map<String,Object> r,String k){Object v=r.get(k);if(v==null)throw new BusinessValidationException("Recovery lineage is incomplete: "+k);return ((Number)v).longValue();}
     private static Long nullable(Map<String,Object> r,String k){Object v=r.get(k);return v==null?null:((Number)v).longValue();}
 }

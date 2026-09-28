@@ -31,4 +31,19 @@ describe("continuous supervised browser lifecycle",()=>{
     expect(client.createSupervisedBrowserSession).not.toHaveBeenCalled();
     expect(setState).not.toHaveBeenCalled();
   });
+  it("acknowledges the exact recovery owner before reconstruction and reuses its bound lifecycle",async()=>{
+    const order:string[]=[];
+    const client={
+      getPreparationExecutionEvidence:vi.fn().mockResolvedValue({attemptId:407,attempt:{terminalStatus:"FAILED_AFTER_MUTATION"}}),
+      getPreparationContinuationEligibility:vi.fn().mockResolvedValue({eligible:true,anchorMode:"HISTORICAL_PREPARATION",attemptId:407}),
+      acknowledgeRecoveryDispatch:vi.fn().mockImplementation(async()=>{order.push("acknowledged");}),
+      getSnapshotQuestions:vi.fn().mockResolvedValue([]),
+      authorizeTextRestoration:vi.fn().mockImplementation(async()=>{order.push("authority");throw new Error("stop before provider");}),
+      createSupervisedBrowserSession:vi.fn(),getSupervisedBrowserSession:vi.fn(),
+    } as unknown as CareerOsClient;
+    await expect(runContinuousSupervisedPreparation(2517,{client},{sessionId:4813,snapshotId:3980,preparationApprovalId:3392,
+      executionAuthorizationId:3436,approvedFieldPlanId:2783,materials:[{materialId:360,materialType:"COVER_LETTER",externalId:"id:jobs-app-field-cover_letter"}],
+      planHash:"a".repeat(64),optionalExternalIds:[],recovery:{dispatchId:"00000000-0000-0000-0000-000000000001",workerId:"worker-1",supervisedBrowserSessionId:"lifecycle-1"}})).rejects.toThrow("stop before provider");
+    expect(order).toEqual(["acknowledged","authority"]);expect(client.createSupervisedBrowserSession).not.toHaveBeenCalled();expect(client.getSupervisedBrowserSession).not.toHaveBeenCalled();
+  });
 });

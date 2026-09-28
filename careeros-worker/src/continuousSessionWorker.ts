@@ -11,7 +11,7 @@ import type {FinalizationEvidence} from "./adapters/AtsAdapter.js";
 
 export interface ContinuousExecutionIdentity {sessionId:number;snapshotId:number;preparationApprovalId:number;
   executionAuthorizationId:number;approvedFieldPlanId:number;materials:readonly {materialId:number;materialType:"RESUME"|"COVER_LETTER";externalId:string}[];planHash:string;
-  optionalExternalIds:readonly string[]}
+  optionalExternalIds:readonly string[];recovery?:{dispatchId:string;workerId:string;supervisedBrowserSessionId:string}}
 
 export async function runContinuousSupervisedPreparation(applicationId:number,deps:WorkerDependencies,id:ContinuousExecutionIdentity,submission?:SubmissionExecutionContract,reconstructionOnly=false){
   const evidence=await deps.client.getPreparationExecutionEvidence(applicationId,id.executionAuthorizationId);
@@ -39,9 +39,11 @@ export async function runContinuousSupervisedPreparation(applicationId:number,de
 
 async function runContinuousSupervisedPreparationInternal(applicationId:number,deps:WorkerDependencies,id:ContinuousExecutionIdentity,
   attemptId:number,tracksExecution:boolean,submission?:SubmissionExecutionContract,reconstructionOnly=false){
+  if(id.recovery)await deps.client.acknowledgeRecoveryDispatch(id.recovery.dispatchId,id.recovery.workerId);
   const questions=await deps.client.getSnapshotQuestions(applicationId,id.snapshotId);
   const restoration=await deps.client.authorizeTextRestoration(applicationId,{sessionId:id.sessionId,
     preparationApprovalId:id.preparationApprovalId,approvedFieldPlanId:id.approvedFieldPlanId,acknowledged:true});
+  if(id.recovery)await deps.client.bindRecoveryAuthority(id.recovery.dispatchId,restoration.id,undefined);
   const restorationContract=await deps.client.getTextRestorationContract(applicationId,id.sessionId,restoration.id);
   if(restorationContract.applicationId!==applicationId||restorationContract.sessionId!==id.sessionId||restorationContract.status!=="CURRENT"||
     !restorationContract.refillAuthorized||restorationContract.uploadAuthorized||restorationContract.contextualAnswerAuthorized||
@@ -49,7 +51,7 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
     restorationContract.items.some(item=>!item.externalId||item.approvedValue===null||!(["TEXT","NUMBER","BOOLEAN","SINGLE_SELECT"] as string[]).includes(item.inputType))||
     new Set(restorationContract.items.map(item=>item.externalId)).size!==restorationContract.items.length)
     throw new Error("Text restoration contract exceeds its authority");
-  const supervised=await deps.client.createSupervisedBrowserSession(applicationId,id.sessionId);let providerPage:Page|undefined;let challengeQueued=false;let challengeTask:Promise<{id:number}>|undefined;
+  const supervised=id.recovery?await deps.client.getSupervisedBrowserSession(id.recovery.supervisedBrowserSessionId):await deps.client.createSupervisedBrowserSession(applicationId,id.sessionId);let providerPage:Page|undefined;let challengeQueued=false;let challengeTask:Promise<{id:number}>|undefined;let recoveryBoundaryRecorded=false;
   try{
   const adapters=deps.createAdapters?.()??deps.adapters??[];const registry=new AtsAdapterRegistry(adapters);
   const adapter=registry.resolve(new URL(restorationContract.normalizedFormUrl));const field=registry.capability(adapter,"fieldPreparation");
@@ -60,7 +62,7 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
   const outcome=await runContinuousSupervisedApplicationSession({normalizedFormUrl:restorationContract.normalizedFormUrl,adapters,
     launchHeadedBrowser:deps.launchBrowser??(()=>chromium.launch({headless:false})),
     requiredExternalIds:[...questions.filter(question=>question.active&&question.required).map(question=>question.externalQuestionId),...id.materials.map(item=>item.externalId)],optionalExternalIds:[...new Set([...id.optionalExternalIds,...questions.filter(question=>question.active&&!question.required).map(question=>question.externalQuestionId)])],
-    executeTextRestoration:async(page:Page)=>{const begun=await deps.client.beginTextRestoration(applicationId,id.sessionId,restoration.id);
+    executeTextRestoration:async(page:Page)=>{if(id.recovery&&!recoveryBoundaryRecorded){await deps.client.heartbeatRecoveryDispatch(id.recovery.dispatchId,id.recovery.workerId);await deps.client.beginRecoveryProviderInteraction(id.recovery.dispatchId,id.recovery.workerId);recoveryBoundaryRecorded=true;}const begun=await deps.client.beginTextRestoration(applicationId,id.sessionId,restoration.id);
       if(begun.status!=="CONSUMED")throw new Error("Text restoration authorization was not consumed");
       const raw=begun.items.filter(item=>item.valueFormat==="RAW_TEXT");const captured=begun.items.filter((item):item is typeof item & {valueFormat:"JSON"}=>item.valueFormat==="JSON");
       const results=await field.prepareFields(page,raw.map((item,index)=>({id:index+1,externalId:item.externalId,
@@ -80,6 +82,7 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
       snapshotId:id.snapshotId,preparationApprovalId:id.preparationApprovalId,executionAuthorizationId:id.executionAuthorizationId,
       approvedFieldPlanId:id.approvedFieldPlanId,careerMaterialId:material.materialId,expectedPlanHash:id.planHash,acknowledged:true});
       uploadAuthorizationIds.push(authorization.authorizationId);const contract=await deps.client.getResumeUploadContract(applicationId,id.sessionId,authorization.authorizationId);
+      if(id.recovery)await deps.client.bindRecoveryAuthority(id.recovery.dispatchId,undefined,authorization.authorizationId);
       if(contract.externalId!==material.externalId||contract.materialType!==material.materialType||contract.materialId!==material.materialId||contract.maximumUploadInteractions!==1||!contract.uploadAuthorized||contract.submissionAuthorized)
         throw new Error("Upload contract exceeds its authority");
       if(await upload.inspectFileControl(page,contract.externalId)!=="EMPTY")throw new Error("Approved resume control is not empty and unique");
@@ -111,7 +114,7 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
       const result=await deps.client.recordSubmissionResult(submission,{status:attempt.interactionAttempted?"SUBMISSION_INTERACTION_COMPLETED_PENDING_VERIFICATION":"SUBMISSION_REFUSED_BEFORE_INTERACTION",interactionAttempted:attempt.interactionAttempted,safeMessage:attempt.safeMessage});
       if(attempt.interactionAttempted)await deps.client.recordSubmissionVerification(applicationId,result.resultId,{verificationKey:createHash("sha256").update(`${submission.authorizationId}:${result.resultId}:${attempt.outcome}`).digest("hex"),outcome:attempt.outcome,providerSubmissionReferenceHash:attempt.providerSubmissionReferenceHash,confirmationStatePresent:attempt.confirmationStatePresent,observedAt:new Date().toISOString()});
     }:undefined,
-    onState:state=>{stdout.write(`CareerOS supervised state: ${state}\n`);const mapped=state==="WAITING_FOR_HUMAN_CHALLENGE"||state==="READY_FOR_HUMAN_FINAL_REVIEW"?"WAITING_FOR_HUMAN":state==="FAILED"?"FAILED":state==="CANCELLED"?"CANCELLED":"ACTIVE";void deps.client.setSupervisedBrowserSessionState(supervised.sessionId,mapped);if(state==="WAITING_FOR_HUMAN_CHALLENGE"&&!challengeQueued){challengeQueued=true;challengeTask=deps.client.queueHumanChallenge(applicationId,id.sessionId,supervised.sessionId);void challengeTask;}},waitTimeoutMs:15*60_000,
+    onState:state=>{stdout.write(`CareerOS supervised state: ${state}\n`);const mapped=state==="WAITING_FOR_HUMAN_CHALLENGE"||state==="READY_FOR_HUMAN_FINAL_REVIEW"?"WAITING_FOR_HUMAN":state==="FAILED"?"FAILED":state==="CANCELLED"?"CANCELLED":"ACTIVE";if(state==="WAITING_FOR_HUMAN_CHALLENGE"&&!challengeQueued){challengeQueued=true;challengeTask=(async()=>{await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,mapped);if(id.recovery)await deps.client.markRecoveryWaitingForHuman(id.recovery.dispatchId,id.recovery.workerId);return deps.client.queueHumanChallenge(applicationId,id.sessionId,supervised.sessionId,id.recovery?.dispatchId)})();void challengeTask;}else void deps.client.setSupervisedBrowserSessionState(supervised.sessionId,mapped);},waitTimeoutMs:15*60_000,
   });
   await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"ENDED");
   return{...outcome,supervisedBrowserSessionId:supervised.sessionId,textRestorationAuthorizationId:restoration.id,uploadAuthorizationIds};

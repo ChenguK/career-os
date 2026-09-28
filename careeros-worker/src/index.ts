@@ -62,10 +62,13 @@ function readContinuousIdentity(e:NodeJS.ProcessEnv):ContinuousExecutionIdentity
   const planHash=e.CAREEROS_APPROVED_PLAN_HASH;if(!planHash?.match(/^[0-9a-f]{64}$/))throw new Error("CAREEROS_APPROVED_PLAN_HASH is invalid");
   const encoded=e.CAREEROS_MATERIAL_UPLOADS;const materials:ContinuousExecutionIdentity["materials"]=encoded?encoded.split(";").map(entry=>{const [id,type,externalId]=entry.split("|");const materialId=Number(id);if(!Number.isSafeInteger(materialId)||materialId<=0||(type!=="RESUME"&&type!=="COVER_LETTER")||!externalId)throw new Error("CAREEROS_MATERIAL_UPLOADS is invalid");return {materialId,materialType:type as "RESUME"|"COVER_LETTER",externalId};}):[{materialId:positive("CAREEROS_CAREER_MATERIAL_ID"),materialType:"RESUME",externalId:"_systemfield_resume"}];
   if(materials.length===0||new Set(materials.map(value=>value.externalId)).size!==materials.length)throw new Error("CAREEROS_MATERIAL_UPLOADS must contain unique targets");
+  const dispatchId=e.CAREEROS_RECOVERY_DISPATCH_ID,workerId=e.CAREEROS_RECOVERY_WORKER_ID,lifecycle=e.CAREEROS_RECOVERY_LIFECYCLE_ID;
+  if([dispatchId,workerId,lifecycle].some(Boolean)&&!(dispatchId&&workerId&&lifecycle))throw new Error("Recovery dispatch identity is incomplete");
   return {sessionId:positive("CAREEROS_SESSION_ID"),snapshotId:positive("CAREEROS_SNAPSHOT_ID"),
     preparationApprovalId:positive("CAREEROS_PREPARATION_APPROVAL_ID"),executionAuthorizationId:positive("CAREEROS_EXECUTION_AUTHORIZATION_ID"),
     approvedFieldPlanId:positive("CAREEROS_APPROVED_FIELD_PLAN_ID"),materials,planHash,
-    optionalExternalIds:(e.CAREEROS_OPTIONAL_EXTERNAL_IDS??"").split(",").map(value=>value.trim()).filter(Boolean)};
+    optionalExternalIds:(e.CAREEROS_OPTIONAL_EXTERNAL_IDS??"").split(",").map(value=>value.trim()).filter(Boolean),
+    recovery:dispatchId&&workerId&&lifecycle?{dispatchId,workerId,supervisedBrowserSessionId:lifecycle}:undefined};
 }
 
 function readUploadIdentity(environment:NodeJS.ProcessEnv):UploadExecutionIdentity|undefined{
