@@ -23,6 +23,7 @@ import {
   getApplicationTracker,
   getApplicationTrackerRow,
   getApplications,
+  getHumanReviewTasks,
   updateApplication,
   markApplicationApplied,
 } from "../api/applicationsApi";
@@ -117,13 +118,9 @@ export default function ApplicationsPage() {
   const surfacedHumanTasks=useRef(new Set<number>());
 
   useEffect(()=>{
-    const needingAttention=trackerRows.filter(row=>row.applicationId!==null&&Boolean(row.pendingHumanReviewCount));
-    const next=needingAttention.find(row=>!surfacedHumanTasks.current.has(row.applicationId!));
-    needingAttention.forEach(row=>surfacedHumanTasks.current.add(row.applicationId!));
-    if(next?.applicationId!==null&&next?.applicationId!==undefined){
-      const controller=window.open(`/human-review-controller?applicationId=${next.applicationId}`,"careeros-human-review","popup,width=420,height=680");
-      if(!controller)setHandoffMessage("CareerOS needs you. Open the Needs You item shown in the tracker.");
-    }
+    let cancelled=false;const applications=trackerRows.filter(row=>row.applicationId!==null&&Boolean(row.pendingHumanReviewCount)).map(row=>row.applicationId!);
+    void Promise.all(applications.map(async applicationId=>({applicationId,tasks:(await getHumanReviewTasks(applicationId)).filter(task=>task.state!=="RESOLVED")}))).then(groups=>{if(cancelled)return;const next=groups.flatMap(group=>group.tasks.map(task=>({applicationId:group.applicationId,task}))).find(item=>!surfacedHumanTasks.current.has(item.task.id));groups.forEach(group=>group.tasks.forEach(task=>surfacedHumanTasks.current.add(task.id)));if(next){const controller=window.open(`/human-review-controller?applicationId=${next.applicationId}`,"careeros-human-review","popup,width=420,height=680");if(!controller)setHandoffMessage("CareerOS needs you. Open the Needs You item shown in the tracker.");}}).catch(error=>console.error("Typed Needs You discovery failed",error));
+    return()=>{cancelled=true};
   },[trackerRows]);
 
   useEffect(()=>{
