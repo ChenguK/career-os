@@ -116,13 +116,7 @@ export default function ApplicationsPage() {
   const applicationLabels=useMemo(()=>new Map(applications.map(application=>[application.id,{company:application.companyName,role:application.positionTitle}])),[applications]);
   const activeBatchId=activeBatch?.id;
   const activeBatchState=activeBatch?.state;
-  const surfacedHumanTasks=useRef(new Set<number>());
-
-  useEffect(()=>{
-    let cancelled=false;const applications=trackerRows.filter(row=>row.applicationId!==null&&Boolean(row.pendingHumanReviewCount)).map(row=>row.applicationId!);
-    void Promise.all(applications.map(async applicationId=>({applicationId,tasks:(await getHumanReviewTasks(applicationId)).filter(task=>task.state!=="RESOLVED")}))).then(groups=>{if(cancelled)return;const next=groups.flatMap(group=>group.tasks).find(task=>!surfacedHumanTasks.current.has(task.id));groups.forEach(group=>group.tasks.forEach(task=>surfacedHumanTasks.current.add(task.id)));if(next){const controller=presentNeedsYouTask(next);if(!controller)setHandoffMessage("CareerOS needs you. Open the Needs You item shown in the tracker.");}}).catch(error=>console.error("Typed Needs You discovery failed",error));
-    return()=>{cancelled=true};
-  },[trackerRows]);
+  async function openNeedsYou(applicationId:number){try{const task=(await getHumanReviewTasks(applicationId)).find(value=>value.state!=="RESOLVED");if(!task){setHandoffMessage("This Needs You item is no longer current.");return;}const controller=presentNeedsYouTask(task,"USER_CLICK");if(!controller)setHandoffMessage("Human Review could not open. Allow popups for CareerOS and try again.");}catch(error){console.error("Needs You task could not be opened",error);setHandoffMessage("CareerOS couldn't open this task. Nothing was submitted.");}}
 
   useEffect(()=>{
     let cancelled=false;
@@ -142,7 +136,7 @@ export default function ApplicationsPage() {
   },[activeBatchId,activeBatchState]);
 
   async function previewBatch(){setBatchBusy(true);setError("");try{setBatchPreview(await previewApplicationBatch([...selectedBatchIds]));}catch(e){setError(e instanceof Error?e.message:"Batch preview could not be created.");}finally{setBatchBusy(false);}}
-  async function startBatch(){setAttentionChannelAvailable(true);setBatchBusy(true);setError("");try{const created=await createApplicationBatch([...selectedBatchIds]);setActiveBatch(await batchAction(created.id,"start"));setBatchPreview(null);setSelectedBatchIds(new Set());setMessage("Application batch started. CareerOS will open Needs You only when a human task is ready.");}catch(e){setError(e instanceof Error?e.message:"Application batch could not start.");}finally{setBatchBusy(false);}}
+  async function startBatch(){setAttentionChannelAvailable(false);setBatchBusy(true);setError("");try{const created=await createApplicationBatch([...selectedBatchIds]);setActiveBatch(await batchAction(created.id,"start"));setBatchPreview(null);setSelectedBatchIds(new Set());setMessage("Application batch started. Needs You work will appear in the tracker.");}catch(e){setError(e instanceof Error?e.message:"Application batch could not start.");}finally{setBatchBusy(false);}}
   async function controlBatch(action:"pause"|"resume"|"cancel"){if(!activeBatch)return;setBatchBusy(true);try{setActiveBatch(await batchAction(activeBatch.id,action));}catch(e){setError(e instanceof Error?e.message:"Batch action failed.");}finally{setBatchBusy(false);}}
 
   const loadApplications = useCallback(async () => {
@@ -960,7 +954,7 @@ export default function ApplicationsPage() {
           onDelete={handleDelete}
           onAddApplication={handleAddApplication}
           onMarkApplied={setManualSubmissionRow}
-          onHumanReview={applicationId=>{const controller=window.open(`/human-review-controller?applicationId=${applicationId}`,"careeros-human-review","popup,width=420,height=680");if(!controller)setHandoffMessage("Human Review could not open. Allow popups for CareerOS and try again.");}}
+          onHumanReview={applicationId=>void openNeedsYou(applicationId)}
           selectedIds={selectedBatchIds}
           onSelectionChange={setSelectedBatchIds}
         />
