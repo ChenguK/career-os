@@ -22,14 +22,14 @@ public class MaterialUploadProviderVerificationService {
         MaterialUploadResult result=results.findById(resultId).orElseThrow(()->error("Resume upload result not found"));
         MaterialUploadAuthorization authorization=authorizations.findById(result.getAuthorization().getId())
             .orElseThrow(()->error("Resume upload authorization not found"));
-        providerPolicies.require(authorization.getProvider());validateLineage(applicationId,result,authorization);validateEvidence(request);
+        providerPolicies.require(authorization.getProvider());validateLineage(applicationId,result,authorization);validateEvidence(request,authorization);
         MaterialUploadProviderVerification byKey=verifications.findByVerificationKey(request.verificationKey()).orElse(null);
         if(byKey!=null){if(!same(byKey,resultId,request))throw error("Provider verification idempotency conflict");return response(byKey);}
         MaterialUploadProviderVerification existing=verifications.findByUploadResultId(resultId).orElse(null);
         if(existing!=null)throw error("Resume upload result already has provider verification evidence");
         var outcome=parse(request.outcome());
         return response(verifications.saveAndFlush(new MaterialUploadProviderVerification(result,authorization,outcome,
-            request.verificationKey(),request.observedAt(),request.evidence())));
+            request.verificationKey(),request.observedAt(),request.evidence(),request.fileObservation())));
     }
 
     @Transactional(readOnly=true)
@@ -63,7 +63,7 @@ public class MaterialUploadProviderVerificationService {
             ||authorization.isContextualAnswerAuthorized()||authorization.isSubmissionAuthorized()
             ||authorization.getMaximumUploadInteractions()!=1)throw error("Resume upload result is not eligible for provider verification");
     }
-    private void validateEvidence(Request request){
+    private void validateEvidence(Request request,MaterialUploadAuthorization authorization){
         Evidence e=request.evidence();int total=e.pendingRequestCount()+e.completedRequestCount()+e.failedRequestCount();
         if(e.relevantRequestCount()!=total)throw error("Provider verification request counts are inconsistent");
         var outcome=parse(request.outcome());
@@ -76,6 +76,9 @@ public class MaterialUploadProviderVerificationService {
             throw error("Provider acceptance evidence is inconsistent");
         if(outcome==MaterialUploadProviderVerification.Outcome.PROVIDER_REJECTED
             &&!e.widget().errorState()&&e.failedRequestCount()==0&&!e.directTransferFailed()&&!e.providerErrorsPresent())throw error("Provider rejection evidence is inconsistent");
+        var f=request.fileObservation();if(f!=null&&(!e.targetFieldCorrelated()||!e.fileValueAttached()
+            ||!Objects.equals(f.providerFieldId(),authorization.getExternalId())||!Objects.equals(f.filename(),authorization.getMaterialOriginalFilename())
+            ||f.size()!=authorization.getMaterialFileSize()||!Objects.equals(f.mimeType(),authorization.getMaterialMimeType())))throw error("Observed file identity does not match the authorized material");
     }
     private MaterialUploadProviderVerification.Outcome parse(String value){try{return MaterialUploadProviderVerification.Outcome.valueOf(value);}
         catch(IllegalArgumentException exception){throw error("Unsupported provider verification outcome");}}
@@ -94,7 +97,9 @@ public class MaterialUploadProviderVerificationService {
             &&value.isDirectTransferAttempted()==e.directTransferAttempted()&&value.isDirectTransferSucceeded()==e.directTransferSucceeded()
             &&value.isDirectTransferFailed()==e.directTransferFailed()&&value.getDirectTransferDurationMs()==e.directTransferDurationMs()
             &&value.isFileAssociationRecognized()==e.fileAssociationRecognized()&&value.isTargetFieldCorrelated()==e.targetFieldCorrelated()
-            &&value.isFileValueAttached()==e.fileValueAttached()&&value.isProviderErrorsPresent()==e.providerErrorsPresent();}
+            &&value.isFileValueAttached()==e.fileValueAttached()&&value.isProviderErrorsPresent()==e.providerErrorsPresent()
+            &&sameFile(value,request.fileObservation());}
+    private boolean sameFile(MaterialUploadProviderVerification value,FileObservation f){return f==null?value.getObservedFilename()==null:Objects.equals(value.getObservedFilename(),f.filename())&&Objects.equals(value.getObservedFileSize(),f.size())&&Objects.equals(value.getObservedMimeType(),f.mimeType())&&Objects.equals(value.getObservedProviderFieldId(),f.providerFieldId())&&Objects.equals(value.getDisplayedFilenameMatch(),f.displayedFilenameMatch());}
     private Response response(MaterialUploadProviderVerification v){var evidence=new Evidence(v.getRelevantRequestCount(),v.getPendingRequestCount(),
         v.getCompletedRequestCount(),v.getFailedRequestCount(),v.isTimedOut(),v.getObservationDurationMs(),new Widget(v.getCandidateCount(),
         v.isAttachmentPresent(),v.isRemoveControlPresent(),v.isReplaceControlPresent(),v.isStatusRolePresent(),v.isProgressPresent(),
@@ -102,7 +107,7 @@ public class MaterialUploadProviderVerificationService {
         v.isDirectTransferAttempted(),v.isDirectTransferSucceeded(),v.isDirectTransferFailed(),v.getDirectTransferDurationMs(),
         v.isFileAssociationRecognized(),v.isTargetFieldCorrelated(),v.isFileValueAttached(),v.isProviderErrorsPresent());return new Response(v.getId(),v.getResultId(),v.getAuthorizationId(),
         v.getApplicationId(),v.getSessionId(),v.getSnapshotId(),v.getMaterialId(),v.getProvider(),v.getExternalId(),v.getOutcome().name(),
-        v.getVerificationKey(),v.getObservedAt(),evidence,v.getCreatedAt());}
+        v.getVerificationKey(),v.getObservedAt(),evidence,v.getObservedFilename()==null?null:new FileObservation(v.getObservedFilename(),v.getObservedFileSize(),v.getObservedMimeType(),v.getObservedProviderFieldId(),v.getDisplayedFilenameMatch()),v.getCreatedAt());}
     private String summary(MaterialUploadProviderVerification.Outcome outcome,RequiredMaterialSatisfactionPolicy.State satisfaction){if(satisfaction==RequiredMaterialSatisfactionPolicy.State.PROVISIONALLY_SATISFIED_FOR_SUBMISSION)return "Resume upload completed. The provider will validate this required file when the application is submitted.";return switch(outcome){
         case PROVIDER_ACCEPTED->"Resume upload verified by the application provider.";
         case PROVIDER_REJECTED->"The application provider reported that the resume upload did not complete.";

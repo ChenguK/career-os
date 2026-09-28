@@ -19,11 +19,13 @@ public class SupervisedBrowserSession {
     @Column(name="finalization_state",length=20) private String finalizationState;
     @Column(name="ended_at") private OffsetDateTime endedAt;
     @Column(name="created_at",nullable=false) private OffsetDateTime createdAt;
+    @Column(name="human_intervention_recovery_operation_id") private Long humanInterventionRecoveryOperationId;
     protected SupervisedBrowserSession(){}
     SupervisedBrowserSession(Long applicationId,Long preparationSessionId){opaqueId=UUID.randomUUID().toString();this.applicationId=applicationId;this.preparationSessionId=preparationSessionId;state=State.INITIALIZED;createdAt=lastSeenAt=OffsetDateTime.now();}
     void state(State value){state=value;lastSeenAt=OffsetDateTime.now();if(value==State.ENDED||value==State.FAILED||value==State.CANCELLED)endedAt=lastSeenAt;}
     void command(Command value){if(endedAt!=null)throw new IllegalStateException("Supervised browser session has ended");command=value;commandVersion++;lastSeenAt=OffsetDateTime.now();}
     void acknowledge(long version){if(version==commandVersion)command=Command.NONE;lastSeenAt=OffsetDateTime.now();}
     void finalizationState(String value){if(!java.util.Set.of("READY","BLOCKED","DISABLED","MISSING","AMBIGUOUS","INDETERMINATE").contains(value))throw new IllegalArgumentException("Unsupported finalization state");finalizationState=value;lastSeenAt=OffsetDateTime.now();}
-    public Long getId(){return id;} public String getOpaqueId(){return opaqueId;} public Long getApplicationId(){return applicationId;} public Long getPreparationSessionId(){return preparationSessionId;} public State getState(){return state;} public Command getCommand(){return command;} public long getCommandVersion(){return commandVersion;} public String getFinalizationState(){return finalizationState;} public OffsetDateTime getLastSeenAt(){return lastSeenAt;} public OffsetDateTime getEndedAt(){return endedAt;}
+    void bindRecoveryOperation(Long value){if(humanInterventionRecoveryOperationId!=null&&!humanInterventionRecoveryOperationId.equals(value))throw new IllegalStateException("Recovery ownership is immutable");humanInterventionRecoveryOperationId=value;}
+    public Long getId(){return id;} public String getOpaqueId(){return opaqueId;} public Long getApplicationId(){return applicationId;} public Long getPreparationSessionId(){return preparationSessionId;} public State getState(){return state;} public Command getCommand(){return command;} public long getCommandVersion(){return commandVersion;} public String getFinalizationState(){return finalizationState;} public OffsetDateTime getLastSeenAt(){return lastSeenAt;} public OffsetDateTime getEndedAt(){return endedAt;} public Long getHumanInterventionRecoveryOperationId(){return humanInterventionRecoveryOperationId;}
 }

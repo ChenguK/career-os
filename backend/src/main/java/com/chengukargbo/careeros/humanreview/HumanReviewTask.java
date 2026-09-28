@@ -26,6 +26,7 @@ public class HumanReviewTask {
     @Column(name="recovery_required_at") private OffsetDateTime recoveryRequiredAt;
     @Column(name="recovery_reason_code",length=100) private String recoveryReasonCode;
     @Column(name="terminal_failure_classification",length=100) private String terminalFailureClassification;
+    @Column(name="human_intervention_recovery_operation_id") private Long humanInterventionRecoveryOperationId;
     @Column(name="created_at",nullable=false) private OffsetDateTime createdAt=OffsetDateTime.now();
     @Column(name="resolved_at") private OffsetDateTime resolvedAt;
     @Column(name="updated_at",nullable=false) private OffsetDateTime updatedAt=OffsetDateTime.now();
@@ -37,7 +38,9 @@ public class HumanReviewTask {
     void establishIntervention(SupervisedBrowserSession session,String boundary){if(supervisedBrowserSession!=null&& !supervisedBrowserSession.getId().equals(session.getId()))throw new IllegalStateException("Human intervention ownership is immutable");supervisedBrowserSession=session;boundaryKey=boundary;if(interventionState==null)interventionState=InterventionState.PENDING_USER;updatedAt=OffsetDateTime.now();}
     void interventionState(InterventionState value,String reason){interventionState=value;updatedAt=OffsetDateTime.now();if(value==InterventionState.HAND_BACK_REQUESTED)handBackRequestedAt=updatedAt;if(value==InterventionState.RECOVERY_REQUIRED){recoveryRequiredAt=updatedAt;recoveryReasonCode=reason;}}
     void terminalFailureClassification(String value){terminalFailureClassification=value;}
+    void bindRecoveryOperation(Long value){if(humanInterventionRecoveryOperationId!=null&&!humanInterventionRecoveryOperationId.equals(value))throw new IllegalStateException("Recovery ownership is immutable");humanInterventionRecoveryOperationId=value;}
     public void start(){state=State.IN_PROGRESS;updatedAt=OffsetDateTime.now();}
     public void queue(){state=State.PENDING;updatedAt=OffsetDateTime.now();}
     public void resolve(){state=State.RESOLVED;resolvedAt=updatedAt=OffsetDateTime.now();}
+    public Long getHumanInterventionRecoveryOperationId(){return humanInterventionRecoveryOperationId;}
 }

@@ -184,6 +184,7 @@ export interface ResumeUploadDiagnostic {
   uploadHandleCreated?:boolean;fileValueAttached?:boolean;
   uploadTargetPresent?:boolean;directTransferAttempted?:boolean;directTransferSucceeded?:boolean;directTransferFailed?:boolean;directTransferDurationMs?:number;fileAssociationRecognized?:boolean;
   targetFieldCorrelated?:boolean;providerErrorsPresent?:boolean;
+  observedFile?:{filename:string;size:number;mimeType:string;providerFieldId:string;displayedFilenameMatch?:boolean|null};
   triggerBoundary?:UploadTriggerBoundaryDiagnostic;
 }
 export type UploadControlTransition="CONTROL_STABLE"|"CONTROL_REPLACED"|
@@ -221,6 +222,7 @@ export interface UploadProviderVerificationRequest {
     widget:Omit<UploadWidgetObservation,"enabled">;uploadHandleCreated:boolean;uploadTargetPresent:boolean;
     directTransferAttempted:boolean;directTransferSucceeded:boolean;directTransferFailed:boolean;directTransferDurationMs:number;
     fileAssociationRecognized:boolean;targetFieldCorrelated:boolean;fileValueAttached:boolean;providerErrorsPresent:boolean};
+  fileObservation?:{filename:string;size:number;mimeType:string;providerFieldId:string;displayedFilenameMatch?:boolean|null};
 }
 
 export interface SubmissionExecutionContract {

@@ -242,6 +242,7 @@ async function inspectCorporateAttachment(page:Page,input:Locator,original:Eleme
   base.targetFieldCorrelated=state.id===expectedId&&state.formOwned;
   const exactFile=state.fileCount===1&&state.name===payload.name&&state.size===payload.buffer.length&&state.type===payload.mimeType;
   base.fileValueAttached=exactFile;base.fileAssociationRecognized=exactFile;
+  if(state.fileCount===1&&state.name!==null&&state.size!==null&&state.type!==null)base.observedFile={filename:state.name,size:state.size,mimeType:state.type,providerFieldId:externalId};
   base.widget.attachmentPresent=exactFile;
   if(state.enabled&&!state.multiple&&base.targetFieldCorrelated&&exactFile&&!state.explicitError){
     base.outcome="PROVIDER_ACCEPTED";base.widget.successState=true;base.widget.errorState=false;

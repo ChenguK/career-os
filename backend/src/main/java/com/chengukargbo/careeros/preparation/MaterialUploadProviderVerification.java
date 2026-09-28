@@ -43,10 +43,18 @@ class MaterialUploadProviderVerification {
     @Column(name="file_association_recognized",nullable=false) private boolean fileAssociationRecognized;
     @Column(name="target_field_correlated",nullable=false) private boolean targetFieldCorrelated;
     @Column(name="provider_errors_present",nullable=false) private boolean providerErrorsPresent;
+    @Column(name="human_intervention_recovery_operation_id") private Long humanInterventionRecoveryOperationId;
+    @Column(name="observed_filename",length=255) private String observedFilename;
+    @Column(name="observed_file_size") private Long observedFileSize;
+    @Column(name="observed_mime_type",length=120) private String observedMimeType;
+    @Column(name="observed_provider_field_id",length=200) private String observedProviderFieldId;
+    @Column(name="displayed_filename_match") private Boolean displayedFilenameMatch;
     @Column(name="created_at",nullable=false,updatable=false) private OffsetDateTime createdAt;
     protected MaterialUploadProviderVerification(){}
     MaterialUploadProviderVerification(MaterialUploadResult result,MaterialUploadAuthorization authorization,
-        Outcome outcome,String key,OffsetDateTime observedAt,MaterialUploadProviderVerificationDtos.Evidence evidence){
+        Outcome outcome,String key,OffsetDateTime observedAt,MaterialUploadProviderVerificationDtos.Evidence evidence){this(result,authorization,outcome,key,observedAt,evidence,null);}
+    MaterialUploadProviderVerification(MaterialUploadResult result,MaterialUploadAuthorization authorization,
+        Outcome outcome,String key,OffsetDateTime observedAt,MaterialUploadProviderVerificationDtos.Evidence evidence,MaterialUploadProviderVerificationDtos.FileObservation file){
         uploadResult=result;this.authorization=authorization;applicationId=result.getApplicationId();sessionId=result.getSessionId();
         snapshotId=result.getSnapshotId();materialId=result.getMaterialId();provider=result.getProvider();externalId=result.getExternalId();
         this.outcome=outcome;verificationKey=key;this.observedAt=observedAt;relevantRequestCount=evidence.relevantRequestCount();
@@ -60,7 +68,7 @@ class MaterialUploadProviderVerification {
         directTransferAttempted=evidence.directTransferAttempted();directTransferSucceeded=evidence.directTransferSucceeded();
         directTransferFailed=evidence.directTransferFailed();directTransferDurationMs=evidence.directTransferDurationMs();
         fileAssociationRecognized=evidence.fileAssociationRecognized();targetFieldCorrelated=evidence.targetFieldCorrelated();
-        fileValueAttached=evidence.fileValueAttached();providerErrorsPresent=evidence.providerErrorsPresent();createdAt=OffsetDateTime.now();}
+        fileValueAttached=evidence.fileValueAttached();providerErrorsPresent=evidence.providerErrorsPresent();if(file!=null){observedFilename=file.filename();observedFileSize=file.size();observedMimeType=file.mimeType();observedProviderFieldId=file.providerFieldId();displayedFilenameMatch=file.displayedFilenameMatch();}humanInterventionRecoveryOperationId=authorization.getHumanInterventionRecoveryOperationId();createdAt=OffsetDateTime.now();}
     Long getId(){return id;} Long getResultId(){return uploadResult.getId();} Long getAuthorizationId(){return authorization.getId();}
     Long getApplicationId(){return applicationId;} Long getSessionId(){return sessionId;} Long getSnapshotId(){return snapshotId;}
     Long getMaterialId(){return materialId;} String getProvider(){return provider;} String getExternalId(){return externalId;}
@@ -78,4 +86,6 @@ class MaterialUploadProviderVerification {
     boolean isDirectTransferSucceeded(){return directTransferSucceeded;} boolean isDirectTransferFailed(){return directTransferFailed;}
     int getDirectTransferDurationMs(){return directTransferDurationMs;} boolean isFileAssociationRecognized(){return fileAssociationRecognized;}
     boolean isTargetFieldCorrelated(){return targetFieldCorrelated;} boolean isProviderErrorsPresent(){return providerErrorsPresent;}
+    Long getHumanInterventionRecoveryOperationId(){return humanInterventionRecoveryOperationId;} String getObservedFilename(){return observedFilename;}
+    Long getObservedFileSize(){return observedFileSize;} String getObservedMimeType(){return observedMimeType;} String getObservedProviderFieldId(){return observedProviderFieldId;} Boolean getDisplayedFilenameMatch(){return displayedFilenameMatch;}
 }

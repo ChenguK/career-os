@@ -128,7 +128,7 @@ export function verificationRequest(resultId:number,diagnostic:import("./domain.
     fileValueAttached:diagnostic.fileValueAttached===true,providerErrorsPresent:diagnostic.providerErrorsPresent===true};
   const observedAt=new Date().toISOString();
   const verificationKey=createHash("sha256").update(JSON.stringify({resultId,outcome:diagnostic.outcome,observedAt,evidence})).digest("hex");
-  return {verificationKey,outcome:diagnostic.outcome,observedAt,evidence};
+  return {verificationKey,outcome:diagnostic.outcome,observedAt,evidence,fileObservation:diagnostic.observedFile};
 }
 
 function validateUploadContract(applicationId:number,identity:UploadExecutionIdentity,
