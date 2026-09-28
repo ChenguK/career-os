@@ -1,0 +1,68 @@
+package com.chengukargbo.careeros.humanreview;
+
+import java.util.*;
+import java.util.stream.Stream;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import com.chengukargbo.careeros.common.exception.BusinessValidationException;
+import com.chengukargbo.careeros.handoff.HumanActionRequest.Category;
+
+@Service @Transactional
+public class HumanInterventionService {
+    public static final String LOST_BEFORE_VERIFICATION="OWNING_LIFECYCLE_ENDED_BEFORE_POST_HUMAN_VERIFICATION";
+    public record Decision(Long taskId,String interventionState,Long supervisedBrowserSessionId,String lifecycleState,
+        boolean lifecycleActive,boolean browserOwnershipAvailable,boolean sameBrowserResumeAvailable,boolean recoveryRequired,
+        String recoveryReason,String challengeCompletionVerified,boolean durableProviderEvidenceValid,
+        boolean ephemeralProviderStateMustBeReconstructed,boolean freshProviderMutationAuthorityRequired,
+        boolean submissionAuthorityPresent,boolean startAllowed,boolean continueAllowed,boolean recoverEligible){}
+    public record ReconciliationRequest(Long taskId,Long lifecycleId,Long applicationId,Long preparationSessionId,Long uploadResultId,Long providerVerificationId){}
+    public record ReconciliationResult(Decision decision,boolean changed){}
+    private final HumanReviewTaskRepository tasks;private final SupervisedBrowserSessionRepository lifecycles;
+    private final HumanInterventionEventRepository events;private final OwnedSupervisedWorkerRegistry workers;private final JdbcTemplate jdbc;
+    public HumanInterventionService(HumanReviewTaskRepository tasks,SupervisedBrowserSessionRepository lifecycles,HumanInterventionEventRepository events,OwnedSupervisedWorkerRegistry workers,JdbcTemplate jdbc){this.tasks=tasks;this.lifecycles=lifecycles;this.events=events;this.workers=workers;this.jdbc=jdbc;}
+
+    public HumanReviewTask request(Long applicationId,Long preparationSessionId,Long lifecycleId,Category category,String explanation,String externalControlId,String boundaryKey){
+        var lifecycle=ownedLifecycle(applicationId,preparationSessionId,lifecycleId);String key=boundary(boundaryKey);
+        var existing=tasks.findBySupervisedBrowserSessionIdAndBoundaryKeyAndStateNot(lifecycleId,key,HumanReviewTask.State.RESOLVED);
+        if(existing.isPresent())return existing.get();
+        var task=new HumanReviewTask(applicationId,null,category,explanation,externalControlId,preparationSessionId);task.establishIntervention(lifecycle,key);
+        try{task=tasks.saveAndFlush(task);}catch(DataIntegrityViolationException race){return tasks.findBySupervisedBrowserSessionIdAndBoundaryKeyAndStateNot(lifecycleId,key,HumanReviewTask.State.RESOLVED).orElseThrow(()->race);}
+        event(task,"INTERVENTION_REQUESTED",null,HumanReviewTask.InterventionState.PENDING_USER,null,null);return task;
+    }
+    public Decision presented(Long applicationId,Long taskId){return transition(applicationId,taskId,HumanReviewTask.InterventionState.USER_IN_CONTROL,"TASK_PRESENTED",null);}
+    public Decision handBack(Long applicationId,Long taskId){var task=ownedTask(applicationId,taskId);ensureResumable(task);return transition(task,HumanReviewTask.InterventionState.HAND_BACK_REQUESTED,"HAND_BACK_REQUESTED",null);}
+    public Decision beginResume(Long applicationId,Long taskId){var task=ownedTask(applicationId,taskId);ensureResumable(task);return transition(task,HumanReviewTask.InterventionState.RESUMING,"AUTOMATION_RESUMING",null);}
+    public Decision challengeRemains(Long applicationId,Long taskId){return transition(applicationId,taskId,HumanReviewTask.InterventionState.USER_IN_CONTROL,"CHALLENGE_STILL_PRESENT",null);}
+    public Decision complete(Long applicationId,Long taskId){var task=ownedTask(applicationId,taskId);if(task.getInterventionState()!=HumanReviewTask.InterventionState.RESUMING)throw invalid();task.interventionState(HumanReviewTask.InterventionState.COMPLETED,null);task.resolve();event(task,"INTERVENTION_COMPLETED",HumanReviewTask.InterventionState.RESUMING,HumanReviewTask.InterventionState.COMPLETED,"POST_HUMAN_VERIFICATION_SUCCEEDED",null);return decision(task);}
+    public Decision lifecycleLost(Long applicationId,Long taskId,String classification){var task=ownedTask(applicationId,taskId);if(task.getState()==HumanReviewTask.State.RESOLVED)throw invalid();var lifecycle=requireLifecycle(task);if(lifecycle.getEndedAt()==null&&workers.hasLiveWorker(applicationId))throw new BusinessValidationException("Owning lifecycle is still resumable");var previous=task.getInterventionState();task.interventionState(HumanReviewTask.InterventionState.RECOVERY_REQUIRED,LOST_BEFORE_VERIFICATION);task.terminalFailureClassification(classification==null?"HISTORICAL_FAILURE_DETAIL_UNAVAILABLE":classification);event(task,"RECOVERY_REQUIRED",previous,HumanReviewTask.InterventionState.RECOVERY_REQUIRED,LOST_BEFORE_VERIFICATION,null);return decision(task);}
+
+    @Transactional(readOnly=true) public Decision decision(Long applicationId,Long taskId){return decision(ownedTask(applicationId,taskId));}
+    public ReconciliationResult reconcile(ReconciliationRequest r){
+        if(r==null||Stream.of(r.taskId(),r.lifecycleId(),r.applicationId(),r.preparationSessionId(),r.uploadResultId(),r.providerVerificationId()).anyMatch(Objects::isNull))throw new BusinessValidationException("Complete historical reconciliation identity is required");
+        var task=ownedTask(r.applicationId(),r.taskId());var lifecycle=ownedLifecycle(r.applicationId(),r.preparationSessionId(),r.lifecycleId());
+        if(task.getPreparationSessionId()==null||!task.getPreparationSessionId().equals(r.preparationSessionId())||task.getCategory()!=Category.COMPLETE_HUMAN_CHALLENGE)throw new BusinessValidationException("Historical human task lineage does not match");
+        if(lifecycle.getEndedAt()==null||lifecycle.getState()!=SupervisedBrowserSession.State.FAILED)throw new BusinessValidationException("Historical owning lifecycle is not failed and ended");
+        Integer valid=jdbc.queryForObject("select count(*) from material_upload_results r join material_upload_provider_verifications v on v.upload_result_id=r.id where r.id=? and v.id=? and r.application_id=? and r.session_id=? and r.supervised_browser_session_id=? and v.outcome='PROVIDER_ACCEPTED'",Integer.class,r.uploadResultId(),r.providerVerificationId(),r.applicationId(),r.preparationSessionId(),r.lifecycleId());
+        if(valid==null||valid!=1)throw new BusinessValidationException("Historical material verification lineage does not match");
+        if(task.getSupervisedBrowserSession()!=null){if(!task.getSupervisedBrowserSession().getId().equals(r.lifecycleId()))throw new BusinessValidationException("Human task already belongs to another lifecycle");return new ReconciliationResult(decision(task),false);}
+        task.establishIntervention(lifecycle,"HUMAN_CHALLENGE:CAPTCHA");task.terminalFailureClassification("HISTORICAL_FAILURE_DETAIL_UNAVAILABLE");
+        event(task,"HISTORICAL_OWNERSHIP_RECONCILED",null,HumanReviewTask.InterventionState.PENDING_USER,"REVIEWED_LINEAGE",null);
+        var before=task.getInterventionState();task.interventionState(HumanReviewTask.InterventionState.RECOVERY_REQUIRED,LOST_BEFORE_VERIFICATION);
+        event(task,"RECOVERY_REQUIRED",before,HumanReviewTask.InterventionState.RECOVERY_REQUIRED,LOST_BEFORE_VERIFICATION,"{\"postHumanVerification\":\"UNAVAILABLE\"}");
+        return new ReconciliationResult(decision(task),true);
+    }
+
+    private Decision transition(Long app,Long id,HumanReviewTask.InterventionState to,String event,String reason){return transition(ownedTask(app,id),to,event,reason);}
+    private Decision transition(HumanReviewTask task,HumanReviewTask.InterventionState to,String type,String reason){var from=task.getInterventionState();if(!allowed(from,to))throw invalid();task.interventionState(to,reason);event(task,type,from,to,reason,null);return decision(task);}
+    private boolean allowed(HumanReviewTask.InterventionState from,HumanReviewTask.InterventionState to){return from==HumanReviewTask.InterventionState.PENDING_USER&&to==HumanReviewTask.InterventionState.USER_IN_CONTROL||from==HumanReviewTask.InterventionState.USER_IN_CONTROL&&to==HumanReviewTask.InterventionState.HAND_BACK_REQUESTED||from==HumanReviewTask.InterventionState.HAND_BACK_REQUESTED&&to==HumanReviewTask.InterventionState.RESUMING||from==HumanReviewTask.InterventionState.RESUMING&&(to==HumanReviewTask.InterventionState.USER_IN_CONTROL||to==HumanReviewTask.InterventionState.COMPLETED);}
+    private void ensureResumable(HumanReviewTask task){var d=decision(task);if(!d.sameBrowserResumeAvailable())throw new BusinessValidationException("Same-browser continuation is unavailable; explicit recovery is required");}
+    private Decision decision(HumanReviewTask task){var lifecycle=task.getSupervisedBrowserSession();boolean active=lifecycle!=null&&lifecycle.getEndedAt()==null;boolean worker=active&&workers.hasLiveWorker(task.getApplicationId());boolean resume=worker&&Set.of(SupervisedBrowserSession.State.ACTIVE,SupervisedBrowserSession.State.WAITING_FOR_HUMAN,SupervisedBrowserSession.State.REVALIDATING).contains(lifecycle.getState());boolean recovery=task.getInterventionState()==HumanReviewTask.InterventionState.RECOVERY_REQUIRED||lifecycle!=null&&!active;boolean accepted=lifecycle!=null&&Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from material_upload_results r join material_upload_provider_verifications v on v.upload_result_id=r.id where r.supervised_browser_session_id=? and v.outcome='PROVIDER_ACCEPTED')",Boolean.class,lifecycle.getId()));boolean submission=Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from submission_authorizations where application_id=? and submission_authorized=true and consumed_at is null and revoked_at is null and expires_at>now())",Boolean.class,task.getApplicationId()));boolean untouched=task.getInterventionState()==HumanReviewTask.InterventionState.PENDING_USER&&lifecycle!=null&&resume;return new Decision(task.getId(),task.getInterventionState()==null?null:task.getInterventionState().name(),lifecycle==null?null:lifecycle.getId(),lifecycle==null?null:lifecycle.getState().name(),active,worker,resume,recovery,task.getRecoveryReasonCode(),task.getInterventionState()==HumanReviewTask.InterventionState.COMPLETED?"YES":"UNKNOWN",accepted,recovery&&accepted,recovery&&accepted,submission,untouched,resume,recovery);}
+    private HumanReviewTask ownedTask(Long app,Long id){var task=tasks.findById(id).orElseThrow(()->new BusinessValidationException("Human review task not found"));if(!task.getApplicationId().equals(app))throw new BusinessValidationException("Human review task belongs to another application");return task;}
+    private SupervisedBrowserSession ownedLifecycle(Long app,Long prep,Long id){var lifecycle=lifecycles.findById(id).orElseThrow(()->new BusinessValidationException("Supervised browser lifecycle not found"));if(!lifecycle.getApplicationId().equals(app)||!lifecycle.getPreparationSessionId().equals(prep))throw new BusinessValidationException("Supervised browser lifecycle lineage does not match");return lifecycle;}
+    private SupervisedBrowserSession requireLifecycle(HumanReviewTask task){if(task.getSupervisedBrowserSession()==null)throw new BusinessValidationException("Human intervention has no owning lifecycle");return task.getSupervisedBrowserSession();}
+    private void event(HumanReviewTask task,String type,HumanReviewTask.InterventionState from,HumanReviewTask.InterventionState to,String reason,String metadata){events.save(new HumanInterventionEvent(task.getId(),task.getSupervisedBrowserSession()==null?null:task.getSupervisedBrowserSession().getId(),type,from,to,reason,metadata));}
+    private static String boundary(String value){if(value==null||value.isBlank()||value.length()>96)throw new BusinessValidationException("Human boundary identity is required");return value;}
+    private static BusinessValidationException invalid(){return new BusinessValidationException("Invalid human-intervention transition");}
+}
