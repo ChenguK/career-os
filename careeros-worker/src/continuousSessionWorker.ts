@@ -49,7 +49,7 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
     restorationContract.items.some(item=>!item.externalId||item.approvedValue===null||!(["TEXT","NUMBER","BOOLEAN","SINGLE_SELECT"] as string[]).includes(item.inputType))||
     new Set(restorationContract.items.map(item=>item.externalId)).size!==restorationContract.items.length)
     throw new Error("Text restoration contract exceeds its authority");
-  const supervised=await deps.client.createSupervisedBrowserSession(applicationId,id.sessionId);let providerPage:Page|undefined;let challengeQueued=false;
+  const supervised=await deps.client.createSupervisedBrowserSession(applicationId,id.sessionId);let providerPage:Page|undefined;let challengeQueued=false;let challengeTask:Promise<{id:number}>|undefined;
   try{
   const adapters=deps.createAdapters?.()??deps.adapters??[];const registry=new AtsAdapterRegistry(adapters);
   const adapter=registry.resolve(new URL(restorationContract.normalizedFormUrl));const field=registry.capability(adapter,"fieldPreparation");
@@ -111,11 +111,11 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
       const result=await deps.client.recordSubmissionResult(submission,{status:attempt.interactionAttempted?"SUBMISSION_INTERACTION_COMPLETED_PENDING_VERIFICATION":"SUBMISSION_REFUSED_BEFORE_INTERACTION",interactionAttempted:attempt.interactionAttempted,safeMessage:attempt.safeMessage});
       if(attempt.interactionAttempted)await deps.client.recordSubmissionVerification(applicationId,result.resultId,{verificationKey:createHash("sha256").update(`${submission.authorizationId}:${result.resultId}:${attempt.outcome}`).digest("hex"),outcome:attempt.outcome,providerSubmissionReferenceHash:attempt.providerSubmissionReferenceHash,confirmationStatePresent:attempt.confirmationStatePresent,observedAt:new Date().toISOString()});
     }:undefined,
-    onState:state=>{stdout.write(`CareerOS supervised state: ${state}\n`);const mapped=state==="WAITING_FOR_HUMAN_CHALLENGE"||state==="READY_FOR_HUMAN_FINAL_REVIEW"?"WAITING_FOR_HUMAN":state==="FAILED"?"FAILED":state==="CANCELLED"?"CANCELLED":"ACTIVE";void deps.client.setSupervisedBrowserSessionState(supervised.sessionId,mapped);if(submission&&state==="WAITING_FOR_HUMAN_CHALLENGE"&&!challengeQueued){challengeQueued=true;void deps.client.queueHumanChallenge(applicationId,id.sessionId);}},waitTimeoutMs:15*60_000,
+    onState:state=>{stdout.write(`CareerOS supervised state: ${state}\n`);const mapped=state==="WAITING_FOR_HUMAN_CHALLENGE"||state==="READY_FOR_HUMAN_FINAL_REVIEW"?"WAITING_FOR_HUMAN":state==="FAILED"?"FAILED":state==="CANCELLED"?"CANCELLED":"ACTIVE";void deps.client.setSupervisedBrowserSessionState(supervised.sessionId,mapped);if(state==="WAITING_FOR_HUMAN_CHALLENGE"&&!challengeQueued){challengeQueued=true;challengeTask=deps.client.queueHumanChallenge(applicationId,id.sessionId,supervised.sessionId);void challengeTask;}},waitTimeoutMs:15*60_000,
   });
   await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"ENDED");
   return{...outcome,supervisedBrowserSessionId:supervised.sessionId,textRestorationAuthorizationId:restoration.id,uploadAuthorizationIds};
-  }catch(error){await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"FAILED").catch(()=>undefined);throw error;}
+  }catch(error){await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"FAILED").catch(()=>undefined);if(challengeTask){const task=await challengeTask.catch(()=>undefined);if(task)await deps.client.reportHumanInterventionLifecycleLost(applicationId,task.id).catch(()=>undefined);}throw error;}
 }
 
 function finalizationExplanation(evidence:FinalizationEvidence):string{const field=evidence.invalidRequiredControls[0]?.externalId;

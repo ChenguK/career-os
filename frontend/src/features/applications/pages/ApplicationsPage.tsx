@@ -114,6 +114,17 @@ export default function ApplicationsPage() {
   const applicationLabels=useMemo(()=>new Map(applications.map(application=>[application.id,{company:application.companyName,role:application.positionTitle}])),[applications]);
   const activeBatchId=activeBatch?.id;
   const activeBatchState=activeBatch?.state;
+  const surfacedHumanTasks=useRef(new Set<number>());
+
+  useEffect(()=>{
+    const needingAttention=trackerRows.filter(row=>row.applicationId!==null&&Boolean(row.pendingHumanReviewCount));
+    const next=needingAttention.find(row=>!surfacedHumanTasks.current.has(row.applicationId!));
+    needingAttention.forEach(row=>surfacedHumanTasks.current.add(row.applicationId!));
+    if(next?.applicationId!==null&&next?.applicationId!==undefined){
+      const controller=window.open(`/human-review-controller?applicationId=${next.applicationId}`,"careeros-human-review","popup,width=420,height=680");
+      if(!controller)setHandoffMessage("CareerOS needs you. Open the Needs You item shown in the tracker.");
+    }
+  },[trackerRows]);
 
   useEffect(()=>{
     let cancelled=false;
