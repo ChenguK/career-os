@@ -19,16 +19,17 @@ public class HumanInterventionRecoveryService {
         OffsetDateTime authorizationExpiresAt,boolean executionAllowed,boolean restoreApprovedText,boolean reconstructApprovedMaterial,
         boolean createSupervisedLifecycle,boolean returnToHumanBoundary,boolean submissionAuthorized,Long resultingLifecycleId,Long resultingTaskId,String failureClassification){}
     private final HumanInterventionRecoveryOperationRepository operations;private final HumanInterventionService interventions;
-    private final HumanInterventionRecoveryLineageResolver lineage;private final Clock clock;
-    @Autowired public HumanInterventionRecoveryService(HumanInterventionRecoveryOperationRepository operations,HumanInterventionService interventions,HumanInterventionRecoveryLineageResolver lineage){this(operations,interventions,lineage,Clock.systemUTC());}
-    HumanInterventionRecoveryService(HumanInterventionRecoveryOperationRepository operations,HumanInterventionService interventions,HumanInterventionRecoveryLineageResolver lineage,Clock clock){this.operations=operations;this.interventions=interventions;this.lineage=lineage;this.clock=clock;}
+    private final HumanInterventionRecoveryLineageResolver lineage;private final Clock clock;private final HumanInterventionRacePersistence racePersistence;
+    @Autowired public HumanInterventionRecoveryService(HumanInterventionRecoveryOperationRepository operations,HumanInterventionService interventions,HumanInterventionRecoveryLineageResolver lineage,HumanInterventionRacePersistence racePersistence){this(operations,interventions,lineage,racePersistence,Clock.systemUTC());}
+    HumanInterventionRecoveryService(HumanInterventionRecoveryOperationRepository operations,HumanInterventionService interventions,HumanInterventionRecoveryLineageResolver lineage,Clock clock){this(operations,interventions,lineage,null,clock);}
+    private HumanInterventionRecoveryService(HumanInterventionRecoveryOperationRepository operations,HumanInterventionService interventions,HumanInterventionRecoveryLineageResolver lineage,HumanInterventionRacePersistence racePersistence,Clock clock){this.operations=operations;this.interventions=interventions;this.lineage=lineage;this.racePersistence=racePersistence;this.clock=clock;}
 
     public Projection request(Long applicationId,Long taskId,String requestKey){
         var decision=interventions.recover(applicationId,taskId);if(!decision.recoveryRequired()||!decision.freshProviderMutationAuthorityRequired()||decision.submissionAuthorityPresent())throw unavailable();
         var frozen=lineage.resolve(applicationId,taskId);if(!lineage.executionStateValid(frozen))throw unavailable();String scope=scope(frozen);
         var existing=operations.findFirstBySourceHumanReviewTaskIdAndRecoveryScopeHashAndStateInOrderByIdDesc(taskId,scope,NONTERMINAL);if(existing.isPresent())return project(existing.get());
         String key=hash((requestKey==null||requestKey.isBlank()?"semantic":requestKey.trim())+"|"+scope);var byKey=operations.findByIdempotencyKey(key);if(byKey.isPresent())return project(byKey.get());
-        try{return project(operations.saveAndFlush(new HumanInterventionRecoveryOperation(frozen,key,scope,OffsetDateTime.now(clock))));}
+        try{var value=new HumanInterventionRecoveryOperation(frozen,key,scope,OffsetDateTime.now(clock));return project(racePersistence==null?operations.saveAndFlush(value):racePersistence.insert(value));}
         catch(DataIntegrityViolationException race){return project(operations.findFirstBySourceHumanReviewTaskIdAndRecoveryScopeHashAndStateInOrderByIdDesc(taskId,scope,NONTERMINAL).orElseThrow(()->race));}
     }
     @Transactional(readOnly=true) public Projection get(Long applicationId,Long taskId,Long operationId){return project(owned(applicationId,taskId,operationId));}

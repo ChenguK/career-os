@@ -1,7 +1,7 @@
 package com.chengukargbo.careeros.humanreview;
 
 import java.time.*;import java.util.*;
-import org.springframework.dao.DataIntegrityViolationException;import org.springframework.jdbc.core.JdbcTemplate;import org.springframework.stereotype.Service;import org.springframework.transaction.annotation.Transactional;
+import org.springframework.jdbc.core.JdbcTemplate;import org.springframework.stereotype.Service;import org.springframework.transaction.annotation.Transactional;
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 
 @Service @Transactional
@@ -22,7 +22,7 @@ public class HumanInterventionRecoveryDispatchService{
   if(decision.decision().equals(Decision.RESUME_EXISTING_OWNER.name()))return decision;
   if(!Set.of(Decision.SAFE_TO_DISPATCH.name(),Decision.FRESH_DISPATCH_ALLOWED.name()).contains(decision.decision()))throw error("Recovery dispatch is not safely claimable: "+decision.safeReason());
   var now=OffsetDateTime.now(clock);var stale=history.stream().filter(a->!a.terminal()).findFirst().orElse(null);if(stale!=null){if(stale.crossedProviderBoundary()||stale.getLeaseExpiresAt()==null||stale.getLeaseExpiresAt().isAfter(now)||workers.hasLiveWorker(op.getApplicationId()))throw error("Existing recovery dispatch cannot be replaced safely");if(stale.getSupervisedBrowserSessionId()!=null)lifecycles.findById(stale.getSupervisedBrowserSessionId()).filter(l->l.getEndedAt()==null).ifPresent(l->l.state(SupervisedBrowserSession.State.FAILED));stale.abandonBeforeInteraction("LEASE_EXPIRED_BEFORE_PROVIDER_INTERACTION",now);attempts.saveAndFlush(stale);}var attempt=new HumanInterventionRecoveryDispatchAttempt(operationId,history.size()+1,now);attempt.claim(claimant,now,now.plus(LEASE));
-  try{return view(attempts.saveAndFlush(attempt),Decision.RESUME_EXISTING_OWNER,null);}catch(DataIntegrityViolationException race){return attempts.findByRecoveryOperationIdOrderByAttemptOrdinalAsc(operationId).stream().filter(a->!a.terminal()).findFirst().map(a->view(a,Decision.RESUME_EXISTING_OWNER,"Concurrent owner already exists")).orElseThrow(()->race);}
+  return view(attempts.saveAndFlush(attempt),Decision.RESUME_EXISTING_OWNER,null);
  }
  public View acknowledge(UUID dispatchId,String worker){var a=attempts.findForUpdate(dispatchId).orElseThrow(()->error("Recovery dispatch not found"));a.acknowledge(worker,OffsetDateTime.now(clock));return view(a,Decision.RESUME_EXISTING_OWNER,null);}
  public View heartbeat(UUID dispatchId,String worker){var a=attempts.findForUpdate(dispatchId).orElseThrow(()->error("Recovery dispatch not found"));var now=OffsetDateTime.now(clock);a.heartbeat(worker,now,now.plus(LEASE));return view(a,Decision.RESUME_EXISTING_OWNER,null);}

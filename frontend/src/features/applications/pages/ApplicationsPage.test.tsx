@@ -15,6 +15,7 @@ import {
   exportApplicationTrackerCsv,
   exportApplicationTrackerXlsx,
   getApplications,
+  getHumanReviewTasks,
   persistCsvImport,
   previewCsvImport,
   updateApplication,
@@ -35,6 +36,7 @@ vi.mock("../api/applicationsApi", () => ({
   getApplicationTracker: vi.fn(),
   getApplicationTrackerRow: vi.fn(),
   getApplications: vi.fn(),
+  getHumanReviewTasks: vi.fn().mockResolvedValue([]),
   getApplicationStatusHistory: vi.fn().mockResolvedValue([]),
   getApplicationAutomation: vi.fn().mockResolvedValue({
     id: 1, applicationId: 1, state: "NOT_APPROVED",
@@ -205,6 +207,7 @@ describe("ApplicationsPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(getApplications).mockResolvedValue([application]);
+    vi.mocked(getHumanReviewTasks).mockResolvedValue([]);
     vi.mocked(getJobs).mockResolvedValue([
       job,
       jobWithoutApplication,
@@ -265,7 +268,7 @@ describe("ApplicationsPage", () => {
       .mockImplementation(() => undefined);
   });
 
-  it("selects applications, previews safely, and starts a batch",async()=>{const user=userEvent.setup();render(<ApplicationsPage/>);await screen.findByRole("table");await user.click(screen.getByLabelText("Select Platform Engineer for batch"));await user.click(screen.getByRole("button",{name:"Start Application Batch (1)"}));expect(await screen.findByRole("dialog")).toHaveTextContent("1 currently eligible");await user.click(screen.getByRole("button",{name:"Start Batch"}));await screen.findByRole("heading",{name:"Application Batch"});expect(createApplicationBatch).toHaveBeenCalledWith([101]);expect(batchAction).toHaveBeenCalledWith(4,"start");expect(screen.getByText(/attention notification is unavailable/i)).toBeInTheDocument();});
+  it("selects applications, previews safely, and starts a batch without preopening Needs You",async()=>{const user=userEvent.setup();const open=vi.spyOn(window,"open").mockReturnValue({} as Window);render(<ApplicationsPage/>);await screen.findByRole("table");await user.click(screen.getByLabelText("Select Platform Engineer for batch"));await user.click(screen.getByRole("button",{name:"Start Application Batch (1)"}));expect(await screen.findByRole("dialog")).toHaveTextContent("1 currently eligible");await user.click(screen.getByRole("button",{name:"Start Batch"}));await screen.findByRole("heading",{name:"Application Batch"});expect(createApplicationBatch).toHaveBeenCalledWith([101]);expect(batchAction).toHaveBeenCalledWith(4,"start");expect(screen.getByText(/open Needs You only when a human task is ready/i)).toBeInTheDocument();expect(open).not.toHaveBeenCalled();});
 
   it("discovers an existing production batch and visibly asks for the current task",async()=>{
     const waiting={id:1,state:"PAUSED" as const,humanAvailabilityMode:"ASK_EACH_TIME" as const,pauseRequested:false,preview:{selected:1,eligible:1,alreadyApplied:0,blockedBeforeProvider:0,likelyHumanReview:1},progress:{total:1,queued:0,running:0,waitingForHuman:1,readyForSubmission:0,completed:0,submitted:0,skipped:0,blocked:0,failed:0,processed:1},items:[{id:9,applicationId:101,queueOrder:1,state:"WAITING_FOR_HUMAN",compactReason:"REVIEW" as const,resultCode:"FINAL_REVIEW_REQUIRED",safeReason:"Prepared application requires human review"}]};

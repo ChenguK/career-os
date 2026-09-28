@@ -20,15 +20,16 @@ public class HumanInterventionService {
     public record ReconciliationRequest(Long taskId,Long lifecycleId,Long applicationId,Long preparationSessionId,Long uploadResultId,Long providerVerificationId){}
     public record ReconciliationResult(Decision decision,boolean changed){}
     private final HumanReviewTaskRepository tasks;private final SupervisedBrowserSessionRepository lifecycles;
-    private final HumanInterventionEventRepository events;private final OwnedSupervisedWorkerRegistry workers;private final JdbcTemplate jdbc;
-    public HumanInterventionService(HumanReviewTaskRepository tasks,SupervisedBrowserSessionRepository lifecycles,HumanInterventionEventRepository events,OwnedSupervisedWorkerRegistry workers,JdbcTemplate jdbc){this.tasks=tasks;this.lifecycles=lifecycles;this.events=events;this.workers=workers;this.jdbc=jdbc;}
+    private final HumanInterventionEventRepository events;private final OwnedSupervisedWorkerRegistry workers;private final JdbcTemplate jdbc;private final HumanInterventionRacePersistence racePersistence;
+    @org.springframework.beans.factory.annotation.Autowired public HumanInterventionService(HumanReviewTaskRepository tasks,SupervisedBrowserSessionRepository lifecycles,HumanInterventionEventRepository events,OwnedSupervisedWorkerRegistry workers,JdbcTemplate jdbc,HumanInterventionRacePersistence racePersistence){this.tasks=tasks;this.lifecycles=lifecycles;this.events=events;this.workers=workers;this.jdbc=jdbc;this.racePersistence=racePersistence;}
+    HumanInterventionService(HumanReviewTaskRepository tasks,SupervisedBrowserSessionRepository lifecycles,HumanInterventionEventRepository events,OwnedSupervisedWorkerRegistry workers,JdbcTemplate jdbc){this(tasks,lifecycles,events,workers,jdbc,null);}
 
     public HumanReviewTask request(Long applicationId,Long preparationSessionId,Long lifecycleId,Category category,String explanation,String externalControlId,String boundaryKey){
         var lifecycle=ownedLifecycle(applicationId,preparationSessionId,lifecycleId);String key=boundary(boundaryKey);
         var existing=tasks.findBySupervisedBrowserSessionIdAndBoundaryKeyAndStateNot(lifecycleId,key,HumanReviewTask.State.RESOLVED);
         if(existing.isPresent())return existing.get();
         var task=new HumanReviewTask(applicationId,null,category,explanation,externalControlId,preparationSessionId);task.establishIntervention(lifecycle,key);
-        try{task=tasks.saveAndFlush(task);}catch(DataIntegrityViolationException race){return tasks.findBySupervisedBrowserSessionIdAndBoundaryKeyAndStateNot(lifecycleId,key,HumanReviewTask.State.RESOLVED).orElseThrow(()->race);}
+        try{task=racePersistence==null?tasks.saveAndFlush(task):racePersistence.insert(task);}catch(DataIntegrityViolationException race){return tasks.findBySupervisedBrowserSessionIdAndBoundaryKeyAndStateNot(lifecycleId,key,HumanReviewTask.State.RESOLVED).orElseThrow(()->race);}
         event(task,"INTERVENTION_REQUESTED",null,HumanReviewTask.InterventionState.PENDING_USER,null,null);return task;
     }
     public HumanReviewTask request(Long applicationId,Long preparationSessionId,String lifecycleOpaqueId,Category category,String explanation,String externalControlId,String boundaryKey){

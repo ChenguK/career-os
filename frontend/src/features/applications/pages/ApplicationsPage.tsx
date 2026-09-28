@@ -52,6 +52,7 @@ import type { CareerMaterial } from "../../profile/types/careerMaterial";
 import NarrativeReviewPanel from "../components/NarrativeReviewPanel";
 import HumanReviewPanel from "../components/HumanReviewPanel";
 import ApplicationBatchPanel from "../components/ApplicationBatchPanel";
+import {presentNeedsYouTask} from "../components/needsYouPresentation";
 import {batchAction,createApplicationBatch,getApplicationBatch,getApplicationBatches,previewApplicationBatch,type ApplicationBatch,type BatchPreview} from "../api/applicationBatchesApi";
 
 export default function ApplicationsPage() {
@@ -119,7 +120,7 @@ export default function ApplicationsPage() {
 
   useEffect(()=>{
     let cancelled=false;const applications=trackerRows.filter(row=>row.applicationId!==null&&Boolean(row.pendingHumanReviewCount)).map(row=>row.applicationId!);
-    void Promise.all(applications.map(async applicationId=>({applicationId,tasks:(await getHumanReviewTasks(applicationId)).filter(task=>task.state!=="RESOLVED")}))).then(groups=>{if(cancelled)return;const next=groups.flatMap(group=>group.tasks.map(task=>({applicationId:group.applicationId,task}))).find(item=>!surfacedHumanTasks.current.has(item.task.id));groups.forEach(group=>group.tasks.forEach(task=>surfacedHumanTasks.current.add(task.id)));if(next){const controller=window.open(`/human-review-controller?applicationId=${next.applicationId}`,"careeros-human-review","popup,width=420,height=680");if(!controller)setHandoffMessage("CareerOS needs you. Open the Needs You item shown in the tracker.");}}).catch(error=>console.error("Typed Needs You discovery failed",error));
+    void Promise.all(applications.map(async applicationId=>({applicationId,tasks:(await getHumanReviewTasks(applicationId)).filter(task=>task.state!=="RESOLVED")}))).then(groups=>{if(cancelled)return;const next=groups.flatMap(group=>group.tasks).find(task=>!surfacedHumanTasks.current.has(task.id));groups.forEach(group=>group.tasks.forEach(task=>surfacedHumanTasks.current.add(task.id)));if(next){const controller=presentNeedsYouTask(next);if(!controller)setHandoffMessage("CareerOS needs you. Open the Needs You item shown in the tracker.");}}).catch(error=>console.error("Typed Needs You discovery failed",error));
     return()=>{cancelled=true};
   },[trackerRows]);
 
@@ -141,7 +142,7 @@ export default function ApplicationsPage() {
   },[activeBatchId,activeBatchState]);
 
   async function previewBatch(){setBatchBusy(true);setError("");try{setBatchPreview(await previewApplicationBatch([...selectedBatchIds]));}catch(e){setError(e instanceof Error?e.message:"Batch preview could not be created.");}finally{setBatchBusy(false);}}
-  async function startBatch(){const attention=window.open("/human-review-controller?initializing=true","careeros-human-review","popup,width=420,height=680");setAttentionChannelAvailable(Boolean(attention));setBatchBusy(true);setError("");try{const created=await createApplicationBatch([...selectedBatchIds]);if(attention)attention.location.href=`/human-review-controller?batchId=${created.id}`;setActiveBatch(await batchAction(created.id,"start"));setBatchPreview(null);setSelectedBatchIds(new Set());setMessage(attention?"Application batch started. CareerOS may alert you if an application needs your attention.":"Application batch started, but the attention notification is unavailable. Human Review will remain queued here.");}catch(e){attention?.close();setError(e instanceof Error?e.message:"Application batch could not start.");}finally{setBatchBusy(false);}}
+  async function startBatch(){setAttentionChannelAvailable(true);setBatchBusy(true);setError("");try{const created=await createApplicationBatch([...selectedBatchIds]);setActiveBatch(await batchAction(created.id,"start"));setBatchPreview(null);setSelectedBatchIds(new Set());setMessage("Application batch started. CareerOS will open Needs You only when a human task is ready.");}catch(e){setError(e instanceof Error?e.message:"Application batch could not start.");}finally{setBatchBusy(false);}}
   async function controlBatch(action:"pause"|"resume"|"cancel"){if(!activeBatch)return;setBatchBusy(true);try{setActiveBatch(await batchAction(activeBatch.id,action));}catch(e){setError(e instanceof Error?e.message:"Batch action failed.");}finally{setBatchBusy(false);}}
 
   const loadApplications = useCallback(async () => {
