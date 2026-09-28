@@ -34,6 +34,12 @@ public class HumanInterventionRecoveryService {
     @Transactional(readOnly=true) public Projection get(Long applicationId,Long taskId,Long operationId){return project(owned(applicationId,taskId,operationId));}
     public Projection authorize(Long applicationId,Long taskId,Long operationId,String actor){var op=owned(applicationId,taskId,operationId);revalidate(op);var now=OffsetDateTime.now(clock);op.authorize(actor,now,now.plus(AUTHORIZATION_LIFETIME));return project(op);}
     public Projection start(Long applicationId,Long taskId,Long operationId){var op=owned(applicationId,taskId,operationId);revalidate(op);op.begin(OffsetDateTime.now(clock));return project(op);}
+    public Projection startFromUserGesture(Long applicationId,Long taskId,String requestKey,String actor){
+        var resolved=request(applicationId,taskId,requestKey);var op=owned(applicationId,taskId,resolved.operationId());var now=OffsetDateTime.now(clock);
+        if(op.getState()==HumanInterventionRecoveryOperation.State.AUTHORIZATION_REQUIRED||op.getState()==HumanInterventionRecoveryOperation.State.AUTHORIZED&&(op.getAuthorizationExpiresAt()==null||!op.getAuthorizationExpiresAt().isAfter(now))){revalidate(op);op.authorize(actor,now,now.plus(AUTHORIZATION_LIFETIME));}
+        if(op.getState()==HumanInterventionRecoveryOperation.State.AUTHORIZED){revalidate(op);op.begin(now);}
+        return project(op);
+    }
     public Projection markInProgress(Long applicationId,Long taskId,Long operationId){var op=owned(applicationId,taskId,operationId);op.inProgress();return project(op);}
     public Projection waitingForHuman(Long applicationId,Long taskId,Long operationId,Long lifecycleId,Long replacementTaskId){var op=owned(applicationId,taskId,operationId);op.waitingForHuman(lifecycleId,replacementTaskId);return project(op);}
     public Projection fail(Long applicationId,Long taskId,Long operationId,String classification){var op=owned(applicationId,taskId,operationId);op.fail(classification);return project(op);}
