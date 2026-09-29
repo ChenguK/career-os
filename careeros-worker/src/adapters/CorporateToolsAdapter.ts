@@ -5,6 +5,7 @@ import type { ResumeUploadDiagnostic } from "../domain.js";
 import { normalizeCustomObservation, ObservationContractError, type CustomValidationObservationContract,
   type ObservationFailureCode } from "../ObservationContract.js";
 import type {ObservationPhase} from '../ObservationFailure.js';
+import {revealApplicationDisclosures} from "../ProgressiveFormDiscovery.js";
 
 // Page-scoped original renderer response; discarded with the ephemeral Page, never durable raw evidence.
 const configurations = new WeakMap<Page, {responses: {url:string;body:Promise<unknown>}[]}>();
@@ -89,6 +90,7 @@ export class CorporateToolsAdapter implements AtsAdapter, CustomValidationObserv
   }
   async collectObservation(page: Page,progress?:(phase:ObservationPhase,controlCount?:number)=>Promise<void>) {
     await this.openApplicationForm(page);
+    await revealApplicationDisclosures(page,this.form(page));
     const identity = await this.inspectIdentity(page);
     await progress?.('SCHEMA_CAPTURE');
     const bootstrapNodes = page.locator('.jobs-application-app[data-bootstrap]');

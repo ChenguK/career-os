@@ -46,6 +46,7 @@ export type HumanChallengeState="NO_HUMAN_CHALLENGE"|"HUMAN_CHALLENGE_PRESENT"|
 export interface HumanChallengeCapability { inspectHumanChallenge(page:Page):Promise<HumanChallengeState> }
 export interface RequiredControlState { externalId:string;required:boolean;satisfied:boolean;kind:"FIELD"|"MATERIAL" }
 export interface RequiredStateVerification { controls:RequiredControlState[];optionalUnansweredIds:string[];
+  unapprovedRequiredExternalIds?:string[];
   finalizationState:"READY"|"BLOCKED"|"DISABLED"|"MISSING"|"AMBIGUOUS"|"INDETERMINATE" }
 export interface RequiredStateVerificationCapability {
   inspectRequiredState(page:Page,requiredExternalIds:readonly string[],optionalExternalIds:readonly string[]):Promise<RequiredStateVerification>;

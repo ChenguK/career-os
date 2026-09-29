@@ -78,7 +78,7 @@ export async function runContinuousSupervisedApplicationSession(o:ContinuousSess
   }catch(error){if(!terminalWait)set("FAILED");throw error;}finally{await context?.close();await browser?.close();}}
 
 function complete(value:RequiredStateVerification,expected:readonly string[],materials:readonly MaterialSatisfaction[]):boolean{
-  return value.controls.length===expected.length&&new Set(value.controls.map(c=>c.externalId)).size===expected.length&&
+  return (value.unapprovedRequiredExternalIds?.length??0)===0&&value.controls.length===expected.length&&new Set(value.controls.map(c=>c.externalId)).size===expected.length&&
     expected.every(id=>value.controls.some(c=>c.externalId===id&&c.required&&(c.satisfied||
       c.kind==="MATERIAL"&&materials.some(m=>m.externalId===c.externalId&&m.state==="PROVISIONALLY_SATISFIED_FOR_SUBMISSION"))));
 }

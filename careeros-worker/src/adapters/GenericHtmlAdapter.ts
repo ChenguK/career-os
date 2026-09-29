@@ -3,6 +3,7 @@ import type { ApprovedFieldPlanItem, FieldPreparationResult, FormObservation,
   ResumeUploadDiagnostic } from "../domain.js";
 import type { AtsAdapter, AtsCapabilities, FileControlState, SingleFilePayload } from "./AtsAdapter.js";
 import { ObservationContractError } from "../ObservationContract.js";
+import {revealApplicationDisclosures} from "../ProgressiveFormDiscovery.js";
 
 /**
  * Standards-based fallback for deterministic HTML controls. External identities
@@ -45,7 +46,9 @@ export class GenericHtmlAdapter implements AtsAdapter {
 
   async collectObservation(page: Page): Promise<FormObservation> {
     await this.openApplicationForm(page);
-    return page.locator('form:not([role="search"]):not([method="get" i])').evaluate(form => {
+    const form=page.locator('form:not([role="search"]):not([method="get" i])');
+    await revealApplicationDisclosures(page,form);
+    return form.evaluate(form => {
       const controls = Array.from(form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
         "input:not([type=hidden]):not([type=submit]),textarea,select"));
       const identity = (control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement) =>
@@ -125,10 +128,17 @@ export class GenericHtmlAdapter implements AtsAdapter {
 
   async inspectHumanChallenge(){return "NO_HUMAN_CHALLENGE" as const;}
   async inspectRequiredState(page:Page,requiredIds:readonly string[],optionalIds:readonly string[]){
+    const form=page.locator('form:not([role="search"]):not([method="get" i])');
+    await revealApplicationDisclosures(page,form);
     const controls=[];for(const externalId of requiredIds){const locator=exactLocator(page,externalId);const count=await locator.count();let satisfied=false,kind:"FIELD"|"MATERIAL"="FIELD";
       if(count===1){satisfied=await locator.evaluate((element:HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement)=>{if(element instanceof HTMLInputElement&&element.type==="file")return (element.files?.length??0)>0;if(element instanceof HTMLInputElement&&(element.type==="checkbox"||element.type==="radio"))return element.checked;return element.value.trim().length>0;});kind=await locator.evaluate((element:HTMLInputElement)=>element instanceof HTMLInputElement&&element.type==="file"?"MATERIAL":"FIELD");}controls.push({externalId,required:true,satisfied,kind});}
     const optionalUnansweredIds=[];for(const id of optionalIds){const locator=exactLocator(page,id);if(await locator.count()!==1||!await locator.evaluate((element:HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement)=>element.value.trim().length>0))optionalUnansweredIds.push(id);}
-    return {controls,optionalUnansweredIds,finalizationState:"INDETERMINATE" as const};
+    const known=new Set([...requiredIds,...optionalIds]);
+    const unapprovedRequiredExternalIds=await form.locator('input[required]:not([type=hidden]):not([type=submit]),textarea[required],select[required],[aria-required="true"]:is(input,textarea,select)').evaluateAll(elements=>elements.map(element=>{
+      const control=element as HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement;
+      return control.id?`id:${control.id}`:control.getAttribute("name")?`name:${control.getAttribute("name")}`:null;
+    }).filter((id):id is string=>!!id));
+    return {controls,optionalUnansweredIds,unapprovedRequiredExternalIds:[...new Set(unapprovedRequiredExternalIds.filter(id=>!known.has(id)))],finalizationState:"INDETERMINATE" as const};
   }
 }
 
