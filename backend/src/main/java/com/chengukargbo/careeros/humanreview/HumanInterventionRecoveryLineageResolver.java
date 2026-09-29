@@ -63,6 +63,13 @@ class HumanInterventionRecoveryLineageResolver {
         return Boolean.TRUE.equals(valid);
     }
     HumanInterventionRecoveryOperation.AcceptedAttachmentEvidence acceptedAttachmentEvidence(HumanInterventionRecoveryOperation.Lineage l){
+        return acceptedAttachmentEvidence(l,null);
+    }
+    HumanInterventionRecoveryOperation.AcceptedAttachmentEvidence acceptedAttachmentEvidenceForDispatch(HumanInterventionRecoveryOperation.Lineage l,Long operationId){
+        if(operationId==null)throw new IllegalArgumentException("Recovery operation identity is required");
+        return acceptedAttachmentEvidence(l,operationId);
+    }
+    private HumanInterventionRecoveryOperation.AcceptedAttachmentEvidence acceptedAttachmentEvidence(HumanInterventionRecoveryOperation.Lineage l,Long operationId){
         var rows=jdbc.queryForList("""
             select pred.id predecessor_operation_id,d.id predecessor_dispatch_id,
                    ma.career_material_id material_id,ma.id material_authorization_id,
@@ -85,10 +92,11 @@ class HumanInterventionRecoveryLineageResolver {
                and t.intervention_state='RECOVERY_REQUIRED'
                and t.recovery_reason_code='OWNING_LIFECYCLE_ENDED_BEFORE_POST_HUMAN_VERIFICATION'
                and not exists(select 1 from material_upload_results later where later.supervised_browser_session_id=old.id and later.id<>r.id)
-               and not exists(select 1 from supervised_browser_sessions live where live.application_id=t.application_id and live.ended_at is null)
+               and not exists(select 1 from supervised_browser_sessions live where live.application_id=t.application_id and live.ended_at is null
+                 and (cast(? as bigint) is null or live.human_intervention_recovery_operation_id is distinct from cast(? as bigint)))
                and not exists(select 1 from submission_authorizations sa where sa.application_id=t.application_id and sa.submission_authorized=true)
                and not exists(select 1 from submission_attempt_results sr where sr.application_id=t.application_id)
-            """,l.taskId(),l.applicationId(),l.sessionId(),l.lifecycleId());
+            """,l.taskId(),l.applicationId(),l.sessionId(),l.lifecycleId(),operationId,operationId);
         if(rows.size()!=1)throw new BusinessValidationException("Accepted-attachment recovery evidence is unavailable or ambiguous");
         var r=rows.getFirst();return new HumanInterventionRecoveryOperation.AcceptedAttachmentEvidence(n(r,"predecessor_operation_id"),n(r,"predecessor_dispatch_id"),n(r,"material_id"),n(r,"material_authorization_id"),n(r,"upload_result_id"),n(r,"provider_verification_id"));
     }
