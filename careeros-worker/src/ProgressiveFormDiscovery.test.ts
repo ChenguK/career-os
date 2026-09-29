@@ -69,6 +69,12 @@ it("fails closed for unstable child identity",async()=>{
   await expect(discoverRepeatableGroup(page,page.locator('form'),{externalGroupId:'provider:references',selector:'#create-reference',required:false,createControlExternalId:'create-reference',instanceSelector:'.instance',minimumInstances:0,maximumInstances:null},{authorizedGroupIds:['provider:references'],maximumStructuralInstantiations:1,answerMutationAuthorized:false,materialAccessAuthorized:false,captchaAuthorized:false,authenticationChangeAuthorized:false,submissionAuthorized:false})).rejects.toThrow('REPEATABLE_GROUP_CHILD_IDENTITY_UNSTABLE');
 });
 
+it("rejects the observed Corporate Tools class-only create control before interaction",async()=>{
+  const page=await fixture(`<button type="button" class="jobs-application-form__add-project">Add Project</button><div id="projects"></div>`,`document.querySelector('.jobs-application-form__add-project').addEventListener('click',()=>document.body.dataset.clicked='yes')`);
+  await expect(discoverRepeatableGroup(page,page.locator('form'),{externalGroupId:'schema:projects',selector:'.jobs-application-form__add-project',required:false,createControlExternalId:'schema:projects:create',instanceSelector:'.jobs-application-form__project',minimumInstances:0,maximumInstances:null},{authorizedGroupIds:['schema:projects'],maximumStructuralInstantiations:1,answerMutationAuthorized:false,materialAccessAuthorized:false,captchaAuthorized:false,authenticationChangeAuthorized:false,submissionAuthorized:false})).rejects.toThrow('REPEATABLE_GROUP_CONTROL_UNSAFE');
+  expect(await page.locator('body').getAttribute('data-clicked')).toBeNull();await page.close();
+});
+
 it.each([
   ['<button id="submit" type="submit" aria-expanded="false" aria-controls="x">Submit application</button>'],
   ['<button id="navigate" type="button" aria-expanded="false" aria-controls="x">Next page</button>'],
