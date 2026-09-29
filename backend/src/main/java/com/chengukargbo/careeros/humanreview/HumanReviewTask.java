@@ -27,6 +27,7 @@ public class HumanReviewTask {
     @Column(name="recovery_reason_code",length=100) private String recoveryReasonCode;
     @Column(name="terminal_failure_classification",length=100) private String terminalFailureClassification;
     @Column(name="human_intervention_recovery_operation_id") private Long humanInterventionRecoveryOperationId;
+    @Column(name="human_intervention_recovery_dispatch_attempt_id") private Long humanInterventionRecoveryDispatchAttemptId;
     @Column(name="created_at",nullable=false) private OffsetDateTime createdAt=OffsetDateTime.now();
     @Column(name="resolved_at") private OffsetDateTime resolvedAt;
     @Column(name="updated_at",nullable=false) private OffsetDateTime updatedAt=OffsetDateTime.now();
@@ -39,8 +40,10 @@ public class HumanReviewTask {
     void interventionState(InterventionState value,String reason){interventionState=value;updatedAt=OffsetDateTime.now();if(value==InterventionState.HAND_BACK_REQUESTED)handBackRequestedAt=updatedAt;if(value==InterventionState.RECOVERY_REQUIRED){recoveryRequiredAt=updatedAt;recoveryReasonCode=reason;}}
     void terminalFailureClassification(String value){terminalFailureClassification=value;}
     void bindRecoveryOperation(Long value){if(humanInterventionRecoveryOperationId!=null&&!humanInterventionRecoveryOperationId.equals(value))throw new IllegalStateException("Recovery ownership is immutable");humanInterventionRecoveryOperationId=value;}
+    void bindRecoveryDispatch(Long value){if(humanInterventionRecoveryDispatchAttemptId!=null&&!humanInterventionRecoveryDispatchAttemptId.equals(value))throw new IllegalStateException("Recovery dispatch ownership is immutable");humanInterventionRecoveryDispatchAttemptId=value;}
     public void start(){state=State.IN_PROGRESS;updatedAt=OffsetDateTime.now();}
     public void queue(){state=State.PENDING;updatedAt=OffsetDateTime.now();}
     public void resolve(){state=State.RESOLVED;resolvedAt=updatedAt=OffsetDateTime.now();}
     public Long getHumanInterventionRecoveryOperationId(){return humanInterventionRecoveryOperationId;}
+    public Long getHumanInterventionRecoveryDispatchAttemptId(){return humanInterventionRecoveryDispatchAttemptId;}
 }

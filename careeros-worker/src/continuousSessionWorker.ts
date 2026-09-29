@@ -83,6 +83,7 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
       await deps.client.recordTextRestorationResults(applicationId,id.sessionId,restoration.id,begun.items.map(item=>{const result=resultById.get(item.externalId);return{
         externalId:item.externalId,canonicalKey:item.canonicalKey,
         outcome:result&&result.outcome!=="PREPARED"?result.outcome==="SKIPPED"?"SKIPPED_AFTER_ABORT":"FAILED_SETTING":"RESTORED",safeReason:result?.safeMessage??null};}));
+      if(id.recovery)await deps.client.markRecoveryPhase(id.recovery.dispatchId,id.recovery.workerId,"TEXT_RESTORATION_COMPLETED");
       },
     executeSingleFileUpload:async(page:Page)=>{if(tracksExecution)await deps.client.markPreparationLocalExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"MATERIAL_UPLOAD");const satisfactions=[];for(const material of id.materials){const authorization=await deps.client.authorizeResumeUpload(applicationId,{sessionId:id.sessionId,
       snapshotId:id.snapshotId,preparationApprovalId:id.preparationApprovalId,executionAuthorizationId:id.executionAuthorizationId,

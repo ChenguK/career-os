@@ -67,7 +67,7 @@ public class MaterialUploadAuthorizationService {
             value.session().getFormTarget(),value.provider().provider(),value.provider().capability(),
             value.provider().externalId(),value.provider().expectedControlType(),value.provider().maximumInteractions(),
             value.material(),now,now.plusMinutes(LIFETIME_MINUTES));
-        if(request.recoveryDispatchId()!=null)authorization.bindRecoveryOperation(recoveryAuthority.requireAcknowledgedOwner(request.recoveryDispatchId(),applicationId,value.session().getId(),value.snapshot().getId(),value.approval().getId(),value.plan().getId()));
+        if(request.recoveryDispatchId()!=null){var owner=recoveryAuthority.requireAcknowledgedOwner(request.recoveryDispatchId(),applicationId,value.session().getId(),value.snapshot().getId(),value.approval().getId(),value.plan().getId(),HumanInterventionRecoveryAuthority.Phase.MATERIAL_RECONSTRUCTION);authorization.bindRecoveryOperation(owner.operationId());authorization.bindRecoveryDispatch(owner.dispatchAttemptId());}
         return response(authorizations.saveAndFlush(authorization),now);
     }
 

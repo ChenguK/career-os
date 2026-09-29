@@ -116,7 +116,7 @@ export default function ApplicationsPage() {
   const applicationLabels=useMemo(()=>new Map(applications.map(application=>[application.id,{company:application.companyName,role:application.positionTitle}])),[applications]);
   const activeBatchId=activeBatch?.id;
   const activeBatchState=activeBatch?.state;
-  async function openNeedsYou(applicationId:number){try{const task=(await getHumanReviewTasks(applicationId)).find(value=>value.state!=="RESOLVED");if(!task){setHandoffMessage("This Needs You item is no longer current.");return;}const controller=presentNeedsYouTask(task,"USER_CLICK");if(!controller)setHandoffMessage("Human Review could not open. Allow popups for CareerOS and try again.");}catch(error){console.error("Needs You task could not be opened",error);setHandoffMessage("CareerOS couldn't open this task. Nothing was submitted.");}}
+  async function openNeedsYou(applicationId:number){try{const task=(await getHumanReviewTasks(applicationId)).findLast(value=>value.state!=="RESOLVED");if(!task){setHandoffMessage("This Needs You item is no longer current.");return;}const controller=presentNeedsYouTask(task,"USER_CLICK");if(!controller)setHandoffMessage("Human Review could not open. Allow popups for CareerOS and try again.");}catch(error){console.error("Needs You task could not be opened",error);setHandoffMessage("CareerOS couldn't open this task. Nothing was submitted.");}}
 
   useEffect(()=>{
     let cancelled=false;

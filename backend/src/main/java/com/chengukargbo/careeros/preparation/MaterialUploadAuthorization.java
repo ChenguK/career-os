@@ -45,6 +45,7 @@ public class MaterialUploadAuthorization {
     @Column(name="contextual_answer_authorized",nullable=false) private boolean contextualAnswerAuthorized;
     @Column(name="submission_authorized",nullable=false) private boolean submissionAuthorized;
     @Column(name="human_intervention_recovery_operation_id") private Long humanInterventionRecoveryOperationId;
+    @Column(name="human_intervention_recovery_dispatch_attempt_id") private Long humanInterventionRecoveryDispatchAttemptId;
     protected MaterialUploadAuthorization(){}
     // Only the invariant-validating service may construct this immutable capability.
     MaterialUploadAuthorization(Application application,ApplicationPreparationSession session,
@@ -71,6 +72,7 @@ public class MaterialUploadAuthorization {
     void revoke(){if(revokedAt==null)revokedAt=OffsetDateTime.now();}
     void consume(){if(consumedAt!=null)throw new IllegalStateException("Resume upload authorization is already consumed");consumedAt=OffsetDateTime.now();}
     void bindRecoveryOperation(Long value){if(humanInterventionRecoveryOperationId!=null&&!humanInterventionRecoveryOperationId.equals(value))throw new IllegalStateException("Recovery ownership is immutable");humanInterventionRecoveryOperationId=value;}
+    void bindRecoveryDispatch(Long value){if(humanInterventionRecoveryDispatchAttemptId!=null&&!humanInterventionRecoveryDispatchAttemptId.equals(value))throw new IllegalStateException("Recovery dispatch ownership is immutable");humanInterventionRecoveryDispatchAttemptId=value;}
     public Long getId(){return id;} public boolean isUploadAuthorized(){return uploadAuthorized;}
     public boolean isRefillAuthorized(){return refillAuthorized;} public boolean isContextualAnswerAuthorized(){return contextualAnswerAuthorized;}
     public boolean isSubmissionAuthorized(){return submissionAuthorized;} public String getExternalId(){return externalId;}
@@ -93,4 +95,5 @@ public class MaterialUploadAuthorization {
     public OffsetDateTime getIssuedAt(){return issuedAt;} public OffsetDateTime getExpiresAt(){return expiresAt;}
     public OffsetDateTime getRevokedAt(){return revokedAt;} public OffsetDateTime getConsumedAt(){return consumedAt;}
     public Long getHumanInterventionRecoveryOperationId(){return humanInterventionRecoveryOperationId;}
+    public Long getHumanInterventionRecoveryDispatchAttemptId(){return humanInterventionRecoveryDispatchAttemptId;}
 }

@@ -88,11 +88,11 @@ public class TextRestorationAuthorizationService {
             .ifPresent(capture->{requested.bind(capture);capture.getValues().forEach(requested::add);});
         var existing=authorizations.findBySession_IdOrderByIssuedAtDescIdDesc(session.getId()).stream()
             .filter(value->compatible(value,requested)).findFirst().orElse(null);
-        Long recoveryOperationId=request.recoveryDispatchId()==null?null:recoveryAuthority.requireAcknowledgedOwner(request.recoveryDispatchId(),applicationId,session.getId(),snapshot.getId(),approval.getId(),plan.getId());
+        var recoveryOwner=request.recoveryDispatchId()==null?null:recoveryAuthority.requireAcknowledgedOwner(request.recoveryDispatchId(),applicationId,session.getId(),snapshot.getId(),approval.getId(),plan.getId(),HumanInterventionRecoveryAuthority.Phase.TEXT_RESTORATION);
         if(existing!=null){
             if(existing.getRevokedAt()!=null)throw error("Compatible text restoration authorization is revoked; fresh user authority is required");
             if(existing.getConsumedAt()!=null){
-                if(recoveryOperationId==null&&!historicalContinuation.permitsFreshRestorationSuccessor(applicationId,session.getId(),snapshot.getId(),approval.getId(),plan.getId()))
+                if(recoveryOwner==null&&!historicalContinuation.permitsFreshRestorationSuccessor(applicationId,session.getId(),snapshot.getId(),approval.getId(),plan.getId()))
                     throw error("Compatible text restoration authorization is consumed; fresh user authority is required");
             }else{
                 if(existing.getExpiresAt().isAfter(issued.plus(minimumSafeLifetime)))return response(existing);
@@ -100,7 +100,7 @@ public class TextRestorationAuthorizationService {
                 if(existing.getExpiresAt().isAfter(issued)){existing.revoke();authorizations.saveAndFlush(existing);}
             }
         }
-        if(recoveryOperationId!=null)requested.bindRecoveryOperation(recoveryOperationId);
+        if(recoveryOwner!=null){requested.bindRecoveryOperation(recoveryOwner.operationId());requested.bindRecoveryDispatch(recoveryOwner.dispatchAttemptId());}
         return response(authorizations.saveAndFlush(requested));
     }
 

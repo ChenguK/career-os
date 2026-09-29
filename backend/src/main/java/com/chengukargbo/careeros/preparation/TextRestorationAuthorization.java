@@ -31,6 +31,7 @@ public class TextRestorationAuthorization {
     @Column(name="submission_authorized",nullable=false) private boolean submissionAuthorized;
     @ManyToOne(fetch=FetchType.LAZY) @JoinColumn(name="captured_answer_set_id") private HumanApplicationAnswerCapture capturedAnswerSet;
     @Column(name="human_intervention_recovery_operation_id") private Long humanInterventionRecoveryOperationId;
+    @Column(name="human_intervention_recovery_dispatch_attempt_id") private Long humanInterventionRecoveryDispatchAttemptId;
     @OneToMany(mappedBy="authorization",cascade=CascadeType.ALL) @OrderBy("displayOrder ASC,id ASC")
     private List<TextRestorationAuthorizationItem> items=new ArrayList<>();
     protected TextRestorationAuthorization(){}
@@ -48,6 +49,7 @@ public class TextRestorationAuthorization {
     void revoke(){if(revokedAt==null)revokedAt=OffsetDateTime.now();}
     void consume(){if(consumedAt!=null)throw new IllegalStateException("Restoration authorization is already consumed");consumedAt=OffsetDateTime.now();}
     void bindRecoveryOperation(Long value){if(humanInterventionRecoveryOperationId!=null&&!humanInterventionRecoveryOperationId.equals(value))throw new IllegalStateException("Recovery ownership is immutable");humanInterventionRecoveryOperationId=value;}
+    void bindRecoveryDispatch(Long value){if(humanInterventionRecoveryDispatchAttemptId!=null&&!humanInterventionRecoveryDispatchAttemptId.equals(value))throw new IllegalStateException("Recovery dispatch ownership is immutable");humanInterventionRecoveryDispatchAttemptId=value;}
     public Long getId(){return id;} public Long getApplicationId(){return application.getId();}
     public Long getSessionId(){return session.getId();} public Long getSnapshotId(){return snapshot.getId();}
     public String getSnapshotFingerprint(){return snapshotFingerprint;} public Long getPreparationApprovalId(){return preparationApproval.getId();}
@@ -60,6 +62,7 @@ public class TextRestorationAuthorization {
     public boolean isContextualAnswerAuthorized(){return contextualAnswerAuthorized;} public boolean isSubmissionAuthorized(){return submissionAuthorized;}
     public Long getCapturedAnswerSetId(){return capturedAnswerSet==null?null:capturedAnswerSet.getId();}
     public Long getHumanInterventionRecoveryOperationId(){return humanInterventionRecoveryOperationId;}
+    public Long getHumanInterventionRecoveryDispatchAttemptId(){return humanInterventionRecoveryDispatchAttemptId;}
     public List<TextRestorationAuthorizationItem> getItems(){return List.copyOf(items);}
     public String getNormalizedFormUrl(){return session.getFormTarget().getNormalizedFormUrl();}
     public Long getFormTargetId(){return session.getFormTarget().getId();}
