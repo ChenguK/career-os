@@ -5,7 +5,7 @@ import type { ResumeUploadDiagnostic } from "../domain.js";
 import { normalizeCustomObservation, ObservationContractError, type CustomValidationObservationContract,
   type ObservationFailureCode } from "../ObservationContract.js";
 import type {ObservationPhase} from '../ObservationFailure.js';
-import {revealApplicationDisclosures} from "../ProgressiveFormDiscovery.js";
+import {revealApplicationDisclosures,revealRequiredRepeatableGroups} from "../ProgressiveFormDiscovery.js";
 
 // Page-scoped original renderer response; discarded with the ephemeral Page, never durable raw evidence.
 const configurations = new WeakMap<Page, {responses: {url:string;body:Promise<unknown>}[]}>();
@@ -116,6 +116,9 @@ export class CorporateToolsAdapter implements AtsAdapter, CustomValidationObserv
       !Array.isArray(config.states) || !Array.isArray(config.positions) ||
       config.template.steps.some(step => !step || typeof step.isSystem !== 'boolean' || !Array.isArray(step.items)))
       throw new ObservationContractError("CUSTOM_VALIDATION_UNSUPPORTED");
+    const projectGroups=config.template.steps.flatMap(step=>step.items).filter(item=>item.kind==='field'&&item.type==='system_projects');
+    await revealRequiredRepeatableGroups(page,this.form(page),projectGroups.map(item=>({externalGroupId:`schema:${item.id}`,
+      selector:'.jobs-application-form__add-project',required:item.required===true})));
     await progress?.('CONTROL_COLLECTION');
     const result = await this.form(page).evaluate((form, formExternalId) => {
       const {config, externalFormKey} = formExternalId;

@@ -16,4 +16,6 @@ public class ApplicationPreparationWorkflowController {
     @PostMapping("/responses/{responseId}/approve") PreparationWorkflowDtos.RunView approve(@PathVariable Long applicationId,@PathVariable Long responseId){return service.approve(applicationId,responseId);}
     @PostMapping("/responses/{responseId}/revoke") PreparationWorkflowDtos.RunView revoke(@PathVariable Long applicationId,@PathVariable Long responseId){return service.revoke(applicationId,responseId);}
     @PostMapping("/review/complete") PreparationWorkflowDtos.RunView completeReview(@PathVariable Long applicationId){return service.completeReview(applicationId);}
+    @PostMapping("/review/prepare") PreparationReviewDtos.Response prepareReview(@PathVariable Long applicationId){return service.prepareReview(applicationId);}
+    @GetMapping("/review") PreparationReviewDtos.Response review(@PathVariable Long applicationId){return service.review(applicationId);}
 }

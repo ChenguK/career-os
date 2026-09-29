@@ -123,6 +123,18 @@ public class GlobalExceptionHandler {
         );
     }
 
+    @ExceptionHandler({org.springframework.dao.DataIntegrityViolationException.class,org.springframework.transaction.UnexpectedRollbackException.class})
+    public ResponseEntity<ApiError> handlePersistenceFailure(
+        RuntimeException exception,
+        HttpServletRequest request
+    ) {
+        return buildError(
+            HttpStatus.INTERNAL_SERVER_ERROR,
+            "CareerOS could not complete that operation. Nothing was submitted; please retry.",
+            request.getRequestURI()
+        );
+    }
+
     private ResponseEntity<ApiError> buildError(
         HttpStatus status,
         String message,

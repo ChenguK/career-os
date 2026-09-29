@@ -1,6 +1,6 @@
 import {afterAll,beforeAll,expect,it} from "vitest";
 import {chromium,type Browser} from "playwright";
-import {revealApplicationDisclosures} from "./ProgressiveFormDiscovery.js";
+import {revealApplicationDisclosures,revealRequiredRepeatableGroups} from "./ProgressiveFormDiscovery.js";
 import {GenericHtmlAdapter} from "./adapters/GenericHtmlAdapter.js";
 
 let browser:Browser;
@@ -29,6 +29,27 @@ it("opens nested disclosures and ignores an already-expanded disclosure",async()
     `outer.onclick=()=>{outer.setAttribute('aria-expanded','true');one.hidden=false};inner.onclick=()=>{inner.setAttribute('aria-expanded','true');two.hidden=false}`);
   const result=await revealApplicationDisclosures(page,page.locator("form"));
   expect(result.opened).toBe(2);expect(result.openedIds).toHaveLength(2);await page.close();
+});
+it("opens a native details disclosure",async()=>{
+  const page=await fixture('<details id="drawer"><summary id="summary">Additional questions</summary><label for="inside">Inside</label><input id="inside" required></details>');
+  expect((await revealApplicationDisclosures(page,page.locator("form"))).opened).toBe(1);
+  expect(await page.locator("#drawer").getAttribute("open")).not.toBeNull();await page.close();
+});
+it("opens a required dynamically inserted repeatable group with stable child identity",async()=>{
+  const page=await fixture('<button id="add" type="button">Add item</button>',`add.onclick=()=>add.insertAdjacentHTML('beforebegin','<label for="project-a-name">Name</label><input id="project-a-name" required>')`);
+  const result=await revealRequiredRepeatableGroups(page,page.locator("form"),[{externalGroupId:"provider:projects",selector:"#add",required:true}]);
+  expect(result.openedIds).toEqual(["provider:projects"]);expect(await page.locator("#project-a-name").count()).toBe(1);await page.close();
+});
+it("does not instantiate an optional repeatable group",async()=>{
+  const page=await fixture('<button id="add" type="button">Add item</button>',`add.onclick=()=>document.body.dataset.clicked='yes'`);
+  expect(await revealRequiredRepeatableGroups(page,page.locator("form"),[{externalGroupId:"provider:projects",selector:"#add",required:false}])).toMatchObject({opened:0});
+  expect(await page.locator("body").getAttribute("data-clicked")).toBeNull();await page.close();
+});
+it("supports nested disclosure then required repeatable creation",async()=>{
+  const page=await fixture('<button id="drawer-button" type="button" aria-expanded="false" aria-controls="drawer">Open</button><section id="drawer" hidden><button id="add" type="button">Add item</button></section>',`const drawerButton=document.querySelector('#drawer-button');drawerButton.onclick=()=>{drawerButton.setAttribute('aria-expanded','true');drawer.hidden=false};add.onclick=()=>add.insertAdjacentHTML('beforebegin','<input id="nested-project-name" required>')`);
+  await revealApplicationDisclosures(page,page.locator("form"));
+  const result=await revealRequiredRepeatableGroups(page,page.locator("form"),[{externalGroupId:"provider:projects",selector:"#add",required:true}]);
+  expect(result.opened).toBe(1);expect(await page.locator("#nested-project-name").count()).toBe(1);await page.close();
 });
 
 it.each([
