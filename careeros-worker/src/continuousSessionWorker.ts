@@ -8,6 +8,7 @@ import {evaluateMaterialSatisfaction} from "./MaterialSatisfactionPolicy.js";
 import {createHash} from "node:crypto";
 import type {SubmissionExecutionContract} from "./domain.js";
 import type {FinalizationEvidence} from "./adapters/AtsAdapter.js";
+import {RecoveryStageFailure} from "./ObservationFailure.js";
 
 export interface ContinuousExecutionIdentity {sessionId:number;snapshotId:number;preparationApprovalId:number;
   executionAuthorizationId:number;approvedFieldPlanId:number;materials:readonly {materialId:number;materialType:"RESUME"|"COVER_LETTER";externalId:string}[];planHash:string;
@@ -17,9 +18,13 @@ export async function runContinuousSupervisedPreparation(applicationId:number,de
   const evidence=await deps.client.getPreparationExecutionEvidence(applicationId,id.executionAuthorizationId);
   const attemptId=evidence.attemptId;
   if(!attemptId||!evidence.attempt)throw new Error("Preparation execution attempt evidence is unavailable");
-  const eligibility=await deps.client.getPreparationContinuationEligibility(applicationId,id.executionAuthorizationId);
-  if(!eligibility.eligible||eligibility.attemptId!==attemptId)throw new Error(`Preparation continuation is ineligible: ${eligibility.reasonCode??"UNKNOWN"}`);
-  const ownsTerminal=eligibility.anchorMode==="ACTIVE_EXECUTION";
+  // A recovery dispatch is itself the current, durably-owned continuation contract. The
+  // generic material decision describes whether a *new* recovery may be started and is
+  // expected to close once that boundary has been claimed. Requiring it again here made
+  // every correctly-started recovery fail before worker acknowledgement.
+  const eligibility=id.recovery?undefined:await deps.client.getPreparationContinuationEligibility(applicationId,id.executionAuthorizationId);
+  if(eligibility&&(!eligibility.eligible||eligibility.attemptId!==attemptId))throw new Error(`Preparation continuation is ineligible: ${eligibility.reasonCode??"UNKNOWN"}`);
+  const ownsTerminal=eligibility?.anchorMode==="ACTIVE_EXECUTION";
   try{
     const outcome=await runContinuousSupervisedPreparationInternal(applicationId,deps,id,attemptId,ownsTerminal,submission,reconstructionOnly);
     if(ownsTerminal){
@@ -39,19 +44,20 @@ export async function runContinuousSupervisedPreparation(applicationId:number,de
 
 async function runContinuousSupervisedPreparationInternal(applicationId:number,deps:WorkerDependencies,id:ContinuousExecutionIdentity,
   attemptId:number,tracksExecution:boolean,submission?:SubmissionExecutionContract,reconstructionOnly=false){
-  if(id.recovery)await deps.client.acknowledgeRecoveryDispatch(id.recovery.dispatchId,id.recovery.workerId);
-  const questions=await deps.client.getSnapshotQuestions(applicationId,id.snapshotId);
-  const restoration=await deps.client.authorizeTextRestoration(applicationId,{sessionId:id.sessionId,
-    preparationApprovalId:id.preparationApprovalId,approvedFieldPlanId:id.approvedFieldPlanId,acknowledged:true});
-  if(id.recovery)await deps.client.bindRecoveryAuthority(id.recovery.dispatchId,restoration.id,undefined);
-  const restorationContract=await deps.client.getTextRestorationContract(applicationId,id.sessionId,restoration.id);
+  const recoveryStep=async<T>(stage:string,work:()=>Promise<T>)=>{try{return await work();}catch(error){if(id.recovery)throw new RecoveryStageFailure(stage,error);throw error;}};
+  if(id.recovery)await recoveryStep("ACKNOWLEDGE_DISPATCH",()=>deps.client.acknowledgeRecoveryDispatch(id.recovery!.dispatchId,id.recovery!.workerId));
+  const questions=await recoveryStep("LOAD_QUESTIONS",()=>deps.client.getSnapshotQuestions(applicationId,id.snapshotId));
+  const restoration=await recoveryStep("AUTHORIZE_RESTORATION",()=>deps.client.authorizeTextRestoration(applicationId,{sessionId:id.sessionId,
+    preparationApprovalId:id.preparationApprovalId,approvedFieldPlanId:id.approvedFieldPlanId,acknowledged:true,recoveryDispatchId:id.recovery?.dispatchId}));
+  if(id.recovery)await recoveryStep("BIND_RESTORATION",()=>deps.client.bindRecoveryAuthority(id.recovery!.dispatchId,restoration.id,undefined));
+  const restorationContract=await recoveryStep("LOAD_RESTORATION_CONTRACT",()=>deps.client.getTextRestorationContract(applicationId,id.sessionId,restoration.id));
   if(restorationContract.applicationId!==applicationId||restorationContract.sessionId!==id.sessionId||restorationContract.status!=="CURRENT"||
     !restorationContract.refillAuthorized||restorationContract.uploadAuthorized||restorationContract.contextualAnswerAuthorized||
     restorationContract.submissionAuthorized||restorationContract.items.length===0||restorationContract.items.length!==restorationContract.expectedFieldCount||
     restorationContract.items.some(item=>!item.externalId||item.approvedValue===null||!(["TEXT","NUMBER","BOOLEAN","SINGLE_SELECT"] as string[]).includes(item.inputType))||
     new Set(restorationContract.items.map(item=>item.externalId)).size!==restorationContract.items.length)
     throw new Error("Text restoration contract exceeds its authority");
-  const supervised=id.recovery?await deps.client.getSupervisedBrowserSession(id.recovery.supervisedBrowserSessionId):await deps.client.createSupervisedBrowserSession(applicationId,id.sessionId);let providerPage:Page|undefined;let challengeQueued=false;let challengeTask:Promise<{id:number}>|undefined;let recoveryBoundaryRecorded=false;
+  const supervised=await recoveryStep("LOAD_LIFECYCLE",()=>id.recovery?deps.client.getSupervisedBrowserSession(id.recovery.supervisedBrowserSessionId):deps.client.createSupervisedBrowserSession(applicationId,id.sessionId));let providerPage:Page|undefined;let challengeQueued=false;let challengeTask:Promise<{id:number}>|undefined;let recoveryBoundaryRecorded=false;
   try{
   const adapters=deps.createAdapters?.()??deps.adapters??[];const registry=new AtsAdapterRegistry(adapters);
   const adapter=registry.resolve(new URL(restorationContract.normalizedFormUrl));const field=registry.capability(adapter,"fieldPreparation");
@@ -80,7 +86,7 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
       },
     executeSingleFileUpload:async(page:Page)=>{if(tracksExecution)await deps.client.markPreparationLocalExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"MATERIAL_UPLOAD");const satisfactions=[];for(const material of id.materials){const authorization=await deps.client.authorizeResumeUpload(applicationId,{sessionId:id.sessionId,
       snapshotId:id.snapshotId,preparationApprovalId:id.preparationApprovalId,executionAuthorizationId:id.executionAuthorizationId,
-      approvedFieldPlanId:id.approvedFieldPlanId,careerMaterialId:material.materialId,expectedPlanHash:id.planHash,acknowledged:true});
+      approvedFieldPlanId:id.approvedFieldPlanId,careerMaterialId:material.materialId,expectedPlanHash:id.planHash,acknowledged:true,recoveryDispatchId:id.recovery?.dispatchId});
       uploadAuthorizationIds.push(authorization.authorizationId);const contract=await deps.client.getResumeUploadContract(applicationId,id.sessionId,authorization.authorizationId);
       if(id.recovery)await deps.client.bindRecoveryAuthority(id.recovery.dispatchId,undefined,authorization.authorizationId);
       if(contract.externalId!==material.externalId||contract.materialType!==material.materialType||contract.materialId!==material.materialId||contract.maximumUploadInteractions!==1||!contract.uploadAuthorized||contract.submissionAuthorized)

@@ -1,5 +1,5 @@
 package com.chengukargbo.careeros.humanreview;
-import java.util.UUID;import org.springframework.web.bind.annotation.*;
+import java.util.UUID;import org.springframework.http.HttpStatus;import org.springframework.web.bind.annotation.*;
 @RestController @RequestMapping("/api/human-intervention-recovery-dispatches") class HumanInterventionRecoveryDispatchController{
  private final HumanInterventionRecoveryDispatchService service;HumanInterventionRecoveryDispatchController(HumanInterventionRecoveryDispatchService service){this.service=service;}
  record Actor(String identity){}
@@ -10,7 +10,7 @@ import java.util.UUID;import org.springframework.web.bind.annotation.*;
  @PostMapping("/{dispatchId}/heartbeat") HumanInterventionRecoveryDispatchService.View heartbeat(@PathVariable UUID dispatchId,@RequestBody Actor body){return service.heartbeat(dispatchId,body.identity());}
  @PostMapping("/{dispatchId}/provider-interaction") HumanInterventionRecoveryDispatchService.View interaction(@PathVariable UUID dispatchId,@RequestBody Actor body){return service.providerInteractionStarted(dispatchId,body.identity());}
  @PostMapping("/{dispatchId}/waiting-for-human") HumanInterventionRecoveryDispatchService.View waiting(@PathVariable UUID dispatchId,@RequestBody Actor body){return service.waitingForHuman(dispatchId,body.identity());}
- @PostMapping("/{dispatchId}/authority-ownership") void authority(@PathVariable UUID dispatchId,@RequestBody Authority body){service.bindDownstreamAuthority(dispatchId,body.restorationAuthorizationId(),body.materialAuthorizationId());}
+ @PostMapping("/{dispatchId}/authority-ownership") @ResponseStatus(HttpStatus.NO_CONTENT) void authority(@PathVariable UUID dispatchId,@RequestBody Authority body){service.bindDownstreamAuthority(dispatchId,body.restorationAuthorizationId(),body.materialAuthorizationId());}
  @PostMapping("/{dispatchId}/abandon-expired-pre-interaction") HumanInterventionRecoveryDispatchService.View abandon(@PathVariable UUID dispatchId,@RequestBody Reconciliation body){return service.abandonExpiredBeforeInteraction(dispatchId,body.evidenceSummary());}
  @PostMapping("/operations/{operationId}/pre-schema75-reconciliation") void reconcile(@PathVariable Long operationId,@RequestBody Reconciliation body){service.reconcilePreSchema75NoDispatch(operationId,body.reviewedBy(),body.evidenceSummary());}
 }

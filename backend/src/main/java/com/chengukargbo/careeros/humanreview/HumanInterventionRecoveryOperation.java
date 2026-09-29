@@ -52,7 +52,7 @@ public class HumanInterventionRecoveryOperation {
         Long snapshotId,String snapshotFingerprint,Long approvalId,int approvalVersion,Long planId,String planHash){}
     void authorize(String actor,OffsetDateTime now,OffsetDateTime expires){if(state!=State.AUTHORIZATION_REQUIRED&&state!=State.AUTHORIZED)throw invalid();if(actor==null||actor.isBlank())throw new IllegalArgumentException("Authorizing identity is required");state=State.AUTHORIZED;authorizedAt=updatedAt=now;authorizedBy=actor;authorizationExpiresAt=expires;}
     void begin(OffsetDateTime now){if(state!=State.AUTHORIZED||authorizationExpiresAt==null||!authorizationExpiresAt.isAfter(now))throw new IllegalStateException("Recovery authorization is unavailable or expired");state=State.STARTING;startedAt=updatedAt=now;}
-    void inProgress(){transition(State.STARTING,State.IN_PROGRESS);}
+    void inProgress(){if(state==State.IN_PROGRESS)return;transition(State.STARTING,State.IN_PROGRESS);}
     void returnToStartingAfterAbandonedDispatch(){
         if(state!=State.IN_PROGRESS||resultingSupervisedBrowserSessionId!=null||resultingHumanReviewTaskId!=null)throw invalid();
         state=State.STARTING;updatedAt=OffsetDateTime.now();

@@ -11,6 +11,9 @@ export class ObservationRunFailure extends Error {
     super(`Application form inspection failed: ${evidence.category} at ${evidence.phase}`,{cause:original});
   }
 }
+export class RecoveryStageFailure extends Error {
+  constructor(readonly stage:string,readonly original:unknown){super(`Recovery failed at ${stage}`,{cause:original});}
+}
 export function failureEvidence(error:unknown,progress:ObservationProgress):ObservationFailureEvidence {
   const legacyCode=error instanceof Error&&'code' in error&&typeof error.code==='string'&&[
     'ASHBY_FORM_ENTRY_NOT_FOUND','ASHBY_FORM_NOT_OPENED','ASHBY_APPLICATION_ROOT_NOT_FOUND','ASHBY_STABLE_FIELD_ID_MISSING',
@@ -23,5 +26,7 @@ export function failureEvidence(error:unknown,progress:ObservationProgress):Obse
     httpStatus:error instanceof BackendRequestError?error.status:null,reason:error instanceof BackendRequestError?error.observationFailureReason:null,reportingFailed:false,reportingHttpStatus:null,observedAt:new Date().toISOString()};
 }
 export function safeFailureLine(error:unknown):string {
-  return error instanceof ObservationRunFailure?failurePrefix+JSON.stringify(error.evidence):'CareerOS worker failed; detailed observation diagnostic unavailable';
+  if(error instanceof ObservationRunFailure)return failurePrefix+JSON.stringify(error.evidence);
+  if(error instanceof RecoveryStageFailure)return `CAREEROS_RECOVERY_FAILURE:${error.stage}`;
+  return 'CareerOS worker failed; detailed observation diagnostic unavailable';
 }

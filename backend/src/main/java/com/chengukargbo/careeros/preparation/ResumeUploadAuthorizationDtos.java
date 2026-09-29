@@ -1,6 +1,7 @@
 package com.chengukargbo.careeros.preparation;
 
 import java.time.OffsetDateTime;
+import java.util.UUID;
 import jakarta.validation.constraints.*;
 
 public final class ResumeUploadAuthorizationDtos {
@@ -10,7 +11,7 @@ public final class ResumeUploadAuthorizationDtos {
         @NotNull Long approvedFieldPlanId,@NotNull Long careerMaterialId,
         @NotBlank @Pattern(regexp="[0-9a-f]{64}") String expectedPlanHash,
         @AssertTrue(message="Explicit resume-upload authorization acknowledgement is required")
-        boolean acknowledged) {}
+        boolean acknowledged,UUID recoveryDispatchId) {public AuthorizeRequest(Long sessionId,Long snapshotId,Long preparationApprovalId,Long executionAuthorizationId,Long approvedFieldPlanId,Long careerMaterialId,String expectedPlanHash,boolean acknowledged){this(sessionId,snapshotId,preparationApprovalId,executionAuthorizationId,approvedFieldPlanId,careerMaterialId,expectedPlanHash,acknowledged,null);}}
     public record Eligibility(boolean eligible,String reasonCode,String reason,
         Long applicationId,Long sessionId,String sessionState,Long snapshotId,
         String snapshotFingerprint,Long preparationApprovalId,Long executionAuthorizationId,

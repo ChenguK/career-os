@@ -2,13 +2,15 @@ package com.chengukargbo.careeros.preparation;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.UUID;
 import jakarta.validation.constraints.*;
 
 public final class ManualReviewContinuationDtos {
     private ManualReviewContinuationDtos(){}
     public record AuthorizeTextRestorationRequest(@NotNull Long sessionId,
         @NotNull Long preparationApprovalId,@NotNull Long approvedFieldPlanId,
-        @AssertTrue(message="Explicit restoration acknowledgement is required") boolean acknowledged){}
+        @AssertTrue(message="Explicit restoration acknowledgement is required") boolean acknowledged,
+        UUID recoveryDispatchId){public AuthorizeTextRestorationRequest(Long sessionId,Long preparationApprovalId,Long approvedFieldPlanId,boolean acknowledged){this(sessionId,preparationApprovalId,approvedFieldPlanId,acknowledged,null);}}
     public record RestorationItem(String externalId,String canonicalKey,String inputType,String valueFormat){}
     public record RestorationExecutionItem(String externalId,String canonicalKey,String inputType,String approvedValue,String valueFormat){}
     public record RestorationExecutionContract(Long authorizationId,Long applicationId,Long sessionId,

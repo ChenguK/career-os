@@ -35,7 +35,7 @@ describe("continuous supervised browser lifecycle",()=>{
     const order:string[]=[];
     const client={
       getPreparationExecutionEvidence:vi.fn().mockResolvedValue({attemptId:407,attempt:{terminalStatus:"FAILED_AFTER_MUTATION"}}),
-      getPreparationContinuationEligibility:vi.fn().mockResolvedValue({eligible:true,anchorMode:"HISTORICAL_PREPARATION",attemptId:407}),
+      getPreparationContinuationEligibility:vi.fn(),
       acknowledgeRecoveryDispatch:vi.fn().mockImplementation(async()=>{order.push("acknowledged");}),
       getSnapshotQuestions:vi.fn().mockResolvedValue([]),
       authorizeTextRestoration:vi.fn().mockImplementation(async()=>{order.push("authority");throw new Error("stop before provider");}),
@@ -43,7 +43,7 @@ describe("continuous supervised browser lifecycle",()=>{
     } as unknown as CareerOsClient;
     await expect(runContinuousSupervisedPreparation(2517,{client},{sessionId:4813,snapshotId:3980,preparationApprovalId:3392,
       executionAuthorizationId:3436,approvedFieldPlanId:2783,materials:[{materialId:360,materialType:"COVER_LETTER",externalId:"id:jobs-app-field-cover_letter"}],
-      planHash:"a".repeat(64),optionalExternalIds:[],recovery:{dispatchId:"00000000-0000-0000-0000-000000000001",workerId:"worker-1",supervisedBrowserSessionId:"lifecycle-1"}})).rejects.toThrow("stop before provider");
-    expect(order).toEqual(["acknowledged","authority"]);expect(client.createSupervisedBrowserSession).not.toHaveBeenCalled();expect(client.getSupervisedBrowserSession).not.toHaveBeenCalled();
+      planHash:"a".repeat(64),optionalExternalIds:[],recovery:{dispatchId:"00000000-0000-0000-0000-000000000001",workerId:"worker-1",supervisedBrowserSessionId:"lifecycle-1"}})).rejects.toThrow("Recovery failed at AUTHORIZE_RESTORATION");
+    expect(order).toEqual(["acknowledged","authority"]);expect(client.getPreparationContinuationEligibility).not.toHaveBeenCalled();expect(client.createSupervisedBrowserSession).not.toHaveBeenCalled();expect(client.getSupervisedBrowserSession).not.toHaveBeenCalled();
   });
 });

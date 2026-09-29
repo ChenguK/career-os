@@ -12,6 +12,7 @@ import com.chengukargbo.careeros.applications.lock.*;
 import com.chengukargbo.careeros.automation.*;
 import com.chengukargbo.careeros.automation.AutomationEnums.*;
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
+import com.chengukargbo.careeros.humanreview.HumanInterventionRecoveryAuthority;
 import com.chengukargbo.careeros.preparation.PreparationEnums.SessionState;
 
 @Service @Transactional
@@ -28,16 +29,17 @@ public class TextRestorationAuthorizationService {
     private final ApplicationAutomationService automation;
     private final HumanApplicationAnswerCaptureRepository captures;
     private final HistoricalPreparationContinuationService historicalContinuation;
+    private final HumanInterventionRecoveryAuthority recoveryAuthority;
     public TextRestorationAuthorizationService(ApplicationRepository applications,
         ApplicationPreparationSessionRepository sessions,FormObservationSnapshotRepository snapshots,
         PreparationApprovalRepository approvals,PreparationApprovalRevocationRepository revocations,
         ApprovedFieldPlanRepository plans,ApprovedFieldPlanItemRepository items,
         FieldPreparationResultRepository results,TextRestorationAuthorizationRepository authorizations,
         ApplicationLockGuard locks,ApplicationAutomationService automation,HumanApplicationAnswerCaptureRepository captures,
-        HistoricalPreparationContinuationService historicalContinuation){this.applications=applications;
+        HistoricalPreparationContinuationService historicalContinuation,HumanInterventionRecoveryAuthority recoveryAuthority){this.applications=applications;
         this.sessions=sessions;this.snapshots=snapshots;this.approvals=approvals;this.revocations=revocations;
         this.plans=plans;this.items=items;this.results=results;this.authorizations=authorizations;
-        this.locks=locks;this.automation=automation;this.captures=captures;this.historicalContinuation=historicalContinuation;}
+        this.locks=locks;this.automation=automation;this.captures=captures;this.historicalContinuation=historicalContinuation;this.recoveryAuthority=recoveryAuthority;}
 
     public TextRestorationResponse authorize(Long applicationId,AuthorizeTextRestorationRequest request){
         Application application=applications.findById(applicationId).orElseThrow(()->error("Application not found"));
@@ -86,10 +88,11 @@ public class TextRestorationAuthorizationService {
             .ifPresent(capture->{requested.bind(capture);capture.getValues().forEach(requested::add);});
         var existing=authorizations.findBySession_IdOrderByIssuedAtDescIdDesc(session.getId()).stream()
             .filter(value->compatible(value,requested)).findFirst().orElse(null);
+        Long recoveryOperationId=request.recoveryDispatchId()==null?null:recoveryAuthority.requireAcknowledgedOwner(request.recoveryDispatchId(),applicationId,session.getId(),snapshot.getId(),approval.getId(),plan.getId());
         if(existing!=null){
             if(existing.getRevokedAt()!=null)throw error("Compatible text restoration authorization is revoked; fresh user authority is required");
             if(existing.getConsumedAt()!=null){
-                if(!historicalContinuation.permitsFreshRestorationSuccessor(applicationId,session.getId(),snapshot.getId(),approval.getId(),plan.getId()))
+                if(recoveryOperationId==null&&!historicalContinuation.permitsFreshRestorationSuccessor(applicationId,session.getId(),snapshot.getId(),approval.getId(),plan.getId()))
                     throw error("Compatible text restoration authorization is consumed; fresh user authority is required");
             }else{
                 if(existing.getExpiresAt().isAfter(issued.plus(minimumSafeLifetime)))return response(existing);
@@ -97,6 +100,7 @@ public class TextRestorationAuthorizationService {
                 if(existing.getExpiresAt().isAfter(issued)){existing.revoke();authorizations.saveAndFlush(existing);}
             }
         }
+        if(recoveryOperationId!=null)requested.bindRecoveryOperation(recoveryOperationId);
         return response(authorizations.saveAndFlush(requested));
     }
 

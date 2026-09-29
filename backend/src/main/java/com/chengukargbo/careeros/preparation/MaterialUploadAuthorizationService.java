@@ -10,6 +10,7 @@ import com.chengukargbo.careeros.applications.lock.*;
 import com.chengukargbo.careeros.automation.*;
 import com.chengukargbo.careeros.automation.AutomationEnums.*;
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
+import com.chengukargbo.careeros.humanreview.HumanInterventionRecoveryAuthority;
 import com.chengukargbo.careeros.materials.*;
 import com.chengukargbo.careeros.preparation.PreparationEnums.*;
 
@@ -25,6 +26,7 @@ public class MaterialUploadAuthorizationService {
     private final MaterialUploadAuthorizationRepository authorizations;private final ApplicationLockGuard locks;
     private final ApplicationAutomationService automation;private final MaterialUploadProviderPolicyRegistry providerPolicies;
     private final MaterialUploadResultRepository uploadResults;private final MaterialVerificationRecoveryAssessmentRepository recoveryAssessments;
+    private final HumanInterventionRecoveryAuthority recoveryAuthority;
 
     public MaterialUploadAuthorizationService(ApplicationRepository applications,
         ApplicationPreparationSessionRepository sessions,FormObservationSnapshotRepository snapshots,
@@ -35,12 +37,12 @@ public class MaterialUploadAuthorizationService {
         MaterialContentVerificationService verification,MaterialUploadAuthorizationRepository authorizations,
         ApplicationLockGuard locks,ApplicationAutomationService automation,
         MaterialUploadProviderPolicyRegistry providerPolicies,MaterialUploadResultRepository uploadResults,
-        MaterialVerificationRecoveryAssessmentRepository recoveryAssessments){this.applications=applications;
+        MaterialVerificationRecoveryAssessmentRepository recoveryAssessments,HumanInterventionRecoveryAuthority recoveryAuthority){this.applications=applications;
         this.sessions=sessions;this.snapshots=snapshots;this.requirements=requirements;this.approvals=approvals;
         this.revocations=revocations;this.executions=executions;this.plans=plans;this.planItems=planItems;
         this.results=results;this.materials=materials;this.verification=verification;
         this.authorizations=authorizations;this.locks=locks;this.automation=automation;this.providerPolicies=providerPolicies;
-        this.uploadResults=uploadResults;this.recoveryAssessments=recoveryAssessments;}
+        this.uploadResults=uploadResults;this.recoveryAssessments=recoveryAssessments;this.recoveryAuthority=recoveryAuthority;}
 
     @Transactional(readOnly=true)
     public Eligibility eligibility(Long applicationId){
@@ -65,6 +67,7 @@ public class MaterialUploadAuthorizationService {
             value.session().getFormTarget(),value.provider().provider(),value.provider().capability(),
             value.provider().externalId(),value.provider().expectedControlType(),value.provider().maximumInteractions(),
             value.material(),now,now.plusMinutes(LIFETIME_MINUTES));
+        if(request.recoveryDispatchId()!=null)authorization.bindRecoveryOperation(recoveryAuthority.requireAcknowledgedOwner(request.recoveryDispatchId(),applicationId,value.session().getId(),value.snapshot().getId(),value.approval().getId(),value.plan().getId()));
         return response(authorizations.saveAndFlush(authorization),now);
     }
 
@@ -228,7 +231,7 @@ public class MaterialUploadAuthorizationService {
         var prior=uploadResults.findByApplicationIdOrderByOccurredAtDescIdDesc(applicationId).stream()
             .filter(r->Objects.equals(r.getSessionId(),session.getId())&&Objects.equals(r.getSnapshotId(),snapshot.getId())
                 &&Objects.equals(r.getMaterialId(),material.getId())&&Objects.equals(r.getExternalId(),requirement.getExternalFieldId())).findFirst();
-        if(prior.isPresent()&&recoveryAssessments.findByUploadResult_Id(prior.get().getId())
+        if(request!=null&&request.recoveryDispatchId()==null&&prior.isPresent()&&recoveryAssessments.findByUploadResult_Id(prior.get().getId())
             .map(a->a.getDisposition()!=MaterialVerificationRecoveryAssessment.Disposition.FRESH_AUTHORITY_REQUIRED).orElse(true))
             throw ineligible("FRESH_AUTHORITY_NOT_PERMITTED","Prior material interaction does not permit fresh authority");
         return new Validated(application,session,snapshot,approval,approvalItem,execution,plan,material,requirement,target,provider);
