@@ -30,6 +30,13 @@ export interface CustomObservationMetadata {
   groups: { externalGroupId: string; childExternalIds: string[]; repeatable: boolean }[];
   challengePresent: boolean; finalizationIdentity: string; validationErrorCount: number;
 }
+export interface RepeatableGroupObservation {
+  externalGroupId:string;requiredness:"REQUIRED"|"OPTIONAL"|"CONDITIONAL"|"UNKNOWN";
+  minimumInstances:number|null;maximumInstances:number|null;existingInstanceIds:string[];
+  createControlExternalId:string|null;childExternalIds:string[];
+  provenance:"PROVIDER_SCHEMA"|"PROVIDER_DOM"|"STRUCTURAL_DISCOVERY";
+  structuralMutationRetained:boolean;
+}
 export interface CustomValidationObservationContract {
   version: string; formExternalId: string; controls: ContractControl[];
   groups: CustomObservationMetadata["groups"]; challengePresent: boolean;

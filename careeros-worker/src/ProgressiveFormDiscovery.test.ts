@@ -1,6 +1,6 @@
 import {afterAll,beforeAll,expect,it} from "vitest";
 import {chromium,type Browser} from "playwright";
-import {revealApplicationDisclosures,revealRequiredRepeatableGroups} from "./ProgressiveFormDiscovery.js";
+import {discoverRepeatableGroup,revealApplicationDisclosures,revealRequiredRepeatableGroups} from "./ProgressiveFormDiscovery.js";
 import {GenericHtmlAdapter} from "./adapters/GenericHtmlAdapter.js";
 
 let browser:Browser;
@@ -50,6 +50,23 @@ it("supports nested disclosure then required repeatable creation",async()=>{
   await revealApplicationDisclosures(page,page.locator("form"));
   const result=await revealRequiredRepeatableGroups(page,page.locator("form"),[{externalGroupId:"provider:projects",selector:"#add",required:true}]);
   expect(result.opened).toBe(1);expect(await page.locator("#nested-project-name").count()).toBe(1);await page.close();
+});
+
+it("discovers and verifies reversal of one authorized stable repeatable instance",async()=>{
+  const page=await fixture(`<button type="button" id="create-project">Add item</button><div id="items"></div>`,`createProject=document.querySelector('#create-project');createProject.addEventListener('click',()=>{document.querySelector('#items').insertAdjacentHTML('beforeend','<section class="instance" id="provider-project-a"><input id="provider-project-a-title"><button type="button" id="remove-provider-project-a" class="remove">Remove item</button></section>')});document.addEventListener('click',event=>{if(event.target.matches('.remove'))event.target.closest('.instance').remove()})`);
+  const evidence=await discoverRepeatableGroup(page,page.locator('form'),{externalGroupId:'provider:projects',selector:'#create-project',required:false,createControlExternalId:'create-project',instanceSelector:'.instance',removeControlSelector:'.remove',minimumInstances:0,maximumInstances:null},{authorizedGroupIds:['provider:projects'],maximumStructuralInstantiations:1,answerMutationAuthorized:false,materialAccessAuthorized:false,captchaAuthorized:false,authenticationChangeAuthorized:false,submissionAuthorized:false});
+  expect(evidence).toMatchObject({createdInstanceIdentity:'provider-project-a',childExternalIds:['provider-project-a-title'],revertedAndVerified:true,structuralMutationRetained:false});
+});
+
+it("records a retained blank structural mutation when no safe reversal contract exists",async()=>{
+  const page=await fixture(`<button type="button" id="create-employment">Add item</button><div id="items"></div>`,`document.querySelector('#create-employment').addEventListener('click',()=>document.querySelector('#items').insertAdjacentHTML('beforeend','<section class="instance" data-instance-id="provider-employment-a"><input name="provider-employment-a-company"></section>'))`);
+  const evidence=await discoverRepeatableGroup(page,page.locator('form'),{externalGroupId:'provider:employment',selector:'#create-employment',required:true,createControlExternalId:'create-employment',instanceSelector:'.instance',minimumInstances:1,maximumInstances:4},{authorizedGroupIds:['provider:employment'],maximumStructuralInstantiations:1,answerMutationAuthorized:false,materialAccessAuthorized:false,captchaAuthorized:false,authenticationChangeAuthorized:false,submissionAuthorized:false});
+  expect(evidence).toMatchObject({reversible:false,revertedAndVerified:false,structuralMutationRetained:true});
+});
+
+it("fails closed for unstable child identity",async()=>{
+  const page=await fixture(`<button type="button" id="create-reference">Add item</button><div id="items"></div>`,`document.querySelector('#create-reference').addEventListener('click',()=>document.querySelector('#items').insertAdjacentHTML('beforeend','<section class="instance" id="provider-reference-a"><input name="references[0]"></section>'))`);
+  await expect(discoverRepeatableGroup(page,page.locator('form'),{externalGroupId:'provider:references',selector:'#create-reference',required:false,createControlExternalId:'create-reference',instanceSelector:'.instance',minimumInstances:0,maximumInstances:null},{authorizedGroupIds:['provider:references'],maximumStructuralInstantiations:1,answerMutationAuthorized:false,materialAccessAuthorized:false,captchaAuthorized:false,authenticationChangeAuthorized:false,submissionAuthorized:false})).rejects.toThrow('REPEATABLE_GROUP_CHILD_IDENTITY_UNSTABLE');
 });
 
 it.each([

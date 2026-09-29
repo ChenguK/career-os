@@ -21,6 +21,7 @@ import type {
   SubmissionExecutionContract,SubmissionResultResponse,
   TextRestorationExecutionContract,TextRestorationAuthorizationResponse,
   ObservedQuestionRecord,HumanApplicationAnswerCapture,CapturedApplicationAnswer,
+  ProviderDiscoveryAuthority,FormObservation,
 } from "../domain.js";
 import type {FinalizationEvidence} from "../adapters/AtsAdapter.js";
 import type {ObservationProgress,ObservationFailureEvidence} from '../ObservationFailure.js';
@@ -37,6 +38,11 @@ export class CareerOsClient {
 
   getPreparation(applicationId: number): Promise<ApplicationPreparation> {
     return this.call(`/api/applications/${applicationId}/preparation`);
+  }
+  getProviderDiscoveryAuthority(applicationId:number,authorizationId:number):Promise<ProviderDiscoveryAuthority>{return this.call(`/api/applications/${applicationId}/provider-discovery-authorizations/${authorizationId}`) as Promise<ProviderDiscoveryAuthority>;}
+  beginProviderDiscovery(applicationId:number,authorizationId:number):Promise<ProviderDiscoveryAuthority>{return this.call(`/api/applications/${applicationId}/provider-discovery-authorizations/${authorizationId}/begin`,{method:"POST"}) as Promise<ProviderDiscoveryAuthority>;}
+  completeProviderDiscovery(applicationId:number,authorizationId:number,identity:FormIdentity,observation:FormObservation,evidence:{structuralEvidenceJson:string;structuralMutationRetained:boolean;revertedAndVerified:boolean;structuralInstantiationCount:number}){
+    return this.call(`/api/applications/${applicationId}/provider-discovery-authorizations/${authorizationId}/complete`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({observation:{identity,questions:observation.questions,materialRequirements:observation.materialRequirements,customContract:observation.customContract},...evidence,answerMutationCount:0,materialInteractionCount:0,submissionInteractionCount:0})}) as Promise<ProviderDiscoveryAuthority>;
   }
 
   getSnapshotQuestions(applicationId:number,snapshotId:number):Promise<ObservedQuestionRecord[]>{return this.call(`/api/applications/${applicationId}/preparation/observations/snapshots/${snapshotId}/questions`) as Promise<ObservedQuestionRecord[]>;}

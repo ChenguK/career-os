@@ -83,6 +83,14 @@ export interface ObservationSnapshot {
   activeQuestionCount: number;
   inactiveQuestionCount: number;
 }
+export interface ProviderDiscoveryAuthority {
+  authorizationId:number;applicationId:number;preparationSessionId:number;predecessorSnapshotId:number;
+  authorizedGroupIds:string[];maximumStructuralInstantiations:number;status:"AUTHORIZED"|"IN_PROGRESS"|"COMPLETED"|"FAILED"|"EXPIRED";
+  authorizedAt:string;expiresAt:string;successorSnapshotId:number|null;
+  navigationAuthorized:true;inspectionAuthorized:true;disclosureDiscoveryAuthorized:true;
+  repeatableGroupDiscoveryAuthorized:true;answerMutationAuthorized:false;materialAccessAuthorized:false;
+  captchaAuthorized:false;authenticationChangeAuthorized:false;submissionAuthorized:false;
+}
 
 export type FieldValueSource = "APPLICANT_PROFILE" | "APPROVED_ANSWER" | "PREPARATION_APPROVAL";
 export interface ApprovedFieldPlanItem {
