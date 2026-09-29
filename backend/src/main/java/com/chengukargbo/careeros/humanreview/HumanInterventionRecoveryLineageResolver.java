@@ -62,6 +62,36 @@ class HumanInterventionRecoveryLineageResolver {
             )""",Boolean.class,l.sessionId(),l.lifecycleId(),l.taskId(),l.applicationId(),operationId);
         return Boolean.TRUE.equals(valid);
     }
+    HumanInterventionRecoveryOperation.AcceptedAttachmentEvidence acceptedAttachmentEvidence(HumanInterventionRecoveryOperation.Lineage l){
+        var rows=jdbc.queryForList("""
+            select pred.id predecessor_operation_id,d.id predecessor_dispatch_id,
+                   ma.career_material_id material_id,ma.id material_authorization_id,
+                   r.id upload_result_id,v.id provider_verification_id
+              from application_human_review_tasks t
+              join supervised_browser_sessions old on old.id=t.supervised_browser_session_id
+              join human_intervention_recovery_operations pred on pred.id=t.human_intervention_recovery_operation_id
+              join human_intervention_recovery_dispatch_attempts d on d.id=t.human_intervention_recovery_dispatch_attempt_id
+               and d.recovery_operation_id=pred.id and d.supervised_browser_session_id=old.id
+              join material_upload_results r on r.supervised_browser_session_id=old.id
+               and r.application_id=t.application_id and r.session_id=t.preparation_session_id and r.interaction_count=1
+              join material_upload_authorizations ma on ma.id=r.authorization_id
+               and ma.application_id=t.application_id and ma.session_id=t.preparation_session_id
+               and ma.maximum_upload_interactions=1
+               and ma.consumed_at is not null and ma.human_intervention_recovery_operation_id=pred.id
+               and ma.human_intervention_recovery_dispatch_attempt_id=d.id
+              join material_upload_provider_verifications v on v.upload_result_id=r.id
+               and v.outcome='PROVIDER_ACCEPTED' and v.human_intervention_recovery_operation_id=pred.id
+             where t.id=? and t.application_id=? and t.preparation_session_id=? and old.id=? and old.ended_at is not null
+               and t.intervention_state='RECOVERY_REQUIRED'
+               and t.recovery_reason_code='OWNING_LIFECYCLE_ENDED_BEFORE_POST_HUMAN_VERIFICATION'
+               and not exists(select 1 from material_upload_results later where later.supervised_browser_session_id=old.id and later.id<>r.id)
+               and not exists(select 1 from supervised_browser_sessions live where live.application_id=t.application_id and live.ended_at is null)
+               and not exists(select 1 from submission_authorizations sa where sa.application_id=t.application_id and sa.submission_authorized=true)
+               and not exists(select 1 from submission_attempt_results sr where sr.application_id=t.application_id)
+            """,l.taskId(),l.applicationId(),l.sessionId(),l.lifecycleId());
+        if(rows.size()!=1)throw new BusinessValidationException("Accepted-attachment recovery evidence is unavailable or ambiguous");
+        var r=rows.getFirst();return new HumanInterventionRecoveryOperation.AcceptedAttachmentEvidence(n(r,"predecessor_operation_id"),n(r,"predecessor_dispatch_id"),n(r,"material_id"),n(r,"material_authorization_id"),n(r,"upload_result_id"),n(r,"provider_verification_id"));
+    }
     private static Long n(Map<String,Object> r,String k){Object v=r.get(k);if(v==null)throw new BusinessValidationException("Recovery lineage is incomplete: "+k);return ((Number)v).longValue();}
     private static Long nullable(Map<String,Object> r,String k){Object v=r.get(k);return v==null?null:((Number)v).longValue();}
 }

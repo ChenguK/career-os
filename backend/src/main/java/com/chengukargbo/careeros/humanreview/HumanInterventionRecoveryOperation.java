@@ -6,6 +6,7 @@ import jakarta.persistence.*;
 @Entity
 @Table(name="human_intervention_recovery_operations")
 public class HumanInterventionRecoveryOperation {
+    public static final String ACCEPTED_ATTACHMENT_BROWSER_LOSS="ATTACHMENT_VERIFIED_BROWSER_LOST_BEFORE_HUMAN_COMPLETION";
     public enum State { AUTHORIZATION_REQUIRED,AUTHORIZED,STARTING,IN_PROGRESS,WAITING_FOR_HUMAN,COMPLETED,FAILED,CANCELLED }
     @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
     @Column(name="application_id",nullable=false) private Long applicationId;
@@ -21,6 +22,13 @@ public class HumanInterventionRecoveryOperation {
     @Column(name="approved_plan_hash",nullable=false,length=64) private String approvedPlanHash;
     @Column(name="idempotency_key",nullable=false,length=64,unique=true) private String idempotencyKey;
     @Column(name="recovery_scope_hash",nullable=false,length=64) private String recoveryScopeHash;
+    @Column(name="recovery_classification",length=96) private String recoveryClassification;
+    @Column(name="predecessor_recovery_operation_id") private Long predecessorRecoveryOperationId;
+    @Column(name="predecessor_dispatch_attempt_id") private Long predecessorDispatchAttemptId;
+    @Column(name="accepted_material_id") private Long acceptedMaterialId;
+    @Column(name="accepted_material_authorization_id") private Long acceptedMaterialAuthorizationId;
+    @Column(name="accepted_upload_result_id") private Long acceptedUploadResultId;
+    @Column(name="accepted_provider_verification_id") private Long acceptedProviderVerificationId;
     @Column(name="restore_approved_text",nullable=false) private boolean restoreApprovedText;
     @Column(name="reconstruct_approved_material",nullable=false) private boolean reconstructApprovedMaterial;
     @Column(name="create_supervised_lifecycle",nullable=false) private boolean createSupervisedLifecycle;
@@ -48,8 +56,16 @@ public class HumanInterventionRecoveryOperation {
         restoreApprovedText=reconstructApprovedMaterial=createSupervisedLifecycle=returnToHumanBoundary=true;
         submissionAuthorized=false;state=State.AUTHORIZATION_REQUIRED;requestedAt=createdAt=updatedAt=now;
     }
+    HumanInterventionRecoveryOperation(Lineage l,AcceptedAttachmentEvidence e,String idempotencyKey,String scopeHash,OffsetDateTime now){
+        this(l,idempotencyKey,scopeHash,now);recoveryClassification=ACCEPTED_ATTACHMENT_BROWSER_LOSS;
+        predecessorRecoveryOperationId=e.predecessorOperationId();predecessorDispatchAttemptId=e.predecessorDispatchId();
+        acceptedMaterialId=e.materialId();acceptedMaterialAuthorizationId=e.materialAuthorizationId();
+        acceptedUploadResultId=e.uploadResultId();acceptedProviderVerificationId=e.providerVerificationId();
+    }
     public record Lineage(Long applicationId,Long sessionId,Long taskId,Long lifecycleId,Long recoveryAssessmentId,
         Long snapshotId,String snapshotFingerprint,Long approvalId,int approvalVersion,Long planId,String planHash){}
+    public record AcceptedAttachmentEvidence(Long predecessorOperationId,Long predecessorDispatchId,Long materialId,
+        Long materialAuthorizationId,Long uploadResultId,Long providerVerificationId){}
     void authorize(String actor,OffsetDateTime now,OffsetDateTime expires){if(state!=State.AUTHORIZATION_REQUIRED&&state!=State.AUTHORIZED)throw invalid();if(actor==null||actor.isBlank())throw new IllegalArgumentException("Authorizing identity is required");state=State.AUTHORIZED;authorizedAt=updatedAt=now;authorizedBy=actor;authorizationExpiresAt=expires;}
     void begin(OffsetDateTime now){if(state!=State.AUTHORIZED||authorizationExpiresAt==null||!authorizationExpiresAt.isAfter(now))throw new IllegalStateException("Recovery authorization is unavailable or expired");state=State.STARTING;startedAt=updatedAt=now;}
     void inProgress(){if(state==State.IN_PROGRESS)return;transition(State.STARTING,State.IN_PROGRESS);}
@@ -62,6 +78,7 @@ public class HumanInterventionRecoveryOperation {
     void complete(){if(state!=State.IN_PROGRESS)throw invalid();state=State.COMPLETED;completedAt=updatedAt=OffsetDateTime.now();}
     void fail(String classification){if(terminal())throw invalid();state=State.FAILED;failureClassification=classification;failedAt=updatedAt=OffsetDateTime.now();}
     void cancel(String classification){if(terminal())throw invalid();state=State.CANCELLED;failureClassification=classification;completedAt=updatedAt=OffsetDateTime.now();}
+    void expireUnusedBeforeDispatch(){if(state!=State.STARTING||resultingSupervisedBrowserSessionId!=null||resultingHumanReviewTaskId!=null)throw invalid();state=State.CANCELLED;failureClassification="AUTHORIZATION_EXPIRED_UNUSED_BEFORE_DISPATCH";completedAt=updatedAt=OffsetDateTime.now();}
     void bindLifecycle(Long value){if(resultingSupervisedBrowserSessionId!=null&&!resultingSupervisedBrowserSessionId.equals(value))throw new IllegalStateException("Recovery lifecycle ownership is immutable");resultingSupervisedBrowserSessionId=value;}
     void bindReplacementTask(Long value){if(resultingHumanReviewTaskId!=null&&!resultingHumanReviewTaskId.equals(value))throw new IllegalStateException("Recovery intervention ownership is immutable");resultingHumanReviewTaskId=value;}
     private void transition(State from,State to){if(state!=from)throw invalid();state=to;updatedAt=OffsetDateTime.now();}
@@ -72,6 +89,10 @@ public class HumanInterventionRecoveryOperation {
     public Long getRecoveryAssessmentId(){return recoveryAssessmentId;} public Long getSnapshotId(){return snapshotId;} public String getSnapshotFingerprint(){return snapshotFingerprint;}
     public Long getPreparationApprovalId(){return preparationApprovalId;} public int getApprovalVersion(){return approvalVersion;} public Long getApprovedFieldPlanId(){return approvedFieldPlanId;}
     public String getApprovedPlanHash(){return approvedPlanHash;} public String getIdempotencyKey(){return idempotencyKey;} public String getRecoveryScopeHash(){return recoveryScopeHash;}
+    public String getRecoveryClassification(){return recoveryClassification;} public Long getPredecessorRecoveryOperationId(){return predecessorRecoveryOperationId;}
+    public Long getPredecessorDispatchAttemptId(){return predecessorDispatchAttemptId;} public Long getAcceptedMaterialId(){return acceptedMaterialId;}
+    public Long getAcceptedMaterialAuthorizationId(){return acceptedMaterialAuthorizationId;} public Long getAcceptedUploadResultId(){return acceptedUploadResultId;}
+    public Long getAcceptedProviderVerificationId(){return acceptedProviderVerificationId;}
     public boolean isRestoreApprovedText(){return restoreApprovedText;} public boolean isReconstructApprovedMaterial(){return reconstructApprovedMaterial;}
     public boolean isCreateSupervisedLifecycle(){return createSupervisedLifecycle;} public boolean isReturnToHumanBoundary(){return returnToHumanBoundary;}
     public boolean isSubmissionAuthorized(){return submissionAuthorized;} public State getState(){return state;} public OffsetDateTime getRequestedAt(){return requestedAt;}

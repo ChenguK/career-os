@@ -1,0 +1,15 @@
+package com.chengukargbo.careeros.humanreview;
+
+import static org.assertj.core.api.Assertions.*;import static org.mockito.Mockito.*;
+import java.time.*;import java.util.*;
+import org.junit.jupiter.api.*;import org.junit.jupiter.api.extension.ExtendWith;import org.mockito.*;import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.jdbc.core.JdbcTemplate;import org.springframework.test.util.ReflectionTestUtils;
+
+@ExtendWith(MockitoExtension.class)
+class AcceptedAttachmentRecoveryServiceTest {
+ @Mock HumanInterventionRecoveryOperationRepository operations;@Mock HumanInterventionRecoveryDispatchAttemptRepository dispatches;@Mock HumanInterventionRecoveryLineageResolver lineage;@Mock JdbcTemplate jdbc;
+ private final Clock clock=Clock.fixed(Instant.parse("2026-09-29T15:00:00Z"),ZoneOffset.UTC);private AcceptedAttachmentRecoveryService service;
+ @BeforeEach void setup(){service=new AcceptedAttachmentRecoveryService(operations,dispatches,lineage,jdbc,clock);}
+ @Test void reconcilesExpiredUnusedOperationIdempotentlyAndPreservesAuthorization(){var l=new HumanInterventionRecoveryOperation.Lineage(2517L,4813L,567L,237L,1L,3980L,"a".repeat(64),3392L,7,2783L,"b".repeat(64));var op=new HumanInterventionRecoveryOperation(l,"c".repeat(64),"d".repeat(64),OffsetDateTime.parse("2026-09-29T14:30:51Z"));ReflectionTestUtils.setField(op,"id",18L);op.authorize("CURRENT_USER",OffsetDateTime.parse("2026-09-29T14:30:51Z"),OffsetDateTime.parse("2026-09-29T14:45:51Z"));op.begin(OffsetDateTime.parse("2026-09-29T14:30:52Z"));when(operations.findForUpdate(18L)).thenReturn(Optional.of(op));when(dispatches.findByRecoveryOperationIdOrderByAttemptOrdinalAsc(18L)).thenReturn(List.of());when(jdbc.queryForObject(anyString(),eq(Integer.class),any(Object[].class))).thenReturn(0);var first=service.reconcileExpiredUnused(2517L,567L,18L);var second=service.reconcileExpiredUnused(2517L,567L,18L);assertThat(first.changed()).isTrue();assertThat(second.changed()).isFalse();assertThat(first.state()).isEqualTo("CANCELLED");assertThat(op.getAuthorizedBy()).isEqualTo("CURRENT_USER");assertThat(op.getAuthorizedAt()).isEqualTo(OffsetDateTime.parse("2026-09-29T14:30:51Z"));assertThat(op.isSubmissionAuthorized()).isFalse();}
+ @Test void qualificationFreezesExactAcceptedEvidenceAndRequiresFreshStart(){var l=new HumanInterventionRecoveryOperation.Lineage(2517L,4813L,567L,237L,1L,3980L,"a".repeat(64),3392L,7,2783L,"b".repeat(64));var e=new HumanInterventionRecoveryOperation.AcceptedAttachmentEvidence(15L,44L,360L,340L,329L,318L);when(lineage.resolve(2517L,567L)).thenReturn(l);when(lineage.executionStateValid(l)).thenReturn(true);when(lineage.acceptedAttachmentEvidence(l)).thenReturn(e);var q=service.qualify(2517L,567L);assertThat(q.eligible()).isTrue();assertThat(q.freshStartRequired()).isTrue();assertThat(q.predecessorOperationId()).isEqualTo(15L);assertThat(q.predecessorDispatchId()).isEqualTo(44L);assertThat(q.providerVerificationId()).isEqualTo(318L);assertThat(q.submissionAuthorized()).isFalse();}
+}
