@@ -99,7 +99,8 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
       await deps.client.beginResumeUploadInteraction(applicationId,id.sessionId,authorization.authorizationId);
       const attempt=await upload.prepareSingleFile(page,contract.externalId,{name:contract.materialFilename,mimeType:contract.materialMimeType,buffer:Buffer.from(bytes)});
       const persisted=await deps.client.recordResumeUploadResult(applicationId,authorization.authorizationId,attempt.result,supervised.sessionId);
-      await deps.client.recordResumeUploadProviderVerification(applicationId,persisted.resultId,verificationRequest(persisted.resultId,attempt.diagnostic));
+      const verification=await deps.client.recordResumeUploadProviderVerification(applicationId,persisted.resultId,verificationRequest(persisted.resultId,attempt.diagnostic)) as {id:number};
+      if(id.recovery)await deps.client.bindRecoveryEvidence(id.recovery.dispatchId,persisted.resultId,verification.id);
       if(tracksExecution)await deps.client.markPreparationLocalExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"PROVIDER_VERIFICATION");
       if(tracksExecution)await deps.client.markPreparationExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"PROVIDER_VERIFICATION_COMPLETED");
       if(attempt.diagnostic.triggerBoundary)await deps.client.recordResumeUploadTriggerDiagnostic(applicationId,persisted.resultId,triggerDiagnosticRequest(persisted.resultId,attempt.diagnostic));
