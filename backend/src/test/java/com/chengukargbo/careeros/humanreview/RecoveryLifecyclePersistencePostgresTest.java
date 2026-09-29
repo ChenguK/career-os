@@ -97,8 +97,11 @@ class RecoveryLifecyclePersistencePostgresTest {
     private Long lifecycle(Long app, Long session, Long operation, Long dispatch, String state, boolean ended) {
         return jdbc.queryForObject("""
             insert into supervised_browser_sessions(opaque_id,application_id,preparation_session_id,state,command,command_version,
-              last_seen_at,ended_at,created_at,human_intervention_recovery_operation_id,human_intervention_recovery_dispatch_attempt_id)
-            values(gen_random_uuid()::text,?,?,?,'NONE',0,now(),case when ? then now() else null end,now(),?,?) returning id
-            """, Long.class, app, session, state, ended, operation, dispatch);
+              last_seen_at,ended_at,created_at,human_intervention_recovery_operation_id,human_intervention_recovery_dispatch_attempt_id,
+              terminal_classification,terminal_message,terminal_observed_at)
+            values(gen_random_uuid()::text,?,?,?,'NONE',0,now(),case when ? then now() else null end,now(),?,?,
+              case when ? then 'FIXTURE_TERMINAL' else null end,case when ? then 'Terminal test fixture' else null end,
+              case when ? then now() else null end) returning id
+            """, Long.class, app, session, state, ended, operation, dispatch, ended, ended, ended);
     }
 }

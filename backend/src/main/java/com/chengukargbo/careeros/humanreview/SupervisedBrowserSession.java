@@ -21,13 +21,19 @@ public class SupervisedBrowserSession {
     @Column(name="created_at",nullable=false) private OffsetDateTime createdAt;
     @Column(name="human_intervention_recovery_operation_id") private Long humanInterventionRecoveryOperationId;
     @Column(name="human_intervention_recovery_dispatch_attempt_id") private Long humanInterventionRecoveryDispatchAttemptId;
+    @Column(name="terminal_classification",length=64) private String terminalClassification;
+    @Column(name="terminal_message",length=240) private String terminalMessage;
+    @Column(name="terminal_observed_at") private OffsetDateTime terminalObservedAt;
     protected SupervisedBrowserSession(){}
     SupervisedBrowserSession(Long applicationId,Long preparationSessionId){opaqueId=UUID.randomUUID().toString();this.applicationId=applicationId;this.preparationSessionId=preparationSessionId;state=State.INITIALIZED;createdAt=lastSeenAt=OffsetDateTime.now();}
-    void state(State value){state=value;lastSeenAt=OffsetDateTime.now();if(value==State.ENDED||value==State.FAILED||value==State.CANCELLED)endedAt=lastSeenAt;}
+    void state(State value){if(value==State.ENDED)terminal(value,"COMPLETED","Supervised lifecycle completed");else if(value==State.CANCELLED)terminal(value,"EXPLICIT_CANCELLATION","Supervised lifecycle was cancelled");else if(value==State.FAILED)terminal(value,"UNKNOWN_TERMINAL_FAILURE","Supervised lifecycle failed without a reported classification");else{state=value;lastSeenAt=OffsetDateTime.now();}}
+    void heartbeat(){if(endedAt!=null)throw new IllegalStateException("Supervised browser session has ended");lastSeenAt=OffsetDateTime.now();}
+    void terminal(State value,String classification,String message){if(value!=State.ENDED&&value!=State.FAILED&&value!=State.CANCELLED)throw new IllegalArgumentException("Terminal state is required");if(endedAt!=null)return;state=value;lastSeenAt=endedAt=terminalObservedAt=OffsetDateTime.now();terminalClassification=classification;terminalMessage=message;}
     void command(Command value){if(endedAt!=null)throw new IllegalStateException("Supervised browser session has ended");command=value;commandVersion++;lastSeenAt=OffsetDateTime.now();}
     void acknowledge(long version){if(version==commandVersion)command=Command.NONE;lastSeenAt=OffsetDateTime.now();}
     void finalizationState(String value){if(!java.util.Set.of("READY","BLOCKED","DISABLED","MISSING","AMBIGUOUS","INDETERMINATE").contains(value))throw new IllegalArgumentException("Unsupported finalization state");finalizationState=value;lastSeenAt=OffsetDateTime.now();}
     void bindRecoveryOperation(Long value){if(humanInterventionRecoveryOperationId!=null&&!humanInterventionRecoveryOperationId.equals(value))throw new IllegalStateException("Recovery ownership is immutable");humanInterventionRecoveryOperationId=value;}
     void bindRecoveryDispatch(Long operationId,Long attemptId){bindRecoveryOperation(operationId);if(humanInterventionRecoveryDispatchAttemptId!=null&&!humanInterventionRecoveryDispatchAttemptId.equals(attemptId))throw new IllegalStateException("Recovery dispatch ownership is immutable");humanInterventionRecoveryDispatchAttemptId=attemptId;}
     public Long getId(){return id;} public String getOpaqueId(){return opaqueId;} public Long getApplicationId(){return applicationId;} public Long getPreparationSessionId(){return preparationSessionId;} public State getState(){return state;} public Command getCommand(){return command;} public long getCommandVersion(){return commandVersion;} public String getFinalizationState(){return finalizationState;} public OffsetDateTime getLastSeenAt(){return lastSeenAt;} public OffsetDateTime getEndedAt(){return endedAt;} public Long getHumanInterventionRecoveryOperationId(){return humanInterventionRecoveryOperationId;} public Long getHumanInterventionRecoveryDispatchAttemptId(){return humanInterventionRecoveryDispatchAttemptId;}
+    public String getTerminalClassification(){return terminalClassification;} public String getTerminalMessage(){return terminalMessage;} public OffsetDateTime getTerminalObservedAt(){return terminalObservedAt;}
 }
