@@ -6,8 +6,7 @@ import {AtsAdapterRegistry} from "./adapters/AtsAdapterRegistry.js";
 import {runContinuousSupervisedApplicationSession} from "./ContinuousSupervisedApplicationSession.js";
 import {evaluateMaterialSatisfaction} from "./MaterialSatisfactionPolicy.js";
 import {createHash} from "node:crypto";
-import type {SubmissionExecutionContract} from "./domain.js";
-import type {FinalizationEvidence} from "./adapters/AtsAdapter.js";
+import type {FormObservation,ObservedQuestionRecord,SubmissionExecutionContract} from "./domain.js";
 import {RecoveryStageFailure} from "./ObservationFailure.js";
 
 export interface ContinuousExecutionIdentity {sessionId:number;snapshotId:number;preparationApprovalId:number;
@@ -64,7 +63,7 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
   const upload=registry.capability(adapter,"singleFileUpload");
   const observation=registry.capability(adapter,"observation");
   const restoredBaseline=new Map<string,string>();
-  const uploadAuthorizationIds:number[]=[];let finalizationReviewQueued=false;
+  const uploadAuthorizationIds:number[]=[];
   const outcome=await runContinuousSupervisedApplicationSession({normalizedFormUrl:restorationContract.normalizedFormUrl,adapters,
     launchHeadedBrowser:deps.launchBrowser??(()=>chromium.launch({headless:false})),
     requiredExternalIds:[...questions.filter(question=>question.active&&question.required).map(question=>question.externalQuestionId),...id.materials.map(item=>item.externalId)],optionalExternalIds:[...new Set([...id.optionalExternalIds,...questions.filter(question=>question.active&&!question.required).map(question=>question.externalQuestionId)])],
@@ -109,12 +108,10 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
       if(tracksExecution)await deps.client.markPreparationExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"MATERIAL_INTERACTION_COMPLETED");
       satisfactions.push({externalId:contract.externalId,state:satisfaction});}return satisfactions;},
     onProviderPageReady:async page=>{providerPage=page;await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"ACTIVE");},
+    validateCurrentSurface:async page=>assertApprovedSurface(await observation.collectObservation(page),questions,id.materials),
     waitForContinue:async()=>waitForCareerOsCommand(deps,supervised.sessionId,()=>providerPage),
     onHumanHandBack:async page=>{if(reconstructionOnly)return;try{const identity=await observation.inspectIdentity(page);if(!identity.externalFormKey)throw new Error("Provider form identity is unavailable for answer capture");const values=await registry.capability(adapter,"humanAnswerCapture").captureApplicationAnswers(page,questions,restoredBaseline);await deps.client.captureHumanApplicationAnswers(applicationId,{preparationSessionId:id.sessionId,snapshotId:id.snapshotId,preparationApprovalId:id.preparationApprovalId,supervisedBrowserSessionId:supervised.sessionId,provider:adapter.provider,formExternalKey:identity.externalFormKey,capturedAt:new Date().toISOString(),values});}catch(error){console.error(`CareerOS application-answer persistence failed: ${error instanceof Error?error.message:"unknown persistence error"}`);throw error;}},
-    inspectFinalizationReadiness:reconstructionOnly?async page=>{const capability=registry.capability(adapter,"submission");const evidence=await capability.inspectFinalizationEvidence(page,"ashby:public-applicant-submit");await deps.client.recordSupervisedBrowserFinalizationEvidence(supervised.sessionId,adapter.provider,evidence);if(evidence.classification==="READY")return{ready:true};
-      const explanation=finalizationExplanation(evidence);if(!finalizationReviewQueued){finalizationReviewQueued=true;await deps.client.queueProviderFinalizationReview(applicationId,id.sessionId,explanation,evidence.invalidRequiredControls[0]?.externalId??null);}
-      return{ready:false,request:{category:evidence.challengePresent?"COMPLETE_HUMAN_CHALLENGE":"PROVIDER_MANUAL_ACTION",heading:"Action needed in the open application",explanation,
-        checklist:[explanation,"Return to CareerOS and choose I’m Done — Hand Back to CareerOS."],revalidateAfterContinue:["REQUIRED_FIELDS_SATISFIED","PROVIDER_STATE_CHANGED"],providerBrowserMustRemainOpen:true,completionTimer:null}};}:undefined,
+    inspectFinalizationReadiness:undefined,
     holdForFinalReview:!submission&&!reconstructionOnly,onReadyForFinalization:submission?async page=>{
       const capability=registry.capability(adapter,"submission");const state=await capability.inspectSubmissionControl(page,submission.providerActionIdentity);
       if(state!=="READY"){await deps.client.recordSubmissionResult(submission,{status:"SUBMISSION_REFUSED_BEFORE_INTERACTION",interactionAttempted:false,safeMessage:`Submission control was ${state.toLowerCase()}`});throw new Error("Exact provider submission control was not ready");}
@@ -122,19 +119,12 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
       const result=await deps.client.recordSubmissionResult(submission,{status:attempt.interactionAttempted?"SUBMISSION_INTERACTION_COMPLETED_PENDING_VERIFICATION":"SUBMISSION_REFUSED_BEFORE_INTERACTION",interactionAttempted:attempt.interactionAttempted,safeMessage:attempt.safeMessage});
       if(attempt.interactionAttempted)await deps.client.recordSubmissionVerification(applicationId,result.resultId,{verificationKey:createHash("sha256").update(`${submission.authorizationId}:${result.resultId}:${attempt.outcome}`).digest("hex"),outcome:attempt.outcome,providerSubmissionReferenceHash:attempt.providerSubmissionReferenceHash,confirmationStatePresent:attempt.confirmationStatePresent,observedAt:new Date().toISOString()});
     }:undefined,
-    onState:state=>{stdout.write(`CareerOS supervised state: ${state}\n`);const mapped=state==="WAITING_FOR_HUMAN_CHALLENGE"||state==="READY_FOR_HUMAN_FINAL_REVIEW"?"WAITING_FOR_HUMAN":state==="FAILED"?"FAILED":state==="CANCELLED"?"CANCELLED":"ACTIVE";if(state==="WAITING_FOR_HUMAN_CHALLENGE"&&!challengeQueued){challengeQueued=true;challengeTask=(async()=>{await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,mapped);if(id.recovery)await deps.client.markRecoveryWaitingForHuman(id.recovery.dispatchId,id.recovery.workerId);return deps.client.queueHumanChallenge(applicationId,id.sessionId,supervised.sessionId,id.recovery?.dispatchId)})();void challengeTask;}else void deps.client.setSupervisedBrowserSessionState(supervised.sessionId,mapped);},waitTimeoutMs:15*60_000,
+    onState:state=>{stdout.write(`CareerOS supervised state: ${state}\n`);if(state==="FAILED")return;const mapped=state==="WAITING_FOR_HUMAN_CHALLENGE"||state==="READY_FOR_HUMAN_FINAL_REVIEW"?"WAITING_FOR_HUMAN":state==="CANCELLED"?"CANCELLED":"ACTIVE";if(state==="WAITING_FOR_HUMAN_CHALLENGE"&&!challengeQueued){challengeQueued=true;challengeTask=(async()=>{await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,mapped);if(id.recovery)await deps.client.markRecoveryWaitingForHuman(id.recovery.dispatchId,id.recovery.workerId);return deps.client.queueHumanChallenge(applicationId,id.sessionId,supervised.sessionId,id.recovery?.dispatchId)})();void challengeTask;}else void deps.client.setSupervisedBrowserSessionState(supervised.sessionId,mapped);},waitTimeoutMs:15*60_000,
   });
   await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"ENDED");
   return{...outcome,supervisedBrowserSessionId:supervised.sessionId,textRestorationAuthorizationId:restoration.id,uploadAuthorizationIds};
   }catch(error){const diagnostic=terminalDiagnostic(error);await deps.client.terminateSupervisedBrowserSession(supervised.sessionId,diagnostic.classification,diagnostic.message).catch(()=>undefined);if(challengeTask){const task=await challengeTask.catch(()=>undefined);if(task)await deps.client.reportHumanInterventionLifecycleLost(applicationId,task.id).catch(()=>undefined);}throw error;}
 }
-
-function finalizationExplanation(evidence:FinalizationEvidence):string{const field=evidence.invalidRequiredControls[0]?.externalId;
-  if(evidence.challengePresent)return"Tarro requires completion of the provider verification challenge.";
-  if(field)return`Ashby still marks ${field} invalid. Please review that field in the open application.`;
-  if(evidence.pendingProviderState)return"Ashby is still processing the application. Please review the open application when processing finishes.";
-  if(evidence.classification==="MISSING")return"Ashby has not made the final application control available. Please review the required fields in the open application.";
-  return"Ashby has not enabled the final application control. Please review the required fields in the open application.";}
 
 export async function waitForCareerOsCommand(deps:WorkerDependencies,sessionId:string,page:()=>Page|undefined,options:{pollMs?:number;controlLossMs?:number}={}):Promise<"CONTINUE"|"CANCEL">{
   const pollMs=options.pollMs??500,controlLossMs=options.controlLossMs??5*60_000;let unavailableSince:number|null=null;
@@ -146,3 +136,15 @@ export async function waitForCareerOsCommand(deps:WorkerDependencies,sessionId:s
 
 function terminalError(classification:string,message:string,cause?:unknown){return Object.assign(new Error(message,{cause}),{terminalClassification:classification});}
 function terminalDiagnostic(error:unknown):{classification:string;message:string}{if(error&&typeof error==="object"&&"terminalClassification" in error&&typeof error.terminalClassification==="string")return{classification:error.terminalClassification,message:error instanceof Error?error.message:"Supervised lifecycle failed"};if(error instanceof RecoveryStageFailure)return{classification:"RECOVERY_STAGE_FAILED",message:`Recovery failed at ${error.stage}`};return{classification:"UNHANDLED_WORKER_EXCEPTION",message:"Supervised worker ended after an unhandled error"};}
+
+export function assertApprovedSurface(observed:FormObservation,approvedQuestions:readonly ObservedQuestionRecord[],
+  approvedMaterials:readonly {externalId:string}[]):void{
+  const questionIds=new Set(approvedQuestions.filter(question=>question.active&&question.required).map(question=>question.externalQuestionId));
+  const materialIds=new Set(approvedMaterials.map(material=>material.externalId));
+  const observedRequiredQuestions=new Set(observed.questions.filter(question=>question.required).map(question=>question.externalQuestionId));
+  const observedRequiredMaterials=new Set(observed.materialRequirements.filter(material=>material.required).map(material=>material.externalFieldId));
+  const newRequired=[...observedRequiredQuestions].filter(id=>!questionIds.has(id)).concat(
+    [...observedRequiredMaterials].filter(id=>!materialIds.has(id)),[...questionIds].filter(id=>!observedRequiredQuestions.has(id)),
+    [...materialIds].filter(id=>!observedRequiredMaterials.has(id)));
+  if(newRequired.length)throw terminalError("APPROVED_PLAN_STALE","Current application surface contains required fields that need review");
+}

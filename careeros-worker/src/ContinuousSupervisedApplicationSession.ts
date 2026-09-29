@@ -21,6 +21,7 @@ export interface ContinuousSessionOptions {
   /** @deprecated Human completion is untimed. Retained only for source compatibility. */
   waitTimeoutMs?:number;onState?:(state:ContinuousSessionState)=>void;
   onProviderPageReady?:(page:Page)=>Promise<void>;
+  validateCurrentSurface?:(page:Page)=>Promise<void>;
   onHumanHandBack?:(page:Page)=>Promise<void>;
   inspectFinalizationReadiness?:(page:Page,required:RequiredStateVerification)=>Promise<{ready:boolean;request?:HumanActionRequest}>;
   onReadyForFinalization?:(page:Page,required:RequiredStateVerification)=>Promise<void>;
@@ -35,9 +36,10 @@ export async function runContinuousSupervisedApplicationSession(o:ContinuousSess
   try{browser=await o.launchHeadedBrowser();context=await browser.newContext();await context.route("**/*",async route=>{
     const request=route.request();if(request.isNavigationRequest()&&request.frame()===request.frame().page().mainFrame()){
       let allowed=false;try{allowed=adapter.canHandle(new URL(request.url()));}catch{/* deny */}if(!allowed){await route.abort("blockedbyclient");return;}}
-    await route.continue();});const page=await context.newPage();await page.goto(url.toString(),{waitUntil:"domcontentloaded"});
+      await route.continue();});const page=await context.newPage();await open.beforeObservationNavigation?.(page);await page.goto(url.toString(),{waitUntil:"domcontentloaded"});
     if(!adapter.canHandle(new URL(page.url())))throw new Error("Supervised form redirected outside approved provider");await open.openApplicationForm(page);
     await o.onProviderPageReady?.(page);
+    await o.validateCurrentSurface?.(page);
     set("RESTORING_TEXT");await o.executeTextRestoration(page);
     set("UPLOADING_MATERIAL");const uploaded=await o.executeSingleFileUpload(page);const materials=uploaded?(Array.isArray(uploaded)?uploaded:[uploaded]):[];
     const materialSatisfaction:MaterialSatisfactionState=materials.some(m=>m.state==="NOT_SATISFIED")?"NOT_SATISFIED":materials.some(m=>m.state==="PROVISIONALLY_SATISFIED_FOR_SUBMISSION")?"PROVISIONALLY_SATISFIED_FOR_SUBMISSION":"VERIFIED_ATTACHED";

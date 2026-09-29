@@ -1,8 +1,11 @@
 import {describe,expect,it,vi} from "vitest";
 import type {CareerOsClient} from "./backend/CareerOsClient.js";
-import {runContinuousSupervisedPreparation} from "./continuousSessionWorker.js";
+import {assertApprovedSurface,runContinuousSupervisedPreparation} from "./continuousSessionWorker.js";
 
 describe("continuous supervised browser lifecycle",()=>{
+  it("accepts a current surface covered by the immutable approved identities",()=>expect(()=>assertApprovedSurface({questions:[{externalQuestionId:"approved",questionText:"Approved",answerType:"TEXT",required:true,pageKey:"application",displayOrder:0,options:[]}],materialRequirements:[{externalFieldId:"cover",materialType:"COVER_LETTER",label:"Cover",required:true,acceptTypes:"application/pdf",displayOrder:1,pageKey:"application"}]},[{externalQuestionId:"approved",questionText:"Approved",answerType:"TEXT",required:true,pageKey:"application",displayOrder:0,options:[],fingerprint:"a".repeat(64),active:true}],[{externalId:"cover"}])).not.toThrow());
+  it("classifies a newly disclosed required question as stale before mutation",()=>expect(()=>assertApprovedSurface({questions:[{externalQuestionId:"new-required",questionText:"New",answerType:"TEXT",required:true,pageKey:"application",displayOrder:0,options:[]}],materialRequirements:[]},[],[])).toThrow("required fields that need review"));
+  it("does not invalidate an approved plan for a newly disclosed optional question",()=>expect(()=>assertApprovedSurface({questions:[{externalQuestionId:"optional",questionText:"Optional",answerType:"TEXT",required:false,pageKey:"application",displayOrder:0,options:[]}],materialRequirements:[]},[],[])).not.toThrow());
   it("does not create a lifecycle when backend rejects historical continuation evidence",async()=>{
     const client={getPreparationExecutionEvidence:vi.fn().mockResolvedValue({attemptId:31,attempt:{terminalStatus:"FAILED_AFTER_MUTATION"}}),
       getPreparationContinuationEligibility:vi.fn().mockResolvedValue({eligible:false,reasonCode:"FIELDS_INCOMPLETE",attemptId:31}),

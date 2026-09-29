@@ -3,12 +3,13 @@ import java.util.UUID;import org.springframework.http.HttpStatus;import org.spri
 @RestController @RequestMapping("/api/human-intervention-recovery-dispatches") class HumanInterventionRecoveryDispatchController{
  private final HumanInterventionRecoveryDispatchService service;HumanInterventionRecoveryDispatchController(HumanInterventionRecoveryDispatchService service){this.service=service;}
  record Actor(String identity){}
+ record Acknowledge(String identity,String workerProtocolVersion){}
  record Authority(Long restorationAuthorizationId,Long materialAuthorizationId){}
  record Phase(String phase){}
  record Evidence(Long resultId,Long verificationId,Long taskId){}
  record Reconciliation(String reviewedBy,String evidenceSummary){}
  @GetMapping("/operations/{operationId}/decision") HumanInterventionRecoveryDispatchService.View decision(@PathVariable Long operationId){return service.decide(operationId);}
- @PostMapping("/{dispatchId}/acknowledge") HumanInterventionRecoveryDispatchService.View acknowledge(@PathVariable UUID dispatchId,@RequestBody Actor body){return service.acknowledge(dispatchId,body.identity());}
+ @PostMapping("/{dispatchId}/acknowledge") HumanInterventionRecoveryDispatchService.View acknowledge(@PathVariable UUID dispatchId,@RequestBody Acknowledge body){return service.acknowledge(dispatchId,body.identity(),body.workerProtocolVersion());}
  @PostMapping("/{dispatchId}/heartbeat") HumanInterventionRecoveryDispatchService.View heartbeat(@PathVariable UUID dispatchId,@RequestBody Actor body){return service.heartbeat(dispatchId,body.identity());}
  @PostMapping("/{dispatchId}/provider-interaction") HumanInterventionRecoveryDispatchService.View interaction(@PathVariable UUID dispatchId,@RequestBody Actor body){return service.providerInteractionStarted(dispatchId,body.identity());}
  @PostMapping("/{dispatchId}/waiting-for-human") HumanInterventionRecoveryDispatchService.View waiting(@PathVariable UUID dispatchId,@RequestBody Actor body){return service.waitingForHuman(dispatchId,body.identity());}

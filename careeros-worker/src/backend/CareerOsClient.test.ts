@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CareerOsClient } from "./CareerOsClient.js";
 
 describe("CareerOsClient", () => {
+  it("sends the recovery worker protocol during acknowledgement",async()=>{const request=vi.fn().mockResolvedValue(new Response(JSON.stringify({}),{status:200,headers:{"Content-Type":"application/json"}}));await new CareerOsClient("http://local",request).acknowledgeRecoveryDispatch("dispatch","worker");expect(JSON.parse(request.mock.calls[0]![1]!.body as string)).toEqual({identity:"worker",workerProtocolVersion:"schema78-recovery-v2"});});
   it('diagnostic writes consume 204 and preserve only allowlisted backend reason',async()=>{
     const client=new CareerOsClient('http://local',vi.fn().mockResolvedValue(new Response(null,{status:204})));
     await expect(client.recordObservationProgress(1,2,{provider:'ASHBY',phase:'FORM_DISCOVERY',operation:'FORM_DISCOVERY',formDiscovered:false,collectionBegan:false,controlCount:null,normalizationBegan:false,persistenceBegan:false,persistenceCompleted:false,providerMutated:false,observedAt:new Date().toISOString()})).resolves.toBeUndefined();
