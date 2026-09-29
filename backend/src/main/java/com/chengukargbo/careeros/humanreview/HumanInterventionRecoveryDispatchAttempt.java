@@ -25,6 +25,11 @@ public class HumanInterventionRecoveryDispatchAttempt{
  void waitingForHuman(OffsetDateTime now){if(state!=State.PROVIDER_INTERACTION_STARTED)throw invalid();state=State.WAITING_FOR_HUMAN;updatedAt=now;}
  void phase(String value){reconstructionPhase=value;updatedAt=OffsetDateTime.now();}
  void complete(OffsetDateTime now){if(state!=State.WAITING_FOR_HUMAN&&state!=State.PROVIDER_INTERACTION_STARTED)throw invalid();state=State.COMPLETED;terminalAt=updatedAt=now;}
+ void reconcileSuccessfulCompletion(OffsetDateTime now){
+  if(state==State.COMPLETED)return;
+  if(state!=State.FAILED||!"WORKER_PROCESS_EXITED_AFTER_PROVIDER_BOUNDARY".equals(safeClassification)||!"HUMAN_BOUNDARY_REACHED".equals(reconstructionPhase))throw invalid();
+  state=State.COMPLETED;safeClassification=null;terminalAt=updatedAt=now;
+ }
  void fail(String c,OffsetDateTime now){if(terminal())throw invalid();state=State.FAILED;safeClassification=c;terminalAt=updatedAt=now;}
  void abandonBeforeInteraction(String c,OffsetDateTime now){if(crossedProviderBoundary()||terminal())throw invalid();state=State.ABANDONED;safeClassification=c;terminalAt=updatedAt=now;}
  boolean terminal(){return state==State.COMPLETED||state==State.FAILED||state==State.ABANDONED;} boolean crossedProviderBoundary(){return providerInteractionStartedAt!=null||state==State.PROVIDER_INTERACTION_STARTED||state==State.WAITING_FOR_HUMAN||state==State.COMPLETED;}

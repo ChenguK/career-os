@@ -76,6 +76,7 @@ public class HumanInterventionRecoveryOperation {
     void waitingForHuman(Long lifecycleId,Long taskId){if(state!=State.IN_PROGRESS)throw invalid();bindLifecycle(lifecycleId);bindReplacementTask(taskId);state=State.WAITING_FOR_HUMAN;updatedAt=OffsetDateTime.now();}
     void resume(){transition(State.WAITING_FOR_HUMAN,State.IN_PROGRESS);}
     void complete(){if(state!=State.IN_PROGRESS)throw invalid();state=State.COMPLETED;completedAt=updatedAt=OffsetDateTime.now();}
+    void completeAfterHumanWait(){if(state==State.COMPLETED)return;if(state!=State.WAITING_FOR_HUMAN)throw invalid();state=State.COMPLETED;completedAt=updatedAt=OffsetDateTime.now();}
     void fail(String classification){if(terminal())throw invalid();state=State.FAILED;failureClassification=classification;failedAt=updatedAt=OffsetDateTime.now();}
     void cancel(String classification){if(terminal())throw invalid();state=State.CANCELLED;failureClassification=classification;completedAt=updatedAt=OffsetDateTime.now();}
     void expireUnusedBeforeDispatch(){if(state!=State.STARTING||resultingSupervisedBrowserSessionId!=null||resultingHumanReviewTaskId!=null)throw invalid();state=State.CANCELLED;failureClassification="AUTHORIZATION_EXPIRED_UNUSED_BEFORE_DISPATCH";completedAt=updatedAt=OffsetDateTime.now();}

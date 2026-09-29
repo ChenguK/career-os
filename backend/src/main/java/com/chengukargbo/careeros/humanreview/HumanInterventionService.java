@@ -44,6 +44,16 @@ public class HumanInterventionService {
     public Decision beginResume(Long applicationId,Long taskId){var task=ownedTask(applicationId,taskId);ensureResumable(task);return transition(task,HumanReviewTask.InterventionState.RESUMING,"AUTOMATION_RESUMING",null);}
     public Decision challengeRemains(Long applicationId,Long taskId){return transition(applicationId,taskId,HumanReviewTask.InterventionState.USER_IN_CONTROL,"CHALLENGE_STILL_PRESENT",null);}
     public Decision complete(Long applicationId,Long taskId){var task=ownedTask(applicationId,taskId);if(task.getInterventionState()!=HumanReviewTask.InterventionState.RESUMING)throw invalid();task.interventionState(HumanReviewTask.InterventionState.COMPLETED,null);task.resolve();event(task,"INTERVENTION_COMPLETED",HumanReviewTask.InterventionState.RESUMING,HumanReviewTask.InterventionState.COMPLETED,"POST_HUMAN_VERIFICATION_SUCCEEDED",null);return decision(task);}
+    Decision completeVerifiedHandBack(Long applicationId,Long taskId,String reviewedBy){
+        var task=ownedTask(applicationId,taskId);
+        if(task.getInterventionState()==HumanReviewTask.InterventionState.COMPLETED&&task.getState()==HumanReviewTask.State.RESOLVED)return decision(task);
+        if(task.getInterventionState()!=HumanReviewTask.InterventionState.HAND_BACK_REQUESTED)throw invalid();
+        task.interventionState(HumanReviewTask.InterventionState.RESUMING,null);
+        event(task,"AUTOMATION_RESUMING",HumanReviewTask.InterventionState.HAND_BACK_REQUESTED,HumanReviewTask.InterventionState.RESUMING,"POST_HUMAN_VERIFICATION_SUCCEEDED","{\"reviewedBy\":\""+safeMetadata(reviewedBy)+"\"}");
+        task.interventionState(HumanReviewTask.InterventionState.COMPLETED,null);task.resolve();
+        event(task,"INTERVENTION_COMPLETED",HumanReviewTask.InterventionState.RESUMING,HumanReviewTask.InterventionState.COMPLETED,"POST_HUMAN_VERIFICATION_SUCCEEDED","{\"reviewedBy\":\""+safeMetadata(reviewedBy)+"\"}");
+        return decision(task);
+    }
     public Decision lifecycleLost(Long applicationId,Long taskId,String classification){var task=ownedTask(applicationId,taskId);if(task.getState()==HumanReviewTask.State.RESOLVED)throw invalid();var lifecycle=requireLifecycle(task);if(lifecycle.getEndedAt()==null&&workers.hasLiveWorker(applicationId))throw new BusinessValidationException("Owning lifecycle is still resumable");var previous=task.getInterventionState();task.interventionState(HumanReviewTask.InterventionState.RECOVERY_REQUIRED,LOST_BEFORE_VERIFICATION);task.terminalFailureClassification(classification==null?"HISTORICAL_FAILURE_DETAIL_UNAVAILABLE":classification);event(task,"RECOVERY_REQUIRED",previous,HumanReviewTask.InterventionState.RECOVERY_REQUIRED,LOST_BEFORE_VERIFICATION,null);return decision(task);}
 
     @Transactional(readOnly=true) public Decision decision(Long applicationId,Long taskId){return decision(ownedTask(applicationId,taskId));}
@@ -72,5 +82,6 @@ public class HumanInterventionService {
     private SupervisedBrowserSession requireLifecycle(HumanReviewTask task){if(task.getSupervisedBrowserSession()==null)throw new BusinessValidationException("Human intervention has no owning lifecycle");return task.getSupervisedBrowserSession();}
     private void event(HumanReviewTask task,String type,HumanReviewTask.InterventionState from,HumanReviewTask.InterventionState to,String reason,String metadata){events.save(new HumanInterventionEvent(task.getId(),task.getSupervisedBrowserSession()==null?null:task.getSupervisedBrowserSession().getId(),type,from,to,reason,metadata));}
     private static String boundary(String value){if(value==null||value.isBlank()||value.length()>96)throw new BusinessValidationException("Human boundary identity is required");return value;}
+    private static String safeMetadata(String value){return value==null?"unknown":value.replace("\\","\\\\").replace("\"","\\\"");}
     private static BusinessValidationException invalid(){return new BusinessValidationException("Invalid human-intervention transition");}
 }

@@ -23,6 +23,7 @@ export interface ContinuousSessionOptions {
   onProviderPageReady?:(page:Page)=>Promise<void>;
   validateCurrentSurface?:(page:Page)=>Promise<void>;
   onHumanHandBack?:(page:Page)=>Promise<void>;
+  onSuccessfulCompletion?:(page:Page)=>Promise<void>;
   inspectFinalizationReadiness?:(page:Page,required:RequiredStateVerification)=>Promise<{ready:boolean;request?:HumanActionRequest}>;
   onReadyForFinalization?:(page:Page,required:RequiredStateVerification)=>Promise<void>;
 }
@@ -46,16 +47,18 @@ export async function runContinuousSupervisedApplicationSession(o:ContinuousSess
     if(materialSatisfaction==="NOT_SATISFIED")throw new Error("Required material upload is not satisfied");
     set("VERIFYING_REQUIRED_STATE");let observed=await required.inspectRequiredState(page,o.requiredExternalIds,o.optionalExternalIds);
     if(!complete(observed,o.requiredExternalIds,materials))throw new Error("Required application state is not satisfied");
-    let challengeState=await challenge.inspectHumanChallenge(page);
+    let challengeState=await challenge.inspectHumanChallenge(page),humanHandedBack=false;
     while(challengeState==="HUMAN_CHALLENGE_PRESENT"){
       set("WAITING_FOR_HUMAN_CHALLENGE");const request=deriveHumanActionRequest({challengePresent:true,
         requiredMaterialNeedsHumanVerification:false,optionalMaterialNeedsHumanVerification:false,
         generatedNarrativeNeedsReview:!!o.generatedNarrativeNeedsReview,requiredFieldsNeedReview:true,finalReview:false});
       const signal=await untimedHumanWait(o,request);
       if(signal==="CANCEL"){terminalWait=true;set("CANCELLED");throw new Error("Supervised human verification was cancelled");}
+      humanHandedBack=true;
       challengeState=await challenge.inspectHumanChallenge(page);
     }
     if(challengeState==="HUMAN_CHALLENGE_STATE_INDETERMINATE")throw new Error("Human verification state is indeterminate");
+    if(humanHandedBack)await o.onHumanHandBack?.(page);
     observed=await required.inspectRequiredState(page,o.requiredExternalIds,o.optionalExternalIds);
     if(!complete(observed,o.requiredExternalIds,materials))throw new Error("Required application state changed after human verification");
     if(o.inspectFinalizationReadiness){for(;;){const readiness=await o.inspectFinalizationReadiness(page,observed);if(readiness.ready)break;
@@ -76,6 +79,7 @@ export async function runContinuousSupervisedApplicationSession(o:ContinuousSess
         }catch{set("READY_FOR_HUMAN_FINAL_REVIEW");}
       }}
     await o.onReadyForFinalization?.(page,observed);
+    await o.onSuccessfulCompletion?.(page);
     return {state,provider:adapter.provider,required:observed,challenge:challengeState,browserCount:1,contextCount:1,materialSatisfaction};
   }catch(error){if(!terminalWait)set("FAILED");throw error;}finally{await context?.close();await browser?.close();}}
 
