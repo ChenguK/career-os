@@ -22,7 +22,12 @@ export async function runContinuousSupervisedPreparation(applicationId:number,de
   // generic material decision describes whether a *new* recovery may be started and is
   // expected to close once that boundary has been claimed. Requiring it again here made
   // every correctly-started recovery fail before worker acknowledgement.
-  const eligibility=id.recovery?undefined:await deps.client.getPreparationContinuationEligibility(applicationId,id.executionAuthorizationId);
+  if(reconstructionOnly&&!evidence.attempt.terminalStatus)
+    throw new Error("Completed-review reconstruction requires terminal historical execution evidence");
+  // Completed-review reconstruction preserves the immutable execution lineage, but it is
+  // not a retry of that terminal attempt. Fresh text-restoration and material-upload
+  // authorities below own every new provider mutation, just as a recovery dispatch does.
+  const eligibility=id.recovery||reconstructionOnly?undefined:await deps.client.getPreparationContinuationEligibility(applicationId,id.executionAuthorizationId);
   if(eligibility&&(!eligibility.eligible||eligibility.attemptId!==attemptId))throw new Error(`Preparation continuation is ineligible: ${eligibility.reasonCode??"UNKNOWN"}`);
   const ownsTerminal=eligibility?.anchorMode==="ACTIVE_EXECUTION";
   try{

@@ -16,6 +16,30 @@ describe("continuous supervised browser lifecycle",()=>{
       .rejects.toThrow("FIELDS_INCOMPLETE");
     expect(client.createSupervisedBrowserSession).not.toHaveBeenCalled();
   });
+  it("uses terminal historical lineage for completed-review reconstruction without retry eligibility",async()=>{
+    const client={
+      getPreparationExecutionEvidence:vi.fn().mockResolvedValue({attemptId:407,attempt:{terminalStatus:"FAILED_AFTER_MUTATION"}}),
+      getPreparationContinuationEligibility:vi.fn(),
+      getSnapshotQuestions:vi.fn().mockResolvedValue([]),
+      authorizeTextRestoration:vi.fn().mockRejectedValue(new Error("stop before provider")),
+      createSupervisedBrowserSession:vi.fn(),
+    } as unknown as CareerOsClient;
+    await expect(runContinuousSupervisedPreparation(2517,{client},{sessionId:4813,snapshotId:3980,preparationApprovalId:3392,
+      executionAuthorizationId:3436,approvedFieldPlanId:2783,materials:[{materialId:360,materialType:"COVER_LETTER",externalId:"id:jobs-app-field-cover_letter"}],
+      planHash:"a".repeat(64),optionalExternalIds:[]},undefined,true)).rejects.toThrow("stop before provider");
+    expect(client.getPreparationContinuationEligibility).not.toHaveBeenCalled();
+    expect(client.authorizeTextRestoration).toHaveBeenCalledOnce();
+    expect(client.createSupervisedBrowserSession).not.toHaveBeenCalled();
+  });
+  it("rejects completed-review reconstruction when the historical execution is still active",async()=>{
+    const client={getPreparationExecutionEvidence:vi.fn().mockResolvedValue({attemptId:407,attempt:{terminalStatus:null}}),
+      getPreparationContinuationEligibility:vi.fn(),getSnapshotQuestions:vi.fn()} as unknown as CareerOsClient;
+    await expect(runContinuousSupervisedPreparation(2517,{client},{sessionId:4813,snapshotId:3980,preparationApprovalId:3392,
+      executionAuthorizationId:3436,approvedFieldPlanId:2783,materials:[{materialId:360,materialType:"COVER_LETTER",externalId:"id:jobs-app-field-cover_letter"}],
+      planHash:"a".repeat(64),optionalExternalIds:[]},undefined,true)).rejects.toThrow("requires terminal historical execution evidence");
+    expect(client.getPreparationContinuationEligibility).not.toHaveBeenCalled();
+    expect(client.getSnapshotQuestions).not.toHaveBeenCalled();
+  });
   it("resolves restoration authority before creating a lifecycle or browser",async()=>{
     const setState=vi.fn().mockResolvedValue({});
     const client={
