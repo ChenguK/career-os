@@ -7,6 +7,7 @@ import jakarta.persistence.*;
 @Table(name="human_intervention_recovery_operations")
 public class HumanInterventionRecoveryOperation {
     public static final String ACCEPTED_ATTACHMENT_BROWSER_LOSS="ATTACHMENT_VERIFIED_BROWSER_LOST_BEFORE_HUMAN_COMPLETION";
+    public static final String COMPLETED_REVIEW_RECONSTRUCTION="COMPLETED_REVIEW_RECONSTRUCTION";
     public enum State { AUTHORIZATION_REQUIRED,AUTHORIZED,STARTING,IN_PROGRESS,WAITING_FOR_HUMAN,COMPLETED,FAILED,CANCELLED }
     @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
     @Column(name="application_id",nullable=false) private Long applicationId;
@@ -61,6 +62,9 @@ public class HumanInterventionRecoveryOperation {
         predecessorRecoveryOperationId=e.predecessorOperationId();predecessorDispatchAttemptId=e.predecessorDispatchId();
         acceptedMaterialId=e.materialId();acceptedMaterialAuthorizationId=e.materialAuthorizationId();
         acceptedUploadResultId=e.uploadResultId();acceptedProviderVerificationId=e.providerVerificationId();
+    }
+    HumanInterventionRecoveryOperation(Lineage l,String classification,String idempotencyKey,String scopeHash,OffsetDateTime now){
+        this(l,idempotencyKey,scopeHash,now);recoveryClassification=classification;
     }
     public record Lineage(Long applicationId,Long sessionId,Long taskId,Long lifecycleId,Long recoveryAssessmentId,
         Long snapshotId,String snapshotFingerprint,Long approvalId,int approvalVersion,Long planId,String planHash){}

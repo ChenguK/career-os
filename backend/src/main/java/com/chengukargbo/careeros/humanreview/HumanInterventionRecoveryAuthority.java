@@ -35,11 +35,14 @@ public class HumanInterventionRecoveryAuthority {
         if(lifecycle.getEndedAt()!=null||!Objects.equals(lifecycle.getHumanInterventionRecoveryOperationId(),operation.getId())
             ||!Objects.equals(lifecycle.getHumanInterventionRecoveryDispatchAttemptId(),dispatch.getId()))throw error("Recovery lifecycle ownership does not match");
         var current=lineage.resolve(applicationId,operation.getSourceHumanReviewTaskId());
-        String currentScope=operation.getRecoveryClassification()==null
-            ?HumanInterventionRecoveryService.scope(current)
+        String currentScope=HumanInterventionRecoveryOperation.COMPLETED_REVIEW_RECONSTRUCTION.equals(operation.getRecoveryClassification())
+            ?HumanInterventionRecoveryService.completedReviewScope(current)
+            :operation.getRecoveryClassification()==null?HumanInterventionRecoveryService.scope(current)
             :HumanInterventionRecoveryService.scope(current,lineage.acceptedAttachmentEvidenceForDispatch(current,operation.getId()));
         if(!currentScope.equals(operation.getRecoveryScopeHash())
-            ||!lineage.executionStateValidForDispatch(current,operation.getId()))throw error("Recovery authority no longer matches current authoritative state");
+            ||!(HumanInterventionRecoveryOperation.COMPLETED_REVIEW_RECONSTRUCTION.equals(operation.getRecoveryClassification())
+                ?lineage.completedReviewStateValid(current,operation.getId()):lineage.executionStateValidForDispatch(current,operation.getId())))
+            throw error("Recovery authority no longer matches current authoritative state");
         if(phase==Phase.MATERIAL_RECONSTRUCTION){Integer restored=jdbc.queryForObject("select count(*) from text_restoration_results r join text_restoration_authorizations a on a.id=r.authorization_id where a.human_intervention_recovery_dispatch_attempt_id=? and a.consumed_at is not null and r.outcome='RESTORED'",Integer.class,dispatch.getId());Integer expected=jdbc.queryForObject("select coalesce(max(expected_field_count),0) from text_restoration_authorizations where human_intervention_recovery_dispatch_attempt_id=?",Integer.class,dispatch.getId());Integer material=jdbc.queryForObject("select count(*) from material_upload_authorizations where human_intervention_recovery_dispatch_attempt_id=?",Integer.class,dispatch.getId());if(expected==null||expected==0||!expected.equals(restored)||material==null||material!=0)throw error("Recovery restoration is incomplete or material reconstruction already began");}
         return new Owner(operation.getId(),dispatch.getId());
     }

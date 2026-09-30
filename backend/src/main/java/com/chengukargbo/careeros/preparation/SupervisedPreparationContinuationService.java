@@ -20,6 +20,10 @@ public class SupervisedPreparationContinuationService {
     @org.springframework.beans.factory.annotation.Autowired void setBrowserSessions(com.chengukargbo.careeros.humanreview.SupervisedBrowserSessionService value){browserSessions=value;}
     public record Result(String state,Long preparationApprovalId,Long executionAuthorizationId,Long approvedFieldPlanId,String message){}
     private final AtsPreparationPlanService plans;private final PreparationApprovalService approvals;private final PreparationExecutionService executions;private final ApplicationAutomationService automation;
+    private com.chengukargbo.careeros.humanreview.HumanInterventionRecoveryService recoveries;
+    private com.chengukargbo.careeros.humanreview.HumanInterventionRecoveryOrchestrator recoveryOrchestrator;
+    @org.springframework.beans.factory.annotation.Autowired void setRecoveries(com.chengukargbo.careeros.humanreview.HumanInterventionRecoveryService value){recoveries=value;}
+    @org.springframework.beans.factory.annotation.Autowired void setRecoveryOrchestrator(com.chengukargbo.careeros.humanreview.HumanInterventionRecoveryOrchestrator value){recoveryOrchestrator=value;}
     private final Set<Long> launching=ConcurrentHashMap.newKeySet();private final Path workerDirectory;private final String nodeExecutable;
     SupervisedPreparationContinuationService(AtsPreparationPlanService plans,PreparationApprovalService approvals,PreparationExecutionService executions,ApplicationAutomationService automation,
         @Value("${careeros.worker.directory:../careeros-worker}") String workerDirectory,
@@ -33,11 +37,15 @@ public class SupervisedPreparationContinuationService {
         automation.authoritativePreparationReady(applicationId);
         Response approval=approvals.status(applicationId);Contract execution;
         boolean completedReviewContinuation=approval.status()==Status.EXECUTED||approval.status()==Status.STALE;
-        if(completedReviewContinuation)
+        if(completedReviewContinuation){
             execution=executions.completedSupervisedContinuation(applicationId);
+            var operation=recoveries.startCompletedReviewReconstruction(applicationId,"completed-review-reconstruction","CAREEROS_USER_GESTURE");
+            recoveryOrchestrator.dispatch(applicationId,operation.sourceTaskId(),operation.operationId());
+            return new Result("STARTING",execution.preparationApprovalId(),execution.executionAuthorizationId(),execution.approvedFieldPlanId(),"Preparing application…");
+        }
         else {if(approval.status()!=Status.CURRENT||!approval.executable())approval=approvals.approve(applicationId,new ApproveRequest(planHash(applicationId),true));
             execution=executions.authorizeForSupervisedContinuation(applicationId,new ResumeRequest(approval.sessionId(),approval.approvalId(),approval.approvedPlanHash()));}
-        launch(applicationId,execution,completedReviewContinuation);return new Result("STARTING",execution.preparationApprovalId(),execution.executionAuthorizationId(),execution.approvedFieldPlanId(),"Preparing application…");
+        launch(applicationId,execution,false);return new Result("STARTING",execution.preparationApprovalId(),execution.executionAuthorizationId(),execution.approvedFieldPlanId(),"Preparing application…");
     }
     private String planHash(Long applicationId){return approvals.currentPlanHash(applicationId);}
     private void verifyWorkerRuntime(){
