@@ -24,7 +24,22 @@ export class CorporateToolsAdapter implements AtsAdapter, CustomValidationObserv
   } as const;
   readonly customValidationContractVersion = "corporate-tools-application-config-v2";
   readonly capabilities: AtsCapabilities = { observation: this, customValidationObservation: this,
-    singleFileUpload:this, humanChallenge:this };
+    singleFileUpload:this, humanChallenge:this, structuralDiscovery:this };
+  async structuralDiscoveryCandidates(page:Page,authorizedFormExternalId:string){
+    const evidence=configurations.get(page);if(!evidence||evidence.responses.length!==1)throw new ObservationContractError('CUSTOM_VALIDATION_UNSUPPORTED');
+    const config=await evidence.responses[0].body as SiteConfig;if(!config)throw new ObservationContractError('CUSTOM_VALIDATION_UNSUPPORTED');
+    const groups=config.template.steps.flatMap(step=>step.items).filter(item=>item.kind==='field'&&item.type==='system_projects');
+    if(groups.length!==1)throw new ObservationContractError('CUSTOM_VALIDATION_UNSUPPORTED');
+    const group=groups[0]!,externalGroupId=`schema:${group.id}`,semanticActionIdentity=`${externalGroupId}:create`;
+    return [{externalGroupId,selector:'.jobs-application-form__add-project',required:group.required===true,
+      createControlExternalId:semanticActionIdentity,instanceSelector:'.jobs-application-form__project',
+      minimumInstances:group.required===true?1:0,maximumInstances:null,
+      attestation:{adapterIdentity:this.provider,adapterVersion:this.customValidationContractVersion,authorizedFormExternalId,
+        externalGroupId,semanticActionIdentity,candidateSelector:'.jobs-application-form__add-project',expectedTagName:'BUTTON' as const,
+        expectedType:'button' as const,expectedClassTokens:['jobs-application-form__add-project'],expectedAccessibleName:'Add Project',
+        correlatedSectionSelector:'form',domSignature:'BUTTON|button|jobs-application-form__add-project|Add Project|||',
+        expectedInstanceSelector:'.jobs-application-form__project'}}];
+  }
   async inspectHumanChallenge(page:Page){
     const challenge=page.locator('.jobs-application-form__captcha');
     if(await challenge.count()===0)return "NO_HUMAN_CHALLENGE" as const;

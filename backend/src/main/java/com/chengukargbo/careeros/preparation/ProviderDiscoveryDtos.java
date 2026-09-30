@@ -12,7 +12,7 @@ public final class ProviderDiscoveryDtos {
         boolean structuralMutationRetained, boolean revertedAndVerified,
         int structuralInstantiationCount, int answerMutationCount,
         int materialInteractionCount, int submissionInteractionCount) {}
-    public record FailRequest(String failureCode) {}
+    public record FailRequest(String failureCode,String structuralEvidenceJson,boolean structuralMutationRetained) {public FailRequest(String failureCode){this(failureCode,null,false);}}
     public record View(Long authorizationId, Long applicationId, Long preparationSessionId,
         Long predecessorSnapshotId, List<String> authorizedGroupIds,
         int maximumStructuralInstantiations, String status, OffsetDateTime authorizedAt,

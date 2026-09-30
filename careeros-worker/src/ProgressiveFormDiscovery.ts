@@ -11,11 +11,22 @@ export interface RepeatableGroupCandidate {externalGroupId:string;selector:strin
 export interface StructuralDiscoveryCandidate extends RepeatableGroupCandidate {
   createControlExternalId:string;instanceSelector:string;removeControlSelector?:string;
   minimumInstances:number|null;maximumInstances:number|null;
+  attestation?:StructuralActionAttestation;
+}
+export interface StructuralActionAttestation {
+  adapterIdentity:string;adapterVersion:string;authorizedFormExternalId:string;
+  externalGroupId:string;semanticActionIdentity:string;candidateSelector:string;
+  expectedTagName:"BUTTON";expectedType:"button";expectedClassTokens:readonly string[];
+  expectedAccessibleName:string;correlatedSectionSelector:string;
+  domSignature:string;expectedInstanceSelector:string;
 }
 export interface StructuralDiscoveryEvidence {
   externalGroupId:string;existingInstances:number;createdInstanceIdentity:string;
   childExternalIds:string[];reversible:boolean;revertedAndVerified:boolean;
   structuralMutationRetained:boolean;
+}
+export class StructuralDiscoveryError extends Error {
+  constructor(code:string,readonly structuralMutationRetained:boolean,readonly evidence:Record<string,unknown>){super(code);}
 }
 export interface StructuralDiscoveryAuthority {
   authorizedGroupIds:readonly string[];maximumStructuralInstantiations:number;
@@ -122,23 +133,40 @@ export async function discoverRepeatableGroup(page:Page,form:Locator,candidate:S
     throw new Error("REPEATABLE_GROUP_NOT_AUTHORIZED");
   if(!candidate.externalGroupId.trim()||!candidate.createControlExternalId.trim()||!candidate.instanceSelector.trim())
     throw new Error("REPEATABLE_GROUP_IDENTITY_MISSING");
+  if(candidate.attestation&&(candidate.attestation.externalGroupId!==candidate.externalGroupId||
+    candidate.attestation.semanticActionIdentity!==candidate.createControlExternalId||
+    candidate.attestation.candidateSelector!==candidate.selector||candidate.attestation.expectedInstanceSelector!==candidate.instanceSelector||
+    !candidate.attestation.adapterIdentity.trim()||!candidate.attestation.adapterVersion.trim()||!candidate.attestation.authorizedFormExternalId.trim()))
+    throw new Error("REPEATABLE_GROUP_ATTESTATION_DISAGREEMENT");
   const control=form.locator(candidate.selector);if(await control.count()!==1)throw new Error("REPEATABLE_GROUP_CONTROL_AMBIGUOUS");
-  const safe=await control.evaluate((element,expected)=>{
+  const safe=await control.evaluate((element,args)=>{
+    const {expected,attestation}=args;
     const button=element instanceof HTMLButtonElement?element:null;
     const type=(button?.getAttribute("type")??"submit").toLowerCase();
     const name=(element.getAttribute("aria-label")||element.textContent||"").trim();
     const href=element.getAttribute("href");
-    return !!button&&type==="button"&&button.id===expected&&!!name&&!href&&
-      !/\b(submit|apply|save|delete|remove|cancel|sign[ -]?in|log[ -]?in|upload|attach|continue|next|previous|back|external)\b/i.test(name);
-  },candidate.createControlExternalId);
+    const dangerous=/\b(submit|apply|save|delete|remove|cancel|sign[ -]?in|log[ -]?in|upload|attach|captcha|continue|next|previous|back|external)\b/i.test(name);
+    if(!button||type!=="button"||!name||href||dangerous)return false;
+    if(button.id===expected)return true;
+    if(!attestation)return false;
+    const section=element.closest(attestation.correlatedSectionSelector);
+    const classes=Array.from(element.classList).sort();
+    const signature=[element.tagName,type,classes.join("."),name,
+      element.getAttribute("name")??"",element.getAttribute("formaction")??"",element.getAttribute("role")??""].join("|");
+    return !!section&&element.tagName===attestation.expectedTagName&&type===attestation.expectedType&&
+      name===attestation.expectedAccessibleName&&JSON.stringify(classes)===JSON.stringify([...attestation.expectedClassTokens].sort())&&
+      signature===attestation.domSignature&&!element.hasAttribute("formaction");
+  },{expected:candidate.createControlExternalId,attestation:candidate.attestation??null});
   if(!safe)throw new Error("REPEATABLE_GROUP_CONTROL_UNSAFE");
   const instances=form.locator(candidate.instanceSelector),beforeCount=await instances.count();
   const beforeFields=await editableIdentities(form);await control.click();await stabilize?.(page);await page.waitForTimeout(25);
-  const afterCount=await instances.count();if(afterCount!==beforeCount+1)throw new Error("REPEATABLE_GROUP_ACTION_UNATTRIBUTABLE");
+  const afterCount=await instances.count();if(afterCount!==beforeCount+1)throw new StructuralDiscoveryError("REPEATABLE_GROUP_ACTION_UNATTRIBUTABLE",afterCount>beforeCount,{externalGroupId:candidate.externalGroupId,beforeCount,afterCount,actionActivated:true});
   const created=instances.nth(afterCount-1);const instanceIdentity=await created.getAttribute("data-instance-id")||await created.getAttribute("id")||"";
-  if(!instanceIdentity||/^\d+$/.test(instanceIdentity)||/\[\d+\]/.test(instanceIdentity))throw new Error("REPEATABLE_GROUP_INSTANCE_IDENTITY_UNSTABLE");
-  const afterFields=await editableIdentities(form),children=afterFields.filter(id=>!beforeFields.includes(id));
-  if(!children.length||children.some(id=>/^\d+$/.test(id)||/\[\d+\]/.test(id)))throw new Error("REPEATABLE_GROUP_CHILD_IDENTITY_UNSTABLE");
+  if(!instanceIdentity||/^\d+$/.test(instanceIdentity)||/\[\d+\]/.test(instanceIdentity))throw new StructuralDiscoveryError("REPEATABLE_GROUP_INSTANCE_IDENTITY_UNSTABLE",true,{externalGroupId:candidate.externalGroupId,beforeCount,afterCount,actionActivated:true,instanceIdentityPresent:!!instanceIdentity});
+  const afterFields=await editableIdentities(form),children=await editableIdentities(created);
+  const inserted=afterFields.filter(id=>!beforeFields.includes(id));
+  if(inserted.length!==children.length||inserted.some(id=>!children.includes(id)))throw new StructuralDiscoveryError("REPEATABLE_GROUP_ACTION_UNATTRIBUTABLE",true,{externalGroupId:candidate.externalGroupId,beforeCount,afterCount,actionActivated:true,insertedControlCount:inserted.length,instanceControlCount:children.length});
+  if(!children.length||children.some(id=>/^\d+$/.test(id)||/\[\d+\]/.test(id)))throw new StructuralDiscoveryError("REPEATABLE_GROUP_CHILD_IDENTITY_UNSTABLE",true,{externalGroupId:candidate.externalGroupId,beforeCount,afterCount,actionActivated:true,childControlCount:children.length,stableChildIdentityCount:children.filter(id=>!/^\d+$/.test(id)&&!/\[\d+\]/.test(id)).length});
   let reverted=false;
   if(candidate.removeControlSelector){
     const remove=created.locator(candidate.removeControlSelector);if(await remove.count()!==1)throw new Error("REPEATABLE_GROUP_REVERSAL_AMBIGUOUS");

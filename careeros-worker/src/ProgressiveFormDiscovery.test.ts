@@ -75,6 +75,45 @@ it("rejects the observed Corporate Tools class-only create control before intera
   expect(await page.locator('body').getAttribute('data-clicked')).toBeNull();await page.close();
 });
 
+it("accepts a class-only control only with exact adapter attestation and attributable effect",async()=>{
+  const page=await fixture(`<section id="projects"><button type="button" class="provider-add-project">Add Project</button><div id="items"></div></section>`,`document.querySelector('.provider-add-project').addEventListener('click',()=>document.querySelector('#items').insertAdjacentHTML('beforeend','<section class="provider-project" data-instance-id="provider-project-a"><input id="provider-project-a-title"></section>'))`);
+  const candidate={externalGroupId:'schema:projects',selector:'.provider-add-project',required:false,createControlExternalId:'schema:projects:create',instanceSelector:'.provider-project',minimumInstances:0,maximumInstances:null,
+    attestation:{adapterIdentity:'FIXTURE',adapterVersion:'v1',authorizedFormExternalId:'form-1',externalGroupId:'schema:projects',semanticActionIdentity:'schema:projects:create',candidateSelector:'.provider-add-project',expectedTagName:'BUTTON' as const,expectedType:'button' as const,expectedClassTokens:['provider-add-project'],expectedAccessibleName:'Add Project',correlatedSectionSelector:'#projects',domSignature:'BUTTON|button|provider-add-project|Add Project|||',expectedInstanceSelector:'.provider-project'}};
+  expect(await discoverRepeatableGroup(page,page.locator('form'),candidate,{authorizedGroupIds:['schema:projects'],maximumStructuralInstantiations:1,answerMutationAuthorized:false,materialAccessAuthorized:false,captchaAuthorized:false,authenticationChangeAuthorized:false,submissionAuthorized:false})).toMatchObject({createdInstanceIdentity:'provider-project-a',childExternalIds:['provider-project-a-title'],structuralMutationRetained:true});await page.close();
+});
+
+it.each([
+  ['wrong group',{externalGroupId:'schema:employment'}],
+  ['changed signature',{domSignature:'BUTTON|button|provider-add-project|Changed|||'}],
+  ['adapter disagreement',{semanticActionIdentity:'schema:projects:other'}],
+] as const)("rejects attestation: %s",async(_case,change)=>{
+  const page=await fixture(`<section id="projects"><button type="button" class="provider-add-project">Add Project</button></section>`);
+  const attestation={adapterIdentity:'FIXTURE',adapterVersion:'v1',authorizedFormExternalId:'form-1',externalGroupId:'schema:projects',semanticActionIdentity:'schema:projects:create',candidateSelector:'.provider-add-project',expectedTagName:'BUTTON' as const,expectedType:'button' as const,expectedClassTokens:['provider-add-project'],expectedAccessibleName:'Add Project',correlatedSectionSelector:'#projects',domSignature:'BUTTON|button|provider-add-project|Add Project|||',expectedInstanceSelector:'.provider-project',...change};
+  await expect(discoverRepeatableGroup(page,page.locator('form'),{externalGroupId:'schema:projects',selector:'.provider-add-project',required:false,createControlExternalId:'schema:projects:create',instanceSelector:'.provider-project',minimumInstances:0,maximumInstances:null,attestation},{authorizedGroupIds:['schema:projects'],maximumStructuralInstantiations:1,answerMutationAuthorized:false,materialAccessAuthorized:false,captchaAuthorized:false,authenticationChangeAuthorized:false,submissionAuthorized:false})).rejects.toThrow();await page.close();
+});
+
+it("rejects multiple attested candidates and never clicks either",async()=>{
+  const page=await fixture(`<section id="projects"><button type="button" class="provider-add-project">Add Project</button><button type="button" class="provider-add-project">Add Project</button></section>`,`document.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>document.body.dataset.clicked='yes'))`);
+  const attestation={adapterIdentity:'FIXTURE',adapterVersion:'v1',authorizedFormExternalId:'form-1',externalGroupId:'schema:projects',semanticActionIdentity:'schema:projects:create',candidateSelector:'.provider-add-project',expectedTagName:'BUTTON' as const,expectedType:'button' as const,expectedClassTokens:['provider-add-project'],expectedAccessibleName:'Add Project',correlatedSectionSelector:'#projects',domSignature:'BUTTON|button|provider-add-project|Add Project|||',expectedInstanceSelector:'.provider-project'};
+  await expect(discoverRepeatableGroup(page,page.locator('form'),{externalGroupId:'schema:projects',selector:'.provider-add-project',required:false,createControlExternalId:'schema:projects:create',instanceSelector:'.provider-project',minimumInstances:0,maximumInstances:null,attestation},{authorizedGroupIds:['schema:projects'],maximumStructuralInstantiations:1,answerMutationAuthorized:false,materialAccessAuthorized:false,captchaAuthorized:false,authenticationChangeAuthorized:false,submissionAuthorized:false})).rejects.toThrow('REPEATABLE_GROUP_CONTROL_AMBIGUOUS');expect(await page.locator('body').getAttribute('data-clicked')).toBeNull();await page.close();
+});
+
+it.each([
+  ['missing effect',`document.querySelector('button').addEventListener('click',()=>{})`,'REPEATABLE_GROUP_ACTION_UNATTRIBUTABLE'],
+  ['multiple instances',`document.querySelector('button').addEventListener('click',()=>document.querySelector('#items').insertAdjacentHTML('beforeend','<section class="provider-project" id="project-a"><input id="project-a-title"></section><section class="provider-project" id="project-b"><input id="project-b-title"></section>'))`,'REPEATABLE_GROUP_ACTION_UNATTRIBUTABLE'],
+  ['unrelated editable mutation',`document.querySelector('button').addEventListener('click',()=>{document.querySelector('#items').insertAdjacentHTML('beforeend','<section class="provider-project" id="project-a"><input id="project-a-title"></section>');document.querySelector('form').insertAdjacentHTML('beforeend','<input id="unrelated">')})`,'REPEATABLE_GROUP_ACTION_UNATTRIBUTABLE'],
+] as const)("rejects attested post-click %s",async(_case,script,error)=>{
+  const page=await fixture(`<section id="projects"><button type="button" class="provider-add-project">Add Project</button><div id="items"></div></section>`,script);
+  const attestation={adapterIdentity:'FIXTURE',adapterVersion:'v1',authorizedFormExternalId:'form-1',externalGroupId:'schema:projects',semanticActionIdentity:'schema:projects:create',candidateSelector:'.provider-add-project',expectedTagName:'BUTTON' as const,expectedType:'button' as const,expectedClassTokens:['provider-add-project'],expectedAccessibleName:'Add Project',correlatedSectionSelector:'#projects',domSignature:'BUTTON|button|provider-add-project|Add Project|||',expectedInstanceSelector:'.provider-project'};
+  await expect(discoverRepeatableGroup(page,page.locator('form'),{externalGroupId:'schema:projects',selector:'.provider-add-project',required:false,createControlExternalId:'schema:projects:create',instanceSelector:'.provider-project',minimumInstances:0,maximumInstances:null,attestation},{authorizedGroupIds:['schema:projects'],maximumStructuralInstantiations:1,answerMutationAuthorized:false,materialAccessAuthorized:false,captchaAuthorized:false,authenticationChangeAuthorized:false,submissionAuthorized:false})).rejects.toThrow(error);await page.close();
+});
+
+it.each(['Submit application','Upload file','Sign in','Complete CAPTCHA'])('rejects attested dangerous action %s before click',async name=>{
+  const page=await fixture(`<section id="projects"><button type="button" class="provider-add-project">${name}</button></section>`,`document.querySelector('button').addEventListener('click',()=>document.body.dataset.clicked='yes')`);
+  const attestation={adapterIdentity:'FIXTURE',adapterVersion:'v1',authorizedFormExternalId:'form-1',externalGroupId:'schema:projects',semanticActionIdentity:'schema:projects:create',candidateSelector:'.provider-add-project',expectedTagName:'BUTTON' as const,expectedType:'button' as const,expectedClassTokens:['provider-add-project'],expectedAccessibleName:name,correlatedSectionSelector:'#projects',domSignature:`BUTTON|button|provider-add-project|${name}|||`,expectedInstanceSelector:'.provider-project'};
+  await expect(discoverRepeatableGroup(page,page.locator('form'),{externalGroupId:'schema:projects',selector:'.provider-add-project',required:false,createControlExternalId:'schema:projects:create',instanceSelector:'.provider-project',minimumInstances:0,maximumInstances:null,attestation},{authorizedGroupIds:['schema:projects'],maximumStructuralInstantiations:1,answerMutationAuthorized:false,materialAccessAuthorized:false,captchaAuthorized:false,authenticationChangeAuthorized:false,submissionAuthorized:false})).rejects.toThrow('REPEATABLE_GROUP_CONTROL_UNSAFE');expect(await page.locator('body').getAttribute('data-clicked')).toBeNull();await page.close();
+});
+
 it.each([
   ['<button id="submit" type="submit" aria-expanded="false" aria-controls="x">Submit application</button>'],
   ['<button id="navigate" type="button" aria-expanded="false" aria-controls="x">Next page</button>'],

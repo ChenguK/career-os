@@ -1,12 +1,13 @@
 import type { Locator, Page } from "playwright";
 import type {ObservationPhase} from '../ObservationFailure.js';
+import type {StructuralDiscoveryCandidate} from '../ProgressiveFormDiscovery.js';
 
 import type { ApprovedFieldPlanItem, FieldPreparationResult, FormIdentity, FormObservation, MaterialRetentionObservation,
   ResumeUploadAttempt, ResumeUploadDiagnostic, ResumeUploadResult,ObservedQuestionRecord,CapturedApplicationAnswer,AuthorizedCapturedAnswer } from "../domain.js";
 
 export type AtsCapability = "OBSERVATION" | "FIELD_PREPARATION" | "SINGLE_FILE_UPLOAD" |
   "PROVIDER_VERIFICATION" | "MATERIAL_RETENTION_VERIFICATION" | "REQUIRED_STATE_VERIFICATION" |
-  "HUMAN_CHALLENGE" | "DRAFT_PERSISTENCE" | "SUBMISSION"|"HUMAN_ANSWER_CAPTURE";
+  "HUMAN_CHALLENGE" | "DRAFT_PERSISTENCE" | "SUBMISSION"|"HUMAN_ANSWER_CAPTURE"|"STRUCTURAL_DISCOVERY";
 
 export interface ObservationCapability {
   /** Attach read-only evidence listeners before navigation; never initiates an interaction. */
@@ -14,6 +15,9 @@ export interface ObservationCapability {
   openApplicationForm(page: Page): Promise<void>;
   inspectIdentity(page: Page): Promise<FormIdentity>;
   collectObservation(page: Page, progress?:(phase:ObservationPhase,controlCount?:number)=>Promise<void>): Promise<FormObservation>;
+}
+export interface StructuralDiscoveryCapability {
+  structuralDiscoveryCandidates(page:Page,authorizedFormExternalId:string):Promise<StructuralDiscoveryCandidate[]>;
 }
 /** Explicit edge contract for authoritative non-native validation; observation only. */
 export interface CustomValidationObservationCapability extends ObservationCapability {
@@ -92,6 +96,7 @@ export interface AtsCapabilities {
   draftPersistence?: DraftPersistenceCapability;
   submission?: SubmissionCapability;
   humanAnswerCapture?:HumanAnswerCaptureCapability;
+  structuralDiscovery?:StructuralDiscoveryCapability;
 }
 
 /**
@@ -136,5 +141,6 @@ export function declaredCapabilities(adapter: AtsAdapter): ReadonlySet<AtsCapabi
     ...(c?.draftPersistence ? ["DRAFT_PERSISTENCE" as const] : []),
     ...(c?.submission ? ["SUBMISSION" as const] : []),
     ...(c?.humanAnswerCapture ? ["HUMAN_ANSWER_CAPTURE" as const] : []),
+    ...(c?.structuralDiscovery ? ["STRUCTURAL_DISCOVERY" as const] : []),
   ]);
 }
