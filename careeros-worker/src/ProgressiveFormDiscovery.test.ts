@@ -1,6 +1,6 @@
 import {afterAll,beforeAll,expect,it} from "vitest";
 import {chromium,type Browser} from "playwright";
-import {discoverRepeatableGroup,revealApplicationDisclosures,revealRequiredRepeatableGroups} from "./ProgressiveFormDiscovery.js";
+import {classifyRepeatableGroupAutomation,discoverRepeatableGroup,revealApplicationDisclosures,revealRequiredRepeatableGroups} from "./ProgressiveFormDiscovery.js";
 import {GenericHtmlAdapter} from "./adapters/GenericHtmlAdapter.js";
 
 let browser:Browser;
@@ -9,6 +9,12 @@ afterAll(async()=>{await browser.close();});
 async function fixture(body:string,script=""){
   const page=await browser.newPage();await page.setContent(`<form>${body}</form><script>${script}</script>`);return page;
 }
+
+it("fails closed to human provider input unless automation safety is explicit",()=>{
+  const base={externalGroupId:'provider:projects',selector:'#add',required:false,createControlExternalId:'add',instanceSelector:'.project',minimumInstances:0,maximumInstances:null};
+  expect(classifyRepeatableGroupAutomation(base)).toBe('HUMAN_PROVIDER_INPUT_REQUIRED');
+  expect(classifyRepeatableGroupAutomation({...base,automationDisposition:'AUTOMATION_SAFE'})).toBe('AUTOMATION_SAFE');
+});
 
 it("discovers initial and collapsed required fields through the canonical observation",async()=>{
   const page=await fixture('<label for="visible">Visible</label><input id="visible" required><button id="more" type="button" aria-expanded="false" aria-controls="drawer">More questions</button><section id="drawer" hidden><label for="hidden">Hidden</label><input id="hidden" required></section>',

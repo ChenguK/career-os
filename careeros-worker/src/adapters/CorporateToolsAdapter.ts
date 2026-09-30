@@ -34,6 +34,8 @@ export class CorporateToolsAdapter implements AtsAdapter, CustomValidationObserv
     return [{externalGroupId,selector:'.jobs-application-form__add-project',required:group.required===true,
       createControlExternalId:semanticActionIdentity,instanceSelector:'.jobs-application-form__project',
       minimumInstances:group.required===true?1:0,maximumInstances:null,
+      automationDisposition:'HUMAN_PROVIDER_INPUT_REQUIRED' as const,
+      automationDispositionReason:'PROVIDER_REPEATABLE_INSTANCE_IDENTITY_POSITIONAL',
       attestation:{adapterIdentity:this.provider,adapterVersion:this.customValidationContractVersion,authorizedFormExternalId,
         externalGroupId,semanticActionIdentity,candidateSelector:'.jobs-application-form__add-project',expectedTagName:'BUTTON' as const,
         expectedType:'button' as const,expectedClassTokens:['jobs-application-form__add-project'],expectedAccessibleName:'Add Project',

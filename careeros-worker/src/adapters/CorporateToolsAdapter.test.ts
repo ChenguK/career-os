@@ -129,7 +129,7 @@ it("attests the class-only project action from authoritative schema without clic
   const page=await fixture(c=>c.template.steps[0].items.push({id:'projects',kind:'field',type:'system_projects',fieldKey:'projects',required:false}));
   const a=new CorporateToolsAdapter();await a.openApplicationForm(page);await page.locator('form:not([role=search])').evaluate(e=>e.insertAdjacentHTML('beforeend','<button type="button" class="jobs-application-form__add-project">Add Project</button>'));
   const candidates=await a.structuralDiscoveryCandidates(page,'corporate-tools:application:11111111-2222-3333-4444-555555555555');
-  expect(candidates).toHaveLength(1);expect(candidates[0]).toMatchObject({externalGroupId:'schema:projects',createControlExternalId:'schema:projects:create',selector:'.jobs-application-form__add-project',attestation:{adapterIdentity:'CORPORATE_TOOLS',expectedAccessibleName:'Add Project',domSignature:'BUTTON|button|jobs-application-form__add-project|Add Project|||'}});
+  expect(candidates).toHaveLength(1);expect(candidates[0]).toMatchObject({externalGroupId:'schema:projects',createControlExternalId:'schema:projects:create',selector:'.jobs-application-form__add-project',automationDisposition:'HUMAN_PROVIDER_INPUT_REQUIRED',automationDispositionReason:'PROVIDER_REPEATABLE_INSTANCE_IDENTITY_POSITIONAL',attestation:{adapterIdentity:'CORPORATE_TOOLS',expectedAccessibleName:'Add Project',domSignature:'BUTTON|button|jobs-application-form__add-project|Add Project|||'}});
   expect(await page.locator('.jobs-application-form__project').count()).toBe(0);await page.close();
 });
 it("challenge-owned token control is not an applicant question and never read",async()=>{

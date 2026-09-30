@@ -9,11 +9,17 @@ export interface DisclosureDiscoveryPolicy {
 }
 export interface ProgressiveDiscoveryResult {inspected:number;opened:number;openedIds:string[]}
 export interface RepeatableGroupCandidate {externalGroupId:string;selector:string;required:boolean}
+export type RepeatableGroupAutomationDisposition="AUTOMATION_SAFE"|"HUMAN_PROVIDER_INPUT_REQUIRED";
 export interface StructuralDiscoveryCandidate extends RepeatableGroupCandidate {
   createControlExternalId:string;instanceSelector:string;removeControlSelector?:string;
   minimumInstances:number|null;maximumInstances:number|null;
   attestation?:StructuralActionAttestation;
   compositeInstanceAttestation?:CompositeInstanceIdentityAttestation;
+  automationDisposition?:RepeatableGroupAutomationDisposition;
+  automationDispositionReason?:string;
+}
+export function classifyRepeatableGroupAutomation(candidate:StructuralDiscoveryCandidate):RepeatableGroupAutomationDisposition{
+  return candidate.automationDisposition??"HUMAN_PROVIDER_INPUT_REQUIRED";
 }
 export interface StructuralActionAttestation {
   adapterIdentity:string;adapterVersion:string;authorizedFormExternalId:string;
