@@ -17,10 +17,12 @@ public class HumanReviewService {
     public record Transition(String outcome,TaskView completedTask,TaskView nextTask,String workflowState,String message) {}
     private final HumanReviewTaskRepository tasks; private final AutomationBatchRepository batches; private final ApplicationRepository applications;private final ApplicationPreparationWorkflowService workflow;
     private HumanInterventionRecoveryOperationRepository recoveries;
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
     @org.springframework.beans.factory.annotation.Autowired
     public HumanReviewService(HumanReviewTaskRepository tasks,AutomationBatchRepository batches,ApplicationRepository applications,ApplicationPreparationWorkflowService workflow,com.chengukargbo.careeros.preparation.LocalPreparationPlanRepository localPlans){this.tasks=tasks;this.batches=batches;this.applications=applications;this.workflow=workflow;this.localPlans=localPlans;}
     public HumanReviewService(HumanReviewTaskRepository tasks,AutomationBatchRepository batches,ApplicationRepository applications,ApplicationPreparationWorkflowService workflow){this(tasks,batches,applications,workflow,null);}
     @org.springframework.beans.factory.annotation.Autowired(required=false) void setRecoveries(HumanInterventionRecoveryOperationRepository value){recoveries=value;}
+    @org.springframework.beans.factory.annotation.Autowired(required=false) void setJdbc(org.springframework.jdbc.core.JdbcTemplate value){jdbc=value;}
     public AutomationBatch createBatch(){return batches.save(new AutomationBatch());}
     public AutomationBatch availability(Long id,String decision){AutomationBatch batch=batches.findById(id).orElseThrow(()->new BusinessValidationException("Automation batch not found"));if("SAVE_FOR_LATER".equals(decision)||"TIMEOUT".equals(decision))batch.deferHumanTasks();else if(!"YES".equals(decision))throw new BusinessValidationException("Unsupported availability decision");return batch;}
     public TaskView queue(Long applicationId,Long batchId,Category category,String explanation,String externalControlId,Long sessionId){if(!applications.existsById(applicationId))throw new BusinessValidationException("Application not found");if(batchId!=null&&!batches.existsById(batchId))throw new BusinessValidationException("Automation batch not found");return view(tasks.save(new HumanReviewTask(applicationId,batchId,category,explanation,externalControlId,sessionId)));}
@@ -47,12 +49,15 @@ public class HumanReviewService {
     private void ensureFinalReview(Long applicationId,HumanReviewTask completed,WorkflowState state){if(state!=WorkflowState.READY_FOR_REVIEW||completed.getCategory()==Category.FINAL_APPLICATION_REVIEW)return;if(active(applicationId).stream().anyMatch(t->t.getCategory()==Category.FINAL_APPLICATION_REVIEW))return;tasks.save(new HumanReviewTask(applicationId,completed.getBatchId(),Category.FINAL_APPLICATION_REVIEW,"Final review — confirm the prepared application is ready for a separately authorized submission",null,completed.getPreparationSessionId()));}
     private List<HumanReviewTask> active(Long id){
         var active=tasks.findByApplicationIdAndStateNotOrderByCreatedAtAsc(id,HumanReviewTask.State.RESOLVED);
-        if(recoveries==null||active.isEmpty())return active;
+        if(active.isEmpty())return active;
+        if(recoveries==null)return actionable(active);
         var history=recoveries.findByApplicationIdOrderByIdAsc(id);Set<Long> superseded=new HashSet<>();
         history.stream().filter(o->o.getState()==HumanInterventionRecoveryOperation.State.COMPLETED).map(HumanInterventionRecoveryOperation::getSourceHumanReviewTaskId).forEach(superseded::add);
         boolean changed;do{changed=false;for(var operation:history)if(operation.getResultingHumanReviewTaskId()!=null&&superseded.contains(operation.getResultingHumanReviewTaskId()))changed|=superseded.add(operation.getSourceHumanReviewTaskId());}while(changed);
-        return active.stream().filter(task->task.getId()==null||!superseded.contains(task.getId())).toList();
+        return actionable(active.stream().filter(task->task.getId()==null||!superseded.contains(task.getId())).toList());
     }
+    private List<HumanReviewTask> actionable(List<HumanReviewTask> values){return values.stream().filter(task->jdbc==null||!retainedBrowserTask(task)||Boolean.TRUE.equals(jdbc.queryForObject("select return_channel_ready_at is not null from application_human_review_tasks where id=?",Boolean.class,task.getId()))).toList();}
+    private static boolean retainedBrowserTask(HumanReviewTask task){return task.getCategory()==Category.HUMAN_PROVIDER_INPUT_REQUIRED||task.getCategory()==Category.COMPLETE_HUMAN_CHALLENGE&&task.getSupervisedBrowserSession()!=null;}
     private HumanReviewTask owned(Long app,Long id){HumanReviewTask task=tasks.findById(id).orElseThrow(()->new BusinessValidationException("Human review task not found"));if(!task.getApplicationId().equals(app))throw new BusinessValidationException("Human review task belongs to another application");return task;}
     private List<HumanReviewTask> ordered(List<HumanReviewTask> values){return values.stream().sorted(Comparator.comparingInt((HumanReviewTask t)->priority(t.getCompactStatus())).thenComparing(HumanReviewTask::getCreatedAt).thenComparing(HumanReviewTask::getId,Comparator.nullsLast(Long::compareTo))).toList();}
     private static int priority(HumanReviewTask.CompactStatus s){return switch(s){case QUESTION->0;case CAPTCHA->1;case REVIEW->2;case MANUAL->3;};}

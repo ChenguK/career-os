@@ -37,6 +37,14 @@ public class HumanInterventionService {
         return request(applicationId,preparationSessionId,lifecycle.getId(),category,explanation,externalControlId,boundaryKey);
     }
     public Decision start(Long applicationId,Long taskId){var current=decision(applicationId,taskId);if(!current.startAllowed())throw new BusinessValidationException("Human intervention cannot be started in its current state");return presented(applicationId,taskId);}
+    public Decision returnChannelReady(Long applicationId,Long taskId){
+        var task=ownedTask(applicationId,taskId);var lifecycle=requireLifecycle(task);
+        if(task.getState()==HumanReviewTask.State.RESOLVED||task.getInterventionState()!=HumanReviewTask.InterventionState.PENDING_USER||lifecycle.getEndedAt()!=null||lifecycle.getState()!=SupervisedBrowserSession.State.WAITING_FOR_HUMAN)throw new BusinessValidationException("Human return channel is not ready");
+        boolean live=Boolean.TRUE.equals(jdbc.queryForObject("select last_seen_at>now()-interval '10 seconds' and (human_intervention_recovery_dispatch_attempt_id is null or exists(select 1 from human_intervention_recovery_dispatch_attempts d where d.id=human_intervention_recovery_dispatch_attempt_id and d.state='WAITING_FOR_HUMAN')) from supervised_browser_sessions where id=?",Boolean.class,lifecycle.getId()));
+        if(!live)throw new BusinessValidationException("Human return channel is not ready");
+        jdbc.update("update application_human_review_tasks set return_channel_ready_at=now(),worker_waiting_at=now(),controller_resolvable_at=now(),updated_at=now() where id=? and application_id=? and state<>'RESOLVED'",taskId,applicationId);
+        return decision(task);
+    }
     @Transactional(readOnly=true) public Decision continueControl(Long applicationId,Long taskId){var current=decision(applicationId,taskId);if(!current.continueAllowed())throw new BusinessValidationException("Same-browser continuation is unavailable");return current;}
     @Transactional(readOnly=true) public Decision recover(Long applicationId,Long taskId){var current=decision(applicationId,taskId);if(!current.recoverEligible())throw new BusinessValidationException("Human intervention recovery is unavailable");return current;}
     public Decision presented(Long applicationId,Long taskId){return transition(applicationId,taskId,HumanReviewTask.InterventionState.USER_IN_CONTROL,"TASK_PRESENTED",null);}

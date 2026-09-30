@@ -31,7 +31,9 @@ public class FinalReviewCompletenessService {
                         select exists(select 1 from human_provider_input_boundaries b
                           where b.application_id=? and b.preparation_session_id=? and b.snapshot_id=?
                             and b.external_group_id=? and b.state='COMPLETED'
-                            and b.validation_outcome='SAFE_PROVIDER_VALIDATION_PASSED')""",Boolean.class,
+                            and b.validation_outcome='HUMAN_COMPLETED_PROVIDER_OPAQUE'
+                            and b.completion_disposition in ('COMPLETED_DIRECTLY','INTENTIONALLY_LEFT_UNUSED')
+                            and b.semantic_content_validated=false)""",Boolean.class,
                         snapshot.getFormTarget().getApplication().getId(),snapshot.getPreparationSession().getId(),snapshot.getId(),externalGroupId)))continue;
                     return List.of(UNRESOLVED_REPEATABLE_GROUP);
                 }

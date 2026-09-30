@@ -24,7 +24,9 @@ export interface ContinuousSessionOptions {
   validateCurrentSurface?:(page:Page)=>Promise<void>;
   onHumanHandBack?:(page:Page)=>Promise<void>;
   humanProviderInputRequest?:(page:Page)=>Promise<HumanActionRequest|null>;
+  onHumanProviderInputReady?:(page:Page)=>Promise<void>;
   onHumanProviderInputHandBack?:(page:Page)=>Promise<void>;
+  onHumanChallengeReady?:(page:Page)=>Promise<void>;
   onSuccessfulCompletion?:(page:Page)=>Promise<void>;
   inspectFinalizationReadiness?:(page:Page,required:RequiredStateVerification)=>Promise<{ready:boolean;request?:HumanActionRequest}>;
   onReadyForFinalization?:(page:Page,required:RequiredStateVerification)=>Promise<void>;
@@ -48,9 +50,10 @@ export async function runContinuousSupervisedApplicationSession(o:ContinuousSess
     const materialSatisfaction:MaterialSatisfactionState=materials.some(m=>m.state==="NOT_SATISFIED")?"NOT_SATISFIED":materials.some(m=>m.state==="PROVISIONALLY_SATISFIED_FOR_SUBMISSION")?"PROVISIONALLY_SATISFIED_FOR_SUBMISSION":"VERIFIED_ATTACHED";
     if(materialSatisfaction==="NOT_SATISFIED")throw new Error("Required material upload is not satisfied");
     const providerInput=await o.humanProviderInputRequest?.(page);
-    if(providerInput){set("WAITING_FOR_HUMAN_PROVIDER_INPUT");const action=await untimedHumanWait(o,providerInput);
+    if(providerInput){set("WAITING_FOR_HUMAN_PROVIDER_INPUT");await o.onHumanProviderInputReady?.(page);const action=await untimedHumanWait(o,providerInput);
       if(action==="CANCEL"){terminalWait=true;set("CANCELLED");throw new Error("Human provider input was cancelled");}
-      await o.onHumanHandBack?.(page);}
+      /* Delegated provider-only controls are intentionally opaque. Do not run generic
+         DOM answer capture here; section-level validation below owns this hand-back. */}
     set("VERIFYING_REQUIRED_STATE");let observed=await required.inspectRequiredState(page,o.requiredExternalIds,o.optionalExternalIds);
     if(!complete(observed,o.requiredExternalIds,materials))throw new Error("Required application state is not satisfied");
     if(providerInput)await o.onHumanProviderInputHandBack?.(page);
@@ -59,6 +62,7 @@ export async function runContinuousSupervisedApplicationSession(o:ContinuousSess
       set("WAITING_FOR_HUMAN_CHALLENGE");const request=deriveHumanActionRequest({challengePresent:true,
         requiredMaterialNeedsHumanVerification:false,optionalMaterialNeedsHumanVerification:false,
         generatedNarrativeNeedsReview:!!o.generatedNarrativeNeedsReview,requiredFieldsNeedReview:true,finalReview:false});
+      await o.onHumanChallengeReady?.(page);
       const signal=await untimedHumanWait(o,request);
       if(signal==="CANCEL"){terminalWait=true;set("CANCELLED");throw new Error("Supervised human verification was cancelled");}
       humanHandedBack=true;

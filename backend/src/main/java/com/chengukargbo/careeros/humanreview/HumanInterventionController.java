@@ -6,6 +6,7 @@ public class HumanInterventionController {
     private final HumanInterventionService service;public HumanInterventionController(HumanInterventionService service){this.service=service;}
     @GetMapping public HumanInterventionService.Decision decision(@PathVariable Long applicationId,@PathVariable Long taskId){return service.decision(applicationId,taskId);}
     @PostMapping("/start") public HumanInterventionService.Decision start(@PathVariable Long applicationId,@PathVariable Long taskId){return service.start(applicationId,taskId);}
+    @PostMapping("/return-channel-ready") public HumanInterventionService.Decision returnChannelReady(@PathVariable Long applicationId,@PathVariable Long taskId){return service.returnChannelReady(applicationId,taskId);}
     @PostMapping("/continue") public HumanInterventionService.Decision continueControl(@PathVariable Long applicationId,@PathVariable Long taskId){return service.continueControl(applicationId,taskId);}
     @PostMapping("/hand-back") public HumanInterventionService.Decision handBack(@PathVariable Long applicationId,@PathVariable Long taskId){return service.handBack(applicationId,taskId);}
     @PostMapping("/recover") public HumanInterventionService.Decision recover(@PathVariable Long applicationId,@PathVariable Long taskId){return service.recover(applicationId,taskId);}
