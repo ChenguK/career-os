@@ -52,6 +52,13 @@ public class HumanInterventionService {
     public Decision beginResume(Long applicationId,Long taskId){var task=ownedTask(applicationId,taskId);ensureResumable(task);return transition(task,HumanReviewTask.InterventionState.RESUMING,"AUTOMATION_RESUMING",null);}
     public Decision challengeRemains(Long applicationId,Long taskId){return transition(applicationId,taskId,HumanReviewTask.InterventionState.USER_IN_CONTROL,"CHALLENGE_STILL_PRESENT",null);}
     public Decision complete(Long applicationId,Long taskId){var task=ownedTask(applicationId,taskId);if(task.getInterventionState()!=HumanReviewTask.InterventionState.RESUMING)throw invalid();task.interventionState(HumanReviewTask.InterventionState.COMPLETED,null);task.resolve();event(task,"INTERVENTION_COMPLETED",HumanReviewTask.InterventionState.RESUMING,HumanReviewTask.InterventionState.COMPLETED,"POST_HUMAN_VERIFICATION_SUCCEEDED",null);return decision(task);}
+    public Decision completeAfterProviderVerification(Long applicationId,Long taskId){
+        var task=ownedTask(applicationId,taskId);
+        if(task.getInterventionState()==HumanReviewTask.InterventionState.COMPLETED&&task.getState()==HumanReviewTask.State.RESOLVED)return decision(task);
+        if(task.getInterventionState()==HumanReviewTask.InterventionState.HAND_BACK_REQUESTED)return completeVerifiedHandBack(applicationId,taskId,"provider-boundary-verification");
+        if(task.getInterventionState()==HumanReviewTask.InterventionState.RESUMING)return complete(applicationId,taskId);
+        throw invalid();
+    }
     Decision completeVerifiedHandBack(Long applicationId,Long taskId,String reviewedBy){
         var task=ownedTask(applicationId,taskId);
         if(task.getInterventionState()==HumanReviewTask.InterventionState.COMPLETED&&task.getState()==HumanReviewTask.State.RESOLVED)return decision(task);

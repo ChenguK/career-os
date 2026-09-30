@@ -33,6 +33,14 @@ class HumanInterventionServiceTest {
         task.establishIntervention(lifecycle,"key");task.interventionState(HumanReviewTask.InterventionState.USER_IN_CONTROL,null);when(workers.hasLiveWorker(7L)).thenReturn(true);lifecycle.state(SupervisedBrowserSession.State.WAITING_FOR_HUMAN);
         assertThat(service.handBack(7L,17L).interventionState()).isEqualTo("HAND_BACK_REQUESTED");assertThat(service.beginResume(7L,17L).interventionState()).isEqualTo("RESUMING");assertThat(service.complete(7L,17L).interventionState()).isEqualTo("COMPLETED");assertThat(task.getState()).isEqualTo(HumanReviewTask.State.RESOLVED);
     }
+    @Test void providerVerificationCompletesHandBackWithoutAllowingLaterFailureToRewriteIt(){
+        task.establishIntervention(lifecycle,"HUMAN_PROVIDER_INPUT:projects");task.interventionState(HumanReviewTask.InterventionState.HAND_BACK_REQUESTED,null);
+        assertThat(service.completeAfterProviderVerification(7L,17L).interventionState()).isEqualTo("COMPLETED");
+        assertThat(task.getState()).isEqualTo(HumanReviewTask.State.RESOLVED);
+        lifecycle.state(SupervisedBrowserSession.State.FAILED);
+        assertThatThrownBy(()->service.lifecycleLost(7L,17L,"LATER_FAILURE")).isInstanceOf(BusinessValidationException.class);
+        assertThat(task.getInterventionState()).isEqualTo(HumanReviewTask.InterventionState.COMPLETED);
+    }
     @Test void challengeRemainingReturnsControlWithoutCompleting(){
         task.establishIntervention(lifecycle,"key");task.interventionState(HumanReviewTask.InterventionState.HAND_BACK_REQUESTED,null);task.interventionState(HumanReviewTask.InterventionState.RESUMING,null);
         assertThat(service.challengeRemains(7L,17L).interventionState()).isEqualTo("USER_IN_CONTROL");assertThat(task.getState()).isNotEqualTo(HumanReviewTask.State.RESOLVED);

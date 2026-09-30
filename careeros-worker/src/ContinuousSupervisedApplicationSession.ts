@@ -19,7 +19,7 @@ export interface ContinuousSessionOptions {
   waitForHumanAction?:(request:HumanActionRequest,signal:AbortSignal)=>Promise<"CONTINUE"|"CANCEL">;
   holdForFinalReview?:boolean;generatedNarrativeNeedsReview?:boolean;
   /** @deprecated Human completion is untimed. Retained only for source compatibility. */
-  waitTimeoutMs?:number;onState?:(state:ContinuousSessionState)=>void;
+  waitTimeoutMs?:number;onState?:(state:ContinuousSessionState)=>void|Promise<void>;
   onProviderPageReady?:(page:Page)=>Promise<void>;
   validateCurrentSurface?:(page:Page)=>Promise<void>;
   onHumanHandBack?:(page:Page)=>Promise<void>;
@@ -27,6 +27,7 @@ export interface ContinuousSessionOptions {
   onHumanProviderInputReady?:(page:Page)=>Promise<void>;
   onHumanProviderInputHandBack?:(page:Page)=>Promise<void>;
   onHumanChallengeReady?:(page:Page)=>Promise<void>;
+  onFinalReviewReady?:(page:Page)=>Promise<void>;
   onSuccessfulCompletion?:(page:Page)=>Promise<void>;
   inspectFinalizationReadiness?:(page:Page,required:RequiredStateVerification)=>Promise<{ready:boolean;request?:HumanActionRequest}>;
   onReadyForFinalization?:(page:Page,required:RequiredStateVerification)=>Promise<void>;
@@ -37,7 +38,7 @@ export async function runContinuousSupervisedApplicationSession(o:ContinuousSess
   const url=new URL(o.normalizedFormUrl),registry=new AtsAdapterRegistry(o.adapters),adapter=registry.resolve(url);
   const open=registry.capability(adapter,"observation"),required=registry.capability(adapter,"requiredStateVerification");
   const challenge=registry.capability(adapter,"humanChallenge");let browser:Browser|undefined,context:Awaited<ReturnType<Browser["newContext"]>>|undefined;
-  let state:ContinuousSessionState="INITIALIZED",terminalWait=false;const set=(next:ContinuousSessionState)=>{state=next;o.onState?.(next);};
+  let state:ContinuousSessionState="INITIALIZED",terminalWait=false;const set=async(next:ContinuousSessionState)=>{state=next;await o.onState?.(next);};
   try{browser=await o.launchHeadedBrowser();context=await browser.newContext();await context.route("**/*",async route=>{
     const request=route.request();if(request.isNavigationRequest()&&request.frame()===request.frame().page().mainFrame()){
       let allowed=false;try{allowed=adapter.canHandle(new URL(request.url()));}catch{/* deny */}if(!allowed){await route.abort("blockedbyclient");return;}}
@@ -45,26 +46,26 @@ export async function runContinuousSupervisedApplicationSession(o:ContinuousSess
     if(!adapter.canHandle(new URL(page.url())))throw new Error("Supervised form redirected outside approved provider");await open.openApplicationForm(page);
     await o.onProviderPageReady?.(page);
     await o.validateCurrentSurface?.(page);
-    set("RESTORING_TEXT");await o.executeTextRestoration(page);
-    set("UPLOADING_MATERIAL");const uploaded=await o.executeSingleFileUpload(page);const materials=uploaded?(Array.isArray(uploaded)?uploaded:[uploaded]):[];
+    await set("RESTORING_TEXT");await o.executeTextRestoration(page);
+    await set("UPLOADING_MATERIAL");const uploaded=await o.executeSingleFileUpload(page);const materials=uploaded?(Array.isArray(uploaded)?uploaded:[uploaded]):[];
     const materialSatisfaction:MaterialSatisfactionState=materials.some(m=>m.state==="NOT_SATISFIED")?"NOT_SATISFIED":materials.some(m=>m.state==="PROVISIONALLY_SATISFIED_FOR_SUBMISSION")?"PROVISIONALLY_SATISFIED_FOR_SUBMISSION":"VERIFIED_ATTACHED";
     if(materialSatisfaction==="NOT_SATISFIED")throw new Error("Required material upload is not satisfied");
     const providerInput=await o.humanProviderInputRequest?.(page);
-    if(providerInput){set("WAITING_FOR_HUMAN_PROVIDER_INPUT");await o.onHumanProviderInputReady?.(page);const action=await untimedHumanWait(o,providerInput);
-      if(action==="CANCEL"){terminalWait=true;set("CANCELLED");throw new Error("Human provider input was cancelled");}
+    if(providerInput){await set("WAITING_FOR_HUMAN_PROVIDER_INPUT");await o.onHumanProviderInputReady?.(page);const action=await untimedHumanWait(o,providerInput);
+      if(action==="CANCEL"){terminalWait=true;await set("CANCELLED");throw new Error("Human provider input was cancelled");}
       /* Delegated provider-only controls are intentionally opaque. Do not run generic
          DOM answer capture here; section-level validation below owns this hand-back. */}
-    set("VERIFYING_REQUIRED_STATE");let observed=await required.inspectRequiredState(page,o.requiredExternalIds,o.optionalExternalIds);
+    await set("VERIFYING_REQUIRED_STATE");let observed=await required.inspectRequiredState(page,o.requiredExternalIds,o.optionalExternalIds);
     if(!complete(observed,o.requiredExternalIds,materials))throw new Error("Required application state is not satisfied");
     if(providerInput)await o.onHumanProviderInputHandBack?.(page);
     let challengeState=await challenge.inspectHumanChallenge(page),humanHandedBack=false;
     while(challengeState==="HUMAN_CHALLENGE_PRESENT"){
-      set("WAITING_FOR_HUMAN_CHALLENGE");const request=deriveHumanActionRequest({challengePresent:true,
+      await set("WAITING_FOR_HUMAN_CHALLENGE");const request=deriveHumanActionRequest({challengePresent:true,
         requiredMaterialNeedsHumanVerification:false,optionalMaterialNeedsHumanVerification:false,
         generatedNarrativeNeedsReview:!!o.generatedNarrativeNeedsReview,requiredFieldsNeedReview:true,finalReview:false});
       await o.onHumanChallengeReady?.(page);
       const signal=await untimedHumanWait(o,request);
-      if(signal==="CANCEL"){terminalWait=true;set("CANCELLED");throw new Error("Supervised human verification was cancelled");}
+      if(signal==="CANCEL"){terminalWait=true;await set("CANCELLED");throw new Error("Supervised human verification was cancelled");}
       humanHandedBack=true;
       challengeState=await challenge.inspectHumanChallenge(page);
     }
@@ -73,26 +74,26 @@ export async function runContinuousSupervisedApplicationSession(o:ContinuousSess
     observed=await required.inspectRequiredState(page,o.requiredExternalIds,o.optionalExternalIds);
     if(!complete(observed,o.requiredExternalIds,materials))throw new Error("Required application state changed after human verification");
     if(o.inspectFinalizationReadiness){for(;;){const readiness=await o.inspectFinalizationReadiness(page,observed);if(readiness.ready)break;
-      set("READY_FOR_HUMAN_FINAL_REVIEW");const action=await untimedHumanWait(o,readiness.request??deriveHumanActionRequest({challengePresent:false,
+      await set("READY_FOR_HUMAN_FINAL_REVIEW");await o.onFinalReviewReady?.(page);const action=await untimedHumanWait(o,readiness.request??deriveHumanActionRequest({challengePresent:false,
         requiredMaterialNeedsHumanVerification:false,optionalMaterialNeedsHumanVerification:false,generatedNarrativeNeedsReview:false,
-        requiredFieldsNeedReview:true,finalReview:false}));if(action==="CANCEL"){terminalWait=true;set("CANCELLED");throw new Error("Supervised provider review was cancelled");}
+        requiredFieldsNeedReview:true,finalReview:false}));if(action==="CANCEL"){terminalWait=true;await set("CANCELLED");throw new Error("Supervised provider review was cancelled");}
       await o.onHumanHandBack?.(page);observed=await required.inspectRequiredState(page,o.requiredExternalIds,o.optionalExternalIds);
       if(!complete(observed,o.requiredExternalIds,materials))throw new Error("Required application state changed after provider review");
       const afterChallenge=await challenge.inspectHumanChallenge(page);if(afterChallenge==="HUMAN_CHALLENGE_PRESENT")continue;
       if(afterChallenge==="HUMAN_CHALLENGE_STATE_INDETERMINATE")throw new Error("Human verification state is indeterminate");}}
-    set("READY_FOR_HUMAN_FINAL_REVIEW");
+    await set("READY_FOR_HUMAN_FINAL_REVIEW");
     if(o.holdForFinalReview){const request=deriveHumanActionRequest({challengePresent:false,requiredMaterialNeedsHumanVerification:false,
       optionalMaterialNeedsHumanVerification:false,generatedNarrativeNeedsReview:!!o.generatedNarrativeNeedsReview,
-      requiredFieldsNeedReview:true,finalReview:true});for(;;){const action=await untimedHumanWait(o,request);
-        if(action==="CANCEL"){terminalWait=true;set("CANCELLED");throw new Error("Supervised final review was cancelled");}
+      requiredFieldsNeedReview:true,finalReview:true});await o.onFinalReviewReady?.(page);for(;;){const action=await untimedHumanWait(o,request);
+        if(action==="CANCEL"){terminalWait=true;await set("CANCELLED");throw new Error("Supervised final review was cancelled");}
         try{await o.onHumanHandBack?.(page);observed=await required.inspectRequiredState(page,o.requiredExternalIds,o.optionalExternalIds);
           if(!complete(observed,o.requiredExternalIds,materials))throw new Error("Required application state changed after final review");break;
-        }catch{set("READY_FOR_HUMAN_FINAL_REVIEW");}
+        }catch{await set("READY_FOR_HUMAN_FINAL_REVIEW");await o.onFinalReviewReady?.(page);}
       }}
     await o.onReadyForFinalization?.(page,observed);
     await o.onSuccessfulCompletion?.(page);
     return {state,provider:adapter.provider,required:observed,challenge:challengeState,browserCount:1,contextCount:1,materialSatisfaction};
-  }catch(error){if(!terminalWait)set("FAILED");throw error;}finally{await context?.close();await browser?.close();}}
+  }catch(error){if(!terminalWait)await set("FAILED");throw error;}finally{await context?.close();await browser?.close();}}
 
 function complete(value:RequiredStateVerification,expected:readonly string[],materials:readonly MaterialSatisfaction[]):boolean{
   return (value.unapprovedRequiredExternalIds?.length??0)===0&&value.controls.length===expected.length&&new Set(value.controls.map(c=>c.externalId)).size===expected.length&&
