@@ -1,4 +1,5 @@
 import type {Locator,Page} from "playwright";
+import {deriveCompositeInstanceIdentity,type CompositeInstanceIdentityAttestation} from "./RepeatableInstanceIdentity.js";
 
 export interface DisclosureDiscoveryPolicy {
   /** Provider adapters may add semantically exact candidates; every candidate still passes the core safety checks. */
@@ -12,6 +13,7 @@ export interface StructuralDiscoveryCandidate extends RepeatableGroupCandidate {
   createControlExternalId:string;instanceSelector:string;removeControlSelector?:string;
   minimumInstances:number|null;maximumInstances:number|null;
   attestation?:StructuralActionAttestation;
+  compositeInstanceAttestation?:CompositeInstanceIdentityAttestation;
 }
 export interface StructuralActionAttestation {
   adapterIdentity:string;adapterVersion:string;authorizedFormExternalId:string;
@@ -161,12 +163,28 @@ export async function discoverRepeatableGroup(page:Page,form:Locator,candidate:S
   const instances=form.locator(candidate.instanceSelector),beforeCount=await instances.count();
   const beforeFields=await editableIdentities(form);await control.click();await stabilize?.(page);await page.waitForTimeout(25);
   const afterCount=await instances.count();if(afterCount!==beforeCount+1)throw new StructuralDiscoveryError("REPEATABLE_GROUP_ACTION_UNATTRIBUTABLE",afterCount>beforeCount,{externalGroupId:candidate.externalGroupId,beforeCount,afterCount,actionActivated:true});
-  const created=instances.nth(afterCount-1);const instanceIdentity=await created.getAttribute("data-instance-id")||await created.getAttribute("id")||"";
-  if(!instanceIdentity||/^\d+$/.test(instanceIdentity)||/\[\d+\]/.test(instanceIdentity))throw new StructuralDiscoveryError("REPEATABLE_GROUP_INSTANCE_IDENTITY_UNSTABLE",true,{externalGroupId:candidate.externalGroupId,beforeCount,afterCount,actionActivated:true,instanceIdentityPresent:!!instanceIdentity});
-  const afterFields=await editableIdentities(form),children=await editableIdentities(created);
+  const afterFields=await editableIdentities(form);
   const inserted=afterFields.filter(id=>!beforeFields.includes(id));
+  const instanceChildren=await Promise.all(Array.from({length:afterCount},(_,index)=>editableIdentities(instances.nth(index))));
+  const createdIndexes=instanceChildren.map((ids,index)=>({ids,index})).filter(({ids})=>ids.length===inserted.length&&ids.every(id=>inserted.includes(id)));
+  if(createdIndexes.length!==1)throw new StructuralDiscoveryError("REPEATABLE_GROUP_ACTION_UNATTRIBUTABLE",true,{externalGroupId:candidate.externalGroupId,beforeCount,afterCount,actionActivated:true,insertedControlCount:inserted.length,attributedInstanceCount:createdIndexes.length});
+  const createdIndex=createdIndexes[0]!.index,created=instances.nth(createdIndex),children=createdIndexes[0]!.ids;
+  let instanceIdentity=await created.getAttribute("data-instance-id")||await created.getAttribute("id")||"";
   if(inserted.length!==children.length||inserted.some(id=>!children.includes(id)))throw new StructuralDiscoveryError("REPEATABLE_GROUP_ACTION_UNATTRIBUTABLE",true,{externalGroupId:candidate.externalGroupId,beforeCount,afterCount,actionActivated:true,insertedControlCount:inserted.length,instanceControlCount:children.length});
   if(!children.length||children.some(id=>/^\d+$/.test(id)||/\[\d+\]/.test(id)))throw new StructuralDiscoveryError("REPEATABLE_GROUP_CHILD_IDENTITY_UNSTABLE",true,{externalGroupId:candidate.externalGroupId,beforeCount,afterCount,actionActivated:true,childControlCount:children.length,stableChildIdentityCount:children.filter(id=>!/^\d+$/.test(id)&&!/\[\d+\]/.test(id)).length});
+  if(!instanceIdentity||/^\d+$/.test(instanceIdentity)||/\[\d+\]/.test(instanceIdentity)){
+    if(!candidate.compositeInstanceAttestation)throw new StructuralDiscoveryError("REPEATABLE_GROUP_INSTANCE_IDENTITY_UNSTABLE",true,{externalGroupId:candidate.externalGroupId,beforeCount,afterCount,actionActivated:true,instanceIdentityPresent:!!instanceIdentity,stableChildIdentityCount:children.length});
+    try{
+      const existingIdentities=new Set<string>();
+      for(let index=0;index<afterCount;index++)if(index!==createdIndex){
+        const instance=instances.nth(index),intrinsic=await instance.getAttribute("data-instance-id")||await instance.getAttribute("id")||"";
+        existingIdentities.add(intrinsic&&!/^\d+$/.test(intrinsic)&&!/\[\d+\]/.test(intrinsic)?intrinsic:
+          deriveCompositeInstanceIdentity(candidate.compositeInstanceAttestation,instanceChildren[index]!,existingIdentities).instanceIdentity);
+      }
+      instanceIdentity=deriveCompositeInstanceIdentity(candidate.compositeInstanceAttestation,children,existingIdentities).instanceIdentity;
+    }
+    catch(error){throw new StructuralDiscoveryError(error instanceof Error?error.message:"COMPOSITE_INSTANCE_IDENTITY_INVALID",true,{externalGroupId:candidate.externalGroupId,beforeCount,afterCount,actionActivated:true,instanceIdentityPresent:!!instanceIdentity,stableChildIdentityCount:children.length});}
+  }
   let reverted=false;
   if(candidate.removeControlSelector){
     const remove=created.locator(candidate.removeControlSelector);if(await remove.count()!==1)throw new Error("REPEATABLE_GROUP_REVERSAL_AMBIGUOUS");
