@@ -16,6 +16,20 @@ import com.chengukargbo.careeros.preparation.PreparationWorkflowDtos;
 
 @ExtendWith(MockitoExtension.class)
 class HumanReviewServiceTest {
+ @Test void immutableActiveQueueProjectsQuestionsAndSupersedesGenericPlaceholder(){
+  var placeholder=new HumanReviewTask(9L,4L,Category.REVIEW_GENERATED_WRITTEN_RESPONSE,"Application questions require human review",null,null);
+  var run=mock(PreparationWorkflowDtos.RunView.class);
+  var request=mock(PreparationWorkflowDtos.HumanRequest.class);
+  when(request.requirementId()).thenReturn("phone");when(request.question()).thenReturn("Phone");
+  when(run.state()).thenReturn(PreparationWorkflowDtos.WorkflowState.WAITING_FOR_USER_INPUT);when(run.humanRequests()).thenReturn(List.of(request));
+  when(workflow.get(9L)).thenReturn(run);
+  when(tasks.findByApplicationIdAndStateNotOrderByCreatedAtAsc(9L,HumanReviewTask.State.RESOLVED)).thenReturn(List.of(placeholder));
+  when(tasks.findFirstByApplicationIdOrderByCreatedAtDescIdDesc(9L)).thenReturn(Optional.of(placeholder));
+  when(tasks.save(any(HumanReviewTask.class))).thenAnswer(invocation->invocation.getArgument(0));
+  var projected=service.reconcileQueue(9L);
+  assertThat(projected.externalControlId()).isEqualTo("phone");assertThat(projected.batchId()).isEqualTo(4L);
+  assertThat(placeholder.getState()).isEqualTo(HumanReviewTask.State.RESOLVED);
+ }
  @Mock HumanReviewTaskRepository tasks; @Mock AutomationBatchRepository batches; @Mock ApplicationRepository applications;@Mock ApplicationPreparationWorkflowService workflow;@Mock HumanInterventionRecoveryOperationRepository recoveries;
  HumanReviewService service; @BeforeEach void setup(){service=new HumanReviewService(tasks,batches,applications,workflow);service.setRecoveries(recoveries);}
  @Test void summaryUsesQuestionCaptchaReviewManualPriorityAndExposesEveryTaskCount(){var manual=new HumanReviewTask(7L,null,Category.PROVIDER_MANUAL_ACTION,"manual",null,null);var captcha=new HumanReviewTask(7L,null,Category.COMPLETE_HUMAN_CHALLENGE,"captcha",null,null);var question=new HumanReviewTask(7L,null,Category.REVIEW_GENERATED_WRITTEN_RESPONSE,"question",null,null);when(tasks.findByApplicationIdAndStateNotOrderByCreatedAtAsc(7L,HumanReviewTask.State.RESOLVED)).thenReturn(List.of(manual,captcha,question));assertThat(service.summary(7L)).isEqualTo(new HumanReviewService.Summary("QUESTION","question",3));assertThat(service.details(7L)).hasSize(3);}
