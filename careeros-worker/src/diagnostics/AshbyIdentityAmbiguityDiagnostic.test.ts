@@ -17,12 +17,21 @@ describe("Ashby identity ambiguity diagnostic", () => {
   it("captures a hydration-style duplicate immediately and retains evidence after removal", async () => {
     const page = await fixture(`<input id="_systemfield_email" name="_systemfield_email">`);
     await page.evaluate(() => {
-      setTimeout(() => {
-        const duplicate = document.createElement("input");
-        duplicate.id = "_systemfield_email"; duplicate.name = "_systemfield_email";
-        document.querySelector("form")?.append(duplicate);
-        setTimeout(() => duplicate.remove(), 20);
-      }, 10);
+      const NativeObserver = window.MutationObserver;
+      class HydrationObserver extends NativeObserver {
+        override observe(target: Node, options?: MutationObserverInit): void {
+          super.observe(target, options);
+          setTimeout(() => {
+            const duplicate = document.createElement("input");
+            duplicate.id = "_systemfield_email"; duplicate.name = "_systemfield_email";
+            target.appendChild(duplicate);
+            setTimeout(() => duplicate.remove(), 20);
+          }, 0);
+        }
+      }
+      Object.defineProperty(window, "MutationObserver", {
+        configurable: true, value: HydrationObserver,
+      });
     });
     const report = await observeAshbyIdentityAmbiguity(page, ["_systemfield_email"],
       { durationMs: 80 });

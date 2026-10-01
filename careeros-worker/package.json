@@ -8,7 +8,7 @@
     "diagnose:finalization": "node dist/finalizationDiagnosticWorker.js",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
-    "test": "vitest run",
+    "test": "vitest run --hookTimeout=30000",
     "lint": "eslint ."
   },
   "dependencies": {

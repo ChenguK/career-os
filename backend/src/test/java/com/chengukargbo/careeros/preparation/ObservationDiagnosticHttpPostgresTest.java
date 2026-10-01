@@ -30,6 +30,11 @@ class ObservationDiagnosticHttpPostgresTest {
  }
  @SuppressWarnings("unchecked") List<Map<String,Object>> workerPayloads() throws Exception {
   String node=System.getenv().getOrDefault("CAREEROS_WORKER_NODE","node");
+  var version=new ProcessBuilder(node,"--version").redirectErrorStream(true).start();
+  String resolvedVersion=new String(version.getInputStream().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8).trim();
+  assertThat(version.waitFor()).as("Unable to execute configured worker Node runtime: "+node).isZero();
+  assertThat(resolvedVersion).as("Backend observation-contract tests require Node 20; use scripts/test-backend.sh")
+   .matches("v20\\..+");
   var process=new ProcessBuilder(node,"scripts/observationContractPayloads.mjs")
    .directory(Path.of("../careeros-worker").toFile()).redirectErrorStream(true).start();
   String output=new String(process.getInputStream().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
