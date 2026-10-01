@@ -2,6 +2,8 @@
 
 Acceptance date: October 1, 2026. All transition times below are UTC.
 
+Continuation: the initial-run evidence below is historical. See [guided acceptance continuation](increment-154-guided-acceptance-continuation.md) for the subsequent saved answers, canonical fact resolution, numeric clarification, context acquisition and current boundary.
+
 ## Outcome
 
 The initial-unprepared-application regression is repaired and proved live. CareerOS routed Application 9354 into a preparation-permission task, accepted the user's approval through CareerOS, claimed the same batch item, created its own preparation session, observed the Ashby form, and paused for actual applicant input. Codex did not approve preparation, answer questions, upload materials, directly invoke application processing, or submit.
