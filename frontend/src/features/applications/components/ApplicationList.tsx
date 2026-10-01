@@ -4,7 +4,7 @@ import type { ApplicationTrackerRow } from "../types/applicationTracker";
 import ApplicationHistoryDrawer from "./ApplicationHistoryDrawer";
 interface Props { rows:ApplicationTrackerRow[]; deletingId:number|null; onEdit:(row:ApplicationTrackerRow)=>void; onDelete:(row:ApplicationTrackerRow)=>Promise<void>; onAddApplication:(id:number)=>void; onMarkApplied:(row:ApplicationTrackerRow)=>void; onHumanReview?:(applicationId:number)=>void; selectedIds?:Set<number>; onSelectionChange?:(ids:Set<number>)=>void }
 const statuses:Record<ApplicationStatus,string>={SAVED:"Imported",PREPARING:"Preparing",APPLIED:"Applied",PHONE_SCREEN:"Phone Screen",INTERVIEW_ONE:"Interview",INTERVIEW_TWO:"Interview",OFFER:"Offer",REJECTED:"Rejected",WITHDRAWN:"Withdrawn",CLOSED:"Closed"};
-const kinds={QUESTION:"Application Questions",CAPTCHA:"CAPTCHA",REVIEW:"Review",MANUAL:"Manual"};
+const kinds={QUESTION:"Application Questions",CAPTCHA:"CAPTCHA",REVIEW:"Review",MANUAL:"Finish Application"};
 function date(value:string|null|undefined){if(!value||Number.isNaN(Date.parse(value)))return null;return new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}).format(new Date(value));}
 function locked(row:ApplicationTrackerRow){return row.lockState==="SUBMITTED"||row.lockState==="ARCHIVED";}
 function latestStatus(row:ApplicationTrackerRow){if(!locked(row)&&row.status!=="APPLIED"&&row.pendingHumanReviewCount)return "Needs You";if(!locked(row)&&row.automationState==="APPROVED_TO_SUBMIT")return "Ready to Apply";const label=row.status?statuses[row.status]:"Imported";const when=date(row.statusDate);return label==="Preparing"||!when?label:label+" "+when;}
