@@ -71,6 +71,8 @@ Application remains `SAVED`, application date null, automation `NEEDS_ANSWERS`, 
 
 After restart, normal Batch 108 reconciliation retained `PAUSED/WAITING_FOR_HUMAN` and cleared item 214's stale completion timestamp to null. Normal human-review reconciliation resolved generic task 780 and projected tasks 793–796, bound to Batch 108 and session 10014. Earlier failed packet transactions consumed sequence numbers but did not persist extra question tasks.
 
+Final live verification after the missing-context fix: the normal Needs You packet returns `WAITING_FOR_USER_INPUT`, four typed questions, no suggestions, null preparation approval, and `errors=[]`. The controller visibly renders “Turquoise Health needs 4 things from you,” four editable answer controls, verified applicant source excerpts, and Save & Continue / Save for Later. It was left open for the user. No answer was entered by Codex. Source excerpts are from Career Material 1, extraction 2, schema 1.1; these are reference support, not generated-answer evidence selection or style-sample ranking.
+
 ## 5. Questions and detected requirements
 
 Required unresolved questions, exactly as returned by CareerOS:
