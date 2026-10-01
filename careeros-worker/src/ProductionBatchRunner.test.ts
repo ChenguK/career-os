@@ -8,6 +8,11 @@ function dependencies(client: Partial<CareerOsClient>): WorkerDependencies {
 }
 
 describe("production batch workflow", () => {
+  it("runs CareerOS-owned writing before pausing for the actual generated-draft review",async()=>{
+    const client={getPreparation:vi.fn().mockResolvedValue({session:{state:"OBSERVED"}}),getAutomation:vi.fn().mockResolvedValue({state:"NEEDS_ANSWERS"}),getPreparationNextBoundary:vi.fn().mockResolvedValue({kind:"WRITING_GENERATION",owner:"CAREEROS",batchPolicy:"CONTINUE"}),prepareOwnedWork:vi.fn().mockResolvedValue({kind:"WRITING",owner:"USER",compactReason:"REVIEW",resultCode:"COVER_LETTER_WRITING_REVIEW_REQUIRED",safeReason:"Cover Letter"}),initializePreparation:vi.fn()};
+    const deps=dependencies(client);const result=await new ProductionApplicationWorkflow(deps).process(8);
+    expect(client.prepareOwnedWork).toHaveBeenCalledWith(8);expect(result).toMatchObject({state:"WAITING_FOR_HUMAN",resultCode:"COVER_LETTER_WRITING_REVIEW_REQUIRED"});expect(deps.launchBrowser).not.toHaveBeenCalled();expect(client.initializePreparation).not.toHaveBeenCalled();
+  });
   it("ends cleanly when the backend pauses after all remaining items become Human Review", async () => {
     const request = vi.fn()
       .mockResolvedValueOnce(new Response("{}", { status: 400 }))

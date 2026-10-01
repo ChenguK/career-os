@@ -13,7 +13,7 @@ public class NeedsYouPacketService {
         QuestionAssistanceService.Packet assistance,SourceReferenceService.Packet sources) {}
     public record Packet(Long applicationId,String company,String role,String state,List<Item> items,
         Long preparationApprovalId,List<String> errors,int totalQuestions,int completedQuestions,boolean questionsComplete,String continuationMessage,
-        com.chengukargbo.careeros.generation.JobContextAcquisitionService.Result jobContext) {}
+        com.chengukargbo.careeros.generation.JobContextAcquisitionService.Result jobContext,boolean continuationAccepted) {}
     public record Answer(Long taskId,String requirementId,String text,List<String> externalOptionIds,boolean reuse) {}
     public record Submit(List<Answer> answers) {}
 
@@ -54,19 +54,19 @@ public class NeedsYouPacketService {
         }catch(RuntimeException failure){errors.add(answer.requirementId()+": "+failure.getMessage());}
         if(errors.isEmpty())try{finalizeLocal(applicationId);}catch(RuntimeException failure){errors.add(failure.getMessage());}
         reviews.reconcileQueue(applicationId);
-        String message=null;if(errors.isEmpty()&&workflow.get(applicationId).humanRequests().isEmpty()&&!submitted.isEmpty()&&continuation!=null)message=continuation.resume(batchIds);
+        String message=null;if(errors.isEmpty()&&workflow.get(applicationId).humanRequests().isEmpty()&&!submitted.isEmpty()&&continuation!=null)try{message=continuation.resume(batchIds);}catch(RuntimeException failure){errors.add("Answer saved, but CareerOS could not confirm automatic continuation. Your saved answer has not been lost.");}
         return packet(applicationId,List.copyOf(errors),message);
     }
 
     private void finalizeLocal(Long applicationId){var plan=plans.get(applicationId);if(!plan.summary().automationReady())return;
-        for(var task:reviews.details(applicationId))if("HUMAN_COVER_LETTER_PDF".equals(task.externalControlId()))reviews.resolveLocal(applicationId,task.id());
+        for(var task:reviews.details(applicationId))if("HUMAN_COVER_LETTER_PDF".equals(task.externalControlId())||HumanReviewService.COVER_LETTER_WRITING_CONTROL.equals(task.externalControlId()))reviews.resolveLocal(applicationId,task.id());
         String hash=approvals.currentPlanHash(applicationId);approvals.approve(applicationId,new PreparationApprovalDtos.ApproveRequest(hash,true));
     }
 
     private Packet packet(Long applicationId,List<String> errors,String continuationMessage){var run=workflow.get(applicationId);List<Item> items=new ArrayList<>();
         Map<String,PreparationWorkflowDtos.HumanRequest> requests=new LinkedHashMap<>();run.humanRequests().forEach(item->requests.put(item.requirementId(),item));run.optionalRequests().forEach(item->requests.put(item.requirementId(),item));
         for(var task:reviews.details(applicationId)){String id=task.externalControlId();if(id==null)continue;
-            if("HUMAN_COVER_LETTER_PDF".equals(id)){items.add(new Item(task.id(),"LOCAL_MATERIAL",id,task.explanation(),true,"PDF",false,List.of(),null,null));continue;}
+            if("HUMAN_COVER_LETTER_PDF".equals(id)||HumanReviewService.COVER_LETTER_WRITING_CONTROL.equals(id)){items.add(new Item(task.id(),"LOCAL_MATERIAL",id,task.explanation(),true,"PDF",false,List.of(),null,null));continue;}
             var request=requests.get(id);if(request==null||id.startsWith("NARRATIVE:"))continue;var control=controls.current(applicationId,id);
             QuestionAssistanceService.Packet help=assistance.get(applicationId,task.id());SourceReferenceService.Packet refs=sources.get(applicationId,task.id());
             String normalized=request.question().toLowerCase(Locale.ROOT);boolean employerContext=normalized.contains("principle")||normalized.contains("value")||normalized.contains("essential")||normalized.contains("schedule")||normalized.contains("hours");
@@ -78,7 +78,7 @@ public class NeedsYouPacketService {
         var progress=reviews.localProgress(applicationId,run.advanced()==null?null:run.advanced().sessionId());
         int unresolved=(int)items.stream().filter(item->!"LOCAL_MATERIAL".equals(item.kind())).count();
         int total=progress==null||progress.total()==0?unresolved:progress.total(),completed=progress==null?0:progress.completed();
-        return new Packet(applicationId,run.company(),run.role(),state,List.copyOf(items),approval.approvalId(),errors,total,completed,run.humanRequests().isEmpty(),continuationMessage,jobContexts==null?null:jobContexts.ensure(applicationId));
+        return new Packet(applicationId,run.company(),run.role(),state,List.copyOf(items),approval.approvalId(),errors,total,completed,run.humanRequests().isEmpty(),continuationMessage,jobContexts==null?null:jobContexts.ensure(applicationId),errors.isEmpty()&&continuationMessage!=null&&continuationMessage.contains("CareerOS resumed your batch"));
     }
 
     private String value(ObservedControlContractService.Control control,Answer answer){String type=control.answerType();

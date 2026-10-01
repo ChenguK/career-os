@@ -64,7 +64,8 @@ public record ApplicationTrackerResponse(
     ApplicationLockState lockState,
     String humanReviewStatus,
     String humanReviewDetail,
-    long pendingHumanReviewCount
+    long pendingHumanReviewCount,
+    com.chengukargbo.careeros.preparation.PreparationNextBoundaryService.Boundary nextBoundary
 ) {
 
     public ApplicationTrackerResponse(Long jobOpportunityId,Long companyId,String companyName,
@@ -88,7 +89,7 @@ public record ApplicationTrackerResponse(
             applicationId == null ? null : State.NOT_APPROVED,
             applicationId == null ? jobCreatedAt : resolveStatusDate(status, applicationDate,
                 phoneScreenAt, interviewOneAt, interviewTwoAt, offerAt, rejectedAt,
-                applicationCreatedAt, null), applicationId == null ? null : ApplicationLockState.NOT_SUBMITTED,null,null,0);}
+                applicationCreatedAt, null), applicationId == null ? null : ApplicationLockState.NOT_SUBMITTED,null,null,0,null);}
 
     public static ApplicationTrackerResponse from(
         JobOpportunity job,
@@ -109,6 +110,11 @@ public record ApplicationTrackerResponse(
     public static ApplicationTrackerResponse from(
         JobOpportunity job, Application application, State automationState, OffsetDateTime historyFallback,
         ApplicationLockState lockState, String humanReviewStatus, String humanReviewDetail, long pendingHumanReviewCount
+    ) {return from(job,application,automationState,historyFallback,lockState,humanReviewStatus,humanReviewDetail,pendingHumanReviewCount,null);}
+    public static ApplicationTrackerResponse from(
+        JobOpportunity job, Application application, State automationState, OffsetDateTime historyFallback,
+        ApplicationLockState lockState, String humanReviewStatus, String humanReviewDetail, long pendingHumanReviewCount,
+        com.chengukargbo.careeros.preparation.PreparationNextBoundaryService.Boundary nextBoundary
     ) {
         Company company = job.getCompany();
 
@@ -173,7 +179,7 @@ public record ApplicationTrackerResponse(
                 application.getStatus(), application.getApplicationDate(), application.getPhoneScreenAt(),
                 application.getInterviewOneAt(), application.getInterviewTwoAt(), application.getOfferAt(),
                 application.getRejectedAt(), application.getCreatedAt(), historyFallback),
-            application == null ? null : lockState,humanReviewStatus,humanReviewDetail,pendingHumanReviewCount
+            application == null ? null : lockState,humanReviewStatus,humanReviewDetail,pendingHumanReviewCount,nextBoundary
         );
     }
 

@@ -50,7 +50,6 @@ import type { TrackerEditorFocus } from "../components/TrackerRecordEditor";
 import { getCareerMaterials } from "../../profile/api/careerMaterialsApi";
 import type { CareerMaterial } from "../../profile/types/careerMaterial";
 import NarrativeReviewPanel from "../components/NarrativeReviewPanel";
-import HumanReviewPanel from "../components/HumanReviewPanel";
 import ApplicationBatchPanel from "../components/ApplicationBatchPanel";
 import {presentNeedsYouTask} from "../components/needsYouPresentation";
 import {batchAction,createApplicationBatch,getApplicationBatch,getApplicationBatches,previewApplicationBatch,type ApplicationBatch,type BatchPreview} from "../api/applicationBatchesApi";
@@ -80,8 +79,6 @@ export default function ApplicationsPage() {
   const [remoteTypeFilter, setRemoteTypeFilter] = useState("");
   const [companyFilter, setCompanyFilter] = useState("");
   const [needsMe, setNeedsMe] = useState(false);
-  const [humanReviewApplicationId,setHumanReviewApplicationId]=useState<number|null>(null);
-  const [humanReviewBatchId,setHumanReviewBatchId]=useState<number|null>(null);
   const [humanReviewRevision,setHumanReviewRevision]=useState(0);
   const [sortField, setSortField] =
     useState<ApplicationTrackerSort>("priority");
@@ -116,7 +113,7 @@ export default function ApplicationsPage() {
   const applicationLabels=useMemo(()=>new Map(applications.map(application=>[application.id,{company:application.companyName,role:application.positionTitle}])),[applications]);
   const activeBatchId=activeBatch?.id;
   const activeBatchState=activeBatch?.state;
-  async function openNeedsYou(applicationId:number){try{const task=(await getHumanReviewTasks(applicationId)).findLast(value=>value.state!=="RESOLVED");if(!task){setHandoffMessage("This Needs You item is no longer current.");return;}const controller=presentNeedsYouTask(task,"USER_CLICK");if(!controller)setHandoffMessage("Human Review could not open. Allow popups for CareerOS and try again.");}catch(error){console.error("Needs You task could not be opened",error);setHandoffMessage("CareerOS couldn't open this task. Nothing was submitted.");}}
+  async function openNeedsYou(applicationId:number){try{const task=(await getHumanReviewTasks(applicationId)).findLast(value=>value.state!=="RESOLVED");if(!task){setHandoffMessage("This Needs You item is no longer current.");return;}const controller=presentNeedsYouTask(task,"USER_CLICK");if(!controller)setHandoffMessage("Needs You could not open. Allow popups for CareerOS and try again.");}catch(error){console.error("Needs You task could not be opened",error);setHandoffMessage("CareerOS couldn't open this task. Nothing was submitted.");}}
 
   useEffect(()=>{
     let cancelled=false;
@@ -755,14 +752,7 @@ export default function ApplicationsPage() {
         </p>
       )}
 
-      {activeBatch&&<ApplicationBatchPanel batch={activeBatch} applicationLabels={applicationLabels} attentionChannelAvailable={attentionChannelAvailable} onAction={action=>void controlBatch(action)} onOpenHumanReview={(applicationId,batchId)=>{setHumanReviewBatchId(batchId);setHumanReviewApplicationId(applicationId);}}/>}
-
-      {humanReviewApplicationId!==null&&<HumanReviewPanel
-        applicationId={humanReviewApplicationId}
-        autoStartBatchId={humanReviewBatchId}
-        onResolved={()=>{if(activeBatch)void batchAction(activeBatch.id,"reconcile").then(setActiveBatch);}}
-        onClose={()=>{setHumanReviewApplicationId(null);setHumanReviewBatchId(null);}}
-      />}
+      {activeBatch&&<ApplicationBatchPanel batch={activeBatch} applicationLabels={applicationLabels} attentionChannelAvailable={attentionChannelAvailable} onAction={action=>void controlBatch(action)} onOpenHumanReview={applicationId=>void openNeedsYou(applicationId)}/>}
 
       {!editingRecord &&
         availableJobs.length === 0 &&
@@ -927,7 +917,7 @@ export default function ApplicationsPage() {
         <button type="button" disabled={!selectedBatchIds.size||batchBusy} onClick={()=>void previewBatch()}>Start Application Batch ({selectedBatchIds.size})</button>
       </section>
 
-      {batchPreview&&<section role="dialog" aria-modal="true" aria-labelledby="batch-preview-heading"><h2 id="batch-preview-heading">Batch preview</h2><p>{batchPreview.selected} selected • {batchPreview.eligible} currently eligible • {batchPreview.alreadyApplied} already Applied • {batchPreview.blockedBeforeProvider} blocked before provider contact • {batchPreview.likelyHumanReview} likely need Human Review</p><p>Starting the batch does not grant upload or submission authority.</p><button disabled={batchBusy} onClick={()=>void startBatch()}>Start Batch</button><button onClick={()=>setBatchPreview(null)}>Cancel</button></section>}
+      {batchPreview&&<section role="dialog" aria-modal="true" aria-labelledby="batch-preview-heading"><h2 id="batch-preview-heading">Batch preview</h2><p>{batchPreview.selected} selected • {batchPreview.eligible} currently eligible • {batchPreview.alreadyApplied} already Applied • {batchPreview.blockedBeforeProvider} blocked before provider contact • {batchPreview.likelyHumanReview} likely need Needs You</p><p>Starting the batch does not grant upload or submission authority.</p><button disabled={batchBusy} onClick={()=>void startBatch()}>Start Batch</button><button onClick={()=>setBatchPreview(null)}>Cancel</button></section>}
 
       {(isLoading || isTrackerLoading) && (
         <p>Loading applications...</p>

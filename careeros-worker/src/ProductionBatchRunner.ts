@@ -50,7 +50,7 @@ export class ProductionApplicationWorkflow {
     if (preparation.session?.state === "FAILED") return failed("Existing preparation session is failed; no automatic provider retry was attempted");
 
     if (!preparation.session) preparation = await this.dependencies.client.initializePreparation(applicationId);
-    if (preparation.session?.state !== "INITIALIZED") return local(preparation.session?.state, automation.state);
+    if (preparation.session?.state !== "INITIALIZED") return this.local(applicationId);
 
     await runApplication(applicationId, this.dependencies);
     preparation = await this.dependencies.client.getPreparation(applicationId);
@@ -59,18 +59,15 @@ export class ProductionApplicationWorkflow {
     if (automation.state === "APPROVED_TO_SUBMIT") return ready();
     if (automation.state === "BLOCKED") return blocked("Observed application contains a safety blocker");
     if (preparation.session?.state === "READY_FOR_REVIEW" || automation.state === "READY_FOR_REVIEW") return review();
-    return local(preparation.session?.state, automation.state);
+    return this.local(applicationId);
   }
+  private async local(applicationId:number):Promise<BatchItemOutcome>{let boundary=await this.dependencies.client.getPreparationNextBoundary(applicationId);if(boundary.owner==="CAREEROS"&&boundary.kind==="WRITING_GENERATION")boundary=await this.dependencies.client.prepareOwnedWork(applicationId);return {state:boundary.kind==="SUBMISSION"?"READY_FOR_SUBMISSION":"WAITING_FOR_HUMAN",compactReason:boundary.compactReason,resultCode:boundary.resultCode,safeReason:boundary.safeReason};}
 }
 
 const ready = (): BatchItemOutcome => ({ state: "READY_FOR_SUBMISSION", resultCode: "READY_FOR_SUBMISSION", safeReason: "Application reached the submission authorization boundary" });
 const review = (): BatchItemOutcome => ({ state: "WAITING_FOR_HUMAN", compactReason: "REVIEW", resultCode: "FINAL_REVIEW_REQUIRED", safeReason: "Prepared application requires human review" });
 const blocked = (safeReason: string): BatchItemOutcome => ({ state: "BLOCKED", compactReason: "MANUAL", resultCode: "APPLICATION_SAFETY_BLOCKED", safeReason });
 const failed = (safeReason: string): BatchItemOutcome => ({ state: "FAILED", resultCode: "PREPARATION_SESSION_FAILED", safeReason });
-function local(sessionState: string | undefined, automationState: string): BatchItemOutcome {
-  if (automationState === "NEEDS_ANSWERS") return { state: "WAITING_FOR_HUMAN", compactReason: "QUESTION", resultCode: "QUESTION_HUMAN_REVIEW_REQUIRED", safeReason: "Application questions require human review" };
-  return { state: "WAITING_FOR_HUMAN", compactReason: "REVIEW", resultCode: "PREPARATION_REVIEW_REQUIRED", safeReason: `Preparation requires human review (${sessionState ?? "NO_SESSION"})` };
-}
 
 export async function runProductionBatch(batchId: number, baseUrl: string, dependencies = defaultDependencies(baseUrl)) {
   return new ApplicationBatchCoordinator(new HttpBatchQueue(baseUrl), new ProductionApplicationWorkflow(dependencies)).run(batchId);

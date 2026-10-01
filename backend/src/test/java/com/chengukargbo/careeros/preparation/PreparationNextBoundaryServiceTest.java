@@ -1,0 +1,24 @@
+package com.chengukargbo.careeros.preparation;
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+class PreparationNextBoundaryServiceTest {
+ @Test void missingCoverLetterIsCareerOsOwnedUntilFirstDraftExists(){
+  var workflow=mock(ApplicationPreparationWorkflowService.class);var plans=mock(AtsPreparationPlanService.class);var jdbc=mock(JdbcTemplate.class);
+  var run=new PreparationWorkflowDtos.RunView(8L,"Employer","Engineer",PreparationWorkflowDtos.WorkflowState.WAITING_FOR_MATERIAL,8,7,0,0,1,0,List.of(),false,false,PreparationWorkflowDtos.NextAction.NONE,List.of(),List.of(),List.of(),null);
+  when(workflow.get(8L)).thenReturn(run);
+  var item=new AtsPreparationPlanDtos.Item(AtsPreparationPlanDtos.ItemKind.UPLOAD,"cover","Cover Letter",true,"UPLOAD_COVER_LETTER",null,null,null,AtsPreparationPlanDtos.ItemStatus.NEEDS_ANSWER,true,null,null,null,null,0);
+  when(plans.get(8L)).thenReturn(new AtsPreparationPlanDtos.Response(8L,null,null,List.of(item),null));
+  var service=new PreparationNextBoundaryService(workflow,plans);
+  assertThat(service.get(8L)).satisfies(b->{assertThat(b.owner()).isEqualTo("CAREEROS");assertThat(b.actionableUserWork()).isFalse();assertThat(b.compactStatus()).isEqualTo("Preparing cover letter");assertThat(b.batchPolicy()).isEqualTo("CONTINUE");});
+  service.setJdbc(jdbc);
+  when(jdbc.queryForMap(anyString(),eq(8L))).thenReturn(java.util.Map.of("status","SAVED"));
+  when(jdbc.queryForObject(contains("application_preparation_sessions"),eq(Boolean.class),eq(8L))).thenReturn(true);
+  when(jdbc.queryForObject(contains("writing_revisions"),eq(Boolean.class),eq(8L))).thenReturn(true);
+  assertThat(service.project(8L)).satisfies(b->{assertThat(b.owner()).isEqualTo("USER");assertThat(b.actionableUserWork()).isTrue();assertThat(b.compactStatus()).isEqualTo("Needs You: Cover Letter");assertThat(b.batchPolicy()).isEqualTo("PAUSE");});
+ }
+ @Test void anActiveClaimIsWorkingNotNoActionNeeded(){var workflow=mock(ApplicationPreparationWorkflowService.class);var jdbc=mock(JdbcTemplate.class);var service=new PreparationNextBoundaryService(workflow,mock(AtsPreparationPlanService.class));service.setJdbc(jdbc);when(jdbc.queryForMap(anyString(),eq(8L))).thenReturn(java.util.Map.of("status","SAVED"));when(jdbc.queryForObject(contains("state='RUNNING'"),eq(Boolean.class),eq(8L))).thenReturn(true);assertThat(service.project(8L).compactStatus()).isEqualTo("Preparing application");verifyNoInteractions(workflow);}
+}

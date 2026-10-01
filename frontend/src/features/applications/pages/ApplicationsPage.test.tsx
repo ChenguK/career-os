@@ -278,8 +278,8 @@ describe("ApplicationsPage", () => {
     vi.mocked(getApplicationBatches).mockResolvedValue([waiting,older]);
     vi.mocked(getApplicationBatch).mockResolvedValue(waiting);
     render(<ApplicationsPage/>);
-    expect(await screen.findByRole("heading",{name:"Are you there and available to review this application?"})).toBeVisible();
-    expect(screen.getByText("GitHub — Platform Engineer")).toBeVisible();
+    expect(await screen.findByRole("button",{name:"Open Needs You"})).toBeVisible();
+    expect(screen.queryByRole("heading",{name:"Are you there and available to review this application?"})).not.toBeInTheDocument();
   });
 
   it("exports current criteria without changing tracker controls", async () => {

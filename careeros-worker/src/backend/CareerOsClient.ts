@@ -30,6 +30,7 @@ export class BackendRequestError extends Error {
 }
 
 export class CareerOsClient {
+  prepareOwnedWork(applicationId:number):ReturnType<CareerOsClient["getPreparationNextBoundary"]>{return this.call(`/api/applications/${applicationId}/preparation/next-boundary/prepare-owned-work`,{method:"POST"});}
   private readonly baseUrl: string;
 
   constructor(baseUrl: string, private readonly request: typeof fetch = fetch) {
@@ -39,6 +40,7 @@ export class CareerOsClient {
   getPreparation(applicationId: number): Promise<ApplicationPreparation> {
     return this.call(`/api/applications/${applicationId}/preparation`);
   }
+  getPreparationNextBoundary(applicationId:number):Promise<{kind:string;owner:string;batchPolicy:string;compactReason:"QUESTION"|"CAPTCHA"|"REVIEW"|"MANUAL";resultCode:string;safeReason:string}>{return this.call(`/api/applications/${applicationId}/preparation/next-boundary`);}
   getProviderDiscoveryAuthority(applicationId:number,authorizationId:number):Promise<ProviderDiscoveryAuthority>{return this.call(`/api/applications/${applicationId}/provider-discovery-authorizations/${authorizationId}`) as Promise<ProviderDiscoveryAuthority>;}
   beginProviderDiscovery(applicationId:number,authorizationId:number):Promise<ProviderDiscoveryAuthority>{return this.call(`/api/applications/${applicationId}/provider-discovery-authorizations/${authorizationId}/begin`,{method:"POST"}) as Promise<ProviderDiscoveryAuthority>;}
   failProviderDiscovery(applicationId:number,authorizationId:number,failureCode:string,structuralEvidenceJson:string|null=null,structuralMutationRetained=false):Promise<ProviderDiscoveryAuthority>{return this.call(`/api/applications/${applicationId}/provider-discovery-authorizations/${authorizationId}/fail`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({failureCode,structuralEvidenceJson,structuralMutationRetained})}) as Promise<ProviderDiscoveryAuthority>;}

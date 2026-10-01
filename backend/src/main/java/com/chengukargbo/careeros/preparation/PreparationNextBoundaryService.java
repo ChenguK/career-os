@@ -1,0 +1,52 @@
+package com.chengukargbo.careeros.preparation;
+import org.springframework.stereotype.Service;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Reconstructs the actual local boundary, never infers it from coarse automation state. */
+@Service
+public class PreparationNextBoundaryService {
+ public record Boundary(String kind,String compactReason,String resultCode,String safeReason,String owner,boolean actionableUserWork,String compactStatus,String controllerType,String batchPolicy){}
+ private final ApplicationPreparationWorkflowService workflow;private final AtsPreparationPlanService plans;
+ private JdbcTemplate jdbc;
+ @org.springframework.beans.factory.annotation.Autowired void setJdbc(JdbcTemplate value){jdbc=value;}
+ public PreparationNextBoundaryService(ApplicationPreparationWorkflowService workflow,AtsPreparationPlanService plans){this.workflow=workflow;this.plans=plans;}
+ private static Boundary user(String kind,String compact,String code,String message,String controller){return new Boundary(kind,compact,code,message,"USER",true,"Needs You: "+message,controller,"PAUSE");}
+ @Transactional(readOnly=true)
+ public Boundary get(Long app){return project(app,false);}
+ public Boundary project(Long app){return project(app,true);}
+ private Boundary project(Long app,boolean includeActiveProcessing){
+  if(jdbc!=null){
+   var application=jdbc.queryForMap("select status,application_date from applications where id=?",app);
+   if("APPLIED".equals(application.get("status")))return new Boundary("APPLIED",null,"APPLICATION_APPLIED","Application submitted","TERMINAL",false,"Applied"+(application.get("application_date")==null?"":" — "+application.get("application_date")),null,"STOP");
+   String status=application.get("status").toString();if(!status.equals("SAVED")&&!status.equals("PREPARING"))return new Boundary("TERMINAL",null,"PREPARATION_FINISHED","Preparation no longer active","TERMINAL",false,status.replace('_',' '),null,"STOP");
+   if(includeActiveProcessing&&Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from application_batch_items where application_id=? and state='RUNNING')",Boolean.class,app)))return new Boundary("PROCESSING",null,"PROCESSING","CareerOS is processing this application","CAREEROS",false,"Preparing application",null,"CONTINUE");
+   var provider=jdbc.queryForList("select category from application_human_review_tasks t where application_id=? and state<>'RESOLVED' and (category in ('COMPLETE_HUMAN_CHALLENGE','HUMAN_PROVIDER_INPUT_REQUIRED','FINAL_APPLICATION_REVIEW') or category='PROVIDER_MANUAL_ACTION' and external_control_id is null) and (category<>'HUMAN_PROVIDER_INPUT_REQUIRED' or return_channel_ready_at is not null) and (category<>'COMPLETE_HUMAN_CHALLENGE' or supervised_browser_session_id is null or return_channel_ready_at is not null) and not exists(select 1 from human_intervention_recovery_operations o where o.source_human_review_task_id=t.id and o.state='COMPLETED') order by id desc limit 1",app);
+   if(!provider.isEmpty()){String category=provider.getFirst().get("category").toString();return category.equals("COMPLETE_HUMAN_CHALLENGE")?user("CAPTCHA","CAPTCHA","CAPTCHA_REQUIRED","CAPTCHA","CAPTCHA"):category.equals("FINAL_APPLICATION_REVIEW")?user("FINAL_REVIEW","REVIEW","FINAL_REVIEW_REQUIRED","Finish Application","FINAL_REVIEW"):category.equals("PROVIDER_MANUAL_ACTION")?user("HUMAN_FINALIZATION","MANUAL","HUMAN_FINALIZATION_REQUIRED","Finish Application","HUMAN_FINALIZATION"):user("PROVIDER_INTERACTION","MANUAL","PROVIDER_INPUT_REQUIRED","Provider Input","PROVIDER_INTERACTION");}
+   if(Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from application_human_review_tasks where application_id=? and state<>'RESOLVED' and external_control_id='CAREEROS_PREPARATION_APPROVAL')",Boolean.class,app)))return user("PREPARATION_AUTHORITY","REVIEW","PREPARATION_APPROVAL_REQUIRED","Preparation Approval","PREPARATION_APPROVAL");
+   if(!Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from application_preparation_sessions where application_id=?)",Boolean.class,app)))return new Boundary("NONE",null,"NO_PREPARATION_WORK","No active preparation work","NONE",false,"No action needed",null,"STOP");
+  }
+  var run=workflow.get(app);
+  if(!run.humanRequests().isEmpty())return user("APPLICATION_QUESTIONS","QUESTION","QUESTION_HUMAN_REVIEW_REQUIRED","Application Questions","APPLICANT_QUESTIONS");
+  if(run.waitingMaterialCount()>0){boolean cover=plans.get(app).items().stream().anyMatch(i->i.required()&&"UPLOAD_COVER_LETTER".equals(i.inputType())&&i.status()!=AtsPreparationPlanDtos.ItemStatus.READY);
+   if(cover){boolean drafted=jdbc!=null&&Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from writing_revisions r join writing_contents c on c.id=r.writing_content_id where c.application_id=? and c.requirement_id='CAREEROS_COVER_LETTER_WRITING' and r.authorship='AI_GENERATED')",Boolean.class,app));
+    boolean humanOnly=jdbc!=null&&Boolean.TRUE.equals(jdbc.queryForObject("select coalesce((select plan_json like '%NEEDS_USER_AUTHORED_MATERIAL%' from local_preparation_plans where application_id=? order by id desc limit 1),false)",Boolean.class,app));
+    if(!drafted&&!humanOnly)return new Boundary("WRITING_GENERATION","REVIEW","COVER_LETTER_GENERATION_PENDING","CareerOS must prepare the cover-letter draft before requesting review","CAREEROS",false,"Preparing cover letter",null,"CONTINUE");
+    return user("WRITING","REVIEW","COVER_LETTER_WRITING_REVIEW_REQUIRED","Cover Letter","LOCAL_WRITING");}
+   return user("MATERIAL","REVIEW","MATERIAL_SELECTION_REQUIRED","Material","LOCAL_MATERIAL");}
+  if(run.readyForSubmission())return user("SUBMISSION","REVIEW","SUBMISSION_AUTHORITY_REQUIRED","Submission Approval","SUBMISSION_AUTHORITY");
+  if(run.state()==PreparationWorkflowDtos.WorkflowState.READY_FOR_REVIEW)return user("FINAL_REVIEW","REVIEW","FINAL_REVIEW_REQUIRED","Finish Application","FINAL_REVIEW");
+  if(run.waitingVerificationCount()>0)return new Boundary("PROVIDER_VERIFICATION","MANUAL","PROVIDER_VERIFICATION_REQUIRED","Provider material verification is required","PROVIDER",false,"Waiting for provider verification",null,"WAIT");
+  if(run.state()==PreparationWorkflowDtos.WorkflowState.PREPARING||run.state()==PreparationWorkflowDtos.WorkflowState.PREPARATION_NOT_STARTED)return new Boundary("PREPARATION","MANUAL","PREPARATION_IN_PROGRESS","CareerOS preparation has work remaining","CAREEROS",false,"Preparing application",null,"CONTINUE");
+  if(run.state()==PreparationWorkflowDtos.WorkflowState.BLOCKED_UNSUPPORTED||run.state()==PreparationWorkflowDtos.WorkflowState.BLOCKED_PROVIDER_STATE||run.state()==PreparationWorkflowDtos.WorkflowState.PREPARATION_STALE)return new Boundary("BLOCKED","MANUAL","PREPARATION_BLOCKED",String.join("; ",run.blockers()),"CAREEROS",false,"Preparation blocked",null,"WAIT");
+  return user("PROVIDER_AUTHORITY","REVIEW","PREPARATION_AUTHORITY_REQUIRED","Preparation Approval","PREPARATION_APPROVAL");
+ }
+}
+
+@RestController @RequestMapping("/api/applications/{applicationId}/preparation/next-boundary")
+class PreparationNextBoundaryController {
+ private final PreparationNextBoundaryService service;private final PreparationOwnedWorkService owned;PreparationNextBoundaryController(PreparationNextBoundaryService service,PreparationOwnedWorkService owned){this.service=service;this.owned=owned;}
+ @GetMapping public PreparationNextBoundaryService.Boundary get(@PathVariable Long applicationId){return service.get(applicationId);}
+ @PostMapping("/prepare-owned-work") public PreparationNextBoundaryService.Boundary prepare(@PathVariable Long applicationId){return owned.prepare(applicationId);}
+}

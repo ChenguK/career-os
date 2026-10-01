@@ -32,6 +32,8 @@ public class ApplicationTrackerService {
     private final ApplicationStatusHistoryService statusHistoryService;
     private final ApplicationLockGuard lockGuard;
     private final HumanReviewService humanReviewService;
+    private com.chengukargbo.careeros.preparation.PreparationNextBoundaryService boundaries;
+    @Autowired void setBoundaries(com.chengukargbo.careeros.preparation.PreparationNextBoundaryService value){boundaries=value;}
 
     @Autowired
     public ApplicationTrackerService(
@@ -105,7 +107,7 @@ public class ApplicationTrackerService {
             application,
             automationService.findExistingState(application.getId()),
             statusHistoryService.latestEventForStatus(application.getId(), application.getStatus()),
-            lockGuard.state(application.getId()),human.compactStatus(),human.detail(),human.pendingCount()
+            lockGuard.state(application.getId()),human.compactStatus(),human.detail(),human.pendingCount(),boundaries==null?null:boundaries.project(application.getId())
         );
     }
 }
