@@ -33,6 +33,7 @@ Changes:
 - Pending human work and readiness are not completion: `completedAt` is null for `WAITING_FOR_HUMAN` and `READY_FOR_SUBMISSION`. Normal reconciliation can clear stale completion timestamps on those nonterminal items without rewriting terminal history.
 - Final-review artifact loading is limited to actual `FINAL_REVIEW` tasks, avoiding an invalid final-review request at the initial permission boundary.
 - Live acceptance exposed a second generic defect: `HumanReviewService.reconcileQueue` appended to the immutable list returned by its active-task filter. It now copies into a mutable list. Once concrete workflow questions are projected, their generic null-control placeholder is resolved; task creation remains inside the normal reconciliation service.
+- A subsequent live check exposed an expected missing-job-context error poisoning the Needs You transaction: question assistance caught the generation exception after the inner transactional service had marked rollback-only. Question assistance now checks current job-context availability before attempting generation. Missing context offers no suggestion and does not block truthful local applicant input.
 
 Existing durable concepts distinguish unstarted preparation, running work, human inputs, frozen-plan readiness, execution authority, final review, submission authority, real terminal failures, and completion. No parallel batch-only preparation state machine or authority shortcut was added.
 
@@ -67,6 +68,8 @@ Form target: 10667. Snapshot fingerprint: `2f5bde97370a0b8661d77e967c8ef91a68ad5
 Processor run 3: PID 44081, 12:00:30.648549–12:00:32.034070, completed exit 0. Processor run 4: PID 45877, 12:02:58.497819–12:03:04.971141, completed exit 0. Neither is actively processing now. A paused human boundary is not a stuck queued application.
 
 Application remains `SAVED`, application date null, automation `NEEDS_ANSWERS`, submission mode `PREPARE_ONLY`. The ordinary workflow reports `WAITING_FOR_USER_INPUT`: 14 requirements, 3 ready, 4 needing input, 1 waiting material. Batch progress's existing `processed` counter counts encountered boundaries; it does not mean the application completed. Completed/submitted counts remain zero.
+
+After restart, normal Batch 108 reconciliation retained `PAUSED/WAITING_FOR_HUMAN` and cleared item 214's stale completion timestamp to null. Normal human-review reconciliation resolved generic task 780 and projected tasks 793–796, bound to Batch 108 and session 10014. Earlier failed packet transactions consumed sequence numbers but did not persist extra question tasks.
 
 ## 5. Questions and detected requirements
 
@@ -133,14 +136,16 @@ Initial preparation permission is not a frozen-plan approval or submission autho
 
 New integration regression proves an initially unapproved item waits rather than terminates, has no completion timestamp, pauses the batch, and—after independently supplied current permission—resolves its task, requeues, and receives a fresh normal claim. Domain coverage distinguishes waiting/readiness from terminal completion timestamps. Frontend coverage ensures the preparation-permission panel does not invoke final review. Human-review regression uses an immutable active queue and verifies exact question projection with batch identity preserved and the placeholder resolved.
 
-Existing tests cover pause/resume/cancel, bounded claims, stale-claim clearing, duplicate membership/running-application database constraints, processor launch/idempotency/startup reconciliation, and authority boundaries. The complete worker suite also passed. This live test contains one item: it does not prove a real multi-item run, crash restart, or concurrent-processor scenario end-to-end. No broader live claim is made.
+An additional question-assistance regression verifies missing job context returns insufficient-context/no suggestion without invoking the throwing generation builder inside packet reconciliation.
+
+Existing tests cover pause/resume/cancel, bounded claims, stale-claim clearing, duplicate membership/running-application database constraints, durable processor launch, and authority boundaries. Worker coordinator fixtures prove sequential mixed-provider processing, continuation after human outcomes, and bounded failure isolation. Processor idempotency/startup reconciliation remains in the existing implementation; this increment does not independently prove those paths with a live restart/concurrency experiment. The complete worker suite also passed. This live acceptance contains one item: it does not prove a real multi-item run, crash restart, or concurrent-processor scenario end-to-end. No broader live claim is made.
 
 ## 10. Verification
 
 Required runtimes: Java 21 and Node 20.20.2.
 
 - Focused final regression plus isolation of `ObservationDiagnosticHttpPostgresTest`: 20 tests passed, no skips/errors/failures.
-- Full backend after the primary change: 653 tests, 0 failures, 0 errors, 1 skipped. Final full suite after the live-discovered reconciliation fix: **654 tests, 0 failures, 0 errors, 1 skipped**, BUILD SUCCESS.
+- Full backend after the primary change: 653 tests, 0 failures, 0 errors, 1 skipped; after queue reconciliation fix: 654 tests passed with 1 skipped. Final full suite after the missing-context correction: **655 tests, 0 failures, 0 errors, 1 skipped**, BUILD SUCCESS.
 - Full worker: 35 files, 437 tests passed; lint and TypeScript build passed.
 - Full frontend: 34 files, 164 tests passed; lint and production build passed.
 - Flyway validated 90 migrations; schema version 90, no new migration required.
