@@ -20,6 +20,8 @@ import com.chengukargbo.careeros.applications.lock.ApplicationLockGuard;
 @Service
 @Transactional
 public class ApplicationPreparationService {
+    private com.chengukargbo.careeros.generation.JobContextAcquisitionService jobContexts;
+    @org.springframework.beans.factory.annotation.Autowired void setJobContexts(com.chengukargbo.careeros.generation.JobContextAcquisitionService value){jobContexts=value;}
     public static final PreparationCapability CAPABILITY =
         PreparationCapability.FIELD_PREPARATION;
 
@@ -59,6 +61,7 @@ public class ApplicationPreparationService {
         Application application = application(applicationId);
         lockGuard.requireLiveInteraction(applicationId);
         requirePreparationPermission(applicationId);
+        if(jobContexts!=null)jobContexts.ensure(applicationId);
         if (active(applicationId) != null) {
             throw new BusinessValidationException(
                 "An active preparation session already exists"

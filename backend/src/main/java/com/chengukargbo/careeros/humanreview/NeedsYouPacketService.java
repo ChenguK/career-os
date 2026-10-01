@@ -12,7 +12,8 @@ public class NeedsYouPacketService {
         String answerType,boolean reusableAllowed,List<ObservedControlContractService.Option> options,
         QuestionAssistanceService.Packet assistance,SourceReferenceService.Packet sources) {}
     public record Packet(Long applicationId,String company,String role,String state,List<Item> items,
-        Long preparationApprovalId,List<String> errors) {}
+        Long preparationApprovalId,List<String> errors,int totalQuestions,int completedQuestions,boolean questionsComplete,String continuationMessage,
+        com.chengukargbo.careeros.generation.JobContextAcquisitionService.Result jobContext) {}
     public record Answer(Long taskId,String requirementId,String text,List<String> externalOptionIds,boolean reuse) {}
     public record Submit(List<Answer> answers) {}
 
@@ -24,6 +25,10 @@ public class NeedsYouPacketService {
     private final SourceReferenceService sources;
     private final PreparationApprovalService approvals;
     private final ObjectMapper json;
+    private com.chengukargbo.careeros.generation.JobContextAcquisitionService jobContexts;
+    private com.chengukargbo.careeros.batch.LocalAnswerBatchContinuationService continuation;
+    @org.springframework.beans.factory.annotation.Autowired void setJobContexts(com.chengukargbo.careeros.generation.JobContextAcquisitionService value){jobContexts=value;}
+    @org.springframework.beans.factory.annotation.Autowired void setContinuation(com.chengukargbo.careeros.batch.LocalAnswerBatchContinuationService value){continuation=value;}
 
     public NeedsYouPacketService(HumanReviewService reviews,ApplicationPreparationWorkflowService workflow,
         AtsPreparationPlanService plans,ObservedControlContractService controls,
@@ -32,9 +37,10 @@ public class NeedsYouPacketService {
         this.plans=plans;this.controls=controls;this.assistance=assistance;this.sources=sources;
         this.approvals=approvals;this.json=json;}
 
-    public Packet reconcile(Long applicationId){reviews.reconcileQueue(applicationId);return packet(applicationId,List.of());}
+    public Packet reconcile(Long applicationId){if(jobContexts!=null)jobContexts.ensure(applicationId);reviews.reconcileQueue(applicationId);return packet(applicationId,List.of(),null);}
 
     public Packet submit(Long applicationId,Submit request){List<String> errors=new ArrayList<>();
+        List<Long> batchIds=reviews.details(applicationId).stream().map(HumanReviewService.TaskView::batchId).filter(Objects::nonNull).distinct().toList();
         Map<String,HumanReviewService.TaskView> active=new LinkedHashMap<>();reviews.details(applicationId).forEach(task->{if(task.externalControlId()!=null)active.put(task.externalControlId(),task);});
         List<Answer> submitted=request.answers()==null?List.of():request.answers();
         for(Answer answer:submitted)try{
@@ -47,7 +53,9 @@ public class NeedsYouPacketService {
             reviews.resolveLocal(applicationId,answer.taskId());
         }catch(RuntimeException failure){errors.add(answer.requirementId()+": "+failure.getMessage());}
         if(errors.isEmpty())try{finalizeLocal(applicationId);}catch(RuntimeException failure){errors.add(failure.getMessage());}
-        reviews.reconcileQueue(applicationId);return packet(applicationId,List.copyOf(errors));
+        reviews.reconcileQueue(applicationId);
+        String message=null;if(errors.isEmpty()&&workflow.get(applicationId).humanRequests().isEmpty()&&!submitted.isEmpty()&&continuation!=null)message=continuation.resume(batchIds);
+        return packet(applicationId,List.copyOf(errors),message);
     }
 
     private void finalizeLocal(Long applicationId){var plan=plans.get(applicationId);if(!plan.summary().automationReady())return;
@@ -55,7 +63,7 @@ public class NeedsYouPacketService {
         String hash=approvals.currentPlanHash(applicationId);approvals.approve(applicationId,new PreparationApprovalDtos.ApproveRequest(hash,true));
     }
 
-    private Packet packet(Long applicationId,List<String> errors){var run=workflow.get(applicationId);List<Item> items=new ArrayList<>();
+    private Packet packet(Long applicationId,List<String> errors,String continuationMessage){var run=workflow.get(applicationId);List<Item> items=new ArrayList<>();
         Map<String,PreparationWorkflowDtos.HumanRequest> requests=new LinkedHashMap<>();run.humanRequests().forEach(item->requests.put(item.requirementId(),item));run.optionalRequests().forEach(item->requests.put(item.requirementId(),item));
         for(var task:reviews.details(applicationId)){String id=task.externalControlId();if(id==null)continue;
             if("HUMAN_COVER_LETTER_PDF".equals(id)){items.add(new Item(task.id(),"LOCAL_MATERIAL",id,task.explanation(),true,"PDF",false,List.of(),null,null));continue;}
@@ -66,11 +74,15 @@ public class NeedsYouPacketService {
             items.add(new Item(task.id(),help.mode()==QuestionAssistanceService.Mode.HUMAN_ONLY_NO_AI_ASSISTANCE?"HUMAN_ONLY_NARRATIVE":"APPLICANT_QUESTION",id,request.question(),request.required(),control.answerType(),request.reusableAllowed(),control.options(),help,refs));
         }
         items.sort(Comparator.comparing(item->item.kind().equals("LOCAL_MATERIAL")?Integer.MAX_VALUE:controls.current(applicationId,item.requirementId()).displayOrder()));
-        var approval=approvals.status(applicationId);String state=approval.status()==PreparationApprovalDtos.Status.CURRENT?"READY_FOR_PROVIDER_PREPARATION":run.state().name();return new Packet(applicationId,run.company(),run.role(),state,List.copyOf(items),approval.approvalId(),errors);
+        var approval=approvals.status(applicationId);String state=approval.status()==PreparationApprovalDtos.Status.CURRENT?"READY_FOR_PROVIDER_PREPARATION":run.state().name();
+        var progress=reviews.localProgress(applicationId,run.advanced()==null?null:run.advanced().sessionId());
+        int unresolved=(int)items.stream().filter(item->!"LOCAL_MATERIAL".equals(item.kind())).count();
+        int total=progress==null||progress.total()==0?unresolved:progress.total(),completed=progress==null?0:progress.completed();
+        return new Packet(applicationId,run.company(),run.role(),state,List.copyOf(items),approval.approvalId(),errors,total,completed,run.humanRequests().isEmpty(),continuationMessage,jobContexts==null?null:jobContexts.ensure(applicationId));
     }
 
     private String value(ObservedControlContractService.Control control,Answer answer){String type=control.answerType();
-        if("TEXT".equals(type)||"NUMBER".equals(type)){String value=Objects.toString(answer.text(),"").trim();if(control.required()&&value.isBlank())throw new BusinessValidationException("Answer is required");return value;}
+        if("TEXT".equals(type)||"NUMBER".equals(type)){String value=Objects.toString(answer.text(),"").trim();if(control.required()&&value.isBlank())throw new BusinessValidationException("Answer is required");if("NUMBER".equals(type)&&!value.isBlank())try{new java.math.BigDecimal(value);}catch(NumberFormatException invalid){throw new BusinessValidationException("This provider question requires a number. Please supply the truthful requested measure; narrative experience cannot be converted into a verified duration.");}return value;}
         List<String> ids=Objects.requireNonNullElse(answer.externalOptionIds(),List.of());if(control.required()&&ids.isEmpty())throw new BusinessValidationException("Select an answer");
         if(("BOOLEAN".equals(type)||"SINGLE_SELECT".equals(type))&&ids.size()!=1)throw new BusinessValidationException("Select exactly one answer");
         var selected=ids.stream().map(id->control.options().stream().filter(option->option.externalOptionId().equals(id)).findFirst().orElseThrow(()->new BusinessValidationException("Selected option does not match the observation"))).toList();

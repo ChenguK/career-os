@@ -7,6 +7,7 @@ import LocalNeedsYouPanel from "../components/LocalNeedsYouPanel";
 import HumanReviewPanel from "../components/HumanReviewPanel";
 
 export default function HumanReviewControllerPage() {
+  const [localWorkStarted,setLocalWorkStarted]=useState(false);
   const [params] = useSearchParams();
   const batchId = Number(params.get("batchId"));
   const manualApplicationId = Number(params.get("applicationId"));
@@ -21,7 +22,7 @@ export default function HumanReviewControllerPage() {
   async function decideBatch(value:"YES"|"SAVE_FOR_LATER"|"TIMEOUT"){try{await setBatchHumanAvailability(batchId,value);if(value==="YES"&&waiting)setAccepted(waiting.applicationId);else window.close();}catch(e){setError(e instanceof Error?e.message:"Availability decision failed.");}}
   if(Number.isSafeInteger(manualApplicationId)&&manualApplicationId>0){
     const selected=Number.isSafeInteger(requestedTaskId)&&requestedTaskId>0?manualTasks.filter(task=>task.id===requestedTaskId):manualTasks;
-    return <main className="human-review-controller">{selected.length?<NeedsYouWork key={selected.map(t=>t.id).join("-")} applicationId={manualApplicationId} tasks={selected} taskId={requestedTaskId} onClose={()=>window.close()}/>:<>{error&&<p role="alert">{error}</p>}<p role="status">No Needs You task is currently available for this application.</p></>}</main>;
+    return <main className="human-review-controller">{localWorkStarted||selected.length?<NeedsYouWork key={manualApplicationId} applicationId={manualApplicationId} tasks={selected} taskId={requestedTaskId} forceLocal={localWorkStarted} onClose={()=>window.close()} onResolved={()=>setLocalWorkStarted(true)}/>:<>{error&&<p role="alert">{error}</p>}<p role="status">No Needs You task is currently available for this application.</p></>}</main>;
   }
   if(!Number.isSafeInteger(batchId)||batchId<=0)return <main className="human-review-controller"><p>No typed Needs You task is available.</p></main>;
   if(accepted!==null)return <main className="human-review-controller"><h1>CareerOS needs you</h1><AcceptedNeedsYou applicationId={accepted} onClose={()=>window.close()} onResolved={()=>setAccepted(null)}/></main>;
@@ -30,5 +31,5 @@ export default function HumanReviewControllerPage() {
 }
 
 function isLocalTask(task:HumanReviewTask){if(task.taskKind==="PROVIDER_INTERACTION")return false;return task.taskKind==="APPLICANT_QUESTION"||task.taskKind==="HUMAN_ONLY_NARRATIVE"||task.taskKind==="LOCAL_MATERIAL"||task.externalControlId!==null&&(task.compactStatus==="QUESTION"||task.externalControlId==="HUMAN_COVER_LETTER_PDF");}
-function NeedsYouWork({applicationId,tasks,taskId,onClose,onResolved}:{applicationId:number;tasks:HumanReviewTask[];taskId?:number;onClose:()=>void;onResolved?:()=>void}){return tasks.some(isLocalTask)?<LocalNeedsYouPanel applicationId={applicationId} onClose={onClose} onResolved={onResolved}/>:<HumanReviewPanel applicationId={applicationId} taskId={taskId} onClose={onClose} onResolved={onResolved}/>;}
+function NeedsYouWork({applicationId,tasks,taskId,forceLocal=false,onClose,onResolved}:{applicationId:number;tasks:HumanReviewTask[];taskId?:number;forceLocal?:boolean;onClose:()=>void;onResolved?:()=>void}){return forceLocal||tasks.some(isLocalTask)?<LocalNeedsYouPanel applicationId={applicationId} onClose={onClose} onResolved={onResolved}/>:<HumanReviewPanel applicationId={applicationId} taskId={taskId} onClose={onClose} onResolved={onResolved}/>;}
 function AcceptedNeedsYou({applicationId,onClose,onResolved}:{applicationId:number;onClose:()=>void;onResolved:()=>void}){const[tasks,setTasks]=useState<HumanReviewTask[]|null>(null),[error,setError]=useState("");useEffect(()=>{let cancelled=false;void getHumanReviewTasks(applicationId).then(value=>{if(!cancelled)setTasks(value.filter(task=>task.state!=="RESOLVED"));}).catch(reason=>{console.error("Accepted Needs You task unavailable",reason);setError("CareerOS couldn't continue this step. Nothing was submitted.")});return()=>{cancelled=true;};},[applicationId]);if(error)return <p role="alert">{error}</p>;if(tasks===null)return <p role="status">Loading Needs You tasks…</p>;return <NeedsYouWork applicationId={applicationId} tasks={tasks} onClose={onClose} onResolved={onResolved}/>;}

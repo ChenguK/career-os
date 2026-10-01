@@ -20,4 +20,8 @@ public interface ApplicationRepository
 
     @Query("select application.id from Application application order by application.id")
     List<Long> findAllIds();
+
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "jobOpportunity")
+    @Query("select application from Application application where application.id = :id")
+    Optional<Application> findWithJobOpportunityById(Long id);
 }

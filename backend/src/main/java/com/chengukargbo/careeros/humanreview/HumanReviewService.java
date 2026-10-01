@@ -16,6 +16,11 @@ public class HumanReviewService {
     public record Summary(String compactStatus,String detail,long pendingCount) { public static Summary empty(){return new Summary(null,null,0);} }
     public record TaskView(Long id,Long applicationId,Long batchId,Category category,String compactStatus,String explanation,String state,String externalControlId,Long preparationSessionId,String taskKind) {}
     public record Transition(String outcome,TaskView completedTask,TaskView nextTask,String workflowState,String message) {}
+    public record LocalProgress(int total,int completed){}
+    public LocalProgress localProgress(Long applicationId,Long sessionId){Map<String,HumanReviewTask> latest=new LinkedHashMap<>();
+        if(sessionId!=null)for(var task:tasks.findByApplicationIdAndPreparationSessionIdOrderByIdAsc(applicationId,sessionId))
+            if(task.getCategory()==Category.REVIEW_GENERATED_WRITTEN_RESPONSE&&task.getExternalControlId()!=null&&!task.getExternalControlId().startsWith("NARRATIVE:")&&new com.chengukargbo.careeros.preparation.ApplicantFactSemanticResolver().resolve(task.getExplanation(),com.chengukargbo.careeros.questions.QuestionEnums.AnswerType.TEXT).requiresHumanConfirmation())latest.put(task.getExternalControlId(),task);
+        return new LocalProgress(latest.size(),(int)latest.values().stream().filter(task->task.getState()==HumanReviewTask.State.RESOLVED).count());}
     private final HumanReviewTaskRepository tasks; private final AutomationBatchRepository batches; private final ApplicationRepository applications;private final ApplicationPreparationWorkflowService workflow;
     private HumanInterventionRecoveryOperationRepository recoveries;
     private org.springframework.jdbc.core.JdbcTemplate jdbc;
