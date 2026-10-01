@@ -93,6 +93,7 @@ describe("provider capability architecture", () => {
     const generic = new GenericHtmlAdapter();
     const registry = new AtsAdapterRegistry([corporate, generic]);
     const resolved = registry.resolve(new URL("https://www.corporatetools.com/jobs/apply/?id=e0727cec-ee2b-4ee3-b876-55509774f64f"));
+    expect(resolved.executionMode).toBe("HUMAN_FINALIZATION");
     expect(registry.capability(resolved, "observation")).toBe(corporate);
     const field=registry.capability(resolved, "fieldPreparation");
     const upload=registry.capability(resolved, "singleFileUpload");

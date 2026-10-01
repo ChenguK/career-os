@@ -5,7 +5,7 @@ import type {MaterialSatisfactionState} from "./MaterialSatisfactionPolicy.js";
 import {deriveHumanActionRequest,type HumanActionRequest} from "./HumanActionRequest.js";
 
 export type ContinuousSessionState="INITIALIZED"|"RESTORING_TEXT"|"UPLOADING_MATERIAL"|
-  "WAITING_FOR_HUMAN_PROVIDER_INPUT"|"VERIFYING_REQUIRED_STATE"|"WAITING_FOR_HUMAN_CHALLENGE"|"READY_FOR_HUMAN_FINAL_REVIEW"|
+  "WAITING_FOR_HUMAN_PROVIDER_INPUT"|"HUMAN_FINALIZATION_READY"|"VERIFYING_REQUIRED_STATE"|"WAITING_FOR_HUMAN_CHALLENGE"|"READY_FOR_HUMAN_FINAL_REVIEW"|
   "FAILED"|"CANCELLED"|"TIMED_OUT";
 export interface ContinuousSessionOutcome {state:ContinuousSessionState;provider:string;
   required:RequiredStateVerification;challenge:HumanChallengeState;browserCount:1;contextCount:1;
@@ -24,6 +24,8 @@ export interface ContinuousSessionOptions {
   validateCurrentSurface?:(page:Page)=>Promise<void>;
   onHumanHandBack?:(page:Page)=>Promise<void>;
   humanProviderInputRequest?:(page:Page)=>Promise<HumanActionRequest|null>;
+  humanFinalizationRequest?:(page:Page)=>Promise<boolean>;
+  onHumanFinalizationReady?:(page:Page)=>Promise<void>;
   onHumanProviderInputReady?:(page:Page)=>Promise<void>;
   onHumanProviderInputHandBack?:(page:Page)=>Promise<void>;
   onHumanChallengeReady?:(page:Page)=>Promise<void>;
@@ -50,6 +52,7 @@ export async function runContinuousSupervisedApplicationSession(o:ContinuousSess
     await set("UPLOADING_MATERIAL");const uploaded=await o.executeSingleFileUpload(page);const materials=uploaded?(Array.isArray(uploaded)?uploaded:[uploaded]):[];
     const materialSatisfaction:MaterialSatisfactionState=materials.some(m=>m.state==="NOT_SATISFIED")?"NOT_SATISFIED":materials.some(m=>m.state==="PROVISIONALLY_SATISFIED_FOR_SUBMISSION")?"PROVISIONALLY_SATISFIED_FOR_SUBMISSION":"VERIFIED_ATTACHED";
     if(materialSatisfaction==="NOT_SATISFIED")throw new Error("Required material upload is not satisfied");
+    if(await o.humanFinalizationRequest?.(page)){await set("HUMAN_FINALIZATION_READY");await o.onHumanFinalizationReady?.(page);const action=await untimedHumanWait(o,{category:"PROVIDER_MANUAL_ACTION",heading:"Action needed in the open application",explanation:"Finish the remaining provider items, review everything, and submit when ready.",checklist:["Complete provider-only items","Solve CAPTCHA if shown","Review and submit"],revalidateAfterContinue:[],providerBrowserMustRemainOpen:true,completionTimer:null});terminalWait=true;if(action==="CANCEL"){await set("CANCELLED");throw new Error("Human Finalization session ended");}throw new Error("Human Finalization does not accept Hand Back");}
     const providerInput=await o.humanProviderInputRequest?.(page);
     if(providerInput){await set("WAITING_FOR_HUMAN_PROVIDER_INPUT");await o.onHumanProviderInputReady?.(page);const action=await untimedHumanWait(o,providerInput);
       if(action==="CANCEL"){terminalWait=true;await set("CANCELLED");throw new Error("Human provider input was cancelled");}

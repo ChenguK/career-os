@@ -18,6 +18,7 @@ interface SiteConfig {initialPublishingId:string;template:{formType:string;steps
 /** Public application-config schema consumed by the site's renderer and submit validator. */
 export class CorporateToolsAdapter implements AtsAdapter, CustomValidationObservationCapability, SingleFileUploadCapability {
   readonly provider = "CORPORATE_TOOLS";
+  readonly executionMode = "HUMAN_FINALIZATION" as const;
   readonly standardsCompatibility = {
     fieldPreparation: "NATIVE_HTML",
     requiredStateVerification: "NATIVE_HTML",

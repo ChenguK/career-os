@@ -56,8 +56,9 @@ public class HumanInterventionRecoveryService {
         var frozen=lineage.resolve(applicationId,taskId);if(!lineage.completedReviewStateValid(frozen,null))throw unavailable();String scope=completedReviewScope(frozen);
         var existing=operations.findFirstBySourceHumanReviewTaskIdAndRecoveryScopeHashAndStateInOrderByIdDesc(taskId,scope,NONTERMINAL);
         HumanInterventionRecoveryOperation op=existing.orElseGet(()->{
-            if(operations.findFirstBySourceHumanReviewTaskIdAndRecoveryScopeHashOrderByIdDesc(taskId,scope).isPresent())throw new BusinessValidationException("Terminal completed-review reconstruction evidence cannot be reused");
-            String key=hash((requestKey==null||requestKey.isBlank()?"semantic":requestKey.trim())+"|"+scope);var byKey=operations.findByIdempotencyKey(key);if(byKey.isPresent())return byKey.get();
+            var prior=operations.findFirstBySourceHumanReviewTaskIdAndRecoveryScopeHashOrderByIdDesc(taskId,scope);
+            if(prior.filter(value->value.getState()==HumanInterventionRecoveryOperation.State.COMPLETED).isPresent())throw new BusinessValidationException("Completed-review reconstruction already succeeded");
+            String key=hash((requestKey==null||requestKey.isBlank()?"semantic":requestKey.trim())+"|"+scope+"|after:"+prior.map(HumanInterventionRecoveryOperation::getId).orElse(0L));var byKey=operations.findByIdempotencyKey(key);if(byKey.isPresent())return byKey.get();
             return operations.saveAndFlush(new HumanInterventionRecoveryOperation(frozen,HumanInterventionRecoveryOperation.COMPLETED_REVIEW_RECONSTRUCTION,key,scope,OffsetDateTime.now(clock)));});
         var now=OffsetDateTime.now(clock);if(op.getState()==HumanInterventionRecoveryOperation.State.AUTHORIZATION_REQUIRED)op.authorize(actor,now,now.plus(AUTHORIZATION_LIFETIME));
         if(op.getState()==HumanInterventionRecoveryOperation.State.AUTHORIZED)op.begin(now);return project(op);

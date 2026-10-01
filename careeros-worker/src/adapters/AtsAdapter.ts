@@ -8,6 +8,7 @@ import type { ApprovedFieldPlanItem, FieldPreparationResult, FormIdentity, FormO
 export type AtsCapability = "OBSERVATION" | "FIELD_PREPARATION" | "SINGLE_FILE_UPLOAD" |
   "PROVIDER_VERIFICATION" | "MATERIAL_RETENTION_VERIFICATION" | "REQUIRED_STATE_VERIFICATION" |
   "HUMAN_CHALLENGE" | "DRAFT_PERSISTENCE" | "SUBMISSION"|"HUMAN_ANSWER_CAPTURE"|"STRUCTURAL_DISCOVERY";
+export type ProviderExecutionMode="AUTONOMOUS"|"SUPERVISED_SUBMISSION"|"HUMAN_FINALIZATION"|"MANUAL";
 
 export interface ObservationCapability {
   /** Attach read-only evidence listeners before navigation; never initiates an interaction. */
@@ -110,6 +111,7 @@ export type StandardsCapabilityCompatibility = Partial<Record<keyof AtsCapabilit
 
 export interface AtsAdapter {
   readonly provider: string;
+  readonly executionMode?:ProviderExecutionMode;
   canHandle(url: URL): boolean;
   readonly capabilities?: AtsCapabilities;
   readonly standardsCapabilityProvider?: StandardsCapabilityProfile;

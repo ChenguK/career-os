@@ -783,6 +783,15 @@ button {
 
 .human-review-controller { padding: 1rem; max-width: 32rem; }
 .human-review-controller button { margin-right: .5rem; }
+.human-review-controller label { display: block; margin: .75rem 0; }
+.human-review-controller label input:not([type="radio"]):not([type="checkbox"]),
+.human-review-controller label textarea { display: block; width: 100%; margin-top: .35rem; box-sizing: border-box; }
+.human-review-controller label textarea { min-height: 7rem; resize: vertical; }
+.human-review-controller details { margin: 1.5rem 0; padding-top: 1rem; border-top: 1px solid var(--border-color, #d0d5dd); }
+.human-review-controller details summary { font-weight: 650; margin-bottom: .5rem; }
+.human-finalization-summary { display: grid; gap: 1rem; margin: 1rem 0 1.5rem; }
+.human-finalization-summary section { padding: 1rem; border: 1px solid var(--border-color, #d0d5dd); border-radius: .5rem; }
+.human-finalization fieldset { margin-top: 1.5rem; padding: 1rem; }
 
 .not-found-page {
   width: min(1100px, calc(100% - 2rem));
