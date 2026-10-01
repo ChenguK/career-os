@@ -5,6 +5,7 @@ import {
   saveApplicantProfile,
 } from "../api/applicantProfileApi";
 import ApplicantProfileForm from "../components/ApplicantProfileForm";
+import ApplicantKnowledgePanel from "../components/ApplicantKnowledgePanel";
 import type {
   ApplicantProfile,
   ApplicantProfileInput,
@@ -122,6 +123,7 @@ export default function ApplicantProfilePage() {
       )}
 
       {profile?.exists && <CareerMaterialsSummary materials={materials} />}
+      {profile?.exists && <ApplicantKnowledgePanel />}
 
       {message && <p className="status-message" role="status">{message}</p>}
     </main>

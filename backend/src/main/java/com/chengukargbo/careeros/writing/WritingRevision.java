@@ -2,7 +2,7 @@ package com.chengukargbo.careeros.writing;
 import java.time.OffsetDateTime;import jakarta.persistence.*;
 @Entity @Table(name="writing_revisions")
 public class WritingRevision{
- public enum Authorship{USER,AI_ASSISTED,AI_GENERATED}public enum Status{DRAFT,APPROVED,SUPERSEDED}
+ public enum Authorship{USER,AI_ASSISTED,AI_GENERATED,USER_AUTHORED,USER_EDITED,AI_GENERATED_USER_EDITED,IMPORTED,LEGACY_UNKNOWN}public enum Status{DRAFT,APPROVED,SUPERSEDED}
  @Column(name="generation_evidence_json",columnDefinition="text",updatable=false)private String generationEvidenceJson;
  public void captureGenerationEvidence(String value){if(generationEvidenceJson!=null)throw new IllegalStateException("Generation evidence is immutable");generationEvidenceJson=value;}
  public String getGenerationEvidenceJson(){return generationEvidenceJson;}

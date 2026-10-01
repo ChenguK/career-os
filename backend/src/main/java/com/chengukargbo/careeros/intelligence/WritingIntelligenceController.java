@@ -1,0 +1,9 @@
+package com.chengukargbo.careeros.intelligence;
+import java.util.Map;import org.springframework.web.bind.annotation.*;
+@RestController @RequestMapping("/api/applications/{applicationId}/writing-intelligence")
+public class WritingIntelligenceController {
+ private final WritingIntelligenceService service;public WritingIntelligenceController(WritingIntelligenceService service){this.service=service;}
+ public record Options(String style) {}
+ @GetMapping("/availability") public Map<String,Boolean> availability(){return Map.of("available",service.available());}
+ @PostMapping("/questions/{questionId}/suggestion") public WritingIntelligenceService.Draft suggest(@PathVariable Long applicationId,@PathVariable Long questionId,@RequestBody(required=false) Options options){return service.answer(applicationId,questionId,options==null?null:options.style());}
+}

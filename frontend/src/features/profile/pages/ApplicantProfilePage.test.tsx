@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import ApplicantProfilePage from "./ApplicantProfilePage";
+vi.mock("../components/ApplicantKnowledgePanel",()=>({default:()=> <section aria-label="Applicant Knowledge"/>}));
 import {
   getApplicantProfile,
   saveApplicantProfile,
