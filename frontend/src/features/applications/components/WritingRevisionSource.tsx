@@ -10,6 +10,7 @@ export default function WritingRevisionSource({data,unsaved}:{data:WritingWorksp
   <p>Workspace {data.id} · Revision {data.revisionNumber} · Revision ID {data.revisionId}</p>
   {source?.kind==="ASSISTED"&&<>
    <p>Written with {source.provider} ({source.model}) · {source.automaticRevision?"AI-revised":"AI-generated"}</p>
+   <p>AI-generated{source.automaticRevision?" and automatically revised":""} · {data.revisionStatus==="APPROVED"?"wording approved":unsaved?"your unsaved edits are retained":"awaiting your review"}</p>
    <p>{source.userEdited?`Started from ${source.provider} revision ${source.originRevisionNumber} (ID ${source.originRevisionId}) and edited by you.`:"No subsequent user edits are recorded for this revision."}</p>
   </>}
   {source?.kind==="BASIC"&&<p>Created by CareerOS’s deterministic composer. No AI writing model was used for this draft.{source.userEdited?` You edited the draft from revision ${source.originRevisionNumber}.`:""}</p>}

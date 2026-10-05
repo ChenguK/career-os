@@ -29,6 +29,7 @@ class WritingReviewPostgresTest {
   assertThat(revisions.findById(revision).orElseThrow().getContent()).isEqualTo("Built tools—using \"A\",\"B\".");
   assertThat(jdbc.queryForObject("SELECT disposition FROM writing_review_decisions WHERE suggestion_id=?",String.class,suggestion.id())).isEqualTo("ACCEPTED");
   assertThat(jdbc.queryForObject("SELECT successor_revision_id FROM writing_review_decisions WHERE suggestion_id=?",Long.class,suggestion.id())).isEqualTo(next.revisionId());
+  assertThat(reviews.history(app,content)).singleElement().satisfies(d->{assertThat(d.original()).isEqualTo("—");assertThat(d.replacement()).isEqualTo(", ");assertThat(d.chosenText()).isEqualTo(", ");assertThat(d.successorRevisionId()).isEqualTo(next.revisionId());});
   assertThatThrownBy(()->reviews.decide(app,content,suggestion.id(),new WritingReviewService.Decision(revision,"ACCEPTED",null))).hasMessageContaining("revision changed");
  }
  @Test void rejectionKeepsTextAndDoesNotPromoteAnyPreference(){
@@ -58,6 +59,7 @@ class WritingReviewPostgresTest {
   var suggestion=reviews.inspect(app,content).getFirst();
   var next=reviews.decide(app,content,suggestion.id(),new WritingReviewService.Decision(revision,"EDITED","; "));
   assertThat(next.content()).isEqualTo("Built tools; using \"A\",\"B\".");
+  assertThat(reviews.history(app,content)).singleElement().satisfies(d->{assertThat(d.disposition()).isEqualTo("EDITED");assertThat(d.original()).isEqualTo("—");assertThat(d.replacement()).isEqualTo(", ");assertThat(d.chosenText()).isEqualTo("; ");});
   assertThat(workspaces.approve(app,content,next.revisionId()).revisionStatus()).isEqualTo("APPROVED");
   assertThat(jdbc.queryForObject("SELECT count(*) FROM writing_artifacts WHERE writing_revision_id=?",Long.class,next.revisionId())).isZero();
   assertThatThrownBy(()->workspaces.approve(app,content,revision)).hasMessageContaining("revision changed");
