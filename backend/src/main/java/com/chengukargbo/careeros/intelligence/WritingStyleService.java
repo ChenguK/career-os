@@ -22,12 +22,12 @@ public class WritingStyleService {
  @Transactional(readOnly=true) public List<Source> inventory(){
   Long p=profile();List<Source> result=new ArrayList<>();
   result.addAll(jdbc.query("""
-   SELECT r.id,c.application_id,c.title,r.content,r.authorship,r.status,
+   SELECT r.id,c.application_id,c.title,r.content,r.authorship,r.status,r.generation_evidence_json,
    coalesce(d.disposition,'UNDECIDED') disposition,coalesce(d.archetype,'TRADITIONAL') archetype
    FROM writing_revisions r JOIN writing_contents c ON c.id=r.writing_content_id
    LEFT JOIN writing_style_dispositions d ON d.source_kind='REVISION' AND d.source_id=r.id AND d.applicant_profile_id=?
    ORDER BY r.id
-   """,(r,n)->new Source("REVISION",r.getLong("id"),r.getLong("application_id"),r.getString("title"),r.getString("content"),provenance(r.getString("authorship")),"APPROVED".equals(r.getString("status")),r.getString("disposition"),r.getString("archetype"),"USER".equals(r.getString("authorship"))?"Legacy USER label does not establish exact original authorship":null),p));
+   """,(r,n)->new Source("REVISION",r.getLong("id"),r.getLong("application_id"),r.getString("title"),r.getString("content"),provenance(r.getString("authorship"),r.getString("generation_evidence_json")),"APPROVED".equals(r.getString("status")),r.getString("disposition"),r.getString("archetype"),"USER".equals(r.getString("authorship"))?"Legacy USER label does not establish exact original authorship":null),p));
   result.addAll(jdbc.query("""
    SELECT m.id,m.application_id,m.display_name,m.generated_text,m.artifact_scope,m.deleted_at,
    coalesce(d.disposition,'UNDECIDED') disposition,coalesce(d.archetype,'TRADITIONAL') archetype
@@ -39,6 +39,10 @@ public class WritingStyleService {
   return List.copyOf(result);
  }
  public static String provenance(String value){return switch(value){case "AI_GENERATED"->"AI_GENERATED";case "AI_GENERATED_USER_EDITED"->"AI_GENERATED_USER_EDITED";case "USER_AUTHORED"->"USER_AUTHORED";case "USER_EDITED"->"USER_EDITED";case "IMPORTED"->"IMPORTED";default->"LEGACY_UNKNOWN";};}
+ public static String provenance(String value,String evidence){
+  if(evidence!=null)try{var root=new tools.jackson.databind.ObjectMapper().readTree(evidence);if(root.path("writingSource").asText().startsWith("CareerOS deterministic cover-letter composer"))return "DETERMINISTIC_GENERATED";}catch(RuntimeException ignored){return "AUTHORSHIP_UNCERTAIN";}
+  return provenance(value);
+ }
 @Transactional public List<Source> choose(String kind,Long id,Choice choice){var source=inventory().stream().filter(v->v.sourceKind().equals(kind)&&v.sourceId().equals(id)).findFirst().orElseThrow(()->new BusinessValidationException("Writing source is unavailable"));if(choice==null||choice.disposition()==null)throw new BusinessValidationException("Choose a style-reuse disposition");if(choice.disposition()==Disposition.USE&&(source.text()==null||source.limitation()!=null||!"USER_AUTHORED".equals(source.authorship())))throw new BusinessValidationException("This source cannot be used until text and provenance are available");String style=Objects.requireNonNullElse(choice.archetype(),"TRADITIONAL");if(!Set.of("TRADITIONAL","CONCISE","TECHNICAL","PROJECT_FOCUSED","PERSONAL_NARRATIVE","COMPANY_VALUES").contains(style))throw new BusinessValidationException("Unknown writing style");jdbc.update("INSERT INTO writing_style_dispositions(source_kind,source_id,applicant_profile_id,disposition,archetype) VALUES (?,?,?,?,?) ON CONFLICT(source_kind,source_id,applicant_profile_id) DO UPDATE SET disposition=excluded.disposition,archetype=excluded.archetype,recorded_at=now()",kind,id,profile(),choice.disposition().name(),style);return inventory();}
  public List<WritingIntelligenceProvider.Evidence> selected(String archetype){return inventory().stream().filter(Source::eligible).filter(v->archetype==null||archetype.equals(v.archetype())).limit(3).map(v->new WritingIntelligenceProvider.Evidence("STYLE:"+v.sourceKind()+":"+v.sourceId(),v.authorship(),v.text())).toList();}
 }

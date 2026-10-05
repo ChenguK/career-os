@@ -40,6 +40,22 @@ class NeedsYouPacketServiceTest {
   verify(reviews).resolveLocal(1L,11L);verify(continuation).resume(List.of(108L));assertThat(packet.questionsComplete()).isTrue();assertThat(packet.continuationMessage()).contains("resumed");assertThat(packet.preparationApprovalId()).isNull();
  }
  @Test void numericNarrativeIsRejectedWithoutSavingOrResolvingTheAnswer(){when(controls.current(1L,principles)).thenReturn(new ObservedControlContractService.Control(principles,"How many years?","NUMBER",true,1,List.of()));var packet=service.submit(1L,new NeedsYouPacketService.Submit(List.of(new NeedsYouPacketService.Answer(10L,principles,"Learned six years ago and used it intermittently",List.of(),false))));assertThat(packet.errors()).singleElement().asString().contains("requires a number");verify(workflow,never()).save(anyLong(),any());verify(reviews,never()).resolveLocal(anyLong(),anyLong());}
+ @Test void completedMaterialContinuesWithoutSubmittingAnotherQuestion(){
+  var continuation=mock(com.chengukargbo.careeros.batch.LocalAnswerBatchContinuationService.class);service.setContinuation(continuation);
+  var material=new HumanReviewService.TaskView(12L,1L,108L,Category.REVIEW_GENERATED_WRITTEN_RESPONSE,"VERIFY_REQUIRED_MATERIAL","Cover letter","PENDING",HumanReviewService.COVER_LETTER_WRITING_CONTROL,4L,"LOCAL_MATERIAL");
+  when(reviews.details(1L)).thenReturn(List.of(material));
+  when(workflow.get(1L)).thenReturn(new PreparationWorkflowDtos.RunView(1L,"Employer","Engineer",PreparationWorkflowDtos.WorkflowState.WAITING_FOR_MATERIAL,3,2,0,0,1,0,List.of(),false,false,PreparationWorkflowDtos.NextAction.NONE,List.of(),List.of(),List.of(),null));
+  var plan=mock(AtsPreparationPlanDtos.Response.class);var summary=mock(AtsPreparationPlanDtos.Summary.class);when(plan.summary()).thenReturn(summary);when(summary.automationReady()).thenReturn(true);when(plans.get(1L)).thenReturn(plan);
+  when(continuation.resume(List.of(108L))).thenReturn("CareerOS resumed your batch.");
+  var packet=service.submit(1L,new NeedsYouPacketService.Submit(List.of()));
+  verify(reviews).resolveLocal(1L,12L);verify(continuation).resume(List.of(108L));verify(workflow,never()).save(anyLong(),any());assertThat(packet.continuationAccepted()).isTrue();
+ }
+ @Test void absentMaterialDoesNotResumeAnEmptySubmission(){
+  var continuation=mock(com.chengukargbo.careeros.batch.LocalAnswerBatchContinuationService.class);service.setContinuation(continuation);
+  var plan=mock(AtsPreparationPlanDtos.Response.class);var summary=mock(AtsPreparationPlanDtos.Summary.class);when(plan.summary()).thenReturn(summary);when(plans.get(1L)).thenReturn(plan);
+  var packet=service.submit(1L,new NeedsYouPacketService.Submit(List.of()));
+  verifyNoInteractions(continuation);assertThat(packet.continuationAccepted()).isFalse();
+ }
  private HumanReviewService.TaskView task(Long id,String external,String kind){return new HumanReviewService.TaskView(id,1L,null,Category.REVIEW_GENERATED_WRITTEN_RESPONSE,"QUESTION",external,"PENDING",external,4L,kind);}
  private SourceReferenceService.Packet refs(Long task,String kind){return new SourceReferenceService.Packet(1L,task,"",false,List.of(new SourceReferenceService.Reference(kind,"Source","Fact","https://example.test",null,"b".repeat(64),null,null,null,null)));}
 }

@@ -1,0 +1,8 @@
+import {render,screen} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import {expect,test,vi} from "vitest";
+import WritingSuggestions from "./WritingSuggestions";
+const suggestion={id:1,revisionId:3,key:"QUOTED_LIST",original:'"A","B"',replacement:"A, B",reason:"Formatting only",checker:"CAREEROS_DETERMINISTIC",disposition:null};
+test("shows original, reason and replacement without silently accepting",()=>{const choose=vi.fn();render(<WritingSuggestions suggestions={[suggestion]} busy={false} onDecision={choose}/>);expect(screen.getByText('"A","B"')).toBeVisible();expect(screen.getByText("A, B")).toBeVisible();expect(screen.getByText(/Formatting only/)).toBeVisible();expect(choose).not.toHaveBeenCalled();});
+test("records separate use and keep decisions",async()=>{const choose=vi.fn();render(<WritingSuggestions suggestions={[suggestion]} busy={false} onDecision={choose}/>);await userEvent.click(screen.getByRole("button",{name:"Keep mine"}));expect(choose).toHaveBeenLastCalledWith(1,"REJECTED");await userEvent.click(screen.getByRole("button",{name:"Use suggestion"}));expect(choose).toHaveBeenLastCalledWith(1,"ACCEPTED");});
+test("edited suggestion uses exactly the user's replacement",async()=>{const choose=vi.fn();render(<WritingSuggestions suggestions={[suggestion]} busy={false} onDecision={choose}/>);await userEvent.click(screen.getByRole("button",{name:"Edit suggestion"}));await userEvent.clear(screen.getByLabelText("Your replacement"));await userEvent.type(screen.getByLabelText("Your replacement"),"My replacement");await userEvent.click(screen.getByRole("button",{name:"Use my edited suggestion"}));expect(choose).toHaveBeenCalledWith(1,"EDITED","My replacement");});

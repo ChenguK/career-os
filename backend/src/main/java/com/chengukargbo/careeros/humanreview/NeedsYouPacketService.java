@@ -52,15 +52,17 @@ public class NeedsYouPacketService {
             workflow.save(applicationId,new PreparationWorkflowDtos.SaveResponseRequest(answer.requirementId(),value,answer.reuse()?PreparationHumanResponse.Scope.REUSABLE_WITH_EXPLICIT_APPROVAL:PreparationHumanResponse.Scope.APPLICATION_ONLY,true));
             reviews.resolveLocal(applicationId,answer.taskId());
         }catch(RuntimeException failure){errors.add(answer.requirementId()+": "+failure.getMessage());}
-        if(errors.isEmpty())try{finalizeLocal(applicationId);}catch(RuntimeException failure){errors.add(failure.getMessage());}
+        boolean preparationReady=false;
+        if(errors.isEmpty())try{preparationReady=finalizeLocal(applicationId);}catch(RuntimeException failure){errors.add(failure.getMessage());}
         reviews.reconcileQueue(applicationId);
-        String message=null;if(errors.isEmpty()&&workflow.get(applicationId).humanRequests().isEmpty()&&!submitted.isEmpty()&&continuation!=null)try{message=continuation.resume(batchIds);}catch(RuntimeException failure){errors.add("Answer saved, but CareerOS could not confirm automatic continuation. Your saved answer has not been lost.");}
+        String message=null;if(errors.isEmpty()&&workflow.get(applicationId).humanRequests().isEmpty()&&(!submitted.isEmpty()||preparationReady)&&continuation!=null)try{message=continuation.resume(batchIds);}catch(RuntimeException failure){errors.add("Preparation saved, but CareerOS could not confirm automatic continuation. Your saved work has not been lost.");}
         return packet(applicationId,List.copyOf(errors),message);
     }
 
-    private void finalizeLocal(Long applicationId){var plan=plans.get(applicationId);if(!plan.summary().automationReady())return;
+    private boolean finalizeLocal(Long applicationId){var plan=plans.get(applicationId);if(!plan.summary().automationReady())return false;
         for(var task:reviews.details(applicationId))if("HUMAN_COVER_LETTER_PDF".equals(task.externalControlId())||HumanReviewService.COVER_LETTER_WRITING_CONTROL.equals(task.externalControlId()))reviews.resolveLocal(applicationId,task.id());
         String hash=approvals.currentPlanHash(applicationId);approvals.approve(applicationId,new PreparationApprovalDtos.ApproveRequest(hash,true));
+        return true;
     }
 
     private Packet packet(Long applicationId,List<String> errors,String continuationMessage){var run=workflow.get(applicationId);List<Item> items=new ArrayList<>();

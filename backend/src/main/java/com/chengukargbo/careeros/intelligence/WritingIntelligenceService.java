@@ -28,11 +28,15 @@ public class WritingIntelligenceService {
  public Map<String,Object> status(){var selected=providers.stream().filter(p->p.id().equalsIgnoreCase(configured)).findFirst();return Map.of("available",available(),"provider",configured,"model",selected.map(WritingIntelligenceProvider::model).orElse(""),"externalInference",true,"disclosure","Selected applicant and job evidence is sent to the configured inference provider. No credential or provider-browser session data is included.");}
  private WritingIntelligenceProvider provider(){return providers.stream().filter(p->p.id().equalsIgnoreCase(configured)).findFirst().filter(WritingIntelligenceProvider::available).orElseThrow(()->new Failure("PROVIDER_UNAVAILABLE","Assisted generation is unavailable for the configured provider. Retry after configuration, explicitly choose a basic draft, or write your own."));}
  public Draft coverLetter(Long app,String instruction,String style){return write(app,instruction,"DOCUMENT",Capability.COVER_LETTER_WRITER,style,null);}
+ public Draft freshCoverLetter(Long app,String instruction,String style){return write(app,instruction,"DOCUMENT",Capability.COVER_LETTER_WRITER,style,null,true);}
  public Draft answer(Long app,Long questionId,String style){var rows=jdbc.queryForList("SELECT question_text,answer_type,approved_answer FROM application_questions WHERE id=? AND application_id=?",questionId,app);if(rows.size()!=1)throw new Failure("QUESTION_UNAVAILABLE","The employer question is unavailable");var q=rows.getFirst();return write(app,(String)q.get("question_text"),(String)q.get("answer_type"),Capability.ANSWER_WRITER,style,(String)q.get("approved_answer"));}
  private synchronized Draft write(Long app,String question,String type,Capability capability,String style,String original){
+  return write(app,question,type,capability,style,original,false);
+ }
+ private synchronized Draft write(Long app,String question,String type,Capability capability,String style,String original,boolean fresh){
   var policy=new WritingInstructionClassifier().classify(question).policy();
   if(policy==WritingContent.AiPolicy.AI_PROHIBITED)throw new Failure("AI_PROHIBITED","Employer requires personally authored writing. Use verified facts and structural coaching; CareerOS will not generate the response.");
-  var saved=steps==null?null:steps.pending(app,capability);
+  var saved=steps==null||fresh?null:steps.pending(app,capability);
   if(saved!=null){if(!saved.request().question().equals(question))throw new Failure("WRITING_CONTEXT_CHANGED","Saved writing belongs to a different request; review the saved progress before starting another invocation");var selected=provider();if(!selected.id().equals(saved.provider())||!selected.model().equals(saved.model()))throw new Failure("WRITING_PROVIDER_CHANGED","Resume requires the original writing provider and model");return finish(app,saved.invocation(),selected,saved.request(),saved.first(),saved.critic(),saved.revision(),policy);}
   var context=contexts.build(app,null,question);List<Evidence> evidence=new ArrayList<>();
   var resume=context.resume();

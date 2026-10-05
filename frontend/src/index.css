@@ -177,6 +177,31 @@ button {
   resize: vertical;
 }
 
+.applicant-knowledge {
+  padding: 1.5rem;
+  background: #fff;
+  border: 1px solid #d8dee7;
+  border-radius: 12px;
+}
+.applicant-knowledge > label,
+.applicant-knowledge details label {
+  display: grid;
+  gap: .4rem;
+  margin: 1rem 0;
+}
+.applicant-knowledge input:not([type="checkbox"]),
+.applicant-knowledge select,
+.applicant-knowledge textarea {
+  padding: .6rem;
+  border: 1px solid #bcc5d1;
+  border-radius: 6px;
+  font: inherit;
+  max-width: 100%;
+}
+.applicant-knowledge > label textarea { width: 100%; box-sizing: border-box; }
+.applicant-knowledge fieldset { margin: 1rem 0; padding: 1rem; }
+.applicant-knowledge fieldset label { display: flex; gap: .5rem; align-items: center; margin: .6rem 0; }
+.applicant-knowledge article { padding: 1rem 0; border-top: 1px solid #d8dee7; }
 .writing-workspace {
   width: min(1180px, calc(100vw - 2rem));
   display: grid;
