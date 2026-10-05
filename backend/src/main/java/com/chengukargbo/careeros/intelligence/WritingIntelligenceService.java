@@ -24,13 +24,16 @@ public class WritingIntelligenceService {
  private final WritingStyleService styles;private final WritingEvidenceVerifier verifier;private final JdbcTemplate jdbc;private final ObjectMapper json;
  public WritingIntelligenceService(List<WritingIntelligenceProvider> providers,@Value("${careeros.intelligence.provider:DISABLED}") String configured,ApplicationGenerationContextService contexts,ApplicantKnowledgeService knowledge,WritingStyleService styles,WritingEvidenceVerifier verifier,JdbcTemplate jdbc,ObjectMapper json){this.providers=providers;this.configured=configured;this.contexts=contexts;this.knowledge=knowledge;this.styles=styles;this.verifier=verifier;this.jdbc=jdbc;this.json=json;}
  public boolean available(){return providers.stream().anyMatch(p->p.id().equalsIgnoreCase(configured)&&p.available());}
+ public Map<String,Object> progress(Long app){return steps==null?Map.of("state","NONE"):steps.progress(app);}
  public Map<String,Object> status(){var selected=providers.stream().filter(p->p.id().equalsIgnoreCase(configured)).findFirst();return Map.of("available",available(),"provider",configured,"model",selected.map(WritingIntelligenceProvider::model).orElse(""),"externalInference",true,"disclosure","Selected applicant and job evidence is sent to the configured inference provider. No credential or provider-browser session data is included.");}
  private WritingIntelligenceProvider provider(){return providers.stream().filter(p->p.id().equalsIgnoreCase(configured)).findFirst().filter(WritingIntelligenceProvider::available).orElseThrow(()->new Failure("PROVIDER_UNAVAILABLE","Assisted generation is unavailable for the configured provider. Retry after configuration, explicitly choose a basic draft, or write your own."));}
  public Draft coverLetter(Long app,String instruction,String style){return write(app,instruction,"DOCUMENT",Capability.COVER_LETTER_WRITER,style,null);}
  public Draft answer(Long app,Long questionId,String style){var rows=jdbc.queryForList("SELECT question_text,answer_type,approved_answer FROM application_questions WHERE id=? AND application_id=?",questionId,app);if(rows.size()!=1)throw new Failure("QUESTION_UNAVAILABLE","The employer question is unavailable");var q=rows.getFirst();return write(app,(String)q.get("question_text"),(String)q.get("answer_type"),Capability.ANSWER_WRITER,style,(String)q.get("approved_answer"));}
- private Draft write(Long app,String question,String type,Capability capability,String style,String original){
+ private synchronized Draft write(Long app,String question,String type,Capability capability,String style,String original){
   var policy=new WritingInstructionClassifier().classify(question).policy();
   if(policy==WritingContent.AiPolicy.AI_PROHIBITED)throw new Failure("AI_PROHIBITED","Employer requires personally authored writing. Use verified facts and structural coaching; CareerOS will not generate the response.");
+  var saved=steps==null?null:steps.pending(app,capability);
+  if(saved!=null){if(!saved.request().question().equals(question))throw new Failure("WRITING_CONTEXT_CHANGED","Saved writing belongs to a different request; review the saved progress before starting another invocation");var selected=provider();if(!selected.id().equals(saved.provider())||!selected.model().equals(saved.model()))throw new Failure("WRITING_PROVIDER_CHANGED","Resume requires the original writing provider and model");return finish(app,saved.invocation(),selected,saved.request(),saved.first(),saved.critic(),saved.revision(),policy);}
   var context=contexts.build(app,null,question);List<Evidence> evidence=new ArrayList<>();
   var resume=context.resume();
   for(int i=0;i<resume.employment().size();i++){var v=resume.employment().get(i);evidence.add(new Evidence("RESUME:"+context.resumeMaterialId()+":EMPLOYMENT:"+i,"APPLICANT_EMPLOYMENT",json.writeValueAsString(v)));}
@@ -43,22 +46,28 @@ public class WritingIntelligenceService {
   }
   if(original!=null&&!original.isBlank())evidence.add(new Evidence("APPLICATION:"+app+":CURRENT_ANSWER","APPLICANT_APPROVED_APPLICATION_ANSWER",original));
   Request request=new Request(capability,question,type,List.copyOf(evidence),styles.selected(style),context.coverLetterInstructions(),null,List.of());
-  var provider=provider();UUID invocation=UUID.randomUUID();Result first=infer(app,invocation,"FIRST_DRAFT",provider,request);var facts=verifier.verify(request,first);
+  var provider=provider();UUID invocation=UUID.randomUUID();Result first=infer(app,invocation,"FIRST_DRAFT",provider,request);
+  return finish(app,invocation,provider,request,first,null,null,policy);
+ }
+ private Draft finish(Long app,UUID invocation,WritingIntelligenceProvider provider,Request request,Result first,Result savedCritic,Result savedRevision,WritingContent.AiPolicy policy){
+  var facts=verifier.verify(request,first);String question=request.question(),type=request.controlType();Capability capability=request.capability();
   Request critique=new Request(Capability.WRITING_CRITIC,question,type,request.evidence(),request.styleReferences(),request.preferences(),first.text(),facts.findings());
-  Result critic=infer(app,invocation,"FIRST_CRITIC",provider,critique),revision=null;boolean revised=false;
+  Result critic=savedCritic==null?infer(app,invocation,"FIRST_CRITIC",provider,critique):savedCritic,revision=savedRevision;boolean revised=savedRevision!=null;
+  if(!first.text().equals(critic.text()))throw new Failure("INTELLIGENCE_CRITIC_INVALID","The critic changed the preserved draft instead of reviewing it. Saved outputs remain available; no revision was attempted.");
   List<String> flags=new ArrayList<>(facts.findings());flags.addAll(critic.criticFindings());
   if(!facts.passed()||critic.revisionRecommended()){
-   revision=infer(app,invocation,"SINGLE_REVISION",provider,new Request(capability,question,type,request.evidence(),request.styleReferences(),request.preferences(),first.text(),List.copyOf(flags)));revised=true;facts=verifier.verify(request,revision);
-   critic=infer(app,invocation,"FINAL_CRITIC",provider,new Request(Capability.WRITING_CRITIC,question,type,request.evidence(),request.styleReferences(),request.preferences(),revision.text(),facts.findings()));
-   // Exactly one revision pass and one final critique; no self-directed/unbounded loop.
+   if(revision==null)revision=infer(app,invocation,"SINGLE_REVISION",provider,new Request(capability,question,type,request.evidence(),request.styleReferences(),request.preferences(),first.text(),List.copyOf(flags)));revised=true;facts=verifier.verify(request,revision);
+   // One revision only. Remaining critic concerns stay visible, not recursively re-evaluated.
   }
   Result finalDraft=revision==null?first:revision;
   List<String> limitations=new ArrayList<>();limitations.add("Citation matching is not semantic proof or exhaustive claim detection; applicant factual review remains required");
+  if(revised)limitations.add("Critic findings describe the first draft. The single revision received deterministic validation only; no second critic or recursive revision was requested");
   if(request.styleReferences().isEmpty())limitations.add("No explicitly selected eligible writing-style source was available; applicant preferences only");
   if(policy==WritingContent.AiPolicy.AI_POLICY_UNKNOWN)limitations.add("Employer AI policy is not explicit; generation does not establish provider permission");
   boolean recommended=facts.passed()&&!critic.revisionRecommended()&&critic.criticFindings().isEmpty();
   var outcome=Map.of("firstDraft",first,"critic",critic,"revision",revision==null?Map.of():revision,"factuality",facts,"automaticRevision",revised,"recommended",recommended,"limitations",limitations);
   Long run=jdbc.queryForObject("INSERT INTO writing_intelligence_runs(application_id,capability,provider,model,status,evidence_packet_json,outcome_json) VALUES (?,?,?,?,?,?,?) RETURNING id",Long.class,app,capability.name(),provider.id(),provider.model(),recommended?"DRAFT_REQUIRES_USER_REVIEW":"FACTUALITY_REVIEW_REQUIRED",json.writeValueAsString(request),json.writeValueAsString(outcome));
+  if(steps!=null){Runnable complete=()->steps.record(app,invocation,"READY_FOR_USER_REVIEW",provider,request,finalDraft,"READY_FOR_USER_REVIEW");if(org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive())org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(new org.springframework.transaction.support.TransactionSynchronization(){@Override public void afterCommit(){complete.run();}});else complete.run();}
   return new Draft(run,finalDraft.text(),provider.id(),provider.model(),request,first,critic,revision,facts,revised,recommended,policy.name(),List.copyOf(limitations));
  }
 }
