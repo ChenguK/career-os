@@ -38,7 +38,7 @@ public class WritingStyleService {
    """,(r,n)->new Source("MATERIAL",r.getLong("id"),r.getObject("application_id",Long.class),r.getString("display_name"),r.getString("generated_text"),"APPLICATION_GENERATED".equals(r.getString("artifact_scope"))?"AI_GENERATED":"LEGACY_UNKNOWN",false,r.getString("disposition"),r.getString("archetype"),r.getString("generated_text")==null?(r.getObject("deleted_at")!=null?"Artifact was cleaned up; text is not durably available":"Artifact text has not been recovered and authorship is unestablished"):null),p,p));
   return List.copyOf(result);
  }
- public static String provenance(String value){return switch(value){case "AI_GENERATED"->"AI_GENERATED";case "AI_GENERATED_USER_EDITED"->"AI_GENERATED_USER_EDITED";case "USER_AUTHORED"->"USER_AUTHORED";case "USER_EDITED"->"USER_EDITED";case "IMPORTED"->"IMPORTED";default->"LEGACY_UNKNOWN";};}
+ public static String provenance(String value){return switch(value){case "AI_ASSISTED"->"AI_ASSISTED";case "AI_GENERATED"->"AI_GENERATED";case "AI_GENERATED_USER_EDITED"->"AI_GENERATED_USER_EDITED";case "USER_AUTHORED"->"USER_AUTHORED";case "USER_EDITED"->"USER_EDITED";case "IMPORTED"->"IMPORTED";default->"LEGACY_UNKNOWN";};}
  public static String provenance(String value,String evidence){
   if(evidence!=null)try{var root=new tools.jackson.databind.ObjectMapper().readTree(evidence);if(root.path("writingSource").asText().startsWith("CareerOS deterministic cover-letter composer"))return "DETERMINISTIC_GENERATED";}catch(RuntimeException ignored){return "AUTHORSHIP_UNCERTAIN";}
   return provenance(value);

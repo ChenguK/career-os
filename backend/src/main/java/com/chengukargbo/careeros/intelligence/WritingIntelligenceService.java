@@ -38,6 +38,12 @@ public class WritingIntelligenceService {
   if(policy==WritingContent.AiPolicy.AI_PROHIBITED)throw new Failure("AI_PROHIBITED","Employer requires personally authored writing. Use verified facts and structural coaching; CareerOS will not generate the response.");
   var saved=steps==null||fresh?null:steps.pending(app,capability);
   if(saved!=null){if(!saved.request().question().equals(question))throw new Failure("WRITING_CONTEXT_CHANGED","Saved writing belongs to a different request; review the saved progress before starting another invocation");var selected=provider();if(!selected.id().equals(saved.provider())||!selected.model().equals(saved.model()))throw new Failure("WRITING_PROVIDER_CHANGED","Resume requires the original writing provider and model");return finish(app,saved.invocation(),selected,saved.request(),saved.first(),saved.critic(),saved.revision(),policy);}
+  Request request=evidenceRequest(app,question,type,capability,style,original);
+  var provider=provider();UUID invocation=UUID.randomUUID();Result first=infer(app,invocation,"FIRST_DRAFT",provider,request);
+  return finish(app,invocation,provider,request,first,null,null,policy);
+ }
+ /** Shared normal context acquisition; preparation and suggestions do not invent or inject context. */
+ public Request evidenceRequest(Long app,String question,String type,Capability capability,String style,String original){
   var context=contexts.build(app,null,question);List<Evidence> evidence=new ArrayList<>();
   var resume=context.resume();
   for(int i=0;i<resume.employment().size();i++){var v=resume.employment().get(i);evidence.add(new Evidence("RESUME:"+context.resumeMaterialId()+":EMPLOYMENT:"+i,"APPLICANT_EMPLOYMENT",json.writeValueAsString(v)));}
@@ -49,10 +55,9 @@ public class WritingIntelligenceService {
    if(v.meaning().professionalDuration()!=null&&!v.meaning().professionalDuration().isBlank())evidence.add(new Evidence("KNOWLEDGE:"+v.id()+":PROFESSIONAL","APPLICANT_PROFESSIONAL_DURATION",v.meaning().professionalDuration()));
   }
   if(original!=null&&!original.isBlank())evidence.add(new Evidence("APPLICATION:"+app+":CURRENT_ANSWER","APPLICANT_APPROVED_APPLICATION_ANSWER",original));
-  Request request=new Request(capability,question,type,List.copyOf(evidence),styles.selected(style),context.coverLetterInstructions(),null,List.of());
-  var provider=provider();UUID invocation=UUID.randomUUID();Result first=infer(app,invocation,"FIRST_DRAFT",provider,request);
-  return finish(app,invocation,provider,request,first,null,null,policy);
+  return new Request(capability,question,type,List.copyOf(evidence),styles.selected(style),context.coverLetterInstructions(),null,List.of());
  }
+ public Result suggest(Long app,UUID invocation,Request request){return infer(app,invocation,"SEMANTIC_SUGGESTIONS",provider(),request);}
  private Draft finish(Long app,UUID invocation,WritingIntelligenceProvider provider,Request request,Result first,Result savedCritic,Result savedRevision,WritingContent.AiPolicy policy){
   var facts=verifier.verify(request,first);String question=request.question(),type=request.controlType();Capability capability=request.capability();
   Request critique=new Request(Capability.WRITING_CRITIC,question,type,request.evidence(),request.styleReferences(),request.preferences(),first.text(),facts.findings());
