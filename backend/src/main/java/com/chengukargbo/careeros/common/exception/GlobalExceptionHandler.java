@@ -19,6 +19,15 @@ import jakarta.servlet.http.HttpServletRequest;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+    @ExceptionHandler(com.chengukargbo.careeros.intelligence.WritingIntelligenceProvider.Failure.class)
+    public ResponseEntity<java.util.Map<String,Object>> handleIntelligenceFailure(
+        com.chengukargbo.careeros.intelligence.WritingIntelligenceProvider.Failure exception,
+        HttpServletRequest request
+    ) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(java.util.Map.of(
+            "status",400,"error","Writing Intelligence unavailable","code",exception.code(),
+            "message",exception.getMessage(),"path",request.getRequestURI()));
+    }
 
     @ExceptionHandler(CompanyNotFoundException.class)
     public ResponseEntity<ApiError> handleCompanyNotFound(

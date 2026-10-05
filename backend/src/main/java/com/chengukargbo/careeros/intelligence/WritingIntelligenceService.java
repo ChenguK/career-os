@@ -13,6 +13,9 @@ import static com.chengukargbo.careeros.intelligence.WritingIntelligenceProvider
 /** Bounded, provider-neutral generation. A generated draft is never applicant fact or approval. */
 @Service
 public class WritingIntelligenceService {
+ private WritingIntelligenceStepService steps;
+ @org.springframework.beans.factory.annotation.Autowired public void setSteps(WritingIntelligenceStepService value){steps=value;}
+ private Result infer(Long app,UUID invocation,String purpose,WritingIntelligenceProvider provider,Request request){try{Result output=provider.generate(request);if(steps!=null)steps.record(app,invocation,purpose,provider,request,output,"GENERATED_REQUIRES_VALIDATION");return output;}catch(Failure failure){if(steps!=null)steps.record(app,invocation,purpose,provider,request,null,failure.code());throw failure;}}
  public record Draft(Long runId,String text,String provider,String model,Request evidencePacket,
    Result firstDraft,Result critic,Result revision,WritingEvidenceVerifier.Outcome factuality,
    boolean automaticRevision,boolean recommended,String policy,List<String> limitations) {}
@@ -21,6 +24,7 @@ public class WritingIntelligenceService {
  private final WritingStyleService styles;private final WritingEvidenceVerifier verifier;private final JdbcTemplate jdbc;private final ObjectMapper json;
  public WritingIntelligenceService(List<WritingIntelligenceProvider> providers,@Value("${careeros.intelligence.provider:DISABLED}") String configured,ApplicationGenerationContextService contexts,ApplicantKnowledgeService knowledge,WritingStyleService styles,WritingEvidenceVerifier verifier,JdbcTemplate jdbc,ObjectMapper json){this.providers=providers;this.configured=configured;this.contexts=contexts;this.knowledge=knowledge;this.styles=styles;this.verifier=verifier;this.jdbc=jdbc;this.json=json;}
  public boolean available(){return providers.stream().anyMatch(p->p.id().equalsIgnoreCase(configured)&&p.available());}
+ public Map<String,Object> status(){var selected=providers.stream().filter(p->p.id().equalsIgnoreCase(configured)).findFirst();return Map.of("available",available(),"provider",configured,"model",selected.map(WritingIntelligenceProvider::model).orElse(""),"externalInference",true,"disclosure","Selected applicant and job evidence is sent to the configured inference provider. No credential or provider-browser session data is included.");}
  private WritingIntelligenceProvider provider(){return providers.stream().filter(p->p.id().equalsIgnoreCase(configured)).findFirst().filter(WritingIntelligenceProvider::available).orElseThrow(()->new Failure("PROVIDER_UNAVAILABLE","Assisted generation is unavailable for the configured provider. Retry after configuration, explicitly choose a basic draft, or write your own."));}
  public Draft coverLetter(Long app,String instruction,String style){return write(app,instruction,"DOCUMENT",Capability.COVER_LETTER_WRITER,style,null);}
  public Draft answer(Long app,Long questionId,String style){var rows=jdbc.queryForList("SELECT question_text,answer_type,approved_answer FROM application_questions WHERE id=? AND application_id=?",questionId,app);if(rows.size()!=1)throw new Failure("QUESTION_UNAVAILABLE","The employer question is unavailable");var q=rows.getFirst();return write(app,(String)q.get("question_text"),(String)q.get("answer_type"),Capability.ANSWER_WRITER,style,(String)q.get("approved_answer"));}
@@ -39,13 +43,13 @@ public class WritingIntelligenceService {
   }
   if(original!=null&&!original.isBlank())evidence.add(new Evidence("APPLICATION:"+app+":CURRENT_ANSWER","APPLICANT_APPROVED_APPLICATION_ANSWER",original));
   Request request=new Request(capability,question,type,List.copyOf(evidence),styles.selected(style),context.coverLetterInstructions(),null,List.of());
-  var provider=provider();Result first=provider.generate(request);var facts=verifier.verify(request,first);
+  var provider=provider();UUID invocation=UUID.randomUUID();Result first=infer(app,invocation,"FIRST_DRAFT",provider,request);var facts=verifier.verify(request,first);
   Request critique=new Request(Capability.WRITING_CRITIC,question,type,request.evidence(),request.styleReferences(),request.preferences(),first.text(),facts.findings());
-  Result critic=provider.generate(critique),revision=null;boolean revised=false;
+  Result critic=infer(app,invocation,"FIRST_CRITIC",provider,critique),revision=null;boolean revised=false;
   List<String> flags=new ArrayList<>(facts.findings());flags.addAll(critic.criticFindings());
   if(!facts.passed()||critic.revisionRecommended()){
-   revision=provider.generate(new Request(capability,question,type,request.evidence(),request.styleReferences(),request.preferences(),first.text(),List.copyOf(flags)));revised=true;facts=verifier.verify(request,revision);
-   critic=provider.generate(new Request(Capability.WRITING_CRITIC,question,type,request.evidence(),request.styleReferences(),request.preferences(),revision.text(),facts.findings()));
+   revision=infer(app,invocation,"SINGLE_REVISION",provider,new Request(capability,question,type,request.evidence(),request.styleReferences(),request.preferences(),first.text(),List.copyOf(flags)));revised=true;facts=verifier.verify(request,revision);
+   critic=infer(app,invocation,"FINAL_CRITIC",provider,new Request(Capability.WRITING_CRITIC,question,type,request.evidence(),request.styleReferences(),request.preferences(),revision.text(),facts.findings()));
    // Exactly one revision pass and one final critique; no self-directed/unbounded loop.
   }
   Result finalDraft=revision==null?first:revision;

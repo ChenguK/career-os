@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import WritingProviderDisclosure from "./WritingProviderDisclosure";
 import {
   approveWritingSample, copyWritingSample, generateWritingArtifact, generateWritingDraft, generateBasicWritingDraft,
   openWritingWorkspace, runWritingCheck, saveWritingWorkspace,
@@ -20,6 +21,7 @@ export default function WritingWorkspace({applicationId,taskId,onReady}:{applica
   const evidence=data.currentGenerationEvidenceJson?JSON.parse(data.currentGenerationEvidenceJson):null;
   return <section className="writing-workspace" aria-label="Writing workspace">
     <header>
+      <WritingProviderDisclosure applicationId={applicationId}/>
       <p className={`writing-policy ${prohibited?"writing-policy--human":""}`}><strong>{prohibited?"This application does not allow AI to write this response.":data.aiPolicy==="AI_ALLOWED"?"AI writing assistance is permitted.":"The employer’s AI policy is not explicit."}</strong><br/>{prohibited?"CareerOS won’t write it for you. Use the verified information and your own prior writing below to build it yourself.":"Your editable text remains authoritative; generated files are copies of that text."}</p>
       <h4>Employer is asking for</h4><p>{data.employerInstruction}</p><p>{data.requestType.replaceAll("_"," ")} · Authorship: {data.authorship}</p>
     </header>
