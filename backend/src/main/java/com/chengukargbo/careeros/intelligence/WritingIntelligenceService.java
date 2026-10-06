@@ -46,6 +46,7 @@ public class WritingIntelligenceService {
  public Request evidenceRequest(Long app,String question,String type,Capability capability,String style,String original){
   var context=contexts.build(app,null,question);List<Evidence> evidence=new ArrayList<>();
   var resume=context.resume();
+  if(resume.summary()!=null&&!resume.summary().isBlank())evidence.add(new Evidence("RESUME:"+context.resumeMaterialId()+":SUMMARY","APPLICANT_SUMMARY",resume.summary()));
   for(int i=0;i<resume.employment().size();i++){var v=resume.employment().get(i);evidence.add(new Evidence("RESUME:"+context.resumeMaterialId()+":EMPLOYMENT:"+i,"APPLICANT_EMPLOYMENT",json.writeValueAsString(v)));}
   for(int i=0;i<resume.projects().size();i++)evidence.add(new Evidence("RESUME:"+context.resumeMaterialId()+":PROJECT:"+i,"APPLICANT_PROJECT",json.writeValueAsString(resume.projects().get(i))));
   evidence.add(new Evidence("RESUME:"+context.resumeMaterialId()+":SKILLS","APPLICANT_SKILLS",json.writeValueAsString(resume.skills())));

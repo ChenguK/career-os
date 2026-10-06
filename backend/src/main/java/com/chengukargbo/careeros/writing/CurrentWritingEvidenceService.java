@@ -1,0 +1,71 @@
+package com.chengukargbo.careeros.writing;
+import java.util.*;import java.util.regex.*;import java.nio.charset.StandardCharsets;import java.security.MessageDigest;
+import org.springframework.stereotype.Service;import org.springframework.jdbc.core.JdbcTemplate;
+import com.chengukargbo.careeros.intelligence.*;import com.chengukargbo.careeros.common.exception.BusinessValidationException;
+import tools.jackson.databind.ObjectMapper;
+import static com.chengukargbo.careeros.intelligence.WritingIntelligenceProvider.*;
+import static com.chengukargbo.careeros.intelligence.CurrentClaimValidator.*;
+
+/** Current authority projection and append-only revalidation. Never inference or a writing decision. */
+@Service public class CurrentWritingEvidenceService {
+ public record Authority(Long materialId,String version,String checksum,Long extractionId,String state){}
+ public record DraftIssue(String passage,String status,String explanation){}
+ public record ProposalReview(String key,Long suggestionId,Long stepId,String category,String original,String anchoredOriginal,String replacement,String reason,String provider,String model,String generationState,String anchorState,String validationStatus,boolean actionable,List<Assessment> claims,List<String> evidence,String technicalRecord){}
+ public record Review(Long revisionId,Authority authority,String fingerprint,List<DraftIssue> draftIssues,List<ProposalReview> proposals){}
+ public record Anchor(int start,int end,String state){}
+ private final WritingWorkspaceService workspaces;private final WritingIntelligenceService intelligence;private final CurrentClaimValidator validator;private final JdbcTemplate jdbc;private final ObjectMapper json;
+ public CurrentWritingEvidenceService(WritingWorkspaceService w,WritingIntelligenceService i,CurrentClaimValidator v,JdbcTemplate j,ObjectMapper o){workspaces=w;intelligence=i;validator=v;jdbc=j;json=o;}
+ public Review get(Long app,Long content){return evaluate(app,content,false);}
+ public synchronized Review recover(Long app,Long content){return evaluate(app,content,true);}
+ public void requireActionable(Long app,Long content,Long id){var review=get(app,content);if(review.proposals().stream().noneMatch(p->Objects.equals(p.suggestionId(),id)&&p.actionable()))throw new BusinessValidationException("This suggestion is not currently supported and actionable. Review its current résumé evidence and validation first.");}
+ public void requireDraftSupport(Long app,Long content){if(!get(app,content).draftIssues().isEmpty())throw new BusinessValidationException("Current factual-support issues require review and correction before wording approval. Earlier writing is preserved.");}
+ private Review evaluate(Long app,Long content,boolean persist){
+  var workspace=workspaces.get(app,content);var current=intelligence.evidenceRequest(app,workspace.employerInstruction(),"PASSAGE_SUGGESTIONS",Capability.SEMANTIC_WRITING_IMPROVEMENTS,null,null);
+  var resume=current.evidence().stream().filter(e->e.id().startsWith("RESUME:")).findFirst().orElseThrow(()->new BusinessValidationException("Current résumé evidence is unavailable"));Long material=Long.valueOf(resume.id().split(":")[1]);
+  var row=jdbc.queryForMap("SELECT m.version_label,m.content_sha256,(SELECT id FROM resume_extractions e WHERE e.career_material_id=m.id AND e.material_digest=m.content_sha256 AND e.extraction_status='CURRENT' ORDER BY id DESC LIMIT 1) extraction_id FROM career_materials m WHERE m.id=? AND m.active=true",material);
+  var authority=new Authority(material,(String)row.get("version_label"),(String)row.get("content_sha256"),(Long)row.get("extraction_id"),"CURRENT_AUTHORITATIVE");
+  List<ProposalReview> proposals=new ArrayList<>();List<Anchor> prior=new ArrayList<>();List<DraftIssue> issues=new ArrayList<>();
+  var steps=jdbc.queryForList("SELECT * FROM writing_intelligence_steps WHERE application_id=? AND output_json IS NOT NULL ORDER BY id",app);
+  for(var step:steps){Request historical=json.readValue((String)step.get("request_json"),Request.class);
+   if("FIRST_DRAFT".equals(step.get("purpose")))for(var old:historical.evidence()){
+    var now=validator.currentSource(old,current.evidence());if(now==null||old.text().equals(now.text())||!old.kind().equals("APPLICANT_EMPLOYMENT"))continue;
+    try{String entity=json.readTree(old.text()).path("employer").asText();for(String paragraph:workspace.content().split("\\n\\s*\\n"))if(!entity.isBlank()&&paragraph.toLowerCase(Locale.ROOT).contains(entity.toLowerCase(Locale.ROOT))){var assessment=validator.assess(paragraph,old,current.evidence());if(assessment.status()==Status.SUPERSEDED&&issues.stream().noneMatch(d->d.passage().equals(paragraph)))issues.add(new DraftIssue(paragraph,"SUPERSEDED",assessment.explanation()));}}catch(Exception invalid){/* Unknown structure is never upgraded to support. */}
+   }
+   if(!"SEMANTIC_SUGGESTIONS".equals(step.get("purpose")))continue;
+   if(jdbc.queryForObject("SELECT count(*) FROM writing_semantic_requests r JOIN writing_revisions v ON v.id=r.writing_revision_id WHERE r.invocation_id=? AND v.writing_content_id=?",Long.class,step.get("invocation_id"),content)==0)continue;
+   Result result=json.readValue((String)step.get("output_json"),Result.class);SemanticWritingReviewService.Proposal[] saved;
+   try{saved=json.readValue(result.text(),SemanticWritingReviewService.Proposal[].class);}catch(Exception notProposals){continue;}
+   int index=0;for(var p:saved){String key="RECOVERED_"+step.get("id")+"_"+index++;Anchor anchor=anchor(workspace.content(),p.original());String anchored=anchor.start()<0?null:workspace.content().substring(anchor.start(),anchor.end());
+    List<Assessment> claims=new ArrayList<>();for(var claim:p.claims()){
+     var old=historical.evidence().stream().filter(e->e.id().equals(claim.evidenceId())).findFirst().orElse(null);
+     claims.add(validator.assess(claim.text(),old,current.evidence()));
+    }
+    if(p.claims().isEmpty())claims.add(new Assessment(p.replacement(),"UNDECLARED_CLAIM_COVERAGE",Status.UNVERIFIABLE,null,"This proposal supplied no claim-level support. Motivation, experience and readiness assertions cannot be certified by its unchanged wording or an empty claim list."));
+    String uncovered=p.replacement();for(var claim:p.claims())uncovered=uncovered.replace(claim.text(),"");
+    if(!p.claims().isEmpty()&&uncovered.trim().split("\\s+").length>12)claims.add(new Assessment(uncovered.trim(),"RELATIONSHIP_OR_INFERENCE",Status.PARTIALLY_SUPPORTED,null,"The cited claim does not cover the remaining assertions about relevance, readiness or best practices. "+CurrentClaimValidator.technologyExplanation(current.evidence())));
+    String status=claims.stream().anyMatch(c->c.status()==Status.SUPERSEDED)?"SUPERSEDED":claims.stream().anyMatch(c->c.status()==Status.JOB_EVIDENCE_MISMATCH)?"JOB_EVIDENCE_MISMATCH":claims.stream().allMatch(c->c.status()==Status.SUPPORTED)?"SUPPORTED":claims.stream().anyMatch(c->c.status()==Status.PARTIALLY_SUPPORTED)?"PARTIALLY_SUPPORTED":claims.stream().anyMatch(c->c.status()==Status.UNSUPPORTED)?"UNSUPPORTED":"UNVERIFIABLE";
+    boolean conflict=anchor.start()>=0&&prior.stream().anyMatch(a->a.start()<anchor.end()&&anchor.start()<a.end());if(anchor.start()>=0)prior.add(anchor);
+    String anchorState=conflict?"CONFLICTING_PASSAGE_SPAN":anchor.state();boolean eligible=status.equals("SUPPORTED")&&anchor.start()>=0&&!conflict;
+    List<String> labels=new ArrayList<>();for(String id:p.evidenceIds()){var old=historical.evidence().stream().filter(e->e.id().equals(id)).findFirst().orElse(null);var now=validator.currentSource(old,current.evidence());labels.add(label(now));}
+    String technical=json.writeValueAsString(Map.of("historicalRequest",historical,"historicalProposal",p,"currentEvidence",current,"currentClaims",claims));
+    Long suggestionId=jdbc.query("SELECT id FROM writing_review_suggestions WHERE writing_revision_id=? AND (rule_key=? OR proposed_text=?) ORDER BY id LIMIT 1",(r,n)->r.getLong(1),workspace.revisionId(),key,p.replacement()).stream().findFirst().orElse(null);
+    if(persist&&eligible&&suggestionId==null)suggestionId=jdbc.queryForObject("INSERT INTO writing_review_suggestions(writing_revision_id,rule_key,start_offset,end_offset,original_text,proposed_text,reason,checker,suggestion_type,provider,model,evidence_json,validation_json,category) VALUES (?,?,?,?,?,?,?,'CURRENT_EVIDENCE_REVALIDATION','SEMANTIC',?,?,?,?,?) RETURNING id",Long.class,workspace.revisionId(),key,anchor.start(),anchor.end(),anchored,p.replacement(),p.reason(),step.get("provider"),step.get("model"),technical,json.writeValueAsString(claims),p.category());
+    boolean decided=suggestionId!=null&&jdbc.queryForObject("SELECT count(*) FROM writing_review_decisions WHERE suggestion_id=?",Long.class,suggestionId)>0;
+    proposals.add(new ProposalReview(key,suggestionId,((Number)step.get("id")).longValue(),p.category(),p.original(),anchored,p.replacement(),p.reason(),(String)step.get("provider"),(String)step.get("model"),"GENERATED_SUCCESSFULLY",anchorState,status,eligible&&suggestionId!=null&&!decided,List.copyOf(claims),List.copyOf(labels),technical));
+   }
+  }
+  var exact=Pattern.compile("(?i)[^\\n.!?]*\\bexact stack\\b[^\\n.!?]*[.!?]?").matcher(workspace.content());while(exact.find())issues.add(new DraftIssue(exact.group(),"PARTIALLY_SUPPORTED",CurrentClaimValidator.technologyExplanation(current.evidence())));
+  String fingerprint=digest("current-fact-frames-1"+json.writeValueAsString(current)+authority.checksum()+json.writeValueAsString(proposals.stream().map(p->p.stepId()+p.key()).toList()));
+  var review=new Review(workspace.revisionId(),authority,fingerprint,List.copyOf(issues),List.copyOf(proposals));
+  if(persist)jdbc.update("INSERT INTO writing_current_evidence_reviews(writing_revision_id,evidence_fingerprint,current_evidence_json,review_json) VALUES (?,?,?,?) ON CONFLICT DO NOTHING",workspace.revisionId(),fingerprint,json.writeValueAsString(current),json.writeValueAsString(review));return review;
+ }
+ public static Anchor anchor(String body,String raw){
+  if(raw==null||raw.isBlank())return new Anchor(-1,-1,"STALE_PASSAGE");int exact=body.indexOf(raw);if(exact>=0&&body.indexOf(raw,exact+1)<0)return new Anchor(exact,exact+raw.length(),"EXACT");
+  String original=raw.replace("\\\"","\"").replace("\\n","\n");var normalized=normalized(body);String target=normalized(original).text();int found=normalized.text().indexOf(target);
+  if(found<0||normalized.text().indexOf(target,found+1)>=0)return new Anchor(-1,-1,"STALE_OR_AMBIGUOUS_PASSAGE");return new Anchor(normalized.indices().get(found),normalized.indices().get(found+target.length()-1)+1,"TRANSPORT_NORMALIZED");
+ }
+ private record Normalized(String text,List<Integer> indices){}
+ private static Normalized normalized(String text){StringBuilder result=new StringBuilder();List<Integer> indices=new ArrayList<>();boolean space=false;for(int i=0;i<text.length();i++){char c=text.charAt(i);if(Character.isWhitespace(c)||Character.isSpaceChar(c)){if(space)continue;c=' ';space=true;}else{space=false;if("‐‑‒–—".indexOf(c)>=0)c='-';if(c=='’')c='\'';if(c=='“'||c=='”')c='"';}result.append(c);indices.add(i);}return new Normalized(result.toString(),indices);}
+ private static String digest(String text){try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));}catch(Exception e){throw new IllegalStateException(e);}}
+ private String label(Evidence source){if(source==null)return "No current authoritative source";try{var data=json.readTree(source.text());if(source.kind().equals("APPLICANT_EMPLOYMENT"))return "Current résumé — "+data.path("employer").asText()+" / "+data.path("title").asText();if(source.kind().equals("APPLICANT_PROJECT"))return "Current résumé — "+data.path("name").asText()+" · "+data.path("technologies");if(source.kind().equals("AUTHORITATIVE_JOB_CONTEXT"))return "Employer requirements — "+data.path("company").asText();}catch(Exception invalid){/* Plain applicant knowledge remains a separate evidence kind. */}return source.kind().replace('_',' ');}
+}

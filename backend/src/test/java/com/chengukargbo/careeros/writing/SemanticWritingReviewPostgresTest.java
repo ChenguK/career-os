@@ -18,6 +18,7 @@ class SemanticWritingReviewPostgresTest {
  @Autowired WritingContentRepository contents;@Autowired WritingRevisionRepository revisions;@Autowired JdbcTemplate jdbc;@Autowired ObjectMapper json;
  @Autowired WritingStyleService styles;
  @MockitoBean WritingIntelligenceService intelligence;
+ @MockitoBean CurrentWritingEvidenceService currentEvidence;
  Long app,content,revision;String original="I built a project with React. I learned Python through training.";
  List<Evidence> evidence=List.of(new Evidence("project","APPLICANT_PROJECT","Built a project with React"),new Evidence("training","APPLICANT_SKILLS","Python training"));
  @BeforeEach void setup(){

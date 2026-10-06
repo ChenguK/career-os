@@ -17,6 +17,8 @@ public class SemanticWritingReviewService {
  private final WritingWorkspaceService workspaces;private final WritingReviewService reviews;
  private final WritingIntelligenceService intelligence;private final WritingEvidenceVerifier verifier;
  private final JdbcTemplate jdbc;private final ObjectMapper json;
+ private com.chengukargbo.careeros.intelligence.CurrentClaimValidator currentValidator;
+ @org.springframework.beans.factory.annotation.Autowired public void setCurrentValidator(com.chengukargbo.careeros.intelligence.CurrentClaimValidator value){currentValidator=value;}
  public SemanticWritingReviewService(WritingWorkspaceService workspaces,WritingReviewService reviews,WritingIntelligenceService intelligence,WritingEvidenceVerifier verifier,JdbcTemplate jdbc,ObjectMapper json){this.workspaces=workspaces;this.reviews=reviews;this.intelligence=intelligence;this.verifier=verifier;this.jdbc=jdbc;this.json=json;}
  public List<Map<String,Object>> status(Long app,Long content){var workspace=workspaces.get(app,content);return jdbc.queryForList("SELECT r.id,r.status,r.detail,r.created_at,(SELECT output_json FROM writing_intelligence_steps s WHERE s.invocation_id=r.invocation_id AND s.purpose='SEMANTIC_SUGGESTIONS' ORDER BY id DESC LIMIT 1) saved_output FROM writing_semantic_requests r WHERE r.writing_revision_id=? ORDER BY r.id DESC",workspace.revisionId());}
  public synchronized List<WritingReviewService.Suggestion> generate(Long app,Long content,Generate command){
@@ -48,8 +50,9 @@ public class SemanticWritingReviewService {
     try{
      int start=validate(workspace.content(),proposal,base.evidence(),accepted);int end=start+proposal.original().length();
      var validation=verifier.verify(request,new Result(proposal.replacement(),proposal.reason(),proposal.evidenceIds(),proposal.claims(),List.of(),false));
-     if(validation.claims().stream().anyMatch(c->c.status()==WritingEvidenceVerifier.ClaimStatus.CLAIM_REFERENCE_INVALID||c.status()==WritingEvidenceVerifier.ClaimStatus.CLAIM_UNSUPPORTED))throw new IllegalArgumentException("Invalid or unsupported factual reference");
+     if(currentValidator!=null){for(var claim:proposal.claims()){var source=request.evidence().stream().filter(e->e.id().equals(claim.evidenceId())).findFirst().orElse(null);var assessed=currentValidator.assess(claim.text(),source,request.evidence());if(assessed.status()!=com.chengukargbo.careeros.intelligence.CurrentClaimValidator.Status.SUPPORTED)throw new IllegalArgumentException(assessed.explanation());}}else if(validation.claims().stream().anyMatch(c->c.status()==WritingEvidenceVerifier.ClaimStatus.CLAIM_REFERENCE_INVALID||c.status()==WritingEvidenceVerifier.ClaimStatus.CLAIM_UNSUPPORTED))throw new IllegalArgumentException("Invalid or unsupported factual reference");
      if(validation.findings().stream().anyMatch(f->f.startsWith("Professional duration")))throw new IllegalArgumentException("Professional duration lacks separate evidence");
+     if(validation.claims().stream().anyMatch(c->c.status()==WritingEvidenceVerifier.ClaimStatus.CLAIM_UNSUPPORTED))throw new IllegalArgumentException("Unsupported quantitative applicant claim");
      String key="SEMANTIC_"+digest(proposal.category()+proposal.original()).substring(0,24);
      jdbc.update("INSERT INTO writing_review_suggestions(writing_revision_id,rule_key,start_offset,end_offset,original_text,proposed_text,reason,checker,suggestion_type,provider,model,evidence_json,validation_json,category) VALUES (?,?,?,?,?,?,?,'WRITING_ASSISTANT','SEMANTIC',?,?,?,?,?) ON CONFLICT DO NOTHING",workspace.revisionId(),key,start,end,proposal.original(),proposal.replacement(),proposal.reason(),intelligence.status().get("provider"),intelligence.status().get("model"),json.writeValueAsString(Map.of("request",request,"proposal",proposal,"invocationId",invocation)),json.writeValueAsString(validation),proposal.category());
      accepted.add(new int[]{start,end});

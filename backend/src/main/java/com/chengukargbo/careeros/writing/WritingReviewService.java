@@ -11,6 +11,8 @@ public class WritingReviewService {
  public record Suggestion(Long id,Long revisionId,String key,int start,int end,String original,String replacement,String reason,String checker,String disposition,String chosenText,Long successorRevisionId,String suggestionType,String provider,String model,String evidenceJson,String validationJson,String category,Long sourceSuggestionId,String createdAt){}
  public record Decision(Long revisionId,String disposition,String editedText){}
  private final WritingWorkspaceService workspaces;private final JdbcTemplate jdbc;
+ private CurrentWritingEvidenceService current;
+ @org.springframework.beans.factory.annotation.Autowired public void setCurrent(@org.springframework.context.annotation.Lazy CurrentWritingEvidenceService current){this.current=current;}
  public WritingReviewService(WritingWorkspaceService workspaces,JdbcTemplate jdbc){this.workspaces=workspaces;this.jdbc=jdbc;}
  public List<Suggestion> inspect(Long app,Long content){var workspace=workspaces.get(app,content);
   for(var proposal:WritingSuggestionRules.inspect(workspace.content()))jdbc.update("INSERT INTO writing_review_suggestions(writing_revision_id,rule_key,start_offset,end_offset,original_text,proposed_text,reason) VALUES (?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",workspace.revisionId(),proposal.key(),proposal.start(),proposal.end(),proposal.original(),proposal.replacement(),proposal.reason());
@@ -28,6 +30,7 @@ public class WritingReviewService {
   jdbc.queryForList("SELECT id FROM writing_review_suggestions WHERE id=? FOR UPDATE",id);
   var suggestion=list(workspace.revisionId()).stream().filter(s->Objects.equals(s.id(),id)).findFirst().orElseThrow(()->invalid("Suggestion is not for the current writing revision"));
   if(suggestion.disposition()!=null)throw invalid("This suggestion already has a recorded decision");
+  if("SEMANTIC".equals(suggestion.suggestionType())&&!"REJECTED".equals(decision.disposition()))current.requireActionable(app,content,id);
   String chosen=switch(decision.disposition()){
    case "ACCEPTED"->suggestion.replacement();case "REJECTED"->suggestion.original();
    case "EDITED"->{if(decision.editedText()==null)throw invalid("Supply your edited replacement");yield decision.editedText();}
