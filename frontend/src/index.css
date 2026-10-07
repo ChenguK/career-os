@@ -249,6 +249,27 @@ button {
   border-radius: 0.4rem;
 }
 
+.writing-document-review > main {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 1.25rem;
+  background: white;
+  border: 1px solid #d9e2ec;
+  border-radius: 0.75rem;
+}
+
+.writing-improvement-card {
+  margin: 1rem 0;
+  padding: 1rem;
+  border: 1px solid #d9e2ec;
+  border-radius: 0.5rem;
+}
+
+.writing-improvement-card blockquote { margin: 0.75rem 0; }
+.writing-improvement-card button { margin-right: 0.75rem; }
+.writing-improvement-card textarea { display: block; width: 100%; min-height: 8rem; }
+.writing-final-letter { max-width: 70ch; line-height: 1.65; margin: 1.5rem auto; }
+
 .writing-actions {
   display: flex;
   flex-wrap: wrap;

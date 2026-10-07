@@ -54,4 +54,34 @@ import com.chengukargbo.careeros.intelligence.*;import static com.chengukargbo.c
   assertThat(jdbc.queryForObject("SELECT count(*) FROM writing_review_decisions d JOIN writing_review_suggestions s ON s.id=d.suggestion_id WHERE s.writing_revision_id=?",Long.class,revision)).isZero();
   verify(intelligence,never()).suggest(anyLong(),any(),any());
  }
+ @Test void supportedSubtractionHasSeparateLineageJournalAndNeverChangesOriginalProposal(){
+  var old=json.readValue(oldJson,Request.class);String projectId=intelligence.evidenceRequest(app,"Cover letter","PASSAGE_SUGGESTIONS",Capability.SEMANTIC_WRITING_IMPROVEMENTS,null,null).evidence().getFirst().id().replace("EMPLOYMENT:0","PROJECT:0");
+  var project=new Evidence(projectId,"APPLICANT_PROJECT","{\"name\":\"Example OS\",\"description\":\"Designed a modular full-stack system\",\"technologies\":[\"React\",\"TypeScript\",\"FastAPI\",\"PostgreSQL\"]}");
+  var employer=new Evidence("JOB:fixture","AUTHORITATIVE_JOB_CONTEXT","{\"company\":\"Example Employer\",\"technologies\":[\"React\",\"TypeScript\",\"Python\",\"PostgreSQL\"]}");
+  var summary=new Evidence(projectId.replace("PROJECT:0","SUMMARY"),"APPLICANT_SUMMARY","Experience using Python.");var sources=List.of(project,employer,summary);
+  String original="In the Example OS project I used your exact stack.",unsupported="In the Example OS project I built the front end with React and TypeScript and connected it to a FastAPI back end using PostgreSQL.",supported="I have experience with several of the technologies Example Employer uses, such as React, TypeScript, Python and PostgreSQL.";
+  revision=workspaces.save(app,content,original).revisionId();String untouchedBody=workspaces.get(app,content).content();
+  var repair=SemanticRepairContext.build(revision,original,"No em dash",List.of(new CurrentWritingEvidenceService.DraftIssue(original,"PARTIALLY_SUPPORTED","Overlap, not exact stack")),sources);
+  var request=new Request(old.capability(),old.question(),old.controlType(),sources,List.of(),"No em dash",original,List.of("TYPED_REPAIR_CONTEXT: "+json.writeValueAsString(repair)));
+  when(intelligence.evidenceRequest(anyLong(),anyString(),anyString(),any(),isNull(),isNull())).thenReturn(new Request(old.capability(),old.question(),old.controlType(),sources,List.of(),"No em dash",null,List.of()));
+  var p=new SemanticWritingReviewService.Proposal("RELATIONSHIP",original,unsupported+" "+supported,"Saved proposal",List.of(projectId,employer.id()),List.of(new Claim(unsupported,projectId,"Original declaration")),"RELATIONSHIP_REPAIR");
+  String saved=json.writeValueAsString(new Result(json.writeValueAsString(List.of(p)),"Saved",List.of(),List.of(),List.of(),false));jdbc.update("UPDATE writing_intelligence_steps SET request_json=?,output_json=? WHERE id=?",json.writeValueAsString(request),saved,step);
+  var review=service.recover(app,content);assertThat(review.evidenceReviewId()).isNotNull();
+  assertThat(review.proposals()).filteredOn(v->v.generationState().equals("DETERMINISTIC_SUBTRACTION")).singleElement().satisfies(v->{assertThat(v.actionable()).isTrue();assertThat(v.replacement()).isEqualTo(supported);assertThat(v.technicalRecord()).contains("sourceProposalKey","removedSpans","mechanicalCleanup","currentEvidenceReviewId",review.evidenceReviewId().toString());});
+  assertThat(review.proposals()).filteredOn(v->v.key().equals("RECOVERED_"+step+"_0")).singleElement().satisfies(v->{assertThat(v.actionable()).isFalse();assertThat(v.replacement()).isEqualTo(p.replacement());});
+  assertThat(jdbc.queryForObject("SELECT output_json FROM writing_intelligence_steps WHERE id=?",String.class,step)).isEqualTo(saved);assertThat(workspaces.get(app,content).revisionId()).isEqualTo(revision);assertThat(workspaces.get(app,content).content()).isEqualTo(untouchedBody);
+  verify(intelligence,never()).suggest(anyLong(),any(),any());
+ }
+ @Test void historyWarnsAboutSupersededFactsWithoutChangingHistoricalText(){
+  var successor=workspaces.save(app,content,"At Client I maintained a MERN platform.");
+  var history=service.history(app,content);assertThat(history).anySatisfy(d->{assertThat(d.text()).isEqualTo(body);assertThat(d.supersededFacts()).isTrue();});
+  assertThat(jdbc.queryForObject("SELECT content FROM writing_revisions WHERE id=?",String.class,revision)).isEqualTo(body);assertThat(workspaces.get(app,content).revisionId()).isEqualTo(successor.revisionId());verify(intelligence,never()).suggest(anyLong(),any(),any());
+ }
+ @Test void droppingExactStackWordsDoesNotHideAnUnprovenProjectConnection(){
+  var old=json.readValue(oldJson,Request.class);var projectId=intelligence.evidenceRequest(app,"Cover letter","PASSAGE_SUGGESTIONS",Capability.SEMANTIC_WRITING_IMPROVEMENTS,null,null).evidence().getFirst().id().replace("EMPLOYMENT:0","PROJECT:0");
+  var project=new Evidence(projectId,"APPLICANT_PROJECT","{\"name\":\"Example OS\",\"description\":\"Designed a modular full-stack system\",\"technologies\":[\"React\",\"TypeScript\",\"FastAPI\",\"PostgreSQL\"]}");
+  when(intelligence.evidenceRequest(anyLong(),anyString(),anyString(),any(),isNull(),isNull())).thenReturn(new Request(old.capability(),old.question(),old.controlType(),List.of(project),List.of(),"No em dash",null,List.of()));
+  revision=workspaces.save(app,content,"In the Example OS project I connected a React front end to a FastAPI back end.").revisionId();
+  assertThat(service.get(app,content).draftIssues()).anyMatch(i->i.explanation().contains("frontend/backend connection"));
+ }
 }

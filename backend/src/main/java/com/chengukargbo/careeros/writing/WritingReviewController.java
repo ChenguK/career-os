@@ -7,6 +7,7 @@ public class WritingReviewController {
  public WritingReviewController(WritingReviewService service,SemanticWritingReviewService semantic,CurrentWritingEvidenceService current){this.service=service;this.semantic=semantic;this.current=current;}
  @GetMapping public List<WritingReviewService.Suggestion> get(@PathVariable Long app,@PathVariable Long content){return service.get(app,content);}
  @GetMapping("/history") public List<WritingReviewService.Suggestion> history(@PathVariable Long app,@PathVariable Long content){return service.history(app,content);}
+ @GetMapping("/draft-history") public List<CurrentWritingEvidenceService.HistoricalDraft> draftHistory(@PathVariable Long app,@PathVariable Long content){return current.history(app,content);}
  @PostMapping public List<WritingReviewService.Suggestion> inspect(@PathVariable Long app,@PathVariable Long content){return service.inspect(app,content);}
  @PostMapping("/semantic") public List<WritingReviewService.Suggestion> semantic(@PathVariable Long app,@PathVariable Long content,@RequestBody SemanticWritingReviewService.Generate body){return semantic.generate(app,content,body);}
  @GetMapping("/semantic") public List<java.util.Map<String,Object>> semanticStatus(@PathVariable Long app,@PathVariable Long content){return semantic.status(app,content);}

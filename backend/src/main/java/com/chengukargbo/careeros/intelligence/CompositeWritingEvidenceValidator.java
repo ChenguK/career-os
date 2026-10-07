@@ -9,7 +9,7 @@ import static com.chengukargbo.careeros.intelligence.CurrentClaimValidator.Statu
 
 /** Bounded structured proof: predicate + target + verified parent; never a union of sentence tokens. */
 @Component public class CompositeWritingEvidenceValidator {
- public static final String VERSION="composite-fact-frames-2";
+ public static final String VERSION="composite-fact-frames-3-sentence-components";
  public record Frame(String id,String sourceId,String entity,String role,String field,String text){}
  public record Component(String text,String kind,Status status,List<String> frameIds,String explanation){}
  public record Reference(String declaredText,String declaredEvidenceId,String declaredQuote,String anchor,String precision,List<String> resolvedFrameIds){}
@@ -25,6 +25,13 @@ import static com.chengukargbo.careeros.intelligence.CurrentClaimValidator.Statu
  private static final Pattern HEAD=Pattern.compile("\\b(site|sites|website|websites|platform|storefront|tools?|systems?|applications?|apps?)\\b",Pattern.CASE_INSENSITIVE);
  private static final Set<String> GRAMMAR=Set.of("the","a","an","my","client","clients","s","existing","and","with","using","stack","end","front","back");
  public Support evaluate(Proposal proposal,List<Evidence> current){
+  String[] sentences=proposal.replacement().split("(?<=[.!?])\\s+(?=[A-Z])");
+  if(sentences.length==1)return evaluateSentence(proposal,current);
+  List<Component> components=new ArrayList<>();List<Reference> references=new ArrayList<>();Map<String,Frame> frames=new LinkedHashMap<>();Relationship relationship=null;
+  for(String sentence:sentences){var part=evaluateSentence(new Proposal(proposal.category(),proposal.original(),sentence,proposal.reason(),proposal.evidenceIds(),proposal.claims(),proposal.repairMode()),current);components.addAll(part.components());references.addAll(part.references());part.frames().forEach(f->frames.put(f.id(),f));if(part.relationship()!=null)relationship=part.relationship();}
+  return new Support(aggregate(components),List.copyOf(components),List.copyOf(references),List.copyOf(frames.values()),relationship);
+ }
+ private Support evaluateSentence(Proposal proposal,List<Evidence> current){
   String body=proposal.replacement();List<Component> components=new ArrayList<>();List<Frame> proof=new ArrayList<>();Relationship relationship=null;
   if(negated(body))components.add(new Component(body,"NEGATED_MEANING",Status.UNVERIFIABLE,List.of(),"Negated propositions require their own explicit evidence; normalization does not erase negation."));
   if(body.matches("(?is).*\\b\\d+.*|.*\\b(dramatically|significantly|entirely|solely|independently|doubled|tripled|all|every)\\b.*"))components.add(new Component(body,"ADDITIONAL_SCOPE_OR_QUANTITY",Status.UNVERIFIABLE,List.of(),"Quantitative or stronger scope assertions require explicit independent proof."));
