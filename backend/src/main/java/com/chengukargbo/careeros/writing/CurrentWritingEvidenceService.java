@@ -25,7 +25,7 @@ import static com.chengukargbo.careeros.intelligence.CurrentClaimValidator.*;
   var row=jdbc.queryForMap("SELECT m.version_label,m.content_sha256,(SELECT id FROM resume_extractions e WHERE e.career_material_id=m.id AND e.material_digest=m.content_sha256 AND e.extraction_status='CURRENT' ORDER BY id DESC LIMIT 1) extraction_id FROM career_materials m WHERE m.id=? AND m.active=true",material);
   var authority=new Authority(material,(String)row.get("version_label"),(String)row.get("content_sha256"),(Long)row.get("extraction_id"),"CURRENT_AUTHORITATIVE");
   List<ProposalReview> proposals=new ArrayList<>();List<Anchor> prior=new ArrayList<>();List<DraftIssue> issues=new ArrayList<>();
-  var steps=jdbc.queryForList("SELECT * FROM writing_intelligence_steps WHERE application_id=? AND output_json IS NOT NULL ORDER BY id",app);
+  var steps=jdbc.queryForList("SELECT * FROM writing_intelligence_steps WHERE application_id=? AND output_json IS NOT NULL ORDER BY id DESC",app);
   for(var step:steps){Request historical=json.readValue((String)step.get("request_json"),Request.class);
    if("FIRST_DRAFT".equals(step.get("purpose")))for(var old:historical.evidence()){
     var now=validator.currentSource(old,current.evidence());if(now==null||old.text().equals(now.text())||!old.kind().equals("APPLICANT_EMPLOYMENT"))continue;
@@ -41,11 +41,22 @@ import static com.chengukargbo.careeros.intelligence.CurrentClaimValidator.*;
      claims.add(validator.assess(claim.text(),old,current.evidence()));
     }
     if(p.claims().isEmpty())claims.add(new Assessment(p.replacement(),"UNDECLARED_CLAIM_COVERAGE",Status.UNVERIFIABLE,null,"This proposal supplied no claim-level support. Motivation, experience and readiness assertions cannot be certified by its unchanged wording or an empty claim list."));
+    for(String instruction:historical.revisionInstructions())if(instruction.startsWith("TYPED_REPAIR_CONTEXT: ")){
+     String failure=null;
+     try{var repair=json.readValue(instruction.substring("TYPED_REPAIR_CONTEXT: ".length()),SemanticRepairContext.class);var target=repair.targets().stream().filter(t->t.original().equals(p.original())).findFirst().orElse(null);
+      if(target==null||!target.repairMode().name().equals(p.repairMode()))failure="This proposal did not match the explicitly requested current repair target and mode.";
+      for(var claim:p.claims()){var source=historical.evidence().stream().filter(e->e.id().equals(claim.evidenceId())).findFirst().orElse(null);if(source==null||claim.supportingQuote()==null||!source.text().contains(claim.supportingQuote())||!p.replacement().contains(claim.text()))failure="Claim span or supporting quote does not resolve exactly against its generation evidence.";}
+      if(historical.preferences()!=null&&historical.preferences().toLowerCase(Locale.ROOT).contains("em dash")&&p.replacement().contains("—"))failure="This replacement violates your no-em-dash preference.";
+     }catch(Exception invalid){failure="The saved repair constraints cannot be verified.";}
+     if(failure!=null)claims.add(new Assessment(p.replacement(),"REPAIR_CONTRACT",Status.UNVERIFIABLE,null,failure));
+    }
     String uncovered=p.replacement();for(var claim:p.claims())uncovered=uncovered.replace(claim.text(),"");
     if(!p.claims().isEmpty()&&uncovered.trim().split("\\s+").length>12)claims.add(new Assessment(uncovered.trim(),"RELATIONSHIP_OR_INFERENCE",Status.PARTIALLY_SUPPORTED,null,"The cited claim does not cover the remaining assertions about relevance, readiness or best practices. "+CurrentClaimValidator.technologyExplanation(current.evidence())));
     String status=claims.stream().anyMatch(c->c.status()==Status.SUPERSEDED)?"SUPERSEDED":claims.stream().anyMatch(c->c.status()==Status.JOB_EVIDENCE_MISMATCH)?"JOB_EVIDENCE_MISMATCH":claims.stream().allMatch(c->c.status()==Status.SUPPORTED)?"SUPPORTED":claims.stream().anyMatch(c->c.status()==Status.PARTIALLY_SUPPORTED)?"PARTIALLY_SUPPORTED":claims.stream().anyMatch(c->c.status()==Status.UNSUPPORTED)?"UNSUPPORTED":"UNVERIFIABLE";
-    boolean conflict=anchor.start()>=0&&prior.stream().anyMatch(a->a.start()<anchor.end()&&anchor.start()<a.end());if(anchor.start()>=0)prior.add(anchor);
-    String anchorState=conflict?"CONFLICTING_PASSAGE_SPAN":anchor.state();boolean eligible=status.equals("SUPPORTED")&&anchor.start()>=0&&!conflict;
+    boolean conflict=anchor.start()>=0&&prior.stream().anyMatch(a->a.start()<anchor.end()&&anchor.start()<a.end());if(anchor.start()>=0&&status.equals("SUPPORTED")&&!conflict)prior.add(anchor);
+    boolean invalidOriginal=anchored!=null&&p.claims().stream().anyMatch(c->{var source=historical.evidence().stream().filter(e->e.id().equals(c.evidenceId())).findFirst().orElse(null);return Set.of(Status.SUPERSEDED,Status.UNSUPPORTED,Status.PARTIALLY_SUPPORTED).contains(validator.assess(anchored,source,current.evidence()).status());});
+    boolean acceptedSpan=anchored!=null&&!invalidOriginal&&jdbc.queryForList("SELECT d.chosen_text FROM writing_review_decisions d JOIN writing_review_suggestions s ON s.id=d.suggestion_id JOIN writing_revisions r ON r.id=s.writing_revision_id WHERE r.writing_content_id=? AND d.disposition IN ('ACCEPTED','EDITED')",content).stream().map(d->(String)d.get("chosen_text")).anyMatch(chosen->chosen!=null&&chosen.contains(anchored)&&workspace.content().contains(chosen));
+    String anchorState=acceptedSpan?"ALREADY_RESOLVED_BY_USER":conflict?"CONFLICTING_PASSAGE_SPAN":anchor.state();boolean eligible=status.equals("SUPPORTED")&&anchor.start()>=0&&!conflict&&!acceptedSpan;
     List<String> labels=new ArrayList<>();for(String id:p.evidenceIds()){var old=historical.evidence().stream().filter(e->e.id().equals(id)).findFirst().orElse(null);var now=validator.currentSource(old,current.evidence());labels.add(label(now));}
     String technical=json.writeValueAsString(Map.of("historicalRequest",historical,"historicalProposal",p,"currentEvidence",current,"currentClaims",claims));
     Long suggestionId=jdbc.query("SELECT id FROM writing_review_suggestions WHERE writing_revision_id=? AND (rule_key=? OR proposed_text=?) ORDER BY id LIMIT 1",(r,n)->r.getLong(1),workspace.revisionId(),key,p.replacement()).stream().findFirst().orElse(null);

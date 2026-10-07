@@ -13,12 +13,16 @@ import static com.chengukargbo.careeros.intelligence.WritingIntelligenceProvider
 @Service
 public class SemanticWritingReviewService {
  public record Generate(Long revisionId,boolean confirmInference,boolean retry){}
- public record Proposal(String category,String original,String replacement,String reason,List<String> evidenceIds,List<Claim> claims){}
+ public record Proposal(String category,String original,String replacement,String reason,List<String> evidenceIds,List<Claim> claims,String repairMode){
+  public Proposal(String category,String original,String replacement,String reason,List<String> evidenceIds,List<Claim> claims){this(category,original,replacement,reason,evidenceIds,claims,null);}
+ }
  private final WritingWorkspaceService workspaces;private final WritingReviewService reviews;
  private final WritingIntelligenceService intelligence;private final WritingEvidenceVerifier verifier;
  private final JdbcTemplate jdbc;private final ObjectMapper json;
  private com.chengukargbo.careeros.intelligence.CurrentClaimValidator currentValidator;
  @org.springframework.beans.factory.annotation.Autowired public void setCurrentValidator(com.chengukargbo.careeros.intelligence.CurrentClaimValidator value){currentValidator=value;}
+ private CurrentWritingEvidenceService currentEvidence;
+ @org.springframework.beans.factory.annotation.Autowired public void setCurrentEvidence(CurrentWritingEvidenceService value){currentEvidence=value;}
  public SemanticWritingReviewService(WritingWorkspaceService workspaces,WritingReviewService reviews,WritingIntelligenceService intelligence,WritingEvidenceVerifier verifier,JdbcTemplate jdbc,ObjectMapper json){this.workspaces=workspaces;this.reviews=reviews;this.intelligence=intelligence;this.verifier=verifier;this.jdbc=jdbc;this.json=json;}
  public List<Map<String,Object>> status(Long app,Long content){var workspace=workspaces.get(app,content);return jdbc.queryForList("SELECT r.id,r.status,r.detail,r.created_at,(SELECT output_json FROM writing_intelligence_steps s WHERE s.invocation_id=r.invocation_id AND s.purpose='SEMANTIC_SUGGESTIONS' ORDER BY id DESC LIMIT 1) saved_output FROM writing_semantic_requests r WHERE r.writing_revision_id=? ORDER BY r.id DESC",workspace.revisionId());}
  public synchronized List<WritingReviewService.Suggestion> generate(Long app,Long content,Generate command){
@@ -27,9 +31,17 @@ public class SemanticWritingReviewService {
   if(!command.confirmInference())throw new Failure("CONFIRM_INFERENCE","Explicitly confirm sending selected writing and evidence to the configured assistant.");
   if("AI_PROHIBITED".equals(workspace.aiPolicy()))throw new Failure("AI_PROHIBITED","Employer requires personally authored writing; semantic rewrites are unavailable.");
   var base=intelligence.evidenceRequest(app,workspace.employerInstruction(),"PASSAGE_SUGGESTIONS",Capability.SEMANTIC_WRITING_IMPROVEMENTS,null,null);
-  var findings=new ArrayList<String>();workspace.checks().forEach(c->findings.add(c.key()+": "+c.message()));
-  findings.add("Independently evaluate resume quotation/copying, naturalness, conversational structure, evidence-to-job relevance, technology overlap versus exact match, unsupported claims and Python exposure versus professional duration. Absence of a prior critic finding is not a pass.");
-  var request=new Request(base.capability(),base.question(),base.controlType(),base.evidence(),base.styleReferences(),base.preferences(),workspace.content(),List.copyOf(findings));
+  var review=currentEvidence.get(app,content);
+  var repair=SemanticRepairContext.build(workspace.revisionId(),workspace.content(),base.preferences(),review==null?List.of():review.draftIssues(),base.evidence());
+  if(review!=null&&repair.targets().isEmpty())return reviews.get(app,content); // Resolved factual work never expands to historical or whole-letter inference.
+  var findings=new ArrayList<String>();
+  String selected=workspace.content();
+  if(!repair.targets().isEmpty()){
+   selected=String.join("\n\n",repair.targets().stream().map(SemanticRepairContext.Target::original).toList());
+   findings.add("TYPED_REPAIR_CONTEXT: "+json.writeValueAsString(repair));
+   findings.add("Only propose replacements for the exact target originals. Surrounding accepted text is context only, never a rewrite target. Use the target repairMode. Replace invalid meaning, do not paraphrase it. Every factual claim must be an exact replacement span with current applicant evidence and an exact supporting quote. Employer evidence supports employer needs only.");
+  }else workspace.checks().forEach(c->findings.add(c.key()+": "+c.message()));
+  var request=new Request(base.capability(),base.question(),base.controlType(),base.evidence(),base.styleReferences(),base.preferences(),selected,List.copyOf(findings));
   var providerStatus=intelligence.status();
   // Hash identities, not unordered status-map serialization or transient availability/disclosure.
   String packet=json.writeValueAsString(request),fingerprint=digest(packet+"\n"+providerStatus.get("provider")+"\n"+providerStatus.get("model"));
@@ -49,7 +61,19 @@ public class SemanticWritingReviewService {
    for(var proposal:proposals){
     try{
      int start=validate(workspace.content(),proposal,base.evidence(),accepted);int end=start+proposal.original().length();
+     if(!repair.targets().isEmpty()){
+      var target=repair.targets().stream().filter(t->t.original().equals(proposal.original())).findFirst().orElseThrow(()->new IllegalArgumentException("Proposal is outside the unresolved repair targets"));
+      if(!target.repairMode().name().equals(proposal.repairMode()))throw new IllegalArgumentException("Repair mode does not match the current factual issue");
+      if(proposal.claims().isEmpty())throw new IllegalArgumentException("Replacement lacks atomic factual claims");
+      String uncovered=proposal.replacement();for(var claim:proposal.claims()){if(!proposal.replacement().contains(claim.text()))throw new IllegalArgumentException("Claim is not an exact replacement span");uncovered=uncovered.replace(claim.text(),"");}
+      if(uncovered.trim().split("\\s+").length>12)throw new IllegalArgumentException("Replacement contains undeclared factual or relationship meaning");
+      if(base.preferences()!=null&&base.preferences().toLowerCase(Locale.ROOT).contains("em dash")&&proposal.replacement().contains("—"))throw new IllegalArgumentException("Replacement violates the no-em-dash preference");
+     }
      var validation=verifier.verify(request,new Result(proposal.replacement(),proposal.reason(),proposal.evidenceIds(),proposal.claims(),List.of(),false));
+     if(validation.claims().stream().anyMatch(c->c.status()==WritingEvidenceVerifier.ClaimStatus.CLAIM_REFERENCE_INVALID))throw new IllegalArgumentException("Claim span or supporting quote does not resolve exactly against the supplied evidence");
+     if(!repair.targets().isEmpty())for(var source:repair.targets().stream().filter(t->t.original().equals(proposal.original())).findFirst().orElseThrow().applicantEvidence()){
+      if(currentValidator.assess(proposal.replacement(),source,request.evidence()).status()==com.chengukargbo.careeros.intelligence.CurrentClaimValidator.Status.SUPERSEDED)throw new IllegalArgumentException("Replacement retains superseded meaning outside its declared claims");
+     }
      if(currentValidator!=null){for(var claim:proposal.claims()){var source=request.evidence().stream().filter(e->e.id().equals(claim.evidenceId())).findFirst().orElse(null);var assessed=currentValidator.assess(claim.text(),source,request.evidence());if(assessed.status()!=com.chengukargbo.careeros.intelligence.CurrentClaimValidator.Status.SUPPORTED)throw new IllegalArgumentException(assessed.explanation());}}else if(validation.claims().stream().anyMatch(c->c.status()==WritingEvidenceVerifier.ClaimStatus.CLAIM_REFERENCE_INVALID||c.status()==WritingEvidenceVerifier.ClaimStatus.CLAIM_UNSUPPORTED))throw new IllegalArgumentException("Invalid or unsupported factual reference");
      if(validation.findings().stream().anyMatch(f->f.startsWith("Professional duration")))throw new IllegalArgumentException("Professional duration lacks separate evidence");
      if(validation.claims().stream().anyMatch(c->c.status()==WritingEvidenceVerifier.ClaimStatus.CLAIM_UNSUPPORTED))throw new IllegalArgumentException("Unsupported quantitative applicant claim");
