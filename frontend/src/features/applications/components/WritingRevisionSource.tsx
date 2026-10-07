@@ -2,21 +2,14 @@ import type { WritingWorkspace } from "../api/applicationsApi";
 
 export default function WritingRevisionSource({data,unsaved}:{data:WritingWorkspace;unsaved:boolean}){
  const source=data.source;
- const title=source?.kind==="ASSISTED"?(source.userEdited?"Your edited assisted draft":"Assisted draft"):
-  source?.kind==="BASIC"?(source.userEdited?"Your edited Basic CareerOS draft":"Basic CareerOS draft"):
-  source?.kind==="USER_AUTHORED"?"Your writing":source?.kind==="IMPORTED"?"Imported writing":"Writing source not verified";
+ const prohibited=data.aiPolicy==="AI_PROHIBITED";
+ const eligible=data.authorship==="USER_AUTHORED";
+ const assisted=["AI_GENERATED","AI_ASSISTED","AI_GENERATED_USER_EDITED"].includes(data.authorship);
  return <section aria-label="Current writing source">
-  <h4>{title}</h4>
-  <p>Revision {data.revisionNumber} · {source?.provider??"CareerOS"}</p>
-  {source?.kind==="ASSISTED"&&<>
-   <p>Written with {source.provider} ({source.model}) · {data.authorship==="AI_ASSISTED"?"User-chosen AI-assisted passage edits":source.automaticRevision?"AI-revised":"AI-generated"}</p>
-   <p>{data.authorship==="AI_ASSISTED"?"Original writing includes a user-chosen assisted semantic replacement":"AI-generated"}{source.automaticRevision?" and automatically revised":""} · {data.revisionStatus==="APPROVED"?"wording approved":unsaved?"your unsaved edits are retained":"awaiting your review"}</p>
-  </>}
-  {source?.kind==="BASIC"&&<p>Created by CareerOS’s deterministic composer. No AI writing model was used for this draft.{source.userEdited?` You edited the draft from revision ${source.originRevisionNumber}.`:""}</p>}
-  {(!source||source.kind==="UNKNOWN")&&<p>Durable source evidence is missing or incomplete. Authorship label alone does not establish which writing system produced this text.</p>}
-  {source?.kind==="USER_AUTHORED"&&<p>Recorded as user-authored writing.</p>}
-  {source?.kind==="IMPORTED"&&<p>Copied from a selected writing source. Model authorship is not inferred from the previous editor revision.</p>}
-  {unsaved&&<p>Your edits are being saved; the source above identifies the last durable revision.</p>}
-  <details><summary>Revision lineage and durable authorship</summary><p>Workspace {data.id} · Revision {data.revisionNumber} · Revision ID {data.revisionId}</p><p>Authorship: {data.authorship} · Parent revision ID: {source?.parentRevisionId??"none recorded"} · Source revision ID: {source?.originRevisionId??"unknown"}</p><p>{source?.userEdited?`Started from ${source.provider} revision ${source.originRevisionNumber} (ID ${source.originRevisionId}) and edited by you.`:"No subsequent user edits are recorded for this revision."}</p></details>
+  <h4>{data.requestType==="STANDARD_COVER_LETTER"?"Your cover letter":"Your writing"}</h4>
+  <p>Revision {data.revisionNumber}</p>
+  <p>{unsaved?"Your latest changes are being saved.":"Your latest changes are saved."}</p>
+  {prohibited&&<p role="status">This employer requires applicant-written responses. {eligible?"This version was written entirely by you and is eligible to use.":assisted?"This version includes assisted wording and should not be submitted for this application.":"CareerOS cannot verify that this version was written entirely by you. Start an independent applicant-written version before using it."}</p>}
+  <details><summary>Technical Details — writing source</summary><p>Workspace {data.id} · Revision {data.revisionNumber} · Revision ID {data.revisionId}</p><p>{source?.provider} ({source?.model}) · Source kind: {source?.kind??"UNKNOWN"}</p><p>Authorship: {data.authorship} · Parent revision ID: {source?.parentRevisionId??"none recorded"} · Source revision ID: {source?.originRevisionId??"unknown"}</p><pre style={{whiteSpace:"pre-wrap"}}>{JSON.stringify(source,null,2)}</pre></details>
  </section>;
 }

@@ -22,6 +22,8 @@ public class SemanticWritingReviewService {
  private com.chengukargbo.careeros.intelligence.CurrentClaimValidator currentValidator;
  @org.springframework.beans.factory.annotation.Autowired public void setCurrentValidator(com.chengukargbo.careeros.intelligence.CurrentClaimValidator value){currentValidator=value;}
  private CurrentWritingEvidenceService currentEvidence;
+ private CompositeWritingEvidenceValidator composite;
+ @org.springframework.beans.factory.annotation.Autowired public void setComposite(CompositeWritingEvidenceValidator value){composite=value;}
  @org.springframework.beans.factory.annotation.Autowired public void setCurrentEvidence(CurrentWritingEvidenceService value){currentEvidence=value;}
  public SemanticWritingReviewService(WritingWorkspaceService workspaces,WritingReviewService reviews,WritingIntelligenceService intelligence,WritingEvidenceVerifier verifier,JdbcTemplate jdbc,ObjectMapper json){this.workspaces=workspaces;this.reviews=reviews;this.intelligence=intelligence;this.verifier=verifier;this.jdbc=jdbc;this.json=json;}
  public List<Map<String,Object>> status(Long app,Long content){var workspace=workspaces.get(app,content);return jdbc.queryForList("SELECT r.id,r.status,r.detail,r.created_at,(SELECT output_json FROM writing_intelligence_steps s WHERE s.invocation_id=r.invocation_id AND s.purpose='SEMANTIC_SUGGESTIONS' ORDER BY id DESC LIMIT 1) saved_output,(SELECT failure_diagnostics_json FROM writing_intelligence_steps s WHERE s.invocation_id=r.invocation_id ORDER BY id DESC LIMIT 1) provider_diagnostics,(SELECT provider_request_metadata_json FROM writing_intelligence_steps s WHERE s.invocation_id=r.invocation_id ORDER BY id DESC LIMIT 1) provider_request_metadata FROM writing_semantic_requests r WHERE r.writing_revision_id=? ORDER BY r.id DESC",workspace.revisionId());}
@@ -70,11 +72,14 @@ public class SemanticWritingReviewService {
       var target=repair.targets().stream().filter(t->t.original().equals(proposal.original())).findFirst().orElseThrow(()->new IllegalArgumentException("Proposal is outside the unresolved repair targets"));
       if(!target.repairMode().name().equals(proposal.repairMode()))throw new IllegalArgumentException("Repair mode does not match the current factual issue");
       if(proposal.claims().isEmpty())throw new IllegalArgumentException("Replacement lacks atomic factual claims");
-      String uncovered=proposal.replacement();for(var claim:proposal.claims()){if(!proposal.replacement().contains(claim.text()))throw new IllegalArgumentException("Claim is not an exact replacement span");uncovered=uncovered.replace(claim.text(),"");}
-      if(uncovered.trim().split("\\s+").length>12)throw new IllegalArgumentException("Replacement contains undeclared factual or relationship meaning");
       if(base.preferences()!=null&&base.preferences().toLowerCase(Locale.ROOT).contains("em dash")&&proposal.replacement().contains("—"))throw new IllegalArgumentException("Replacement violates the no-em-dash preference");
      }
      var validation=verifier.verify(request,new Result(proposal.replacement(),proposal.reason(),proposal.evidenceIds(),proposal.claims(),List.of(),false));
+     CompositeWritingEvidenceValidator.Support resolved=null;
+     if(!repair.targets().isEmpty()){
+      resolved=composite.evaluate(proposal,request.evidence());
+      if(resolved.status()!=CurrentClaimValidator.Status.SUPPORTED)throw new IllegalArgumentException("Current fact frames do not support all replacement meaning: "+resolved.status());
+     }else{
      if(validation.claims().stream().anyMatch(c->c.status()==WritingEvidenceVerifier.ClaimStatus.CLAIM_REFERENCE_INVALID))throw new IllegalArgumentException("Claim span or supporting quote does not resolve exactly against the supplied evidence");
      if(!repair.targets().isEmpty())for(var source:repair.targets().stream().filter(t->t.original().equals(proposal.original())).findFirst().orElseThrow().applicantEvidence()){
       if(currentValidator.assess(proposal.replacement(),source,request.evidence()).status()==com.chengukargbo.careeros.intelligence.CurrentClaimValidator.Status.SUPERSEDED)throw new IllegalArgumentException("Replacement retains superseded meaning outside its declared claims");
@@ -82,8 +87,9 @@ public class SemanticWritingReviewService {
      if(currentValidator!=null){for(var claim:proposal.claims()){var source=request.evidence().stream().filter(e->e.id().equals(claim.evidenceId())).findFirst().orElse(null);var assessed=currentValidator.assess(claim.text(),source,request.evidence());if(assessed.status()!=com.chengukargbo.careeros.intelligence.CurrentClaimValidator.Status.SUPPORTED)throw new IllegalArgumentException(assessed.explanation());}}else if(validation.claims().stream().anyMatch(c->c.status()==WritingEvidenceVerifier.ClaimStatus.CLAIM_REFERENCE_INVALID||c.status()==WritingEvidenceVerifier.ClaimStatus.CLAIM_UNSUPPORTED))throw new IllegalArgumentException("Invalid or unsupported factual reference");
      if(validation.findings().stream().anyMatch(f->f.startsWith("Professional duration")))throw new IllegalArgumentException("Professional duration lacks separate evidence");
      if(validation.claims().stream().anyMatch(c->c.status()==WritingEvidenceVerifier.ClaimStatus.CLAIM_UNSUPPORTED))throw new IllegalArgumentException("Unsupported quantitative applicant claim");
+     }
      String key="SEMANTIC_"+digest(proposal.category()+proposal.original()).substring(0,24);
-     jdbc.update("INSERT INTO writing_review_suggestions(writing_revision_id,rule_key,start_offset,end_offset,original_text,proposed_text,reason,checker,suggestion_type,provider,model,evidence_json,validation_json,category) VALUES (?,?,?,?,?,?,?,'WRITING_ASSISTANT','SEMANTIC',?,?,?,?,?) ON CONFLICT DO NOTHING",workspace.revisionId(),key,start,end,proposal.original(),proposal.replacement(),proposal.reason(),intelligence.status().get("provider"),intelligence.status().get("model"),json.writeValueAsString(Map.of("request",request,"proposal",proposal,"invocationId",invocation)),json.writeValueAsString(validation),proposal.category());
+     jdbc.update("INSERT INTO writing_review_suggestions(writing_revision_id,rule_key,start_offset,end_offset,original_text,proposed_text,reason,checker,suggestion_type,provider,model,evidence_json,validation_json,category) VALUES (?,?,?,?,?,?,?,'WRITING_ASSISTANT','SEMANTIC',?,?,?,?,?) ON CONFLICT DO NOTHING",workspace.revisionId(),key,start,end,proposal.original(),proposal.replacement(),proposal.reason(),intelligence.status().get("provider"),intelligence.status().get("model"),json.writeValueAsString(Map.of("request",request,"proposal",proposal,"invocationId",invocation)),json.writeValueAsString(resolved==null?validation:resolved),proposal.category());
      accepted.add(new int[]{start,end});
     }catch(IllegalArgumentException invalid){rejected.add(proposal.category()+": "+invalid.getMessage());}
    }

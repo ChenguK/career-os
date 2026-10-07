@@ -32,4 +32,26 @@ import com.chengukargbo.careeros.intelligence.*;import static com.chengukargbo.c
   jdbc.update("UPDATE writing_intelligence_steps SET request_json=? WHERE id=?",json.writeValueAsString(constrained),step);
   var result=service.recover(app,content);assertThat(result.proposals()).filteredOn(p->p.category().equals("AUTOMATION")).singleElement().satisfies(p->{assertThat(p.validationStatus()).isEqualTo("UNVERIFIABLE");assertThat(p.actionable()).isFalse();assertThat(p.claims()).anyMatch(c->c.kind().equals("REPAIR_CONTRACT"));});assertThat(workspaces.get(app,content).content()).isEqualTo(body);verify(intelligence,never()).suggest(anyLong(),any(),any());
  }
+ @Test void compositeRecoveryAppendsResolvedBindingsWithoutChangingProviderRecordOrWriting(){
+  var original=json.readValue(oldJson,Request.class);var source=original.evidence().getFirst();
+  var currentId=intelligence.evidenceRequest(app,"Cover letter","PASSAGE_SUGGESTIONS",Capability.SEMANTIC_WRITING_IMPROVEMENTS,null,null).evidence().getFirst().id();
+  var current=new Evidence(currentId,source.kind(),"{\"employer\":\"Client\",\"responsibilities\":[\"Updated and maintained the client's e-commerce site\",\"Maintained an existing MERN stack e-commerce site, improving functionality and supporting a cleaner, more streamlined shopping experience.\"]}");
+  when(intelligence.evidenceRequest(anyLong(),anyString(),anyString(),any(),isNull(),isNull())).thenReturn(new Request(original.capability(),original.question(),original.controlType(),List.of(current),List.of(),"Conversational",null,List.of()));
+  var repair=SemanticRepairContext.build(revision,body,"Conversational",List.of(new CurrentWritingEvidenceService.DraftIssue("At Client I built a MERN platform.","SUPERSEDED","Current facts differ")),List.of(current));
+  var request=new Request(original.capability(),original.question(),original.controlType(),List.of(current),List.of(),"Conversational",body,List.of("TYPED_REPAIR_CONTEXT: "+json.writeValueAsString(repair)));
+  String replacement="At Client I updated and maintained the client’s MERN‑stack e‑commerce site, improving functionality and supporting a cleaner, more streamlined shopping experience.";
+  var p=new SemanticWritingReviewService.Proposal("CONSTRUCTION","At Client I built a MERN platform.",replacement,"Current responsibilities",List.of(source.id()),List.of(new Claim(replacement,source.id(),"Provider's imperfect reference")),"FACTUAL_REPAIR");
+  String saved=json.writeValueAsString(new Result(json.writeValueAsString(List.of(p)),"Saved",List.of(),List.of(),List.of(),false));String packet=json.writeValueAsString(request);
+  jdbc.update("UPDATE writing_intelligence_steps SET request_json=?,output_json=? WHERE id=?",packet,saved,step);
+  var result=service.recover(app,content);var proposal=result.proposals().getFirst();
+  assertThat(proposal.actionable()).isTrue();assertThat(proposal.resolvedSupport().status()).isEqualTo(CurrentClaimValidator.Status.SUPPORTED);
+  assertThat(proposal.resolvedSupport().references().getFirst().declaredQuote()).isEqualTo("Provider's imperfect reference");
+  String audit=jdbc.queryForObject("SELECT review_json FROM writing_current_evidence_reviews WHERE writing_revision_id=?",String.class,revision);
+  assertThat(audit).contains("resolvedSupport","responsibilities/0","responsibilities/1","historicalProposal");
+  assertThat(jdbc.queryForObject("SELECT output_json FROM writing_intelligence_steps WHERE id=?",String.class,step)).isEqualTo(saved);
+  assertThat(jdbc.queryForObject("SELECT request_json FROM writing_intelligence_steps WHERE id=?",String.class,step)).isEqualTo(packet);
+  assertThat(workspaces.get(app,content).revisionId()).isEqualTo(revision);assertThat(workspaces.get(app,content).content()).isEqualTo(body);
+  assertThat(jdbc.queryForObject("SELECT count(*) FROM writing_review_decisions d JOIN writing_review_suggestions s ON s.id=d.suggestion_id WHERE s.writing_revision_id=?",Long.class,revision)).isZero();
+  verify(intelligence,never()).suggest(anyLong(),any(),any());
+ }
 }

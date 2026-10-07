@@ -3,6 +3,14 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import org.junit.jupiter.api.Test;
 class WritingApprovalPolicyTest {
+ @Test void explicitApplicantWrittenPolicyRejectsAssistedAndUnverifiedVersionsEvenAfterApproval(){
+  var owner=new WritingContent(1L,1L,"fixture","Response","Write it yourself",WritingContent.AiPolicy.AI_PROHIBITED,WritingContent.RequestType.OTHER);
+  for(var authorship:WritingRevision.Authorship.values()){
+   var revision=new WritingRevision(owner,1,null,null,"Writing",authorship);revision.approve();
+   if(authorship==WritingRevision.Authorship.USER_AUTHORED)assertThatCode(()->WritingApprovalPolicy.render(revision)).doesNotThrowAnyException();
+   else assertThatThrownBy(()->WritingApprovalPolicy.render(revision)).hasMessageContaining("applicant-written responses");
+  }
+ }
  @Test void renderingRequiresSeparateWordingApproval(){
   var draft=new WritingRevision(null,3,2L,null,"Preserved writing",WritingRevision.Authorship.AI_GENERATED);
   assertThatThrownBy(()->WritingApprovalPolicy.render(draft)).hasMessageContaining("approve its wording");

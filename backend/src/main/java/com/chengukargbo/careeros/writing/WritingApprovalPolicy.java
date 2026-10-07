@@ -6,7 +6,12 @@ import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 /** No approval of an ancestor may authorize a document from its edited successor. */
 final class WritingApprovalPolicy {
  private WritingApprovalPolicy() {}
+ static void eligible(WritingRevision revision) {
+  if(revision.getWritingContent()!=null&&revision.getWritingContent().getAiPolicy()==WritingContent.AiPolicy.AI_PROHIBITED&&revision.getAuthorship()!=WritingRevision.Authorship.USER_AUTHORED)
+   throw new BusinessValidationException("This employer requires applicant-written responses. Start an independent applicant-written version; this version is not verified as entirely written by you.");
+ }
  static void render(WritingRevision revision) {
+  eligible(revision);
   if(revision.getStatus()!=WritingRevision.Status.APPROVED)
    throw new BusinessValidationException("Use this draft to approve its wording before generating a document");
  }
