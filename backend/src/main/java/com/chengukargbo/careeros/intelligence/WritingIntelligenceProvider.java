@@ -8,11 +8,17 @@ public interface WritingIntelligenceProvider {
    List<Evidence> styleReferences,String preferences,String priorDraft,List<String> revisionInstructions) {}
  record Claim(String text,String evidenceId,String supportingQuote) {}
  record Result(String text,String strategy,List<String> selectedEvidenceIds,List<Claim> claims,
-   List<String> criticFindings,boolean revisionRecommended) {}
+   List<String> criticFindings,boolean revisionRecommended,String providerResponseJson) {
+  public Result(String text,String strategy,List<String> selectedEvidenceIds,List<Claim> claims,List<String> criticFindings,boolean revisionRecommended){this(text,strategy,selectedEvidenceIds,claims,criticFindings,revisionRecommended,null);}
+ }
+ default Map<String,Object> requestMetadata(Request request){return Map.of();}
  String id();String model();boolean available();Result generate(Request request);
  class Failure extends com.chengukargbo.careeros.common.exception.BusinessValidationException {
   private final String code;
-  public Failure(String code,String message){super(message);this.code=code;}
+  private final ProviderFailureDiagnostics diagnostics;
+  public Failure(String code,String message){this(code,message,null);}
+  public Failure(String code,String message,ProviderFailureDiagnostics diagnostics){super(message);this.code=code;this.diagnostics=diagnostics;}
   public String code(){return code;}
+  public ProviderFailureDiagnostics diagnostics(){return diagnostics;}
  }
 }

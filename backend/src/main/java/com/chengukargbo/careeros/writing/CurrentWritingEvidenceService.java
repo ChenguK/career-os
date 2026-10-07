@@ -66,7 +66,7 @@ import static com.chengukargbo.careeros.intelligence.CurrentClaimValidator.*;
    }
   }
   var exact=Pattern.compile("(?i)[^\\n.!?]*\\bexact stack\\b[^\\n.!?]*[.!?]?").matcher(workspace.content());while(exact.find())issues.add(new DraftIssue(exact.group(),"PARTIALLY_SUPPORTED",CurrentClaimValidator.technologyExplanation(current.evidence())));
-  String fingerprint=digest("current-fact-frames-1"+json.writeValueAsString(current)+authority.checksum()+json.writeValueAsString(proposals.stream().map(p->p.stepId()+p.key()).toList()));
+  String fingerprint=digest("current-fact-frames-2-entity-binding"+json.writeValueAsString(current)+authority.checksum()+json.writeValueAsString(proposals.stream().map(p->p.stepId()+p.key()).toList()));
   var review=new Review(workspace.revisionId(),authority,fingerprint,List.copyOf(issues),List.copyOf(proposals));
   if(persist)jdbc.update("INSERT INTO writing_current_evidence_reviews(writing_revision_id,evidence_fingerprint,current_evidence_json,review_json) VALUES (?,?,?,?) ON CONFLICT DO NOTHING",workspace.revisionId(),fingerprint,json.writeValueAsString(current),json.writeValueAsString(review));return review;
  }

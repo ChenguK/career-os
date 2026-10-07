@@ -15,7 +15,8 @@ import static com.chengukargbo.careeros.intelligence.WritingIntelligenceProvider
 public class WritingIntelligenceService {
  private WritingIntelligenceStepService steps;
  @org.springframework.beans.factory.annotation.Autowired public void setSteps(WritingIntelligenceStepService value){steps=value;}
- private Result infer(Long app,UUID invocation,String purpose,WritingIntelligenceProvider provider,Request request){try{Result output=provider.generate(request);if(steps!=null)steps.record(app,invocation,purpose,provider,request,output,"GENERATED_REQUIRES_VALIDATION");return output;}catch(Failure failure){if(steps!=null)steps.record(app,invocation,purpose,provider,request,null,failure.code());throw failure;}}
+ private Result infer(Long app,UUID invocation,String purpose,WritingIntelligenceProvider provider,Request request){try{Result output=provider.generate(request);if(steps!=null)steps.record(app,invocation,purpose,provider,request,output,"GENERATED_REQUIRES_VALIDATION");return output;}catch(Failure failure){if(steps!=null){if(failure.diagnostics()!=null)steps.recordFailure(app,invocation,purpose,provider,request,failure);else steps.record(app,invocation,purpose,provider,request,null,failure.code());}throw failure;}}
+ public Map<String,Object> requestMetadata(Request request){return provider().requestMetadata(request);}
  public record Draft(Long runId,String text,String provider,String model,Request evidencePacket,
    Result firstDraft,Result critic,Result revision,WritingEvidenceVerifier.Outcome factuality,
    boolean automaticRevision,boolean recommended,String policy,List<String> limitations) {}

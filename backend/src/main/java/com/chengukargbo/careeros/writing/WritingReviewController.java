@@ -10,6 +10,7 @@ public class WritingReviewController {
  @PostMapping public List<WritingReviewService.Suggestion> inspect(@PathVariable Long app,@PathVariable Long content){return service.inspect(app,content);}
  @PostMapping("/semantic") public List<WritingReviewService.Suggestion> semantic(@PathVariable Long app,@PathVariable Long content,@RequestBody SemanticWritingReviewService.Generate body){return semantic.generate(app,content,body);}
  @GetMapping("/semantic") public List<java.util.Map<String,Object>> semanticStatus(@PathVariable Long app,@PathVariable Long content){return semantic.status(app,content);}
+ @GetMapping("/semantic/preview") public SemanticWritingReviewService.Preview preview(@PathVariable Long app,@PathVariable Long content){return semantic.preview(app,content);}
  @GetMapping("/current-evidence") public CurrentWritingEvidenceService.Review current(@PathVariable Long app,@PathVariable Long content){return current.get(app,content);}
  @PostMapping("/revalidate-saved") public CurrentWritingEvidenceService.Review recover(@PathVariable Long app,@PathVariable Long content){return current.recover(app,content);}
  @PostMapping("/{suggestion}/decision")public WritingWorkspaceService.Workspace decide(@PathVariable Long app,@PathVariable Long content,@PathVariable Long suggestion,@RequestBody WritingReviewService.Decision body){return service.decide(app,content,suggestion,body);}

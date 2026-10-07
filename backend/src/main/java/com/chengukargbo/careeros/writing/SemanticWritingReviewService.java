@@ -24,35 +24,40 @@ public class SemanticWritingReviewService {
  private CurrentWritingEvidenceService currentEvidence;
  @org.springframework.beans.factory.annotation.Autowired public void setCurrentEvidence(CurrentWritingEvidenceService value){currentEvidence=value;}
  public SemanticWritingReviewService(WritingWorkspaceService workspaces,WritingReviewService reviews,WritingIntelligenceService intelligence,WritingEvidenceVerifier verifier,JdbcTemplate jdbc,ObjectMapper json){this.workspaces=workspaces;this.reviews=reviews;this.intelligence=intelligence;this.verifier=verifier;this.jdbc=jdbc;this.json=json;}
- public List<Map<String,Object>> status(Long app,Long content){var workspace=workspaces.get(app,content);return jdbc.queryForList("SELECT r.id,r.status,r.detail,r.created_at,(SELECT output_json FROM writing_intelligence_steps s WHERE s.invocation_id=r.invocation_id AND s.purpose='SEMANTIC_SUGGESTIONS' ORDER BY id DESC LIMIT 1) saved_output FROM writing_semantic_requests r WHERE r.writing_revision_id=? ORDER BY r.id DESC",workspace.revisionId());}
+ public List<Map<String,Object>> status(Long app,Long content){var workspace=workspaces.get(app,content);return jdbc.queryForList("SELECT r.id,r.status,r.detail,r.created_at,(SELECT output_json FROM writing_intelligence_steps s WHERE s.invocation_id=r.invocation_id AND s.purpose='SEMANTIC_SUGGESTIONS' ORDER BY id DESC LIMIT 1) saved_output,(SELECT failure_diagnostics_json FROM writing_intelligence_steps s WHERE s.invocation_id=r.invocation_id ORDER BY id DESC LIMIT 1) provider_diagnostics,(SELECT provider_request_metadata_json FROM writing_intelligence_steps s WHERE s.invocation_id=r.invocation_id ORDER BY id DESC LIMIT 1) provider_request_metadata FROM writing_semantic_requests r WHERE r.writing_revision_id=? ORDER BY r.id DESC",workspace.revisionId());}
+ private record Prepared(Request request,SemanticRepairContext repair){}
+ public record Preview(boolean canGenerate,boolean retryRequired,String message,Map<String,Object> providerRequest){}
+ private Prepared prepare(Long app,Long content,WritingWorkspaceService.Workspace workspace){
+  var base=intelligence.evidenceRequest(app,workspace.employerInstruction(),"PASSAGE_SUGGESTIONS",Capability.SEMANTIC_WRITING_IMPROVEMENTS,null,null);var review=currentEvidence.get(app,content);
+  if(review!=null&&!Objects.equals(review.revisionId(),workspace.revisionId()))throw new Failure("STALE_REVISION","The writing revision changed before request preparation.");
+  var repair=SemanticRepairContext.build(workspace.revisionId(),workspace.content(),base.preferences(),review==null?List.of():review.draftIssues(),base.evidence());
+  List<String> instructions=new ArrayList<>();instructions.add("PROVIDER_PROJECTION: "+SemanticRepairProviderProjection.VERSION);
+  if(!repair.targets().isEmpty()){instructions.add("TYPED_REPAIR_CONTEXT: "+json.writeValueAsString(repair));instructions.add("Only rewrite the exact unresolved targets. Surrounding accepted text is context only. Current evidence and independent validation remain authoritative.");}
+  String selected=repair.targets().isEmpty()?workspace.content():String.join("\n\n",repair.targets().stream().map(SemanticRepairContext.Target::original).toList());
+  return new Prepared(new Request(base.capability(),base.question(),base.controlType(),base.evidence(),base.styleReferences(),base.preferences(),selected,List.copyOf(instructions)),repair);
+ }
+ private String fingerprint(Request request){var provider=intelligence.status();return digest(json.writeValueAsString(request)+"\n"+provider.get("provider")+"\n"+provider.get("model"));}
+ private boolean retryable(Map<String,Object> attempt){var rows=jdbc.queryForList("SELECT failure_diagnostics_json FROM writing_intelligence_steps WHERE invocation_id=? ORDER BY id DESC LIMIT 1",attempt.get("invocation_id"));if(!rows.isEmpty()&&rows.getFirst().get("failure_diagnostics_json")!=null)return json.readValue((String)rows.getFirst().get("failure_diagnostics_json"),ProviderFailureDiagnostics.class).retryableUnchanged();return Set.of("INTELLIGENCE_RATE_LIMITED","INTELLIGENCE_PROVIDER_UNAVAILABLE","INTELLIGENCE_GENERATION_FAILED").contains(attempt.get("detail"));}
+ public Preview preview(Long app,Long content){var workspace=workspaces.get(app,content);var prepared=prepare(app,content,workspace);if(prepared.repair().targets().isEmpty())return new Preview(false,false,"No unresolved factual repair targets remain.",Map.of());var existing=jdbc.queryForList("SELECT * FROM writing_semantic_requests WHERE writing_revision_id=? AND fingerprint=? ORDER BY id DESC LIMIT 1",workspace.revisionId(),fingerprint(prepared.request()));boolean failed=!existing.isEmpty()&&"FAILED".equals(existing.getFirst().get("status"));boolean allowed=existing.isEmpty()||failed&&retryable(existing.getFirst());return new Preview(allowed,failed,allowed?"A bounded request is ready. Generate suggestions explicitly sends one request.":"The previous request cannot be retried unchanged. Your draft was not changed; request repair is needed.",intelligence.requestMetadata(prepared.request()));}
  public synchronized List<WritingReviewService.Suggestion> generate(Long app,Long content,Generate command){
   var workspace=workspaces.get(app,content);
   if(!Objects.equals(workspace.revisionId(),command.revisionId()))throw new Failure("STALE_REVISION","The writing revision changed. Review the current writing before requesting suggestions.");
   if(!command.confirmInference())throw new Failure("CONFIRM_INFERENCE","Explicitly confirm sending selected writing and evidence to the configured assistant.");
   if("AI_PROHIBITED".equals(workspace.aiPolicy()))throw new Failure("AI_PROHIBITED","Employer requires personally authored writing; semantic rewrites are unavailable.");
-  var base=intelligence.evidenceRequest(app,workspace.employerInstruction(),"PASSAGE_SUGGESTIONS",Capability.SEMANTIC_WRITING_IMPROVEMENTS,null,null);
-  var review=currentEvidence.get(app,content);
-  var repair=SemanticRepairContext.build(workspace.revisionId(),workspace.content(),base.preferences(),review==null?List.of():review.draftIssues(),base.evidence());
-  if(review!=null&&repair.targets().isEmpty())return reviews.get(app,content); // Resolved factual work never expands to historical or whole-letter inference.
-  var findings=new ArrayList<String>();
-  String selected=workspace.content();
-  if(!repair.targets().isEmpty()){
-   selected=String.join("\n\n",repair.targets().stream().map(SemanticRepairContext.Target::original).toList());
-   findings.add("TYPED_REPAIR_CONTEXT: "+json.writeValueAsString(repair));
-   findings.add("Only propose replacements for the exact target originals. Surrounding accepted text is context only, never a rewrite target. Use the target repairMode. Replace invalid meaning, do not paraphrase it. Every factual claim must be an exact replacement span with current applicant evidence and an exact supporting quote. Employer evidence supports employer needs only.");
-  }else workspace.checks().forEach(c->findings.add(c.key()+": "+c.message()));
-  var request=new Request(base.capability(),base.question(),base.controlType(),base.evidence(),base.styleReferences(),base.preferences(),selected,List.copyOf(findings));
-  var providerStatus=intelligence.status();
+  var prepared=prepare(app,content,workspace);var request=prepared.request();var base=request;var repair=prepared.repair();
+  if(currentEvidence.get(app,content)!=null&&repair.targets().isEmpty())return reviews.get(app,content);
   // Hash identities, not unordered status-map serialization or transient availability/disclosure.
-  String packet=json.writeValueAsString(request),fingerprint=digest(packet+"\n"+providerStatus.get("provider")+"\n"+providerStatus.get("model"));
-  var existing=jdbc.queryForList("SELECT id,status FROM writing_semantic_requests WHERE writing_revision_id=? AND fingerprint=?",workspace.revisionId(),fingerprint);
+  String packet=json.writeValueAsString(request),fingerprint=fingerprint(request);
+  var existing=jdbc.queryForList("SELECT * FROM writing_semantic_requests WHERE writing_revision_id=? AND fingerprint=? ORDER BY id DESC LIMIT 1",workspace.revisionId(),fingerprint);
   Long attempt;UUID invocation=UUID.randomUUID();
   if(!existing.isEmpty()){
    String state=(String)existing.getFirst().get("status");
    if(Set.of("COMPLETED","PARTIAL").contains(state))return reviews.get(app,content);
    if(!command.retry())throw new Failure("EXPLICIT_RETRY_REQUIRED","The previous suggestion request did not complete. Saved results are preserved; explicitly retry when ready.");
-   attempt=((Number)existing.getFirst().get("id")).longValue();int claimed=jdbc.update("UPDATE writing_semantic_requests SET status='GENERATING',invocation_id=?,detail=NULL,created_at=now() WHERE id=? AND (status<>'GENERATING' OR created_at<now()-interval '2 minutes')",invocation,attempt);if(claimed!=1)throw new Failure("SUGGESTIONS_IN_PROGRESS","A suggestion request is still running. No second inference was started.");
-  }else attempt=jdbc.queryForObject("INSERT INTO writing_semantic_requests(writing_revision_id,fingerprint,invocation_id,request_json,status) VALUES (?,?,?,?,'GENERATING') RETURNING id",Long.class,workspace.revisionId(),fingerprint,invocation,packet);
+   if("GENERATING".equals(state))throw new Failure("SUGGESTIONS_IN_PROGRESS","A suggestion request is still running. No second inference was started.");
+   if(!retryable(existing.getFirst()))throw new Failure("REQUEST_REPAIR_REQUIRED","This failed request cannot be retried unchanged. Repair the request or configuration first; your draft was not changed.");
+  }
+  attempt=jdbc.queryForObject("INSERT INTO writing_semantic_requests(writing_revision_id,fingerprint,invocation_id,request_json,status) VALUES (?,?,?,?,'GENERATING') RETURNING id",Long.class,workspace.revisionId(),fingerprint,invocation,packet);
   try{
    var result=intelligence.suggest(app,invocation,request);
    var proposals=json.readValue(result.text(),Proposal[].class);
