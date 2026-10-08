@@ -24,7 +24,7 @@ public class GroqWritingIntelligenceProvider implements WritingIntelligenceProvi
  public Result generate(Request request){
   if(!available())throw new Failure("INTELLIGENCE_PROVIDER_UNAVAILABLE","Groq assisted writing is not configured. Configure the local credential and model, or explicitly choose Basic CareerOS writing.");
   try {
-   boolean semantic=request.capability()==Capability.SEMANTIC_WRITING_IMPROVEMENTS;
+   boolean semantic=semantic(request);
    var projection=semantic?SemanticRepairProviderProjection.project(request,json):null;
    var body=outboundBody(request);
    var wire=HttpRequest.newBuilder(URI.create("https://api.groq.com/openai/v1/chat/completions")).timeout(Duration.ofSeconds(55)).header("Authorization","Bearer "+key).header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build();
@@ -36,10 +36,11 @@ public class GroqWritingIntelligenceProvider implements WritingIntelligenceProvi
   }catch(Failure safe){throw safe;}catch(HttpTimeoutException timeout){throw new Failure("INTELLIGENCE_PROVIDER_UNAVAILABLE","Groq timed out. No automatic retry or fallback was performed.");}catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw new Failure("INTELLIGENCE_GENERATION_FAILED","Writing generation was interrupted. Your existing writing is unchanged.");}catch(Exception ignored){throw new Failure("INTELLIGENCE_GENERATION_FAILED","Groq could not provide a usable response. Your existing writing is unchanged.");}
  }
  /** Pure serialization inspection: no credential, header, network or inference. */
- Map<String,Object> outboundBody(Request request){boolean semantic=request.capability()==Capability.SEMANTIC_WRITING_IMPROVEMENTS;var projection=semantic?SemanticRepairProviderProjection.project(request,json):null;
+ private static boolean semantic(Request request){return request.capability()==Capability.SEMANTIC_WRITING_IMPROVEMENTS||request.capability()==Capability.TARGETED_PASSAGE_REPAIR;}
+ Map<String,Object> outboundBody(Request request){boolean semantic=semantic(request);var projection=semantic?SemanticRepairProviderProjection.project(request,json):null;
   return Map.of("model",model,"messages",List.of(Map.of("role","system","content",projection!=null?SemanticRepairProviderProjection.instructions():semantic?SemanticWritingContract.wireInstructions():instructions()),Map.of("role","user","content",json.writeValueAsString(projection!=null?projection.packet():request))),"max_completion_tokens",projection!=null?3000:6000,"stream",false,"response_format",Map.of("type","json_schema","json_schema",Map.of("name",projection!=null?"careeros_bounded_repairs_v2":semantic?"careeros_passage_suggestions":"careeros_writing_result","strict",true,"schema",projection!=null?SemanticRepairProviderProjection.schema():semantic?SemanticWritingContract.schema():schema())));
  }
- @Override public Map<String,Object> requestMetadata(Request request){String body=json.writeValueAsString(outboundBody(request));var projection=request.capability()==Capability.SEMANTIC_WRITING_IMPROVEMENTS?SemanticRepairProviderProjection.project(request,json):null;try{
+ @Override public Map<String,Object> requestMetadata(Request request){String body=json.writeValueAsString(outboundBody(request));var projection=semantic(request)?SemanticRepairProviderProjection.project(request,json):null;try{
   return Map.of("endpoint","https://api.groq.com/openai/v1/chat/completions","contract",projection==null?"legacy-writing-schema":SemanticRepairProviderProjection.VERSION,"bodyBytes",body.getBytes(java.nio.charset.StandardCharsets.UTF_8).length,"bodyCharacters",body.length(),"bodySha256",HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(body.getBytes(java.nio.charset.StandardCharsets.UTF_8))),"targetCount",projection==null?0:projection.packet().targets().size(),"evidenceIds",projection==null?request.evidence().stream().map(Evidence::id).toList():projection.packet().evidence().stream().map(Evidence::id).toList(),"schemaName",projection==null?"legacy":"careeros_bounded_repairs_v2","maxCompletionTokens",projection==null?6000:3000);
  }catch(Exception unavailable){throw new IllegalStateException("Could not compute safe provider request metadata");}}
  static Failure failure(int status){return switch(status){

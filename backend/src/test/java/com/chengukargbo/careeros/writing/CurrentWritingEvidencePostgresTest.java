@@ -5,6 +5,19 @@ import com.chengukargbo.careeros.intelligence.*;import static com.chengukargbo.c
 @SpringBootTest @Transactional class CurrentWritingEvidencePostgresTest {
  @Autowired CurrentWritingEvidenceService service;@Autowired WritingReviewService reviews;@Autowired WritingWorkspaceService workspaces;@Autowired WritingContentRepository contents;@Autowired WritingRevisionRepository revisions;@Autowired JdbcTemplate jdbc;@Autowired ObjectMapper json;
  @MockitoBean WritingIntelligenceService intelligence;
+ @Autowired WritingPassageService passages;
+ @Test void focusedManualEditsPreserveSurroundingsAuthorshipAndUnsupportedTextWithoutInference(){
+  Long material=jdbc.queryForObject("SELECT min(id) FROM career_materials WHERE active=true AND material_type='RESUME'",Long.class);
+  var project=new Evidence("RESUME:"+material+":PROJECT:0","APPLICANT_PROJECT","{\"name\":\"Example OS\",\"description\":\"Designed a modular full-stack system\",\"technologies\":[\"React\",\"TypeScript\",\"FastAPI\",\"PostgreSQL\"]}");var job=new Evidence("JOB:fixture","AUTHORITATIVE_JOB_CONTEXT","{\"company\":\"Example Employer\",\"technologies\":[\"React\",\"TypeScript\",\"PostgreSQL\"]}");
+  when(intelligence.evidenceRequest(anyLong(),anyString(),anyString(),any(),isNull(),isNull())).thenReturn(new Request(Capability.TARGETED_PASSAGE_REPAIR,"Cover letter","PASSAGE_SUGGESTIONS",List.of(project,job),List.of(),"No em dash",null,List.of()));
+  String target="In the Example OS project I used your exact stack.",prefix="Accepted maintenance wording.\n\n",suffix="\n\nThank you.";revision=workspaces.save(app,content,prefix+target+suffix).revisionId();
+  assertThat(passages.facts(app,content,target).facts()).anyMatch(f->f.contains("React"));assertThatThrownBy(()->WritingPassageService.anchor(target+target,target)).hasMessageContaining("ambiguous");
+  String unsupported="In the Example OS project I have five years of professional Django experience.";
+  var edited=passages.edit(app,content,new WritingPassageService.Edit(revision,target,unsupported));assertThat(edited.content()).isEqualTo(prefix+unsupported+suffix);assertThat(edited.authorship()).isEqualTo("AI_GENERATED_USER_EDITED");assertThat(edited.revisionStatus()).isEqualTo("DRAFT");assertThat(service.get(app,content).draftIssues()).anyMatch(i->i.passage().equals(unsupported));assertThat(reviews.history(app,content)).anyMatch(d->d.chosenText().equals(unsupported)&&d.checker().equals("APPLICANT_PASSAGE_EDIT"));
+  assertThatThrownBy(()->passages.edit(app,content,new WritingPassageService.Edit(revision,target,"Stale overwrite"))).hasMessageContaining("revision changed");assertThat(workspaces.get(app,content).content()).isEqualTo(edited.content());
+  String supported="I have experience with several of the technologies Example Employer uses, such as React, TypeScript and PostgreSQL.";
+  var corrected=passages.edit(app,content,new WritingPassageService.Edit(edited.revisionId(),unsupported,supported));assertThat(corrected.content()).isEqualTo(prefix+supported+suffix);assertThat(service.get(app,content).draftIssues()).isEmpty();assertThat(corrected.revisionStatus()).isEqualTo("DRAFT");assertThat(corrected.artifacts()).isEmpty();verify(intelligence,never()).suggest(anyLong(),any(),any());
+ }
  Long app,content,revision,step;String oldJson,output;String body="At Client I built a MERN platform.\n\nI created Excel tools using VBA to automate reporting.";
  @BeforeEach void fixture(){
   app=jdbc.queryForObject("SELECT min(id) FROM applications WHERE id NOT IN (9354,2517)",Long.class);Long material=jdbc.queryForObject("SELECT min(id) FROM career_materials WHERE active=true AND material_type='RESUME'",Long.class);Assumptions.assumeTrue(app!=null&&material!=null);

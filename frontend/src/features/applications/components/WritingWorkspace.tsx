@@ -28,6 +28,7 @@ export default function WritingWorkspace({applicationId,taskId,onReady}:{applica
   const [taskResolved,setTaskResolved]=useState(false);
   const [stage,setStage]=useState<"draft"|"improvements"|"final"|"check"|"document">("draft");
   const saving=useRef(false);
+  const passageEditing=useRef(false);
   const refreshing=useRef(false);
   const current=useRef({data,text,busy,incoming});
   useEffect(()=>{current.current={data,text,busy,incoming};},[data,text,busy,incoming]);
@@ -50,7 +51,7 @@ export default function WritingWorkspace({applicationId,taskId,onReady}:{applica
         apiRequest<typeof semanticPreview>(`/api/applications/${applicationId}/writing/${next.id}/review/semantic/preview`,{cache:"no-store"}),
       ]);
       const now=current.current;if(now.busy||saving.current||now.data?.id!==before.data.id||now.data.revisionId!==before.data.revisionId)return;
-      const dirty=now.text!==now.data.content;
+      const dirty=now.text!==now.data.content||passageEditing.current;
       if(next.revisionId!==now.data.revisionId&&dirty){setIncoming(next);setSyncMessage("Newer writing is available. Your unsaved text has not been replaced. Saving and approval are paused until you review the newer revision.");}
       else if(!dirty){setData(next);setText(next.content);setIncoming(null);setSaved(true);if(next.revisionStatus==="APPROVED")setStage("document");setSyncMessage("Current writing is synchronized with CareerOS.");}
       if(!dirty||next.revisionId===now.data.revisionId){if(Array.isArray(review))setSuggestions(review.filter(s=>s.revisionId===next.revisionId));}
@@ -73,6 +74,16 @@ export default function WritingWorkspace({applicationId,taskId,onReady}:{applica
   async function improve(current:Workspace){const checked=await runWritingCheck(applicationId,current.id);setSuggestions(await apiRequest<WritingSuggestion[]>(`/api/applications/${applicationId}/writing/${current.id}/review`,{method:"POST"}));setCurrentEvidence(await apiRequest(`/api/applications/${applicationId}/writing/${current.id}/review/revalidate-saved`,{method:"POST"}));setSemanticStatus(await apiRequest(`/api/applications/${applicationId}/writing/${current.id}/review/semantic`,{cache:"no-store"}));setSemanticPreview(await apiRequest(`/api/applications/${applicationId}/writing/${current.id}/review/semantic/preview`,{cache:"no-store"}));setImprovementReady(true);setStage("improvements");return checked;}
   async function semantic(current:Workspace,retry=false){try{setSuggestions(await apiRequest<WritingSuggestion[]>(`/api/applications/${applicationId}/writing/${current.id}/review/semantic`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({revisionId:current.revisionId,confirmInference:true,retry})}));setCurrentEvidence(await apiRequest(`/api/applications/${applicationId}/writing/${current.id}/review/revalidate-saved`,{method:"POST"}));return current;}finally{setSemanticStatus(await apiRequest(`/api/applications/${applicationId}/writing/${current.id}/review/semantic`,{cache:"no-store"}));setSemanticPreview(await apiRequest(`/api/applications/${applicationId}/writing/${current.id}/review/semantic/preview`,{cache:"no-store"}));}}
   async function decide(id:number,disposition:string,editedText?:string){const reviewedRevision=data?.revisionId;await action(async current=>{if(current.revisionId!==reviewedRevision)throw new Error("Your edits created a new revision. Review current improvements before choosing a suggestion.");const next=await apiRequest<Workspace>(`/api/applications/${applicationId}/writing/${current.id}/review/${id}/decision`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({revisionId:current.revisionId,disposition,editedText})});const remaining=await apiRequest<WritingSuggestion[]>(`/api/applications/${applicationId}/writing/${current.id}/review`,{method:"POST"});setSuggestions(remaining);const facts=await apiRequest<EvidenceReview>(`/api/applications/${applicationId}/writing/${current.id}/review/revalidate-saved`,{method:"POST"});setCurrentEvidence(facts);setStage("improvements");return next;});}
+  async function passageAction(revisionId:number,passage:string,replacement?:string){
+    if(!data||current.current.data?.revisionId!==revisionId)throw new Error("Newer wording is available. Your unsaved passage text is retained; review the current revision.");
+    setBusy(true);setError("");try{
+      const workspace=await persist();if(!workspace||workspace.revisionId!==revisionId)throw new Error("The revision changed. Review the newer wording before saving.");
+      const path=`/api/applications/${applicationId}/writing/${workspace.id}/review`;
+      const result=await apiRequest<Workspace|WritingSuggestion[]>(path+(replacement===undefined?"/targeted":"/passage"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(replacement===undefined?{revisionId,passage,confirmInference:true}:{revisionId,passage,replacement})});
+      if(replacement!==undefined){const next=result as Workspace;setData(next);setText(next.content);setSaved(true);}
+      setCurrentEvidence(await apiRequest<EvidenceReview>(path+"/revalidate-saved",{method:"POST"}));setSuggestions(await apiRequest<WritingSuggestion[]>(path));setStage("improvements");
+    }finally{setBusy(false);}
+  }
   if(!data)return <section className="writing-workspace"><p role={error?"alert":"status"}>{error||"Opening writing workspace…"}</p></section>;
   const prohibited=data.aiPolicy==="AI_PROHIBITED";
   const blocked=(prohibited&&data.authorship!=="USER_AUTHORED")||currentEvidence?.revisionId!==data.revisionId||!!currentEvidence?.draftIssues.length||!!currentEvidence?.proposals.some(p=>p.actionable);
@@ -94,7 +105,7 @@ export default function WritingWorkspace({applicationId,taskId,onReady}:{applica
     <main>
      {stage==="draft"&&<><label htmlFor={"writing-"+data.id}>Your writing</label><textarea id={"writing-"+data.id} value={text} disabled={busy} onChange={event=>{current.current.text=event.target.value;setText(event.target.value);}} rows={24} spellCheck/><p>{countWords(text)} words · {saved?"Saved":"Saving…"}</p><button disabled={busy||incoming!==null||taskResolved} onClick={()=>void action(improve)}>Review improvements</button></>}
      {stage==="improvements"&&<section aria-label="Improvements"><h4>Improvements</h4>
-      {currentEvidence?.revisionId===data.revisionId?<CurrentWritingEvidence review={currentEvidence} busy={busy||text!==data.content||incoming!==null||taskResolved} onEdit={edit} onDecision={(id,disposition,edited)=>void decide(id,disposition,edited)} onRecover={()=>void action(async current=>{setCurrentEvidence(await apiRequest(`/api/applications/${applicationId}/writing/${current.id}/review/revalidate-saved`,{method:"POST"}));return current;})}/>:<p>Checking current improvements…</p>}
+      {currentEvidence?.revisionId===data.revisionId?<CurrentWritingEvidence review={currentEvidence} busy={busy||text!==data.content||incoming!==null||taskResolved} passages={{editing:active=>{passageEditing.current=active;},facts:async passage=>(await apiRequest<{facts:string[]}>(`/api/applications/${applicationId}/writing/${data.id}/review/passage/facts?passage=${encodeURIComponent(passage)}`)).facts,save:async(revision,passage,replacement)=>passageAction(revision,passage,replacement),generate:async(revision,passage)=>passageAction(revision,passage)}} onEdit={edit} onDecision={(id,disposition,edited)=>void decide(id,disposition,edited)} onRecover={()=>void action(async current=>{setCurrentEvidence(await apiRequest(`/api/applications/${applicationId}/writing/${current.id}/review/revalidate-saved`,{method:"POST"}));return current;})}/>:<p>Checking current improvements…</p>}
       {pending.length>0&&<WritingSuggestions suggestions={pending} busy={busy||text!==data.content||incoming!==null||taskResolved} onDecision={(id,disposition,edited)=>void decide(id,disposition,edited)}/>}
       {!blocked&&<button disabled={busy||incoming!==null||taskResolved} onClick={()=>setStage("final")}>Continue to Final Draft</button>}
      </section>}

@@ -13,6 +13,8 @@ public final class SemanticRepairProviderProjection {
   String instruction=request.revisionInstructions().stream().filter(s->s.startsWith("TYPED_REPAIR_CONTEXT: ")).findFirst().orElse(null);
   if(instruction==null)return null;
   var context=json.readValue(instruction.substring("TYPED_REPAIR_CONTEXT: ".length()),SemanticRepairContext.class);
+  boolean targeted=request.capability()==Capability.TARGETED_PASSAGE_REPAIR;
+  if(targeted&&context.targets().size()!=1)throw new Failure("INVALID_TARGET","Select one unresolved passage.");
   Map<String,Evidence> selected=new LinkedHashMap<>();List<Target> targets=new ArrayList<>();int index=0;
   for(var target:context.targets()){
    List<Evidence> applicants=target.applicantEvidence().stream().filter(e->e.kind().equals("APPLICANT_EMPLOYMENT")).toList();
@@ -22,14 +24,20 @@ public final class SemanticRepairProviderProjection {
    }
    if(applicants.isEmpty())throw new Failure("REPAIR_EVIDENCE_UNAVAILABLE","Relevant current applicant facts could not be isolated. No provider request was sent.");
    List<String> ids=new ArrayList<>();for(var source:applicants){var projected=bounded(source,json);selected.putIfAbsent(source.id(),projected);ids.add(source.id());}
+   if(targeted)for(var source:target.applicantEvidence())if(source.kind().equals("APPLICANT_SUMMARY")){
+    String selectedSummary=Arrays.stream(source.text().split("(?<=[.!?])\\s+|\\n")).filter(s->s.matches("(?is).*\\bPython\\b.*")).findFirst().orElse("");
+    if(!selectedSummary.isBlank()){selected.putIfAbsent(source.id(),new Evidence(source.id(),source.kind(),selectedSummary));ids.add(source.id());}
+   }
    for(var source:target.employerEvidence()){selected.putIfAbsent(source.id(),bounded(source,json));ids.add(source.id());}
    targets.add(new Target("target_"+index++,target.original(),target.repairMode().name(),List.copyOf(ids),switch(target.repairMode()){case FACTUAL_REPAIR->"Replace superseded or unsupported meaning using only the supplied current facts; do not paraphrase the invalid meaning.";case RELATIONSHIP_REPAIR->"Replace exact equivalence and unsupported readiness/best-practice assertions with supported facts and accurate overlap only.";case PARAPHRASE->"Improve expression without changing supported factual meaning.";}));
   }
   var surrounding=context.acceptedSurroundingText();if(surrounding.length()>800)surrounding=surrounding.substring(0,800); // Context only; evidence and originals are never truncated.
-  var packet=new Packet(VERSION,List.copyOf(targets),List.copyOf(selected.values()),request.preferences(),surrounding,request.styleReferences(),List.of(
+  List<String> constraints=new ArrayList<>(List.of(
    "Never turn maintenance/enhancement of an existing asset into building, rebuilding, replacing or creating it.",
    "Employer requirements prove employer needs only, never applicant experience. Describe supported technology overlap, not exact stack equivalence; distinct frameworks are not interchangeable.",
    "Do not invent professional duration, leadership, outcomes or readiness. Respect preferences including no em dash. Do not change surrounding accepted text."));
+  if(targeted)constraints.add("Do not assign frontend/backend roles or connections from technology lists or full-stack descriptions. No wiring FastAPI to PostgreSQL without explicit evidence. No exact stack, Django/Vue applicant experience, unsupported SQL experience, professional Python duration, invented architecture, accomplishments, metrics or responsibilities, or em dash. Return one natural sentence or short passage, not a letter; retain the selected passage's conversational voice without resume dumping.");
+  var packet=new Packet(VERSION,List.copyOf(targets),List.copyOf(selected.values()),request.preferences(),targeted?"":surrounding,targeted?List.of():request.styleReferences(),List.copyOf(constraints));
   if(json.writeValueAsString(packet).getBytes(StandardCharsets.UTF_8).length>12000)throw new Failure("INTELLIGENCE_PAYLOAD_TOO_LARGE","The selected repair context needs reduction before sending. Your draft was not changed.");
   return new Projection(packet,context);
  }

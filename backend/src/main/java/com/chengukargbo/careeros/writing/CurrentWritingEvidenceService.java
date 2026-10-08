@@ -103,6 +103,14 @@ import static com.chengukargbo.careeros.intelligence.CurrentClaimValidator.*;
    }
   }catch(Exception invalid){/* No topology is guessed from unreadable project evidence. */}
   var exact=Pattern.compile("(?i)[^\\n.!?]*\\bexact stack\\b[^\\n.!?]*[.!?]?").matcher(workspace.content());while(exact.find())if(issues.stream().noneMatch(i->i.passage().trim().equals(exact.group().trim())))issues.add(new DraftIssue(exact.group().trim(),"PARTIALLY_SUPPORTED",CurrentClaimValidator.technologyExplanation(current.evidence())));
+  // Manual prose is an edit, never a new canonical applicant fact. Recheck exact surviving
+  // edits against current authority on every projection, including later evidence changes.
+  for(var edited:jdbc.queryForList("SELECT d.chosen_text,s.evidence_json FROM writing_review_decisions d JOIN writing_review_suggestions s ON s.id=d.suggestion_id JOIN writing_revisions r ON r.id=s.writing_revision_id WHERE r.writing_content_id=? AND s.checker='APPLICANT_PASSAGE_EDIT' ORDER BY d.id DESC",content)){
+   String passage=(String)edited.get("chosen_text");if(passage==null||!workspace.content().contains(passage)||issues.stream().anyMatch(i->i.passage().equals(passage)))continue;
+   var sources=json.readValue((String)edited.get("evidence_json"),Evidence[].class);
+   var scoped=new SemanticWritingReviewService.Proposal("APPLICANT_PASSAGE_EDIT",passage,passage,"Applicant edit",Arrays.stream(sources).filter(e->Set.of("APPLICANT_PROJECT","APPLICANT_EMPLOYMENT").contains(e.kind())).map(Evidence::id).toList(),List.of());
+   var proof=composite.evaluate(scoped,current.evidence());if(proof.status()!=Status.SUPPORTED)issues.add(new DraftIssue(passage,proof.status().name(),"Your edit is saved, but current evidence does not establish all its claims. Review the wording or clarify the missing applicant fact through Needs You."));
+  }
   var review=new Review(workspace.revisionId(),authority,fingerprint,List.copyOf(issues),List.copyOf(proposals),journalId);
   if(persist)jdbc.update("INSERT INTO writing_current_evidence_reviews(id,writing_revision_id,evidence_fingerprint,current_evidence_json,review_json) VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING",journalId,workspace.revisionId(),fingerprint,json.writeValueAsString(current),json.writeValueAsString(review));return review;
  }

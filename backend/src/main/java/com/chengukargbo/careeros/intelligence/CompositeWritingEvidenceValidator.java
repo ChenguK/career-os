@@ -9,7 +9,7 @@ import static com.chengukargbo.careeros.intelligence.CurrentClaimValidator.Statu
 
 /** Bounded structured proof: predicate + target + verified parent; never a union of sentence tokens. */
 @Component public class CompositeWritingEvidenceValidator {
- public static final String VERSION="composite-fact-frames-3-sentence-components";
+ public static final String VERSION="composite-fact-frames-4-vue-alias";
  public record Frame(String id,String sourceId,String entity,String role,String field,String text){}
  public record Component(String text,String kind,Status status,List<String> frameIds,String explanation){}
  public record Reference(String declaredText,String declaredEvidenceId,String declaredQuote,String anchor,String precision,List<String> resolvedFrameIds){}
@@ -92,7 +92,7 @@ import static com.chengukargbo.careeros.intelligence.CurrentClaimValidator.Statu
  private boolean nameOccurs(String body,String entity){String name=WritingReferenceNormalization.normalize(entity).replaceFirst("^the ","");return !name.isBlank()&&Pattern.compile("(?<![a-z0-9])"+Pattern.quote(name)+"(?![a-z0-9])").matcher(WritingReferenceNormalization.normalize(body)).find();}
  private static final List<String> TECH=List.of("MERN","React","TypeScript","Python","FastAPI","Django","PostgreSQL","SQL","Vue.js","JavaScript","Node.js","Express.js","MongoDB","Java","Spring","AWS","Docker");
  private boolean knownTechnology(String word){return TECH.stream().anyMatch(t->t.equalsIgnoreCase(word));}
- private boolean containsTechnology(String text,String technology){return Pattern.compile("(?i)(?<![a-z])"+Pattern.quote(technology)+"(?![a-z])").matcher(text).find();}
+ private boolean containsTechnology(String text,String technology){return Pattern.compile("(?i)(?<![a-z])"+(technology.equals("Vue.js")?"Vue(?:\\.js)?":Pattern.quote(technology))+"(?![a-z])").matcher(text).find();}
  private Set<String> technologies(String text,List<Evidence> current){Set<String> vocabulary=new LinkedHashSet<>(TECH);for(var source:current)try{for(var value:json.readTree(source.text()).path("technologies"))if(value.isString())vocabulary.add(value.asText());}catch(Exception plain){/* Plain context supplies no arbitrary technology aliases. */}Set<String> found=new LinkedHashSet<>();for(String tech:vocabulary)if(containsTechnology(text,tech))found.add(tech);return found;}
  private List<Frame> concat(List<Frame> a,List<Frame> b){List<Frame> all=new ArrayList<>(a);all.addAll(b);return List.copyOf(all);}
  private Component component(String text,String kind,Status status,List<Frame> frames,String explanation){return new Component(text,kind,status,frames.stream().map(Frame::id).distinct().toList(),explanation);}
