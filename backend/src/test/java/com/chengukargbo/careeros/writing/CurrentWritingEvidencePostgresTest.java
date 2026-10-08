@@ -17,6 +17,8 @@ import com.chengukargbo.careeros.intelligence.*;import static com.chengukargbo.c
   Long revisionsBefore=jdbc.queryForObject("SELECT count(*) FROM writing_revisions WHERE writing_content_id=?",Long.class,content),decisionsBefore=jdbc.queryForObject("SELECT count(*) FROM writing_review_decisions",Long.class),knowledgeBefore=jdbc.queryForObject("SELECT count(*) FROM applicant_knowledge_revisions",Long.class);
   var review=service.recover(app,content);assertThat(review.evidenceReviewId()).isNotEqualTo(original);assertThat(review.draftIssues()).singleElement().satisfies(i->{assertThat(i.passage()).startsWith("These experiences");assertThat(i.status()).isEqualTo("UNVERIFIABLE");});
   assertThat(review.attributedClaims()).hasSize(3).allSatisfy(c->assertThat(text.substring(c.start(),c.end())).isEqualTo(c.text()));assertThat(review.attributedClaims().getFirst().support().status()).isEqualTo(CurrentClaimValidator.Status.SUPPORTED);assertThat(review.attributedClaims().get(1).support().status()).isEqualTo(CurrentClaimValidator.Status.SUPPORTED);
+  // A later historical projection must use the same attribution, not revive the paragraph warning.
+  assertThat(service.history(app,content)).anySatisfy(h->{assertThat(h.text()).isEqualTo(body);assertThat(h.supersededFacts()).isTrue();});
   assertThat(jdbc.queryForObject("SELECT review_json FROM writing_current_evidence_reviews WHERE id=?",String.class,original)).isEqualTo(legacy);assertThat(workspaces.get(app,content).content()).isEqualTo(text);assertThat(workspaces.get(app,content).revisionId()).isEqualTo(revision);
   assertThat(jdbc.queryForObject("SELECT count(*) FROM writing_revisions WHERE writing_content_id=?",Long.class,content)).isEqualTo(revisionsBefore);assertThat(jdbc.queryForObject("SELECT count(*) FROM writing_review_decisions",Long.class)).isEqualTo(decisionsBefore);assertThat(jdbc.queryForObject("SELECT count(*) FROM applicant_knowledge_revisions",Long.class)).isEqualTo(knowledgeBefore);verify(intelligence,never()).suggest(anyLong(),any(),any());
  }
@@ -116,6 +118,12 @@ import com.chengukargbo.careeros.intelligence.*;import static com.chengukargbo.c
   var successor=workspaces.save(app,content,"At Client I maintained a MERN platform.");
   var history=service.history(app,content);assertThat(history).anySatisfy(d->{assertThat(d.text()).isEqualTo(body);assertThat(d.supersededFacts()).isTrue();});
   assertThat(jdbc.queryForObject("SELECT content FROM writing_revisions WHERE id=?",String.class,revision)).isEqualTo(body);assertThat(workspaces.get(app,content).revisionId()).isEqualTo(successor.revisionId());verify(intelligence,never()).suggest(anyLong(),any(),any());
+ }
+ @Test void historicalMixedEntityParagraphDoesNotInheritConstructionRestriction(){
+  var request=intelligence.evidenceRequest(app,"Cover letter","PASSAGE_SUGGESTIONS",Capability.SEMANTIC_WRITING_IMPROVEMENTS,null,null);var p=new Evidence("PROJECT:fixture","APPLICANT_PROJECT","{\"name\":\"Example OS\",\"description\":\"Designed a modular full-stack system. Developed structured data models\",\"technologies\":[\"React\"]}");var sources=new ArrayList<>(request.evidence());sources.add(p);
+  when(intelligence.evidenceRequest(anyLong(),anyString(),anyString(),any(),isNull(),isNull())).thenReturn(new Request(request.capability(),request.question(),request.controlType(),sources,List.of(),"Conversational",null,List.of()));
+  String mixed="At Client I maintained a MERN platform. I developed Example OS using React.";var saved=workspaces.save(app,content,mixed);workspaces.save(app,content,mixed+"\n\nThank you.");
+  assertThat(service.history(app,content)).anySatisfy(h->{assertThat(h.text()).isEqualTo(mixed);assertThat(h.supersededFacts()).isFalse();});assertThat(jdbc.queryForObject("SELECT content FROM writing_revisions WHERE id=?",String.class,saved.revisionId())).isEqualTo(mixed);verify(intelligence,never()).suggest(anyLong(),any(),any());
  }
  @Test void droppingExactStackWordsDoesNotHideAnUnprovenProjectConnection(){
   var old=json.readValue(oldJson,Request.class);var projectId=intelligence.evidenceRequest(app,"Cover letter","PASSAGE_SUGGESTIONS",Capability.SEMANTIC_WRITING_IMPROVEMENTS,null,null).evidence().getFirst().id().replace("EMPLOYMENT:0","PROJECT:0");

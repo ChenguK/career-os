@@ -161,10 +161,7 @@ import static com.chengukargbo.careeros.intelligence.CurrentClaimValidator.*;
   return List.copyOf(history);
  }
  private boolean superseded(String body,List<Evidence> evidence){
-  for(var source:evidence)if(source.kind().equals("APPLICANT_EMPLOYMENT"))try{
-   String entity=json.readTree(source.text()).path("employer").asText();
-   for(String paragraph:body.split("\\n\\s*\\n"))if(!entity.isBlank()&&paragraph.toLowerCase(Locale.ROOT).contains(entity.toLowerCase(Locale.ROOT))&&validator.assess(paragraph,source,evidence).status()==Status.SUPERSEDED)return true;
-  }catch(Exception invalid){/* Unknown source structure cannot certify historical factual validity. */}
+  for(String paragraph:body.split("\\n\\s*\\n"))if(composite.attributedClaims(paragraph,evidence).stream().anyMatch(c->c.support().status()==Status.SUPERSEDED))return true;
   return false;
  }
  public static Anchor anchor(String body,String raw){
