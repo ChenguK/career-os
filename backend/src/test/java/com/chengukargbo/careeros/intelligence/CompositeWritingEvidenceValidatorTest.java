@@ -10,6 +10,24 @@ import com.chengukargbo.careeros.writing.SemanticWritingReviewService.Proposal;
 class CompositeWritingEvidenceValidatorTest {
  private final ObjectMapper json=new ObjectMapper();
  private final CompositeWritingEvidenceValidator validator=new CompositeWritingEvidenceValidator(json);
+ @Test void entityActionsStayIndependentAcrossSentencesAndConjunctions(){
+  var a=new Evidence("A","APPLICANT_EMPLOYMENT","{\"employer\":\"Company A\",\"responsibilities\":[\"Maintained an existing website\",\"Maintained an existing application\",\"Improved the checkout flow\"]}");
+  var b=new Evidence("B","APPLICANT_PROJECT","{\"name\":\"Project B\",\"description\":\"Designed a modular full-stack system. Developed structured data models\",\"technologies\":[\"React\",\"Python\"]}");
+  var sources=List.of(a,b);
+  for(String text:List.of("I maintained Company A's existing website. I developed Project B.","I maintained Company A's website and developed Project B.","At Company A, I maintained an existing application. I also developed Project B using React and Python.")){
+   var claims=validator.attributedClaims(text,sources);assertThat(claims).hasSize(2);assertThat(claims.getFirst().entity()).isEqualTo("A");assertThat(claims.getLast().entity()).isEqualTo("B");assertThat(claims).allSatisfy(c->{assertThat(c.support().status()).isEqualTo(CurrentClaimValidator.Status.SUPPORTED);assertThat(text.substring(c.start(),c.end())).isEqualTo(c.text());});
+  }
+  var pronoun=validator.attributedClaims("I maintained Company A's website. I later improved its checkout flow.",sources);assertThat(pronoun).allSatisfy(c->assertThat(c.support().status()).isEqualTo(CurrentClaimValidator.Status.SUPPORTED));
+  for(String extra:List.of("Go","React to triple revenue","React front end"))assertThat(validator.attributedClaims("I developed Project B using "+extra+".",sources).getFirst().support().status()).isNotEqualTo(CurrentClaimValidator.Status.SUPPORTED);
+  for(String text:List.of("I built Company A's website from scratch.","I maintained Company A's existing website. I also rebuilt Company A's entire platform."))assertThat(validator.attributedClaims(text,sources).getLast().support().status()).isNotEqualTo(CurrentClaimValidator.Status.SUPPORTED);
+  var other=new Evidence("C",b.kind(),b.text().replace("Project B","Project A"));var ambiguous=validator.attributedClaims("I worked on Project A and Project B. I rebuilt it.",List.of(b,other));assertThat(ambiguous.getLast().entity()).isNull();assertThat(ambiguous.getLast().support().components()).anyMatch(c->c.kind().equals("ENTITY_BINDING")&&c.explanation().contains("reliably resolve"));
+ }
+ @Test void currentMixedParagraphKeepsMaintenanceDevelopmentAndPersonalOutcomeSeparate(){
+  var p=new Evidence(project.id(),project.kind(),project.text().replace("I built a modular full-stack system","Platform Architecture: Designed a modular full-stack system for professional actors. Search: Developed structured data models and scoring logic"));
+  String text="At Khonje Designs Jewelry, I maintained and improved an existing MERN stack e-commerce website, updating the user interface and functionality to create a more streamlined experience. I've also developed The Working Actor OS, a modular full-stack project using React, TypeScript, FastAPI, and PostgreSQL. These experiences have given me practical experience with several technologies relevant to your engineering team, along with an appreciation for building applications around the people who use them.";
+  var claims=validator.attributedClaims(text,List.of(employment,p,job));assertThat(claims).hasSize(3);assertThat(claims.getFirst().support().status()).as("%s",claims.getFirst()).isEqualTo(CurrentClaimValidator.Status.SUPPORTED);assertThat(claims.get(1).support().status()).as("%s",claims.get(1)).isEqualTo(CurrentClaimValidator.Status.SUPPORTED);assertThat(claims.getLast().support().status()).isEqualTo(CurrentClaimValidator.Status.UNVERIFIABLE);assertThat(claims.getLast().support().components()).extracting(CompositeWritingEvidenceValidator.Component::kind).containsExactly("EXPERIENCE_RELATIONSHIP","PERSONAL_OUTCOME");
+  var identityOnly=new Evidence(p.id(),p.kind(),"{\"name\":\"THE WORKING ACTOR OS\",\"technologies\":[\"React\"]}");assertThat(validator.attributedClaims(claims.get(1).text(),List.of(identityOnly)).getFirst().support().status()).isNotEqualTo(CurrentClaimValidator.Status.SUPPORTED);
+ }
  private final Evidence employment=new Evidence("RESUME:889:EMPLOYMENT:3","APPLICANT_EMPLOYMENT","""
   {"employer":"Khonje Designs Jewelry","title":"Software Engineer","responsibilities":[
    "Process UI Improvements: Updated and maintained the client's e-commerce site to improve the user experience and meet evolving design specifications",

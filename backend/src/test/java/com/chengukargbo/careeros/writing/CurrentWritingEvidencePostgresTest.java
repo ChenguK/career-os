@@ -6,6 +6,20 @@ import com.chengukargbo.careeros.intelligence.*;import static com.chengukargbo.c
  @Autowired CurrentWritingEvidenceService service;@Autowired WritingReviewService reviews;@Autowired WritingWorkspaceService workspaces;@Autowired WritingContentRepository contents;@Autowired WritingRevisionRepository revisions;@Autowired JdbcTemplate jdbc;@Autowired ObjectMapper json;
  @MockitoBean WritingIntelligenceService intelligence;
  @Autowired WritingPassageService passages;
+ @Test void scopedRevalidationAppendsReviewWithoutChangingWritingDecisionsOrKnowledge(){
+  var request=intelligence.evidenceRequest(app,"Cover letter","PASSAGE_SUGGESTIONS",Capability.SEMANTIC_WRITING_IMPROVEMENTS,null,null);
+  var project=new Evidence("RESUME:"+request.evidence().getFirst().id().split(":")[1]+":PROJECT:0","APPLICANT_PROJECT","{\"name\":\"Example OS\",\"description\":\"Designed a modular full-stack system. Developed structured data models\",\"technologies\":[\"React\"]}");
+  var sources=new ArrayList<>(request.evidence());sources.add(project);
+  when(intelligence.evidenceRequest(anyLong(),anyString(),anyString(),any(),isNull(),isNull())).thenReturn(new Request(request.capability(),request.question(),request.controlType(),sources,List.of(),"Conversational",null,List.of()));
+  String text="At Client I maintained a MERN platform. I developed Example OS using React. These experiences have given me practical experience, along with an appreciation for building applications around users.";
+  revision=workspaces.save(app,content,text).revisionId();String legacy="{\"draftIssues\":[{\"status\":\"SUPERSEDED\",\"passage\":\"legacy paragraph\"}]}";
+  Long original=jdbc.queryForObject("INSERT INTO writing_current_evidence_reviews(writing_revision_id,evidence_fingerprint,current_evidence_json,review_json) VALUES (?,'legacy-fixture','{}',?) RETURNING id",Long.class,revision,legacy);
+  Long revisionsBefore=jdbc.queryForObject("SELECT count(*) FROM writing_revisions WHERE writing_content_id=?",Long.class,content),decisionsBefore=jdbc.queryForObject("SELECT count(*) FROM writing_review_decisions",Long.class),knowledgeBefore=jdbc.queryForObject("SELECT count(*) FROM applicant_knowledge_revisions",Long.class);
+  var review=service.recover(app,content);assertThat(review.evidenceReviewId()).isNotEqualTo(original);assertThat(review.draftIssues()).singleElement().satisfies(i->{assertThat(i.passage()).startsWith("These experiences");assertThat(i.status()).isEqualTo("UNVERIFIABLE");});
+  assertThat(review.attributedClaims()).hasSize(3).allSatisfy(c->assertThat(text.substring(c.start(),c.end())).isEqualTo(c.text()));assertThat(review.attributedClaims().getFirst().support().status()).isEqualTo(CurrentClaimValidator.Status.SUPPORTED);assertThat(review.attributedClaims().get(1).support().status()).isEqualTo(CurrentClaimValidator.Status.SUPPORTED);
+  assertThat(jdbc.queryForObject("SELECT review_json FROM writing_current_evidence_reviews WHERE id=?",String.class,original)).isEqualTo(legacy);assertThat(workspaces.get(app,content).content()).isEqualTo(text);assertThat(workspaces.get(app,content).revisionId()).isEqualTo(revision);
+  assertThat(jdbc.queryForObject("SELECT count(*) FROM writing_revisions WHERE writing_content_id=?",Long.class,content)).isEqualTo(revisionsBefore);assertThat(jdbc.queryForObject("SELECT count(*) FROM writing_review_decisions",Long.class)).isEqualTo(decisionsBefore);assertThat(jdbc.queryForObject("SELECT count(*) FROM applicant_knowledge_revisions",Long.class)).isEqualTo(knowledgeBefore);verify(intelligence,never()).suggest(anyLong(),any(),any());
+ }
  @Test void manualFailureProjectsOnlyTheFailedSentenceAndActualClaimWithoutChangingHistory(){
   Long material=jdbc.queryForObject("SELECT min(id) FROM career_materials WHERE active=true AND material_type='RESUME'",Long.class);
   var project=new Evidence("RESUME:"+material+":PROJECT:0","APPLICANT_PROJECT","{\"name\":\"Example OS\",\"description\":\"Platform Architecture: Designed a modular full-stack system\",\"technologies\":[\"React\",\"TypeScript\",\"FastAPI\",\"PostgreSQL\"]}");var job=new Evidence("JOB:fixture","AUTHORITATIVE_JOB_CONTEXT","{\"company\":\"Example Employer\",\"technologies\":[\"React\",\"TypeScript\",\"PostgreSQL\"]}");
@@ -70,7 +84,7 @@ import com.chengukargbo.careeros.intelligence.*;import static com.chengukargbo.c
   String saved=json.writeValueAsString(new Result(json.writeValueAsString(List.of(p)),"Saved",List.of(),List.of(),List.of(),false));String packet=json.writeValueAsString(request);
   jdbc.update("UPDATE writing_intelligence_steps SET request_json=?,output_json=? WHERE id=?",packet,saved,step);
   var result=service.recover(app,content);var proposal=result.proposals().getFirst();
-  assertThat(proposal.actionable()).isTrue();assertThat(proposal.resolvedSupport().status()).isEqualTo(CurrentClaimValidator.Status.SUPPORTED);
+  assertThat(proposal.actionable()).as("%s",proposal.resolvedSupport()).isTrue();assertThat(proposal.resolvedSupport().status()).isEqualTo(CurrentClaimValidator.Status.SUPPORTED);
   assertThat(proposal.resolvedSupport().references().getFirst().declaredQuote()).isEqualTo("Provider's imperfect reference");
   String audit=jdbc.queryForObject("SELECT review_json FROM writing_current_evidence_reviews WHERE writing_revision_id=?",String.class,revision);
   assertThat(audit).contains("resolvedSupport","responsibilities/0","responsibilities/1","historicalProposal");
