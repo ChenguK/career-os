@@ -121,7 +121,7 @@ export const runWritingCheck=(applicationId:number,contentId:number)=>apiRequest
 export const approveWritingRevision=(applicationId:number,contentId:number,revisionId:number)=>apiRequest<WritingWorkspace>(`/api/applications/${applicationId}/writing/${contentId}/approve`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({revisionId})});
 export const generateWritingArtifact=(applicationId:number,contentId:number,format:"PDF"|"DOCX")=>apiRequest<WritingWorkspace>(`/api/applications/${applicationId}/writing/${contentId}/artifacts`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({format})});
 export const selectWritingArtifact=(applicationId:number,contentId:number,artifactId:number)=>apiRequest<WritingWorkspace>(`/api/applications/${applicationId}/writing/${contentId}/artifacts/${artifactId}/select`,{method:"POST"});
-export const writingArtifactDownloadUrl=(applicationId:number,artifactId:number)=>`/api/applications/${applicationId}/writing/artifacts/${artifactId}/download`;
+export const writingArtifactDownloadUrl=(applicationId:number,artifactId:number,workspaceId?:number)=>`/api/applications/${applicationId}/writing${workspaceId===undefined?"":"/"+workspaceId}/artifacts/${artifactId}/download`;
 
 export type PreparationCapability = "NONE" | "SESSION_ONLY" | "INSPECTION" |
   "FIELD_PREPARATION" | "READY_FOR_REVIEW";

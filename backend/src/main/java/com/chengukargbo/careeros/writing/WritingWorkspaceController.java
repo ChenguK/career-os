@@ -18,4 +18,5 @@ import org.springframework.http.ResponseEntity;import org.springframework.web.bi
  @PostMapping("/{contentId}/artifacts")public WritingWorkspaceService.Workspace generate(@PathVariable Long applicationId,@PathVariable Long contentId,@RequestBody WritingWorkspaceService.Generate body){return service.generate(applicationId,contentId,WritingArtifact.Format.valueOf(body.format()));}
  @PostMapping("/{contentId}/artifacts/{artifactId}/select")public WritingWorkspaceService.Workspace select(@PathVariable Long applicationId,@PathVariable Long contentId,@PathVariable Long artifactId){return service.select(applicationId,contentId,artifactId);}
  @GetMapping("/artifacts/{artifactId}/download")public ResponseEntity<byte[]> download(@PathVariable Long applicationId,@PathVariable Long artifactId){return service.download(applicationId,artifactId);}
+ @GetMapping("/{contentId}/artifacts/{artifactId}/download")public ResponseEntity<byte[]> downloadOwned(@PathVariable Long applicationId,@PathVariable Long contentId,@PathVariable Long artifactId){return service.download(applicationId,contentId,artifactId);}
 }

@@ -50,12 +50,15 @@ export async function apiDownload(
   const response = await fetch(input, init);
 
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response));
+    if(response.status===401||response.status===403)throw new Error("Your session may have expired or you may not have access. Sign in again and retry the download.");
+    if(response.status===404)throw new Error("CareerOS couldn't find this document. It may no longer be available.");
+    throw new Error("CareerOS couldn't download the document. Try again; if this continues, contact support.");
   }
 
   const disposition = response.headers.get("Content-Disposition");
-  const filename = disposition?.match(/filename="?([^";]+)"?/i)?.[1]
-    ?? null;
+  let filename = disposition?.match(/filename="?([^";]+)"?/i)?.[1] ?? null;
+  const encoded=disposition?.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  if(encoded){try{filename=decodeURIComponent(encoded);}catch{/* Fall back to ordinary attachment filename. */}}
 
   return {
     blob: await response.blob(),
