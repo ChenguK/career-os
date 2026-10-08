@@ -12,7 +12,10 @@ import static com.chengukargbo.careeros.intelligence.WritingIntelligenceProvider
 /** A focused view into the existing versioned workspace, not a second editor. */
 @Service
 public class WritingPassageService {
- public record Edit(Long revisionId,String passage,String replacement){}
+ public record Edit(Long revisionId,String passage,String replacement,String operation,String operationId,String issueId,Integer start,Integer end,boolean confirmed){
+  public Edit(Long revisionId,String passage,String replacement){this(revisionId,passage,replacement,"REPLACE_PASSAGE",null,null,null,null,false);}
+ }
+ private static final String UNSAFE="CareerOS couldn't safely identify this passage in the latest version. Open the full letter to make the change.";
  public record Facts(List<String> facts,List<String> guidance){}
  private final WritingWorkspaceService workspaces;private final CurrentWritingEvidenceService current;
  private final WritingIntelligenceService intelligence;private final CompositeWritingEvidenceValidator validator;
@@ -39,6 +42,8 @@ public class WritingPassageService {
  @Transactional public WritingWorkspaceService.Workspace edit(Long app,Long content,Edit edit){
   jdbc.queryForList("SELECT id FROM writing_contents WHERE id=? AND application_id=? FOR UPDATE",content,app);
   var workspace=workspaces.get(app,content);
+  if("DELETE_PASSAGE".equals(edit.operation()))return delete(app,content,workspace,edit);
+  if(edit.operation()!=null&&!"REPLACE_PASSAGE".equals(edit.operation()))throw new BusinessValidationException("Choose a supported passage operation.");
   if(!Objects.equals(workspace.revisionId(),edit.revisionId()))throw new BusinessValidationException("The revision changed. Your passage edit was not saved; review the newer wording. Your unsaved text is retained.");
   int start=anchor(workspace.content(),edit.passage());
   if(current.get(app,content).draftIssues().stream().noneMatch(i->i.passage().equals(edit.passage())))throw new BusinessValidationException("This passage is no longer an unresolved improvement. Review the current wording.");
@@ -52,6 +57,42 @@ public class WritingPassageService {
    jdbc.update("INSERT INTO writing_review_decisions(suggestion_id,disposition,chosen_text,successor_revision_id) VALUES (?,'EDITED',?,?)",id,edit.replacement(),next.revisionId());
   }
   current.recover(app,content);return next;
+ }
+ /** Explicit deletion shares the canonical saveVersioned pipeline and existing decision ledger. */
+ private WritingWorkspaceService.Workspace delete(Long app,Long content,WritingWorkspaceService.Workspace workspace,Edit command){
+  if(!command.confirmed())throw new BusinessValidationException("Confirm the exact passage deletion first.");
+  try{UUID.fromString(command.operationId());}catch(Exception invalid){throw new BusinessValidationException("A deletion operation identifier is required.");}
+  String key="DELETE_"+command.operationId();String request=json.writeValueAsString(command);
+  var recorded=jdbc.queryForList("SELECT s.evidence_json FROM writing_review_suggestions s JOIN writing_revisions r ON r.id=s.writing_revision_id JOIN writing_review_decisions d ON d.suggestion_id=s.id WHERE r.writing_content_id=? AND s.rule_key=? AND s.checker='APPLICANT_PASSAGE_DELETE'",content,key);
+  if(!recorded.isEmpty()){
+   if(!request.equals(json.readTree((String)recorded.getFirst().get("evidence_json")).path("command").asText()))throw new BusinessValidationException("This deletion identifier already belongs to a different operation.");
+   return workspace; // Lost response/repeated delivery: never apply the deletion to another revision.
+  }
+  if(!Objects.equals(workspace.revisionId(),command.revisionId()))throw new BusinessValidationException(UNSAFE);
+  int start;try{start=anchor(workspace.content(),command.passage());}catch(BusinessValidationException invalid){throw new BusinessValidationException(UNSAFE);}
+  int end=start+command.passage().length();
+  if(start>0&&Character.isLetterOrDigit(workspace.content().charAt(start-1))&&Character.isLetterOrDigit(command.passage().charAt(0))||end<workspace.content().length()&&Character.isLetterOrDigit(workspace.content().charAt(end))&&Character.isLetterOrDigit(command.passage().charAt(command.passage().length()-1)))throw new BusinessValidationException(UNSAFE);
+  var before=current.get(app,content);
+  boolean canonical=before.passageActions().stream().anyMatch(a->Objects.equals(a.issueId(),command.issueId())&&Objects.equals(a.revisionId(),command.revisionId())&&a.passage().equals(command.passage())&&a.anchor().start()==start&&a.anchor().end()==end);
+  if(!canonical||!Objects.equals(command.start(),start)||!Objects.equals(command.end(),end))throw new BusinessValidationException(UNSAFE);
+  String body=removePassage(workspace.content(),start,end);
+  var next=workspaces.saveVersioned(app,content,body,command.revisionId());
+  var checked=workspaces.check(app,content);var after=current.recover(app,content);
+  var audit=new LinkedHashMap<String,Object>();audit.put("operation","DELETE_PASSAGE");audit.put("actor","APPLICANT");audit.put("command",request);audit.put("sourceRevisionId",workspace.revisionId());audit.put("successorRevisionId",next.revisionId());audit.put("sourceEvidenceReviewId",before.evidenceReviewId());audit.put("successorEvidenceReviewId",after.evidenceReviewId());
+  Long id=jdbc.queryForObject("INSERT INTO writing_review_suggestions(writing_revision_id,rule_key,start_offset,end_offset,original_text,proposed_text,reason,checker,category,validation_json,evidence_json) VALUES (?,?,?,?,?,'','Applicant confirmed passage deletion','APPLICANT_PASSAGE_DELETE','DELETE_PASSAGE',?,?) RETURNING id",Long.class,workspace.revisionId(),key,start,end,command.passage(),json.writeValueAsString(after),json.writeValueAsString(audit));
+  jdbc.update("INSERT INTO writing_review_decisions(suggestion_id,disposition,chosen_text,successor_revision_id) VALUES (?,'EDITED','',?)",id,next.revisionId());
+  return checked;
+ }
+ /** Clean only whitespace touching the removed range; unrelated formatting is byte-preserved. */
+ static String removePassage(String body,int start,int end){
+  if(start<0||end<=start||end>body.length())throw new BusinessValidationException(UNSAFE);
+  String left=body.substring(0,start),right=body.substring(end);
+  int l=left.length(),r=0;while(l>0&&Character.isWhitespace(left.charAt(l-1)))l--;while(r<right.length()&&Character.isWhitespace(right.charAt(r)))r++;
+  String leftGap=left.substring(l),rightGap=right.substring(0,r);
+  if(l==0)return right.substring(r);if(r==right.length())return left.substring(0,l);
+  boolean leftBreak=leftGap.contains("\n"),rightBreak=rightGap.contains("\n");
+  if(leftBreak||rightBreak)return left.substring(0,l)+(leftGap.contains("\n\n")||rightGap.contains("\n\n")?"\n\n":"\n")+right.substring(r);
+  return left.substring(0,l)+(leftGap.isEmpty()&&rightGap.isEmpty()?"":" ")+right.substring(r);
  }
  static int anchor(String body,String passage){if(passage==null||passage.isBlank())throw new BusinessValidationException("Select a current passage.");int start=body.indexOf(passage);if(start<0||body.indexOf(passage,start+1)>=0)throw new BusinessValidationException("The passage is absent or ambiguous. Review current wording.");return start;}
 }
