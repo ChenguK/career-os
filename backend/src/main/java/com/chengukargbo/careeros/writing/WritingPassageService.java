@@ -13,7 +13,7 @@ import static com.chengukargbo.careeros.intelligence.WritingIntelligenceProvider
 @Service
 public class WritingPassageService {
  public record Edit(Long revisionId,String passage,String replacement){}
- public record Facts(List<String> facts){}
+ public record Facts(List<String> facts,List<String> guidance){}
  private final WritingWorkspaceService workspaces;private final CurrentWritingEvidenceService current;
  private final WritingIntelligenceService intelligence;private final CompositeWritingEvidenceValidator validator;
  private final JdbcTemplate jdbc;private final ObjectMapper json;
@@ -30,11 +30,11 @@ public class WritingPassageService {
   return SemanticRepairProviderProjection.project(request,json).packet().evidence();
  }
  public Facts facts(Long app,Long content,String passage){var workspace=workspaces.get(app,content);anchor(workspace.content(),passage);List<String> facts=new ArrayList<>();for(var source:evidence(app,content,passage)){
-  if(source.kind().equals("APPLICANT_SUMMARY")){facts.add("Your résumé summary describes experience using Python. It does not establish professional duration or this project's implementation topology.");continue;}
+  if(source.kind().equals("APPLICANT_SUMMARY")){facts.add("Your résumé summary: "+source.text());continue;}
   var tree=json.readTree(source.text());if(source.kind().equals("APPLICANT_PROJECT")){String description=tree.path("description").asText();facts.add(tree.path("name").asText()+": "+(description.toLowerCase(Locale.ROOT).contains("modular full-stack")?"a modular full-stack project.":description));facts.add("Project technologies: "+String.join(", ",values(tree.path("technologies"))));}
   if(source.kind().equals("APPLICANT_EMPLOYMENT"))facts.add(tree.path("employer").asText()+": "+String.join("; ",values(tree.path("responsibilities"))));
   if(source.kind().equals("AUTHORITATIVE_JOB_CONTEXT"))facts.add(tree.path("company").asText()+" is seeking: "+String.join(", ",values(tree.path("technologies")))+". Employer needs are not proof of your experience.");
- }return new Facts(List.copyOf(facts));}
+ }return new Facts(List.copyOf(facts),List.of("These facts do not automatically verify every sentence or relationship built from them.","Compare only technologies supported independently on both sides. Partial overlap is not an exact-stack match.","A technology list does not establish frontend/backend roles, service/database integration, professional duration, or that the project strengthened your broader experience."));}
  private List<String> values(tools.jackson.databind.JsonNode node){List<String> values=new ArrayList<>();for(var n:node)values.add(n.asText());return values;}
  @Transactional public WritingWorkspaceService.Workspace edit(Long app,Long content,Edit edit){
   jdbc.queryForList("SELECT id FROM writing_contents WHERE id=? AND application_id=? FOR UPDATE",content,app);
@@ -45,7 +45,7 @@ public class WritingPassageService {
   if(edit.replacement()==null||edit.replacement().isBlank())throw new BusinessValidationException("Enter your replacement passage.");
   var sources=evidence(app,content,edit.passage());
   var proposal=new SemanticWritingReviewService.Proposal("APPLICANT_PASSAGE_EDIT",edit.passage(),edit.replacement(),"Applicant's exact passage edit",sources.stream().filter(e->Set.of("APPLICANT_PROJECT","APPLICANT_EMPLOYMENT").contains(e.kind())).map(Evidence::id).toList(),List.of());
-  var proof=validator.evaluate(proposal,sources);
+  var proof=validator.evaluate(proposal,sources,CurrentWritingEvidenceService.precedingSentence(workspace.content(),edit.passage()));
   var next=workspaces.saveVersioned(app,content,workspace.content().substring(0,start)+edit.replacement()+workspace.content().substring(start+edit.passage().length()),edit.revisionId());
   if(!Objects.equals(next.revisionId(),workspace.revisionId())){
    Long id=jdbc.queryForObject("INSERT INTO writing_review_suggestions(writing_revision_id,rule_key,start_offset,end_offset,original_text,proposed_text,reason,checker,category,validation_json,evidence_json) VALUES (?,?,?,?,?,?,?,'APPLICANT_PASSAGE_EDIT','APPLICANT_PASSAGE_EDIT',?,?) RETURNING id",Long.class,workspace.revisionId(),"MANUAL_"+UUID.randomUUID(),start,start+edit.passage().length(),edit.passage(),edit.replacement(),"Applicant's exact passage edit",json.writeValueAsString(proof),json.writeValueAsString(sources));

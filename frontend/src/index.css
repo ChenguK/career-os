@@ -268,6 +268,9 @@ button {
 .writing-improvement-card blockquote { margin: 0.75rem 0; }
 .writing-improvement-card button { margin-right: 0.75rem; }
 .writing-improvement-card textarea { display: block; width: 100%; min-height: 8rem; }
+.writing-context-preview { margin: 1rem 0; padding: 1rem; border: 1px solid var(--color-border, #d8dee9); border-radius: .5rem; }
+.writing-context-highlight { margin: .75rem 0; padding: .75rem; border: 2px solid currentColor; border-radius: .35rem; }
+.writing-context-highlight > strong { display: block; margin-bottom: .5rem; }
 .writing-final-letter { max-width: 70ch; line-height: 1.65; margin: 1.5rem auto; }
 
 .writing-actions {

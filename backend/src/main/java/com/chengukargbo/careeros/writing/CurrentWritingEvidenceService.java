@@ -9,9 +9,10 @@ import static com.chengukargbo.careeros.intelligence.CurrentClaimValidator.*;
 /** Current authority projection and append-only revalidation. Never inference or a writing decision. */
 @Service public class CurrentWritingEvidenceService {
  public record Authority(Long materialId,String version,String checksum,Long extractionId,String state){}
- public record DraftIssue(String passage,String status,String explanation){}
+ public record DraftIssue(String passage,String status,String explanation,String context,String editOrigin,CompositeWritingEvidenceValidator.Support validation){public DraftIssue(String passage,String status,String explanation){this(passage,status,explanation,"",null,null);}}
+ public record ClaimDiagnostic(String text,String normalizedClaim,String kind,String classification,String reason,int start,int end,Long sourceRevisionId,List<String> frameIds,String resolution){}
  public record ProposalReview(String key,Long suggestionId,Long stepId,String category,String original,String anchoredOriginal,String replacement,String reason,String provider,String model,String generationState,String anchorState,String validationStatus,boolean actionable,List<Assessment> claims,List<String> evidence,String technicalRecord,CompositeWritingEvidenceValidator.Support resolvedSupport){}
- public record PassageAction(String type,String issueId,Long applicationId,Long workspaceId,Long revisionId,Anchor anchor,String passage,String explanation,List<String> evidenceIds,String candidateKey,boolean targetedRepairWithheld){}
+ public record PassageAction(String type,String issueId,Long applicationId,Long workspaceId,Long revisionId,Anchor anchor,String passage,String explanation,List<String> evidenceIds,String candidateKey,boolean targetedRepairWithheld,String context,List<ClaimDiagnostic> diagnostics,CompositeWritingEvidenceValidator.Support validation){}
  public record Review(Long revisionId,Authority authority,String fingerprint,List<DraftIssue> draftIssues,List<ProposalReview> proposals,Long evidenceReviewId,List<PassageAction> passageActions){
   public Review(Long revisionId,Authority authority,String fingerprint,List<DraftIssue> draftIssues,List<ProposalReview> proposals){this(revisionId,authority,fingerprint,draftIssues,proposals,null,List.of());}
   public Review(Long revisionId,Authority authority,String fingerprint,List<DraftIssue> draftIssues,List<ProposalReview> proposals,Long evidenceReviewId){this(revisionId,authority,fingerprint,draftIssues,proposals,evidenceReviewId,List.of());}
@@ -107,27 +108,34 @@ import static com.chengukargbo.careeros.intelligence.CurrentClaimValidator.*;
   var exact=Pattern.compile("(?i)[^\\n.!?]*\\bexact stack\\b[^\\n.!?]*[.!?]?").matcher(workspace.content());while(exact.find())if(issues.stream().noneMatch(i->i.passage().trim().equals(exact.group().trim())))issues.add(new DraftIssue(exact.group().trim(),"PARTIALLY_SUPPORTED",CurrentClaimValidator.technologyExplanation(current.evidence())));
   // Manual prose is an edit, never a new canonical applicant fact. Recheck exact surviving
   // edits against current authority on every projection, including later evidence changes.
-  for(var edited:jdbc.queryForList("SELECT d.chosen_text,s.evidence_json FROM writing_review_decisions d JOIN writing_review_suggestions s ON s.id=d.suggestion_id JOIN writing_revisions r ON r.id=s.writing_revision_id WHERE r.writing_content_id=? AND s.checker='APPLICANT_PASSAGE_EDIT' ORDER BY d.id DESC",content)){
+  for(var edited:jdbc.queryForList("SELECT d.chosen_text,s.original_text,s.evidence_json FROM writing_review_decisions d JOIN writing_review_suggestions s ON s.id=d.suggestion_id JOIN writing_revisions r ON r.id=s.writing_revision_id WHERE r.writing_content_id=? AND s.checker='APPLICANT_PASSAGE_EDIT' ORDER BY d.id DESC",content)){
    String passage=(String)edited.get("chosen_text");if(passage==null||!workspace.content().contains(passage)||issues.stream().anyMatch(i->i.passage().equals(passage)))continue;
    var sources=json.readValue((String)edited.get("evidence_json"),Evidence[].class);
    var scoped=new SemanticWritingReviewService.Proposal("APPLICANT_PASSAGE_EDIT",passage,passage,"Applicant edit",Arrays.stream(sources).filter(e->Set.of("APPLICANT_PROJECT","APPLICANT_EMPLOYMENT").contains(e.kind())).map(Evidence::id).toList(),List.of());
-   var proof=composite.evaluate(scoped,current.evidence());if(proof.status()!=Status.SUPPORTED)issues.add(new DraftIssue(passage,proof.status().name(),"Your edit is saved, but current evidence does not establish all its claims. Review the wording or clarify the missing applicant fact through Needs You."));
+   var proof=composite.evaluate(scoped,current.evidence(),precedingSentence(workspace.content(),passage));if(proof.status()!=Status.SUPPORTED){
+    var failing=proof.components().stream().filter(c->c.status()!=Status.SUPPORTED).toList();var sentences=Arrays.stream(passage.split("(?<=[.!?])\\s+(?=[A-Z])")).filter(s->failing.stream().anyMatch(c->s.contains(c.text()))).toList();
+    String target=sentences.size()==1?sentences.getFirst():passage;String context=precedingSentence(workspace.content(),target);
+    issues.add(new DraftIssue(target,proof.status().name(),"Your edit is saved. Review the specific wording CareerOS could not verify below.",context,(String)edited.get("original_text"),proof));
+   }
   }
   var actions=new ArrayList<PassageAction>();
-  for(var issue:issues)actions.add(passageAction(app,content,workspace,issue.passage(),issue.explanation(),proposals,current.evidence()));
+  for(var issue:issues)actions.add(passageAction(app,content,workspace,issue,proposals,current.evidence()));
   for(var p:proposals)if(p.actionable()&&p.anchoredOriginal()!=null&&actions.stream().noneMatch(a->a.candidateKey()!=null&&a.candidateKey().equals(p.key()))) {
-   var span=anchor(workspace.content(),p.anchoredOriginal());if(actions.stream().noneMatch(a->a.anchor().start()<span.end()&&span.start()<a.anchor().end()))actions.add(passageAction(app,content,workspace,p.anchoredOriginal(),"Review this suggested improvement.",proposals,current.evidence()));
+   var span=anchor(workspace.content(),p.anchoredOriginal());if(actions.stream().noneMatch(a->a.anchor().start()<span.end()&&span.start()<a.anchor().end()))actions.add(passageAction(app,content,workspace,new DraftIssue(p.anchoredOriginal(),"SUPPORTED","Review this suggested improvement."),proposals,current.evidence()));
   }
   var review=new Review(workspace.revisionId(),authority,fingerprint,List.copyOf(issues),List.copyOf(proposals),journalId,List.copyOf(actions));
   if(persist)jdbc.update("INSERT INTO writing_current_evidence_reviews(id,writing_revision_id,evidence_fingerprint,current_evidence_json,review_json) VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING",journalId,workspace.revisionId(),fingerprint,json.writeValueAsString(current),json.writeValueAsString(review));return review;
  }
- private PassageAction passageAction(Long app,Long content,WritingWorkspaceService.Workspace workspace,String passage,String explanation,List<ProposalReview> proposals,List<Evidence> evidence){
+ private PassageAction passageAction(Long app,Long content,WritingWorkspaceService.Workspace workspace,DraftIssue issue,List<ProposalReview> proposals,List<Evidence> evidence){
+  String passage=issue.passage(),explanation=issue.explanation();
   var span=anchor(workspace.content(),passage);var matching=proposals.stream().filter(p->p.anchoredOriginal()!=null).filter(p->{var other=anchor(workspace.content(),p.anchoredOriginal());return span.start()>=0&&other.start()>=0&&span.start()<other.end()&&other.start()<span.end();}).toList();
   var candidate=matching.stream().filter(ProposalReview::actionable).findFirst().orElse(null);
-  boolean withheld=matching.stream().filter(p->!p.actionable()).anyMatch(p->{try{return "TARGETED_PASSAGE_REPAIR".equals(json.readTree(p.technicalRecord()).path("historicalRequest").path("capability").asText());}catch(Exception invalid){return false;}});
+  boolean withheld=proposals.stream().filter(p->matching.contains(p)||Objects.equals(p.original(),issue.editOrigin())).filter(p->!p.actionable()).anyMatch(p->{try{return "TARGETED_PASSAGE_REPAIR".equals(json.readTree(p.technicalRecord()).path("historicalRequest").path("capability").asText());}catch(Exception invalid){return false;}});
   List<String> refs;try{refs=WritingPassageService.selectedEvidence(workspace,passage,evidence,"",json).stream().map(Evidence::id).toList();}catch(Exception unavailable){refs=List.of();}
-  return new PassageAction("EDIT_PASSAGE","PASSAGE:"+digest(content+":"+passage),app,content,workspace.revisionId(),span,passage,explanation,refs,candidate==null?null:candidate.key(),withheld);
+  List<ClaimDiagnostic> diagnostics=issue.validation()==null?List.of():issue.validation().components().stream().filter(c->c.status()!=Status.SUPPORTED).map(c->{int local=passage.indexOf(c.text());boolean exact=local>=0&&passage.indexOf(c.text(),local+1)<0&&span.start()>=0;return new ClaimDiagnostic(c.text(),WritingReferenceNormalization.normalize(c.text()),c.kind(),c.status().name(),c.explanation(),exact?span.start()+local:-1,exact?span.start()+local+c.text().length():-1,workspace.revisionId(),c.frameIds(),"EDIT_WORDING");}).distinct().toList();
+  return new PassageAction("EDIT_PASSAGE","PASSAGE:"+digest(content+":"+passage),app,content,workspace.revisionId(),span,passage,explanation,refs,candidate==null?null:candidate.key(),withheld,issue.context(),diagnostics,issue.validation());
  }
+ static String precedingSentence(String document,String passage){int start=document.indexOf(passage);if(start<0||document.indexOf(passage,start+1)>=0)return "";String prefix=document.substring(0,start).stripTrailing();int paragraph=prefix.lastIndexOf("\n\n");prefix=prefix.substring(paragraph<0?0:paragraph+2);String[] sentences=prefix.split("(?<=[.!?])\\s+(?=[A-Z])");return sentences.length==0?"":sentences[sentences.length-1];}
  public List<HistoricalDraft> history(Long app,Long content){
   var workspace=workspaces.get(app,content);var current=intelligence.evidenceRequest(app,workspace.employerInstruction(),"PASSAGE_SUGGESTIONS",Capability.SEMANTIC_WRITING_IMPROVEMENTS,null,null);
   List<HistoricalDraft> history=new ArrayList<>();

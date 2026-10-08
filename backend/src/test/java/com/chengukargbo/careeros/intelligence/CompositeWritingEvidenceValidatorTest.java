@@ -24,6 +24,23 @@ class CompositeWritingEvidenceValidatorTest {
  private final Evidence summary=new Evidence("RESUME:889:SUMMARY","APPLICANT_SUMMARY","Programming skills include Python.");
  private static final String KHONJE="At Khonje Designs Jewelry I updated and maintained the client’s MERN‑stack e‑commerce site, improving functionality and supporting a cleaner, more streamlined shopping experience.";
  private static final String TECH="In the Working Actor OS project I built the front end with React and TypeScript and connected it to a FastAPI back end using PostgreSQL, giving me practical experience with several of the technologies Turquoise Health uses, such as React, TypeScript, Python‑based services, and PostgreSQL.";
+ @Test void verifiedProjectContextResolvesTheseTechnologiesButNotAnInferredExperienceChange(){
+  var source=new Evidence(project.id(),project.kind(),project.text().replace("I built a modular full-stack system","Platform Architecture: Designed a modular full-stack system for professional actors"));
+  String a="In my personal project THE WORKING ACTOR OS I designed a modular full-stack system using React, TypeScript, FastAPI, PostgreSQL.",b="Working with these technologies gave me practical experience that overlaps with several of the technologies Turquoise Health uses, while strengthening my experience building full-stack applications.";
+  var current=List.of(source,job,summary);var result=validator.evaluate(proposal(a+" "+b,List.of(source,job)),current);
+  assertThat(result.components()).anyMatch(c->c.kind().equals("PROJECT_DESCRIPTION")&&c.status()==CurrentClaimValidator.Status.SUPPORTED);
+  assertThat(result.components()).anyMatch(c->c.kind().equals("PROJECT_TECHNOLOGY_EXPERIENCE")&&c.status()==CurrentClaimValidator.Status.SUPPORTED);
+  assertThat(result.relationship().status()).isEqualTo(CurrentClaimValidator.Status.SUPPORTED);
+  assertThat(result.components().stream().filter(c->c.status()!=CurrentClaimValidator.Status.SUPPORTED)).singleElement().satisfies(c->{assertThat(c.kind()).isEqualTo("EXPERIENCE_CHANGE");assertThat(c.text()).isEqualTo("strengthening my experience building full-stack applications");assertThat(c.explanation()).contains("does not establish","claimed change");});
+  assertThat(validator.evaluate(proposal(b,List.of(source,job)),current,a).components()).anyMatch(c->c.kind().equals("EXPERIENCE_CHANGE"));
+  String overlap=b.substring(0,b.indexOf(", while"))+".";assertThat(validator.evaluate(proposal(overlap,List.of(source,job)),current,a).status()).isEqualTo(CurrentClaimValidator.Status.SUPPORTED);
+ }
+ @Test void anaphoraCannotBorrowUnverifiedOrDifferentProjectContext(){
+  String b="Working with these technologies gave me practical experience that overlaps with several of the technologies Turquoise Health uses.";
+  var current=List.of(project,job,summary);
+  for(String unverified:List.of("", "In the Working Actor OS project I independently built a modular full-stack system using React.","Employer requirements include React and TypeScript."))assertThat(validator.evaluate(proposal(b,List.of(project,job)),current,unverified).status()).isNotEqualTo(CurrentClaimValidator.Status.SUPPORTED);
+  var other=new Evidence("RESUME:9:PROJECT:1",project.kind(),project.text().replace("THE WORKING ACTOR OS","Other Project"));assertThat(validator.evaluate(proposal(b,List.of(project,job)),List.of(project,other,job),"In the Other Project project I built a modular full-stack system using React and TypeScript.").status()).isNotEqualTo(CurrentClaimValidator.Status.SUPPORTED);
+ }
  private Proposal proposal(String text,List<Evidence> sources){return new Proposal("FIXTURE","original",text,"Reason",sources.stream().map(Evidence::id).toList(),List.of(new Claim(text,sources.getFirst().id(),"imprecise quotation")),"FACTUAL_REPAIR");}
  @Test void formattingNormalizationDoesNotRewriteFacts(){
   assertThat(WritingReferenceNormalization.contains("I maintained the client's e-commerce site.","I MAINTAINED the client’s e‑commerce site,")).isTrue();
