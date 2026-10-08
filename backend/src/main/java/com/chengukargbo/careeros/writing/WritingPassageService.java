@@ -21,9 +21,12 @@ public class WritingPassageService {
  private List<Evidence> evidence(Long app,Long content,String passage){
   var workspace=workspaces.get(app,content);
   var base=intelligence.evidenceRequest(app,workspace.employerInstruction(),"PASSAGE_SUGGESTIONS",Capability.TARGETED_PASSAGE_REPAIR,null,null);
-  boolean employment=base.evidence().stream().filter(e->e.kind().equals("APPLICANT_EMPLOYMENT")).anyMatch(e->{try{return WritingReferenceNormalization.contains(passage,json.readTree(e.text()).path("employer").asText());}catch(Exception invalid){return false;}});
-  var context=SemanticRepairContext.build(workspace.revisionId(),workspace.content(),base.preferences(),List.of(new CurrentWritingEvidenceService.DraftIssue(passage,employment?"SUPERSEDED":"PARTIALLY_SUPPORTED","Current factual issue")),base.evidence());
-  var request=new Request(Capability.TARGETED_PASSAGE_REPAIR,"Selected passage","PASSAGE_SUGGESTIONS",base.evidence(),List.of(),base.preferences(),passage,List.of("TYPED_REPAIR_CONTEXT: "+json.writeValueAsString(context)));
+  return selectedEvidence(workspace,passage,base.evidence(),base.preferences(),json);
+ }
+ static List<Evidence> selectedEvidence(WritingWorkspaceService.Workspace workspace,String passage,List<Evidence> evidence,String preferences,ObjectMapper json){
+  boolean employment=evidence.stream().filter(e->e.kind().equals("APPLICANT_EMPLOYMENT")).anyMatch(e->{try{return WritingReferenceNormalization.contains(passage,json.readTree(e.text()).path("employer").asText());}catch(Exception invalid){return false;}});
+  var context=SemanticRepairContext.build(workspace.revisionId(),workspace.content(),preferences,List.of(new CurrentWritingEvidenceService.DraftIssue(passage,employment?"SUPERSEDED":"PARTIALLY_SUPPORTED","Current factual issue")),evidence);
+  var request=new Request(Capability.TARGETED_PASSAGE_REPAIR,"Selected passage","PASSAGE_SUGGESTIONS",evidence,List.of(),preferences,passage,List.of("TYPED_REPAIR_CONTEXT: "+json.writeValueAsString(context)));
   return SemanticRepairProviderProjection.project(request,json).packet().evidence();
  }
  public Facts facts(Long app,Long content,String passage){var workspace=workspaces.get(app,content);anchor(workspace.content(),passage);List<String> facts=new ArrayList<>();for(var source:evidence(app,content,passage)){

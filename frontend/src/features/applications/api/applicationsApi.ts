@@ -103,6 +103,7 @@ export interface NeedsYouItem {taskId:number;kind:"APPLICANT_QUESTION"|"HUMAN_ON
 export interface NeedsYouPacket {applicationId:number;company:string;role:string;state:string;items:NeedsYouItem[];preparationApprovalId:number|null;errors:string[];totalQuestions?:number;completedQuestions?:number;questionsComplete?:boolean;continuationMessage?:string|null;continuationAccepted?:boolean;jobContext?:{state:string;sourceUrl:string|null;postingUrl:string|null;title:string|null;fingerprint:string|null;fullText:string|null;message:string|null}|null}
 export interface NeedsYouAnswer {taskId:number;requirementId:string;text:string|null;externalOptionIds:string[];reuse:boolean}
 export const reconcileNeedsYouPacket=(applicationId:number)=>apiRequest<NeedsYouPacket>(`/api/applications/${applicationId}/needs-you/reconcile`,{method:"POST"});
+export const getNeedsYouPacket=(applicationId:number)=>apiRequest<NeedsYouPacket>(`/api/applications/${applicationId}/needs-you`,{cache:"no-store"});
 export const submitNeedsYouPacket=(applicationId:number,answers:NeedsYouAnswer[])=>apiRequest<NeedsYouPacket>(`/api/applications/${applicationId}/needs-you/submit`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({answers})});
 export interface WritingReference {kind:string;title:string;text:string;sourceIdentity:string|null;materialId:number|null;digest:string|null;extractionId:number|null;schemaVersion:string|null;startLine:number|null;endLine:number|null}
 export interface WritingSample {id:number;title:string;archetypes:string[];content:string}

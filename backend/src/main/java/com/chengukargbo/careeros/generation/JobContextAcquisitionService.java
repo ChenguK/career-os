@@ -22,6 +22,8 @@ public class JobContextAcquisitionService {
   OfficialJobPostingSource.Posting retrieved;try{retrieved=source.retrieve(posting);}catch(BusinessValidationException failure){return unavailable(failure.getMessage());}
   return result("ACQUIRED",contexts.recordOfficial(applicationId,retrieved));
  }
+ /** Snapshot only: periodic controller refresh must never acquire or persist a posting. */
+ public Result current(Long applicationId){var app=applications.findWithJobOpportunityById(applicationId).orElseThrow(()->new BusinessValidationException("Application not found"));var fingerprint=contexts.currentJobFingerprint(applicationId);if(fingerprint==null)return unavailable("Authoritative job context is not yet available");var prior=observations.findFirstByApplicationIdOrderByObservedAtDesc(applicationId).orElse(null);return prior==null?new Result("AVAILABLE",null,app.getJobOpportunity().getApplicationUrl(),app.getJobOpportunity().getPositionTitle(),fingerprint,app.getJobOpportunity().getJobDescription(),null):result("AVAILABLE",prior);}
  private Result result(String state,JobContextObservation value){return new Result(state,value.getSourceUrl(),value.getPostingUrl(),value.getSourceTitle(),value.getSourceFingerprint(),value.getFullText(),null);}
  private Result unavailable(String message){return new Result("UNAVAILABLE",null,null,null,null,null,message);}
 }

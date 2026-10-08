@@ -38,6 +38,7 @@ public class NeedsYouPacketService {
         this.approvals=approvals;this.json=json;}
 
     public Packet reconcile(Long applicationId){if(jobContexts!=null)jobContexts.ensure(applicationId);reviews.reconcileQueue(applicationId);return packet(applicationId,List.of(),null);}
+    public Packet current(Long applicationId){return packet(applicationId,List.of(),null,false);}
 
     public Packet submit(Long applicationId,Submit request){List<String> errors=new ArrayList<>();
         List<Long> batchIds=reviews.details(applicationId).stream().map(HumanReviewService.TaskView::batchId).filter(Objects::nonNull).distinct().toList();
@@ -65,7 +66,8 @@ public class NeedsYouPacketService {
         return true;
     }
 
-    private Packet packet(Long applicationId,List<String> errors,String continuationMessage){var run=workflow.get(applicationId);List<Item> items=new ArrayList<>();
+    private Packet packet(Long applicationId,List<String> errors,String continuationMessage){return packet(applicationId,errors,continuationMessage,true);}
+    private Packet packet(Long applicationId,List<String> errors,String continuationMessage,boolean acquireContext){var run=workflow.get(applicationId);List<Item> items=new ArrayList<>();
         Map<String,PreparationWorkflowDtos.HumanRequest> requests=new LinkedHashMap<>();run.humanRequests().forEach(item->requests.put(item.requirementId(),item));run.optionalRequests().forEach(item->requests.put(item.requirementId(),item));
         for(var task:reviews.details(applicationId)){String id=task.externalControlId();if(id==null)continue;
             if("HUMAN_COVER_LETTER_PDF".equals(id)||HumanReviewService.COVER_LETTER_WRITING_CONTROL.equals(id)){items.add(new Item(task.id(),"LOCAL_MATERIAL",id,task.explanation(),true,"PDF",false,List.of(),null,null));continue;}
@@ -80,7 +82,7 @@ public class NeedsYouPacketService {
         var progress=reviews.localProgress(applicationId,run.advanced()==null?null:run.advanced().sessionId());
         int unresolved=(int)items.stream().filter(item->!"LOCAL_MATERIAL".equals(item.kind())).count();
         int total=progress==null||progress.total()==0?unresolved:progress.total(),completed=progress==null?0:progress.completed();
-        return new Packet(applicationId,run.company(),run.role(),state,List.copyOf(items),approval.approvalId(),errors,total,completed,run.humanRequests().isEmpty(),continuationMessage,jobContexts==null?null:jobContexts.ensure(applicationId),errors.isEmpty()&&continuationMessage!=null&&continuationMessage.contains("CareerOS resumed your batch"));
+        return new Packet(applicationId,run.company(),run.role(),state,List.copyOf(items),approval.approvalId(),errors,total,completed,run.humanRequests().isEmpty(),continuationMessage,jobContexts==null?null:acquireContext?jobContexts.ensure(applicationId):jobContexts.current(applicationId),errors.isEmpty()&&continuationMessage!=null&&continuationMessage.contains("CareerOS resumed your batch"));
     }
 
     private String value(ObservedControlContractService.Control control,Answer answer){String type=control.answerType();

@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.*;
 public class NeedsYouPacketController {
     private final NeedsYouPacketService service;
     public NeedsYouPacketController(NeedsYouPacketService service){this.service=service;}
+    @GetMapping public NeedsYouPacketService.Packet current(@PathVariable Long applicationId){return service.current(applicationId);}
     @PostMapping("/reconcile") public NeedsYouPacketService.Packet reconcile(@PathVariable Long applicationId){return service.reconcile(applicationId);}
     @PostMapping("/submit") public NeedsYouPacketService.Packet submit(@PathVariable Long applicationId,@RequestBody NeedsYouPacketService.Submit request){return service.submit(applicationId,request);}
 }

@@ -60,7 +60,7 @@ export default function WritingWorkspace({applicationId,taskId,onReady}:{applica
       if(facts?.revisionId===next.revisionId&&(!dirty||next.revisionId===now.data.revisionId))setCurrentEvidence(facts);
       setSemanticPreview(repairPreview);
       if(Array.isArray(tasks)){const task=tasks.find(t=>t.id===taskId);if(task?.state==="RESOLVED"){setTaskResolved(true);setSyncMessage("This writing task was completed elsewhere. Your editor text is retained; no approval was performed here.");}}
-    }catch{setCurrentEvidence(null);setSemanticPreview(null);setSyncMessage("CareerOS could not refresh current factual support. Semantic choices are paused; your editor text is retained and no writing decision was made.");}finally{refreshing.current=false;}
+    }catch{if(!passageEditing.current)setCurrentEvidence(null);setSemanticPreview(null);setSyncMessage("CareerOS could not refresh current factual support. Your editor text is retained and no writing decision was made.");}finally{refreshing.current=false;}
   },[applicationId,taskId]);
   useEffect(()=>{const timer=window.setInterval(()=>void refresh(),5000);const focus=()=>void refresh();window.addEventListener("focus",focus);return()=>{clearInterval(timer);window.removeEventListener("focus",focus);};},[refresh]);
   const workspaceId=data?.id,reviewRevisionId=data?.revisionId;

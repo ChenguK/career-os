@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  reconcileNeedsYouPacket, saveHumanCoverLetter, saveHumanReviewTask, submitNeedsYouPacket,
+  getNeedsYouPacket, reconcileNeedsYouPacket, saveHumanCoverLetter, saveHumanReviewTask, submitNeedsYouPacket,
   type NeedsYouAnswer, type NeedsYouItem, type NeedsYouPacket,
 } from "../api/applicationsApi";
 import WritingWorkspace from "./WritingWorkspace";
@@ -13,13 +13,14 @@ export default function LocalNeedsYouPanel({applicationId,onClose,onResolved}:{a
   const [drafts,setDrafts]=useState<Record<string,Draft>>({});
   const [file,setFile]=useState<File|null>(null);
   const [error,setError]=useState("");
+  const [refreshError,setRefreshError]=useState("");
   const [busy,setBusy]=useState(false);
   const [writingTask,setWritingTask]=useState<number|null>(null);
   const [closingIn,setClosingIn]=useState<number|null>(null);
   useEffect(()=>{if(closingIn===null)return;if(closingIn===0){onResolved?.();onClose();return;}const timer=window.setTimeout(()=>setClosingIn(value=>value===null?null:value-1),1000);return()=>window.clearTimeout(timer);},[closingIn,onClose,onResolved]);
-  const load=useCallback(async()=>{const value=await reconcileNeedsYouPacket(applicationId);setPacket(value);setDrafts(current=>Object.fromEntries(value.items.map(item=>[item.requirementId,current[item.requirementId]??emptyDraft(item)])));},[applicationId]);
-  useEffect(()=>{let active=true;const timer=window.setTimeout(()=>void load().catch(reason=>{console.error("Needs You packet unavailable",reason);if(active)setError("CareerOS couldn't continue this step. Nothing was submitted.");}),0);return()=>{active=false;window.clearTimeout(timer);};},[load]);
-  useEffect(()=>{if(busy||writingTask!==null||closingIn!==null)return;const timer=window.setInterval(()=>void load().catch(()=>setError("CareerOS could not refresh the current step. Your edits are retained.")),5000);return()=>window.clearInterval(timer);},[busy,writingTask,closingIn,load]);
+  const load=useCallback(async(initial=false)=>{const value=await (initial?reconcileNeedsYouPacket(applicationId):getNeedsYouPacket(applicationId));setPacket(value);setDrafts(current=>Object.fromEntries(value.items.map(item=>[item.requirementId,current[item.requirementId]??emptyDraft(item)])));setRefreshError("");},[applicationId]);
+  useEffect(()=>{let active=true;const timer=window.setTimeout(()=>void load(true).catch(reason=>{console.error("Needs You packet unavailable",reason);if(active)setError("CareerOS couldn't continue this step. Nothing was submitted.");}),0);return()=>{active=false;window.clearTimeout(timer);};},[load]);
+  useEffect(()=>{if(busy||writingTask!==null||closingIn!==null)return;const refresh=()=>void load().catch(reason=>{console.error("Needs You snapshot refresh failed",reason);setRefreshError("CareerOS couldn't refresh this step. Your saved work is unchanged; your edits are retained.");});const timer=window.setInterval(refresh,5000);window.addEventListener("focus",refresh);return()=>{window.clearInterval(timer);window.removeEventListener("focus",refresh);};},[busy,writingTask,closingIn,load]);
   function update(id:string,change:Partial<Draft>){setDrafts(current=>({...current,[id]:{...(current[id]??emptyDraft()),...change}}));}
   function answer(item:NeedsYouItem):NeedsYouAnswer{const draft=drafts[item.requirementId]??emptyDraft();return{taskId:item.taskId,requirementId:item.requirementId,text:draft.text,externalOptionIds:draft.selected,reuse:draft.reuse};}
   async function submit(){if(!packet)return;const current=packet.items.find(item=>item.kind!=="LOCAL_MATERIAL")??packet.items[0];if(!current)return;setBusy(true);setError("");try{if(current.kind==="LOCAL_MATERIAL"&&file)await saveHumanCoverLetter(applicationId,file);const next=await submitNeedsYouPacket(applicationId,current.kind==="LOCAL_MATERIAL"?[]:[answer(current)]);setPacket(next);setDrafts(drafts=>Object.fromEntries(next.items.map(item=>[item.requirementId,drafts[item.requirementId]??emptyDraft(item)])));if(next.errors.length){setError(next.errors.join(" "));return;}window.opener?.postMessage({type:"CAREEROS_HUMAN_REVIEW_UPDATED"},window.location.origin);if(next.questionsComplete&&next.continuationAccepted){setClosingIn(10);}}catch(reason){setError(reason instanceof Error?reason.message:"The Needs You answer could not be saved.");}finally{setBusy(false);}}
@@ -33,7 +34,7 @@ export default function LocalNeedsYouPanel({applicationId,onClose,onResolved}:{a
   const completed=packet.completedQuestions??0,total=packet.totalQuestions??questions.length;
   return <section role="dialog" aria-labelledby="needs-you-title" className="needs-you-packet">
     <header className="needs-you-summary"><h2 id="needs-you-title">{packet.company} — application preparation</h2><p>{packet.role}</p>
-      {questions.length>0?<p role="status">Question {completed+1} of {total} · {completed} saved</p>:<p role="status">Required questions complete. {packet.continuationMessage??"CareerOS has saved your answers and is checking the next preparation boundary. Nothing was submitted."}</p>}
+      {questions.length>0?<p role="status">Question {completed+1} of {total} · {completed} saved</p>:<p role="status">Required questions complete. {packet.items.some(i=>i.kind==="LOCAL_MATERIAL")?"Your cover letter still needs your review. Nothing was submitted.":packet.continuationMessage??"CareerOS has saved your answers and is checking the next preparation boundary. Nothing was submitted."}</p>}
       {hasHumanOnly&&<p role="note"><strong>Some answers need to be written by you.</strong> CareerOS won’t write answers where the employer requires your own response.</p>}
     </header>
     {current&&<article key={current.requirementId} className="needs-you-item"><h3>{current.kind==="LOCAL_MATERIAL"?"Cover letter":cleanQuestion(current.question)}{current.required?" *":""}</h3>
@@ -48,7 +49,7 @@ export default function LocalNeedsYouPanel({applicationId,onClose,onResolved}:{a
     </article>}
     {packet.jobContext&&<details><summary>Authoritative job context</summary>{packet.jobContext.postingUrl&&<a href={packet.jobContext.postingUrl} target="_blank" rel="noreferrer">Official job posting</a>}<p>{packet.jobContext.state} {packet.jobContext.message}</p>{packet.jobContext.fullText&&<pre style={{whiteSpace:"pre-wrap"}}>{packet.jobContext.fullText}</pre>}</details>}
     {!current&&<p>Current preparation state: {packet.state}. CareerOS will stop at any remaining material review or provider-authority boundary.</p>}
-    {error&&<p role="alert">{error}</p>}<div className="needs-you-actions">{current&&<button type="button" disabled={busy} onClick={()=>void submit()}>{busy?"Saving…":"Save & Continue"}</button>}<button type="button" disabled={busy} onClick={()=>void saveForLater()}>Save for Later</button></div>
+    {refreshError&&<p role="alert">{refreshError}</p>}{error&&<p role="alert">{error}</p>}<div className="needs-you-actions">{current&&<button type="button" disabled={busy} onClick={()=>void submit()}>{busy?"Saving…":"Save & Continue"}</button>}<button type="button" disabled={busy} onClick={()=>void saveForLater()}>Save for Later</button></div>
   </section>;
 }
 

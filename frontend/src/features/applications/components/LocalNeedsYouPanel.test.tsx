@@ -1,12 +1,33 @@
 import {act,fireEvent,render,screen} from "@testing-library/react";import userEvent from "@testing-library/user-event";import {beforeEach,describe,expect,it,vi} from "vitest";
-import LocalNeedsYouPanel from "./LocalNeedsYouPanel";import {reconcileNeedsYouPacket,submitNeedsYouPacket} from "../api/applicationsApi";
-vi.mock("../api/applicationsApi",()=>({reconcileNeedsYouPacket:vi.fn(),submitNeedsYouPacket:vi.fn(),saveHumanCoverLetter:vi.fn(),saveHumanReviewTask:vi.fn()}));
+import LocalNeedsYouPanel from "./LocalNeedsYouPanel";import {getNeedsYouPacket,reconcileNeedsYouPacket,submitNeedsYouPacket} from "../api/applicationsApi";
+vi.mock("../api/applicationsApi",()=>({getNeedsYouPacket:vi.fn(),reconcileNeedsYouPacket:vi.fn(),submitNeedsYouPacket:vi.fn(),saveHumanCoverLetter:vi.fn(),saveHumanReviewTask:vi.fn()}));
 const packet={applicationId:2517,company:"Corporate Tools",role:"Software Engineer",state:"WAITING_FOR_USER_INPUT",preparationApprovalId:null,errors:[],items:[
  {taskId:165,kind:"HUMAN_ONLY_NARRATIVE" as const,requirementId:"principles",question:"Which principles resonate?",required:true,answerType:"TEXT",reusableAllowed:false,options:[],assistance:null,sources:{applicationId:2517,taskId:165,employerInstruction:"",allAiAssistanceProhibited:false,references:[{kind:"COMPANY_PRINCIPLE",title:"Level Up",text:"Official fact",sourceIdentity:"https://example.com/principles",materialId:null,digest:"a",extractionId:null,schemaVersion:null,startLine:null,endLine:null}]}},
  {taskId:166,kind:"APPLICANT_QUESTION" as const,requirementId:"essential",question:"Can you perform the essential functions?",required:true,answerType:"SINGLE_SELECT",reusableAllowed:false,options:[{externalOptionId:"yes-id",providerValue:"Yes",label:"Yes",displayOrder:0},{externalOptionId:"no-id",providerValue:"No",label:"No",displayOrder:1}],assistance:null,sources:{applicationId:2517,taskId:166,employerInstruction:"",allAiAssistanceProhibited:false,references:[{kind:"JOB_RESPONSIBILITY",title:"Responsibility",text:"Build software",sourceIdentity:"https://example.com/job",materialId:null,digest:"b",extractionId:null,schemaVersion:null,startLine:null,endLine:null}]}},
  {taskId:173,kind:"LOCAL_MATERIAL" as const,requirementId:"HUMAN_COVER_LETTER_PDF",question:"Cover letter",required:true,answerType:"PDF",reusableAllowed:false,options:[],assistance:null,sources:null}
 ]};
 describe("LocalNeedsYouPanel",()=>{beforeEach(()=>{vi.clearAllMocks();vi.mocked(reconcileNeedsYouPacket).mockResolvedValue(packet);vi.mocked(submitNeedsYouPacket).mockResolvedValue({...packet,errors:["Cover letter is required"]});});
+ it("writing waits normally; snapshot failure remains visible and recovery clears only refresh error",async()=>{
+  vi.useFakeTimers();
+  try {
+   const waiting={...packet,items:[packet.items[2]],questionsComplete:true};
+   vi.mocked(reconcileNeedsYouPacket).mockResolvedValue(waiting);
+   vi.mocked(getNeedsYouPacket).mockResolvedValue(waiting);
+   await act(async()=>{render(<LocalNeedsYouPanel applicationId={9354} onClose={vi.fn()}/>);});
+   await act(async()=>{vi.advanceTimersByTime(1);});
+   expect(screen.getByText(/Your cover letter still needs your review/)).toBeVisible();
+   await act(async()=>{vi.advanceTimersByTime(5000);});
+   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+   vi.mocked(getNeedsYouPacket).mockRejectedValueOnce(new Error("HTTP 503 snapshot failure"));
+   await act(async()=>{fireEvent(window,new Event("focus"));});
+   expect(screen.getByRole("alert")).toHaveTextContent("couldn't refresh this step");
+   expect(screen.getByRole("button",{name:"Open writing workspace"})).toBeVisible();
+   await act(async()=>{vi.advanceTimersByTime(5000);});
+   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+   expect(reconcileNeedsYouPacket).toHaveBeenCalledOnce();
+   expect(submitNeedsYouPacket).not.toHaveBeenCalled();
+  }finally{vi.useRealTimers();}
+ });
  it("never carries a previous question value into a numeric answer",async()=>{const user=userEvent.setup();
   const linkedin={...packet.items[0],kind:"APPLICANT_QUESTION" as const,requirementId:"linkedin",question:"LinkedIn Profile",sources:null};
   const python={...linkedin,taskId:167,requirementId:"python",question:"How many years of Python experience?",answerType:"NUMBER"};
