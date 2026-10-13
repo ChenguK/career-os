@@ -13,7 +13,8 @@ public class NeedsYouPacketService {
         QuestionAssistanceService.Packet assistance,SourceReferenceService.Packet sources) {}
     public record Packet(Long applicationId,String company,String role,String state,List<Item> items,
         Long preparationApprovalId,List<String> errors,int totalQuestions,int completedQuestions,boolean questionsComplete,String continuationMessage,
-        com.chengukargbo.careeros.generation.JobContextAcquisitionService.Result jobContext,boolean continuationAccepted) {}
+        com.chengukargbo.careeros.generation.JobContextAcquisitionService.Result jobContext,boolean continuationAccepted,
+        com.chengukargbo.careeros.writing.ApplicationCoverLetterSelectionService.Selection coverLetter,List<String> remainingPreparationBlockers) {}
     public record Answer(Long taskId,String requirementId,String text,List<String> externalOptionIds,boolean reuse) {}
     public record Submit(List<Answer> answers) {}
 
@@ -27,6 +28,8 @@ public class NeedsYouPacketService {
     private final ObjectMapper json;
     private com.chengukargbo.careeros.generation.JobContextAcquisitionService jobContexts;
     private com.chengukargbo.careeros.batch.LocalAnswerBatchContinuationService continuation;
+    private com.chengukargbo.careeros.writing.ApplicationCoverLetterSelectionService selections;
+    @org.springframework.beans.factory.annotation.Autowired void setSelections(com.chengukargbo.careeros.writing.ApplicationCoverLetterSelectionService value){selections=value;}
     @org.springframework.beans.factory.annotation.Autowired void setJobContexts(com.chengukargbo.careeros.generation.JobContextAcquisitionService value){jobContexts=value;}
     @org.springframework.beans.factory.annotation.Autowired void setContinuation(com.chengukargbo.careeros.batch.LocalAnswerBatchContinuationService value){continuation=value;}
 
@@ -82,7 +85,9 @@ public class NeedsYouPacketService {
         var progress=reviews.localProgress(applicationId,run.advanced()==null?null:run.advanced().sessionId());
         int unresolved=(int)items.stream().filter(item->!"LOCAL_MATERIAL".equals(item.kind())).count();
         int total=progress==null||progress.total()==0?unresolved:progress.total(),completed=progress==null?0:progress.completed();
-        return new Packet(applicationId,run.company(),run.role(),state,List.copyOf(items),approval.approvalId(),errors,total,completed,run.humanRequests().isEmpty(),continuationMessage,jobContexts==null?null:acquireContext?jobContexts.ensure(applicationId):jobContexts.current(applicationId),errors.isEmpty()&&continuationMessage!=null&&continuationMessage.contains("CareerOS resumed your batch"));
+        var selected=selections==null?null:selections.current(applicationId,"application/pdf",com.chengukargbo.careeros.materials.HumanCoverLetterService.MAXIMUM_BYTES);
+        var plan=selections==null?null:plans.get(applicationId);
+        return new Packet(applicationId,run.company(),run.role(),state,List.copyOf(items),approval.approvalId(),errors,total,completed,run.humanRequests().isEmpty(),continuationMessage,jobContexts==null?null:acquireContext?jobContexts.ensure(applicationId):jobContexts.current(applicationId),errors.isEmpty()&&continuationMessage!=null&&continuationMessage.contains("CareerOS resumed your batch"),selected,plan==null?List.of():plan.summary().blockers());
     }
 
     private String value(ObservedControlContractService.Control control,Answer answer){String type=control.answerType();

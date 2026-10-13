@@ -13,6 +13,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 public class ObservedMaterialReadinessService {
     private final FormObservationSnapshotRepository snapshots; private final ObservedMaterialRequirementRepository requirements;
     private final ApplicationRepository applications; private final ApplicantProfileRepository profiles;private final GeneratedCoverLetterService coverLetters;
+    private com.chengukargbo.careeros.writing.ApplicationCoverLetterSelectionService selections;
+    @Autowired void setSelections(com.chengukargbo.careeros.writing.ApplicationCoverLetterSelectionService value){selections=value;}
     @Autowired public ObservedMaterialReadinessService(FormObservationSnapshotRepository s,ObservedMaterialRequirementRepository r,ApplicationRepository a,ApplicantProfileRepository p,GeneratedCoverLetterService c){snapshots=s;requirements=r;applications=a;profiles=p;coverLetters=c;}
     public ObservedMaterialReadinessService(FormObservationSnapshotRepository s,ObservedMaterialRequirementRepository r,ApplicationRepository a,ApplicantProfileRepository p){this(s,r,a,p,null);}
     public boolean effectiveRequired(ObservedMaterialRequirement requirement){return requirement.isRequired()||(requirement.getMaterialType()==PreparationEnums.MaterialType.COVER_LETTER&&coverLetters!=null&&coverLetters.hasInstructions());}
@@ -22,6 +24,7 @@ public class ObservedMaterialReadinessService {
      * generation transaction. Execution-time generation remains a separate existing contract. */
     public MaterialAuthority readinessAuthority(Long applicationId,ObservedMaterialRequirement requirement){
         if(requirement.getMaterialType()!=PreparationEnums.MaterialType.COVER_LETTER)return authority(applicationId,requirement);
+        if(selections!=null){var selected=selections.current(applicationId,requirement.getAcceptTypes(),HumanCoverLetterService.MAXIMUM_BYTES);return new MaterialAuthority(selected.ready(),selected.materialId(),selected.deliveryFilename(),selected.source());}
         if(coverLetters==null)return new MaterialAuthority(false,null,null,"NO_SUPPORTED_ARTIFACT");
         String accepts=requirement.getAcceptTypes();
         if(accepts!=null&&!accepts.isBlank()&&Arrays.stream(accepts.split(",")).map(String::trim).noneMatch(v->v.equalsIgnoreCase(".pdf")||v.equalsIgnoreCase("application/pdf")||v.equalsIgnoreCase(".docx")||v.equalsIgnoreCase("application/vnd.openxmlformats-officedocument.wordprocessingml.document")||v.equals("*/*")))

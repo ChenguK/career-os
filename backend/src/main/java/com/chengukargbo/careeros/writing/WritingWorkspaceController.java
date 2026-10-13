@@ -16,7 +16,8 @@ import org.springframework.http.ResponseEntity;import org.springframework.web.bi
  public record Approval(Long revisionId){}
  @PostMapping("/{contentId}/applicant-draft")public WritingWorkspaceService.Workspace applicantDraft(@PathVariable Long applicationId,@PathVariable Long contentId,@RequestBody Approval body){return service.applicantDraft(applicationId,contentId,body.revisionId());}
  @PostMapping("/{contentId}/artifacts")public WritingWorkspaceService.Workspace generate(@PathVariable Long applicationId,@PathVariable Long contentId,@RequestBody WritingWorkspaceService.Generate body){return service.generate(applicationId,contentId,WritingArtifact.Format.valueOf(body.format()));}
- @PostMapping("/{contentId}/artifacts/{artifactId}/select")public WritingWorkspaceService.Workspace select(@PathVariable Long applicationId,@PathVariable Long contentId,@PathVariable Long artifactId){return service.select(applicationId,contentId,artifactId);}
+ @PostMapping("/{contentId}/artifacts/{artifactId}/select")public WritingWorkspaceService.Workspace select(@PathVariable Long applicationId,@PathVariable Long contentId,@PathVariable Long artifactId,@RequestBody(required=false) SelectionRequest request){return service.select(applicationId,contentId,artifactId,request==null?null:request.replaceMaterialId(),request!=null&&request.confirmReplacement());}
+ public record SelectionRequest(Long replaceMaterialId,boolean confirmReplacement){}
  @GetMapping("/artifacts/{artifactId}/download")public ResponseEntity<byte[]> download(@PathVariable Long applicationId,@PathVariable Long artifactId){return service.download(applicationId,artifactId);}
  @GetMapping("/{contentId}/artifacts/{artifactId}/download")public ResponseEntity<byte[]> downloadOwned(@PathVariable Long applicationId,@PathVariable Long contentId,@PathVariable Long artifactId){return service.download(applicationId,contentId,artifactId);}
 }
