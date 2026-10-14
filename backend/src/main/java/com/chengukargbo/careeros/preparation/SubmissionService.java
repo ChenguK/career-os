@@ -146,7 +146,7 @@ public class SubmissionService {
     private Validated validate(Long applicationId,AuthorizeRequest request,UUID root) {
         if(root!=null)applicationExecutions.requireSubmission(applicationId,root);
         if(executionJdbc!=null){
-            if(root==null&&Boolean.TRUE.equals(executionJdbc.queryForObject("select exists(select 1 from application_execution_operations where application_id=? and state not in ('CONFIRMED','FAILED','CHANGES_REQUIRED','REVOKED'))",Boolean.class,applicationId)))throw ineligible("APPLICATION_EXECUTION_OWNS_SUBMISSION","The active full application operation owns submission; another workflow cannot submit concurrently.");
+            if(root==null&&Boolean.TRUE.equals(executionJdbc.queryForObject("select exists(select 1 from application_execution_operations where application_id=? and state not in ('CONFIRMED','FAILED','CHANGES_REQUIRED','REVOKED','RECONCILED_NO_APPLICATION_CHANGE'))",Boolean.class,applicationId)))throw ineligible("APPLICATION_EXECUTION_OWNS_SUBMISSION","The active full application operation owns submission; another workflow cannot submit concurrently.");
             if(Boolean.TRUE.equals(executionJdbc.queryForObject("select exists(select 1 from submission_authorizations a where a.application_id=? and a.consumed_at is not null and not exists(select 1 from submission_provider_verifications v where v.authorization_id=a.id and v.outcome='REJECTED'))",Boolean.class,applicationId)))throw ineligible("PRIOR_SUBMISSION_OUTCOME_UNRESOLVED","A previous submission may have reached the employer. Reconcile its outcome before another interaction.");
         }
         Application application=applications.findById(applicationId).orElseThrow(()->ineligible("APPLICATION_NOT_FOUND","Application not found"));

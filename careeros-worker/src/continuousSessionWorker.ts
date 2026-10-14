@@ -9,6 +9,7 @@ import {createHash} from "node:crypto";
 import type {FormObservation,ObservedQuestionRecord,SubmissionExecutionContract} from "./domain.js";
 import {RecoveryStageFailure} from "./ObservationFailure.js";
 import {classifyRepeatableGroupAutomation} from "./ProgressiveFormDiscovery.js";
+import {boundedFormFailure,formDiagnostic,FormCompatibilityError} from "./FormCompatibilityDiagnostics.js";
 import {assertApprovedProviderSurface,assertUploadAccepts} from "./ApprovedFieldExecutionIdentity.js";
 
 export interface ContinuousExecutionIdentity {sessionId:number;snapshotId:number;preparationApprovalId:number;
@@ -41,6 +42,7 @@ export async function runContinuousSupervisedPreparation(applicationId:number,de
     }
     return outcome;
   }catch(error){
+    if(id.uploadOperationId)try{await deps.client.recordProviderFormDiagnostic(applicationId,id.uploadOperationId,attemptId,boundedFormFailure(error,"FINAL_FORM_VALIDATION"));}catch{/* Terminal failure remains recorded independently. */}
     if(ownsTerminal){
       try{await deps.client.finishPreparationExecutionAttempt(applicationId,id.executionAuthorizationId,attemptId,
         "FAILED_AFTER_MUTATION","SUPERVISED_CONTINUATION_FAILED","EXECUTION_COMPLETION","SUPERVISED_CONTINUATION_FAILED");}
@@ -71,6 +73,7 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
   const adapter=registry.resolve(new URL(restorationContract.normalizedFormUrl));const field=registry.capability(adapter,"fieldPreparation");
   const upload=registry.capability(adapter,"singleFileUpload");
   const observation=registry.capability(adapter,"observation");
+  const sameDestination=(url:string)=>adapter.capabilities?.readOnlyObservation?.equivalentDestination(url,restorationContract.normalizedFormUrl)??url===restorationContract.normalizedFormUrl;
   const restoredBaseline=new Map<string,string>();
   const uploadAuthorizationIds:number[]=[];
   const uploadedDocuments:{externalId:string;filename:string;bytes:number;mime:string}[]=[];
@@ -102,7 +105,7 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
       if(id.recovery)await deps.client.bindRecoveryAuthority(id.recovery.dispatchId,undefined,authorization.authorizationId);
       if(contract.externalId!==material.externalId||contract.materialType!==material.materialType||contract.materialId!==material.materialId||contract.maximumUploadInteractions!==1||!contract.uploadAuthorized||contract.submissionAuthorized)
         throw new Error("Upload contract exceeds its authority");
-      if(id.uploadOperationId){if((await observation.inspectIdentity(page)).normalizedFormUrl!==restorationContract.normalizedFormUrl)throw terminalError("APPROVED_PLAN_STALE","Approved provider destination changed");const current=await observation.collectObservation(page);assertApprovedSurface(current,questions,id.materials,restorationContract.items.map(item=>item.externalId));assertUploadAccepts(current,contract);}
+      if(id.uploadOperationId){if(!sameDestination((await observation.inspectIdentity(page)).normalizedFormUrl))throw new FormCompatibilityError(formDiagnostic("FORM_DESTINATION_CHANGED","FINAL_FORM_VALIDATION"));const current=await observation.collectObservation(page);assertApprovedSurface(current,questions,id.materials,restorationContract.items.map(item=>item.externalId));assertUploadAccepts(current,contract);}
       if(await upload.inspectFileControl(page,contract.externalId)!=="EMPTY")throw new Error("Approved resume control is not empty and unique");
       const bytes=await deps.client.getAuthorizedMaterial(applicationId,authorization.authorizationId,contract.byteCapability);
       if(bytes.byteLength!==contract.materialSize)throw new Error("Authorized material byte count does not match");
@@ -123,7 +126,7 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
       uploadedDocuments.push({externalId:contract.externalId,filename:contract.materialFilename,bytes:contract.materialSize,mime:contract.materialMimeType});
       satisfactions.push({externalId:contract.externalId,state:satisfaction});}await executionStage("UPLOADS_VERIFIED");return satisfactions;},
     onProviderPageReady:async page=>{providerPage=page;await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"ACTIVE");},
-    validateCurrentSurface:async page=>{if((await observation.inspectIdentity(page)).normalizedFormUrl!==restorationContract.normalizedFormUrl)throw terminalError("APPROVED_PLAN_STALE","Approved provider destination changed");assertApprovedSurface(await observation.collectObservation(page),questions,id.materials,restorationContract.items.map(item=>item.externalId));await executionStage("FORM_INSPECTED");},
+    validateCurrentSurface:async page=>{if(!sameDestination((await observation.inspectIdentity(page)).normalizedFormUrl))throw new FormCompatibilityError(formDiagnostic("FORM_DESTINATION_CHANGED","FINAL_FORM_VALIDATION"));assertApprovedSurface(await observation.collectObservation(page),questions,id.materials,restorationContract.items.map(item=>item.externalId));await executionStage("FORM_INSPECTED");},
     humanFinalizationRequest:async()=>adapter.executionMode==="HUMAN_FINALIZATION",
     onHumanFinalizationReady:async page=>{const identity=await observation.inspectIdentity(page);if(!identity.externalFormKey)throw new Error("Provider form identity is unavailable for Human Finalization");await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"WAITING_FOR_HUMAN");humanFinalizationBoundary=await deps.client.createHumanFinalizationBoundary(applicationId,{preparationSessionId:id.sessionId,snapshotId:id.snapshotId,preparationApprovalId:id.preparationApprovalId,approvedFieldPlanId:id.approvedFieldPlanId,supervisedBrowserSessionId:supervised.sessionId,provider:adapter.provider,formExternalKey:identity.externalFormKey,preparedAnswerCount:restorationContract.items.length,materialAttached:id.materials.length>0,humanOwnedActions:["PROJECTS","CAPTCHA_IF_PRESENT","FINAL_REVIEW","SUBMIT"]});if(id.recovery){await deps.client.markRecoveryWaitingForHuman(id.recovery.dispatchId,id.recovery.workerId);await deps.client.bindRecoveryEvidence(id.recovery.dispatchId,undefined,undefined,humanFinalizationBoundary.taskId);}},
     humanProviderInputRequest:async page=>{if(adapter.executionMode==="HUMAN_FINALIZATION")return null;const structural=adapter.capabilities?.structuralDiscovery;if(!structural)return null;const identity=await observation.inspectIdentity(page);if(!identity.externalFormKey)return null;
@@ -147,10 +150,10 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
         assertApprovedSurface(finalObservation,questions,id.materials,restorationContract.items.map(item=>item.externalId));
         const retention=registry.capability(adapter,"materialRetentionVerification");if(!retention.verifyPreparedFileIdentity)throw new Error("Provider cannot verify exact final document identities");
         for(const document of uploadedDocuments)if(!await retention.verifyPreparedFileIdentity(page,document.externalId,document))throw terminalError("APPROVED_PLAN_STALE","A final document attachment differs from the approved file");
-        const identity=await observation.inspectIdentity(page);if(!identity.externalFormKey)throw terminalError("APPROVED_PLAN_STALE","Final provider form identity is unavailable");
+        const identity=await observation.inspectIdentity(page);if(!identity.externalFormKey||!sameDestination(identity.normalizedFormUrl))throw new FormCompatibilityError(formDiagnostic("FORM_DESTINATION_CHANGED","FINAL_FORM_VALIDATION"));
         const finalQuestions=finalObservation.questions.map(question=>({...question,active:true,fingerprint:questions.find(old=>old.externalQuestionId===question.externalQuestionId)?.fingerprint??createHash("sha256").update(JSON.stringify(question)).digest("hex")}));
         const values=await registry.capability(adapter,"humanAnswerCapture").captureApplicationAnswers(page,finalQuestions,new Map());
-        finalContract=await deps.client.applicationExecutionFinalContract(applicationId,id.applicationExecutionId,{destinationUrl:identity.normalizedFormUrl,formExternalKey:identity.externalFormKey,answers:values.map(v=>({externalId:v.externalFieldId,valueJson:v.valueJson}))});
+        finalContract=await deps.client.applicationExecutionFinalContract(applicationId,id.applicationExecutionId,{destinationUrl:restorationContract.normalizedFormUrl,formExternalKey:identity.externalFormKey,answers:values.map(v=>({externalId:v.externalFieldId,valueJson:v.valueJson}))});
       }
       if(!finalContract)throw new Error("Final submission permission is unavailable");
       const capability=registry.capability(adapter,"submission");const state=await capability.inspectSubmissionControl(page,finalContract.providerActionIdentity);
@@ -182,5 +185,5 @@ function terminalDiagnostic(error:unknown):{classification:string;message:string
 
 export function assertApprovedSurface(observed:FormObservation,approvedQuestions:readonly ObservedQuestionRecord[],
   approvedMaterials:readonly {externalId:string;materialType?:string|null}[],restoredExternalIds:readonly string[]=[]):void{
-  try{assertApprovedProviderSurface(observed,approvedQuestions,approvedMaterials,restoredExternalIds);}catch(error){throw terminalError("APPROVED_PLAN_STALE",error instanceof Error?error.message:"Approved provider surface changed",error);}
+  try{assertApprovedProviderSurface(observed,approvedQuestions,approvedMaterials,restoredExternalIds);}catch(error){throw error instanceof FormCompatibilityError?error:terminalError("APPROVED_PLAN_STALE","Approved provider surface changed",error);}
 }

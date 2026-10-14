@@ -1,3 +1,5 @@
+import {mismatchCategories,boundedFormFailure,formDiagnostic,FormCompatibilityError} from "./FormCompatibilityDiagnostics.js";
+import {installReadOnlyRequestGuard} from "./providerFormInspectionWorker.js";
 import type { AtsAdapter } from "./adapters/AtsAdapter.js";
 import { AshbyAdapter } from "./adapters/AshbyAdapter.js";
 import { GenericHtmlAdapter } from "./adapters/GenericHtmlAdapter.js";
@@ -35,7 +37,7 @@ export async function runMaterialRetentionVerification(applicationId:number,depe
   if(adapter.provider!==contract.provider)throw new Error("Selected ATS adapter provider does not match retention contract");
   const capability=registry.capability(adapter,"materialRetentionVerification");
   let browser:Browser|undefined,context:BrowserContext|undefined;
-  try{browser=await (dependencies.launchBrowser??(()=>chromium.launch()))();context=await browser.newContext();
+  try{browser=await (dependencies.launchBrowser??(()=>chromium.launch()))();context=await browser.newContext({serviceWorkers:"block"});
     await context.route("**/*",async route=>{const request=route.request();if(request.isNavigationRequest()&&request.frame()===request.frame().page().mainFrame()){
       let allowed=false;try{allowed=adapter.canHandle(new URL(request.url()));}catch{/* Invalid navigation is denied. */}if(!allowed){await route.abort("blockedbyclient");return;}}await route.continue();});
     const page=await context.newPage();await page.goto(contract.normalizedFormUrl,{waitUntil:"domcontentloaded"});
@@ -64,7 +66,7 @@ export async function runResumeUpload(applicationId:number,dependencies:WorkerDe
   const upload=registry.capability(adapter,"singleFileUpload");
   let browser:Browser|undefined,context:BrowserContext|undefined;
   try{
-    browser=await (dependencies.launchBrowser??(()=>chromium.launch()))();context=await browser.newContext();
+    browser=await (dependencies.launchBrowser??(()=>chromium.launch()))();context=await browser.newContext({serviceWorkers:"block"});
     await context.route("**/*",async route=>{const request=route.request();if(request.isNavigationRequest()&&request.frame()===request.frame().page().mainFrame()){
       let allowed=false;try{allowed=adapter.canHandle(new URL(request.url()));}catch{/* Invalid navigation is denied. */}if(!allowed){await route.abort("blockedbyclient");return;}}
       await route.continue();});
@@ -175,7 +177,7 @@ export async function runApplication(applicationId: number,
     try {
       await checkpoint('FORM_DISCOVERY');
       browser = await (dependencies.launchBrowser ?? (() => chromium.launch()))();
-      context = await browser.newContext();
+      context = await browser.newContext({serviceWorkers:"block"});
       await context.route("**/*", async route => {
         const request = route.request();
         if (request.isNavigationRequest() && request.frame() === request.frame().page().mainFrame()) {
@@ -266,14 +268,20 @@ export async function runApplication(applicationId: number,
       adapter=registry.resolve(new URL(contract.normalizedFormUrl));
       await enter("CAPABILITY_RESOLUTION");
       const fieldPreparation=registry.capability(adapter,"fieldPreparation");
+      const readOnly=executionIdentity.uploadOperationId?adapter.capabilities?.readOnlyObservation:undefined;
+      if(readOnly)await dependencies.client.declareProviderExecutionSafety(applicationId,executionIdentity.uploadOperationId!,attempt.attemptId);
       await enter("BROWSER_LAUNCH");
       browser = await (dependencies.launchBrowser ?? (() => chromium.launch()))();
       await dependencies.client.markPreparationExecutionStage(applicationId,
         contract.executionAuthorizationId,attempt.attemptId,"BROWSER_STARTED");
       browserStarted=true;
       await enter("BROWSER_CONTEXT_CREATION");
-      context = await browser.newContext();
+      context = await browser.newContext({serviceWorkers:"block"});
       await enter("NAVIGATION_SETUP");
+      let readOnlyBlocked=false;
+      const contact=async()=>{if(!contactEvidence)contactEvidence=(async()=>{await enter("PROVIDER_CONTACT");await dependencies.client.markPreparationExecutionStage(applicationId,contract.executionAuthorizationId,attempt.attemptId,"PROVIDER_CONTACT_STARTED");providerContactStarted=true;})();await contactEvidence;};
+      if(readOnly)await installReadOnlyRequestGuard(context,readOnly,contract.normalizedFormUrl,(navigation,provider)=>{readOnlyBlocked||=navigation||provider;},contact,()=>providerMutationStarted);
+      else {
       await context.route("**/*", async route => {
         const request = route.request();
         if (request.isNavigationRequest() && request.frame() === request.frame().page().mainFrame()) {
@@ -290,19 +298,20 @@ export async function runApplication(applicationId: number,
         }
         await route.continue();
       });
+      }
       await enter("PAGE_CREATION");
       const page = await context.newPage();
       await enter("NAVIGATION_REQUEST");
-      await page.goto(contract.normalizedFormUrl, { waitUntil: "domcontentloaded" });
+      await page.goto(readOnly?readOnly.navigationUrl(contract.normalizedFormUrl):contract.normalizedFormUrl, { waitUntil: "domcontentloaded" });
       if (!adapter.canHandle(new URL(page.url()))) {
         throw new Error("Application form redirected outside the approved ATS");
       }
-      await fieldPreparation.openApplicationForm(page);
+      if(readOnly){const environment=await readOnly.inspectEnvironment(page);if(environment!=="AVAILABLE")throw new FormCompatibilityError(formDiagnostic(environment));await readOnly.awaitForm(page);}else await fieldPreparation.openApplicationForm(page);
       if (!adapter.canHandle(new URL(page.url()))) {
         throw new Error("Application form redirected outside the approved ATS");
       }
       await enter("FIELD_EXECUTION");
-      if(executionIdentity.uploadOperationId){const approved=await dependencies.client.getSnapshotQuestions(applicationId,contract.snapshotId);const observation=registry.capability(adapter,"observation");const currentIdentity=await observation.inspectIdentity(page);if(currentIdentity.normalizedFormUrl!==contract.normalizedFormUrl)throw Object.assign(new Error("Approved provider destination changed"),{terminalClassification:"APPROVED_PLAN_STALE",safeCode:"APPROVED_DESTINATION_CHANGED"});const observed=await observation.collectObservation(page);assertApprovedProviderSurface(observed,approved,contract.materials.filter(material=>material.required||executionIdentity.applicationExecutionId&&material.materialId!==null),contract.fields.map(field=>field.externalId));}
+      if(executionIdentity.uploadOperationId){const approved=await dependencies.client.getSnapshotQuestions(applicationId,contract.snapshotId);const observation=registry.capability(adapter,"observation");const currentIdentity=await observation.inspectIdentity(page);if(!(readOnly?readOnly.equivalentDestination(currentIdentity.normalizedFormUrl,contract.normalizedFormUrl):currentIdentity.normalizedFormUrl===contract.normalizedFormUrl))throw new FormCompatibilityError(formDiagnostic("FORM_DESTINATION_CHANGED"));if(readOnlyBlocked)throw new FormCompatibilityError(formDiagnostic("PROVIDER_FORM_UNAVAILABLE"));const observed=await observation.collectObservation(page);assertApprovedProviderSurface(observed,approved,contract.materials.filter(material=>material.required||executionIdentity.applicationExecutionId&&material.materialId!==null),contract.fields.map(field=>field.externalId));}
       await dependencies.client.markPreparationExecutionStage(applicationId,
         contract.executionAuthorizationId,attempt.attemptId,"FIELD_INTERACTION_STARTED");
       fieldInteractionStarted=true;
@@ -318,12 +327,13 @@ export async function runApplication(applicationId: number,
         contract.executionAuthorizationId,attempt.attemptId,failure.terminalStatus,
         failure.safeFailureClassification,currentStage,sanitizedExecutionError(currentStage,error));}
       catch{/* Preserve the original bounded execution failure. */}
+      if(executionIdentity.uploadOperationId)try{await dependencies.client.recordProviderFormDiagnostic(applicationId,executionIdentity.uploadOperationId,attempt.attemptId,boundedFormFailure(error,String(currentStage)==="FIELD_EXECUTION"?"COMPATIBILITY_VALIDATION":"FORM_INSPECTION"));}catch{/* The bounded terminal error code remains independently durable. */}
       const failureCode=providerFailureCode(error);
       if(failureCode)await dependencies.client.markFailed(applicationId,contract.sessionId,
         safeInspectionFailureMessage(error),true,failureCode);
       else await dependencies.client.markFailed(applicationId, contract.sessionId,
         "Approved field preparation could not be completed", true);
-      throw Object.assign(new Error("Approved field preparation failed",{cause:error}),error&&typeof error==="object"&&"terminalClassification" in error?{terminalClassification:error.terminalClassification,...("safeScopeMessage" in error?{safeScopeMessage:error.safeScopeMessage}:{})}:{});
+      throw Object.assign(new Error("Approved field preparation failed",{cause:error}),error&&typeof error==="object"&&"terminalClassification" in error?{terminalClassification:error.terminalClassification,...("safeScopeMessage" in error?{safeScopeMessage:error.safeScopeMessage}:{}),...("formDiagnostic" in error?{formDiagnostic:error.formDiagnostic}:{})}:{});
     } finally {
       await context?.close();
       await browser?.close();
@@ -353,7 +363,7 @@ export async function runApplication(applicationId: number,
 }
 
 function sanitizedExecutionError(stage:PreparationLocalExecutionStage,error:unknown):string{
-  if(error&&typeof error==="object"&&"safeCode" in error&&typeof error.safeCode==="string"&&/^[A-Z][A-Z0-9_]{0,79}$/.test(error.safeCode))return error.safeCode;
+  if(error&&typeof error==="object"&&"safeCode" in error&&typeof error.safeCode==="string"&&mismatchCategories.some(category=>category===error.safeCode))return error.safeCode;
   if(stage==="ADAPTER_RESOLUTION")return "ADAPTER_UNAVAILABLE";
   if(stage==="CAPABILITY_RESOLUTION")return "REQUIRED_CAPABILITY_UNAVAILABLE";
   if(stage==="BROWSER_LAUNCH")return "BROWSER_LAUNCH_FAILED";

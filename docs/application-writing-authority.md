@@ -58,3 +58,19 @@ the submission.
 Historical upload-only permissions and standalone submission approvals keep their
 original scopes. They are never retroactively expanded. Neither local preparation
 readiness nor approval of a writing revision grants employer submission authority.
+
+## Employer-form inspection and recovered preparation
+
+Explicit employer-form inspection authorizes structural observation only. It
+cannot generate writing, replace approved text, restore answers, upload files,
+save a draft, or submit. Structural diagnostics contain hashed identities and
+bounded metadata rather than applicant text or document contents.
+
+A fresh form observation cannot resolve uncertain earlier external effects.
+Verified pre-mutation recovery preserves the original approval and audit scope;
+local adoption creates a refreshed preparation snapshot. Unaffected answers,
+selected cover-letter revision, exported artifacts, and knowledge/inference
+provenance remain intact. A changed question or writing requirement follows its
+existing writing-authority and targeted-review rules. Fresh preparation approval
+and one new full-workflow applicant authorization are required before later
+execution; recovery never broadens the old permission.

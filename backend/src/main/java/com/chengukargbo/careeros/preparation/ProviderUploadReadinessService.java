@@ -51,12 +51,14 @@ public class ProviderUploadReadinessService {
         String employer=application.getJobOpportunity().getCompany()==null?null:application.getJobOpportunity().getCompany().getName();
         var approval=approvals.findFirstByApplicationIdOrderByVersionNumberDescIdDesc(applicationId).orElse(null);
         var documents=new ArrayList<Document>();var blockers=new ArrayList<Blocker>();
+        if(jdbc!=null&&Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from provider_form_inspections where application_id=? and state in ('AUTHORIZED','DISPATCHED','RUNNING'))",Boolean.class,applicationId)))blockers.add(new Blocker("FORM_INSPECTION_ACTIVE","Wait for the read-only employer inspection to finish before authorizing execution."));
         if(employer==null||employer.isBlank())blockers.add(new Blocker("EMPLOYER_UNVERIFIED","The destination employer needs to be identified before documents can be sent outside CareerOS."));
         List<SourceTask> sourceTasks=jdbc==null?List.of():jdbc.queryForList("select id,batch_id from application_human_review_tasks where application_id=? and state<>'RESOLVED' and external_control_id='CAREEROS_PROVIDER_UPLOAD_AUTHORITY' order by id",applicationId).stream().map(t->new SourceTask(((Number)t.get("id")).longValue(),t.get("batch_id")==null?null:((Number)t.get("batch_id")).longValue())).toList();
         String destination=approval==null?null:approval.getSession().getFormTarget().getNormalizedFormUrl();
         // A host is disclosed as a host, not asserted to be an adapter identity.
         String provider=null;
         if(destination!=null)try{provider=java.net.URI.create(destination).getHost();}catch(IllegalArgumentException ignored){}
+        if(approval!=null&&jdbc!=null&&Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from provider_upload_operations o join provider_upload_recovery_resolutions r on r.operation_id=o.id where o.application_id=? and o.preparation_approval_id=?)",Boolean.class,applicationId,approval.getId())))blockers.add(new Blocker("FRESH_PREPARATION_APPROVAL_REQUIRED","Review a refreshed form and approve the new preparation before a new execution."));
         if(approval==null)blockers.add(new Blocker("PREPARATION_APPROVAL_MISSING","CareerOS needs a current preparation approval before it can offer employer upload."));
         else {
             var status=approvalStatus.status(applicationId);

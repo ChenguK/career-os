@@ -5,7 +5,7 @@ import type {StructuralDiscoveryCandidate} from '../ProgressiveFormDiscovery.js'
 import type { ApprovedFieldPlanItem, FieldPreparationResult, FormIdentity, FormObservation, MaterialRetentionObservation,
   ResumeUploadAttempt, ResumeUploadDiagnostic, ResumeUploadResult,ObservedQuestionRecord,CapturedApplicationAnswer,AuthorizedCapturedAnswer } from "../domain.js";
 
-export type AtsCapability = "OBSERVATION" | "FIELD_PREPARATION" | "SINGLE_FILE_UPLOAD" |
+export type AtsCapability = "READ_ONLY_OBSERVATION" | "OBSERVATION" | "FIELD_PREPARATION" | "SINGLE_FILE_UPLOAD" |
   "PROVIDER_VERIFICATION" | "MATERIAL_RETENTION_VERIFICATION" | "REQUIRED_STATE_VERIFICATION" |
   "HUMAN_CHALLENGE" | "DRAFT_PERSISTENCE" | "SUBMISSION"|"HUMAN_ANSWER_CAPTURE"|"STRUCTURAL_DISCOVERY";
 export type ProviderExecutionMode="AUTONOMOUS"|"SUPERVISED_SUBMISSION"|"HUMAN_FINALIZATION"|"MANUAL";
@@ -16,6 +16,18 @@ export interface ObservationCapability {
   openApplicationForm(page: Page): Promise<void>;
   inspectIdentity(page: Page): Promise<FormIdentity>;
   collectObservation(page: Page, progress?:(phase:ObservationPhase,controlCount?:number)=>Promise<void>): Promise<FormObservation>;
+}
+/** Explicit opt-in. No form-entry clicks, values, file operations, draft saves or finalization. */
+export interface ReadOnlyObservationCapability {
+  readonly safetyContractVersion: "NON_APPLICATION_CHANGING_OBSERVATION_V1";
+  navigationUrl(authorizedUrl:string):string;
+  equivalentDestination(observedUrl:string,authorizedUrl:string):boolean;
+  providerDataRequest(url:string):boolean;
+  awaitForm(page:Page):Promise<void>;
+  inspectIdentity(page:Page):Promise<FormIdentity>;
+  collectObservation(page:Page):Promise<FormObservation>;
+  inspectEnvironment(page:Page):Promise<"AVAILABLE"|"SESSION_EXPIRED"|"PROVIDER_CHALLENGE_REQUIRED">;
+  submissionControlAvailable(page:Page):Promise<boolean>;
 }
 export interface StructuralDiscoveryCapability {
   structuralDiscoveryCandidates(page:Page,authorizedFormExternalId:string):Promise<StructuralDiscoveryCandidate[]>;
@@ -88,6 +100,7 @@ export interface SubmissionCapability {
 
 export interface AtsCapabilities {
   observation?: ObservationCapability;
+  readOnlyObservation?: ReadOnlyObservationCapability;
   customValidationObservation?: CustomValidationObservationCapability;
   fieldPreparation?: FieldPreparationCapability;
   singleFileUpload?: SingleFileUploadCapability;

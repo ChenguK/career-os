@@ -132,6 +132,68 @@ CareerOS leaves the exception open rather than reconstructing an unverified stat
 A safe startup retry is available; automatic continuation after confirmed partial
 uploads or a lost provider browser is not assumed.
 
+## Explicit employer-form inspection and structural diagnostics
+
+**Inspect Employer Form** records separate, applicant-authorized observation
+permission. Opening a controller, polling, and **Check Saved Status** read local
+CareerOS evidence only. They never dispatch a provider inspection. Inspection
+uses a frozen application/operation/approval/session/snapshot scope, a short-lived
+single-claim worker token, bounded process ownership, and an append-only result.
+It grants no answer restoration, document upload, draft persistence, or submission.
+
+The optional `READ_ONLY_OBSERVATION` capability opts into
+`NON_APPLICATION_CHANGING_OBSERVATION_V1`; legacy observation methods are not a
+fallback. The adapter owns direct application-view navigation, equivalent
+same-requisition destinations, challenge/session recognition, structural
+collection, and submission-control presence. Ashby observation does not click
+Apply, populate controls, trigger native validation, inspect files, or finalize.
+A fresh context blocks service workers. Before application-changing execution
+starts, request interception admits public HTTPS GET/HEAD reads, blocks write
+verbs and application save/upload/submit/draft endpoints, and rejects navigation
+outside the approved job. Provider data requests that are blocked fail closed.
+Provider hydration requiring POST is currently unsupported by this strict path.
+
+Read-only describes intentional application actions, not zero network effects:
+public page reads may create analytics or session state. A form containing
+prefilled text is inspected structurally; control contents are removed from
+wrapped labels. Answers, file contents, tokens, cookies, raw HTML, and raw provider
+payloads are not diagnostic evidence. Worker stdout/stderr is discarded by the
+inspection launcher; typed results are persisted through Core.
+
+Versioned diagnostics identify inspection/compatibility/final-validation stage,
+category, hashed requirement identity, expected/observed control type,
+requiredness, option counts, semantic hashes, bounded PDF/DOCX format categories,
+materiality, applicant-input need, and reinspection support. Core attaches
+operation/session/attempt or inspection lineage and deduplicates append-only
+records. Provider observation codes remain adapter-owned bounded enums. Missing
+identity, control/meaning/choice/requiredness changes, new required or judgment
+questions, document-control/format changes, destination/session/challenge
+failures, unavailable/unsupported forms, and timeouts remain distinct. Unknown
+incompatibility stops safely. Detailed diagnostics use the developer API; the
+ordinary controller gives a concise safe explanation. Core independently checks
+structural observation against the frozen requirements, rather than accepting a
+worker's compatibility claim.
+
+A current compatible form cannot establish whether an older attempt changed the
+provider application. Post-contact safe recovery requires an earlier durable
+safety declaration, a single closed pre-mutation failure, declaration before
+browser/contact markers, no changing/legacy-intent markers, consistent lineage,
+no field results or restoration/material/submission grants, and no live owned or
+supervised worker. Missing historical declarations, contact-only evidence,
+partial transfers, or missing results leave uncertainty blocked. Recovery does
+not infer negative proof from absent upload authority.
+
+An explicit applicant recovery acknowledgment records the original scope, state,
+failure classification, proof lineage, and user decision, then closes that
+operation as `RECONCILED_NO_APPLICATION_CHANGE`. It neither extends expiry nor
+reuses permission. A fresh authorized compatible or changed inspection can then
+be adopted locally into a new preparation session/snapshot. Existing observation
+reconciliation preserves unaffected canonical answers and selected writing;
+changed requirements enter Needs You. Fresh preparation approval and a new full
+application consent are required for later execution. Active inspections block
+new execution and selected-document changes. This exception flow does not add
+another routine submission approval to the supported single-approval workflow.
+
 ## Provider boundaries
 
 Adapters expose explicit optional capabilities through `AtsCapabilities`.
@@ -164,7 +226,7 @@ capability, not a provider-specific selector, widget, or endpoint.
 ## Historical compatibility
 
 Historical upload-only operations retain their original permission and distinct
-recovery UI. They cannot become submission authority. Unresolved legacy effects
+recovery task content in the existing controller. They cannot become submission authority. Unresolved legacy effects
 block a new full application execution. Per-file authorizations/results and
 provider verification remain authoritative; an operation is not assumed atomic.
 A reconciliation audit can establish that document interaction was never

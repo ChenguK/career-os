@@ -45,6 +45,23 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
   readonly provider = "ASHBY";
   readonly capabilities: AtsCapabilities = {
     observation: this,
+    readOnlyObservation: {
+      safetyContractVersion:"NON_APPLICATION_CHANGING_OBSERVATION_V1",
+      navigationUrl:(authorizedUrl)=>this.readOnlyNavigationUrl(authorizedUrl),
+      equivalentDestination:(observedUrl,authorizedUrl)=>this.equivalentDestination(observedUrl,authorizedUrl),
+      providerDataRequest:(value)=>{try{return ["jobs.ashbyhq.com","api.ashbyhq.com"].includes(new URL(value).hostname);}catch{return false;}},
+      awaitForm:(page)=>this.awaitReadOnlyForm(page),
+      inspectIdentity:(page)=>this.inspectIdentity(page),
+      collectObservation:(page)=>this.collectObservation(page),
+      inspectEnvironment:async(page)=>{
+        if(await page.locator('input[type="password"]').count()>0)return "SESSION_EXPIRED";
+        return await this.inspectHumanChallenge(page)==="HUMAN_CHALLENGE_PRESENT"?"PROVIDER_CHALLENGE_REQUIRED":"AVAILABLE";
+      },
+      submissionControlAvailable:async(page)=>{
+        const control=page.getByRole("button",{name:"Submit Application",exact:true});
+        return await control.count()===1&&await control.isVisible();
+      },
+    },
     fieldPreparation: this,
     singleFileUpload: this,
     providerVerification: this,
@@ -69,6 +86,27 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
   canHandle(url: URL): boolean {
     return url.protocol === "https:" && url.hostname === "jobs.ashbyhq.com"
       && url.username === "" && url.password === "";
+  }
+
+  private canonicalDestination(value:string):URL {
+    const url=new URL(value);if(!this.canHandle(url)||url.port&&url.port!=="443"||url.search)throw new Error("Unsupported observation destination");
+    const parts=url.pathname.split("/").filter(Boolean);
+    if(parts.length===3&&parts[2]==="application")parts.pop();
+    if(parts.length!==2)throw new Error("Unsupported observation route");
+    url.pathname="/"+parts.join("/");url.hash="";return url;
+  }
+  private readOnlyNavigationUrl(value:string):string {
+    const url=this.canonicalDestination(value);url.pathname+="/application";return url.toString();
+  }
+  private equivalentDestination(observed:string,authorized:string):boolean {
+    try{return this.canonicalDestination(observed).toString()===this.canonicalDestination(authorized).toString();}catch{return false;}
+  }
+  private async awaitReadOnlyForm(page:Page):Promise<void> {
+    // Direct view navigation replaces the interactive legacy Apply opener.
+    try{await Promise.any([
+      page.locator(LEGACY_APPLICATION_ROOT).first().waitFor({state:"visible",timeout:this.hydrationTimeoutMs}),
+      page.locator(VALID_PRODUCTION_APPLICATION_ROOT).first().waitFor({state:"visible",timeout:this.hydrationTimeoutMs}),
+    ]);}catch{throw new AshbyFormOpeningError("ASHBY_FORM_NOT_OPENED");}
   }
 
   async openApplicationForm(page: Page): Promise<void> {
@@ -155,17 +193,23 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
       const root = document.querySelector<HTMLElement>(legacyRootSelector)
         ?? validProductionRoot;
       if (!root) throw new Error("ASHBY_APPLICATION_ROOT_NOT_FOUND");
+      const labelText = (node: Element | null) => {
+        if (!node) return null;
+        const structural = node.cloneNode(true) as Element;
+        structural.querySelectorAll("input, textarea, select, button, [contenteditable]").forEach(control => control.remove());
+        return structural.textContent?.trim() || null;
+      };
       const labelFor = (control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement) => {
         if (control.id) {
           const label = root.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(control.id)}"]`);
-          if (label?.textContent?.trim()) return label.textContent.trim();
+          if (labelText(label)) return labelText(label);
         }
         const labelledBy = control.getAttribute("aria-labelledby");
         if (labelledBy) {
           const label = root.querySelector<HTMLElement>(`#${CSS.escape(labelledBy)}`);
-          if (label?.textContent?.trim()) return label.textContent.trim();
+          if (labelText(label)) return labelText(label);
         }
-        const wrappingLabel = control.closest("label")?.textContent?.trim();
+        const wrappingLabel = labelText(control.closest("label"));
         return control.getAttribute("aria-label")?.trim() || wrappingLabel || null;
       };
       const required = (control: HTMLElement, container?: HTMLElement | null) =>
@@ -298,7 +342,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
           ?? (first.name || first.id);
         if (!externalQuestionId) throw new Error("ASHBY_STABLE_FIELD_ID_MISSING");
         const labelNode = container?.querySelector('legend, [data-testid="field-label"], label');
-        const questionText = labelNode?.textContent?.trim() || labelFor(first);
+        const questionText = labelText(labelNode ?? null) || labelFor(first);
         if (!questionText) throw new Error("ASHBY_UNSUPPORTED_LAYOUT");
         const isRequired = groupControls.some(control => required(control, container));
         const inputTypes = groupControls.filter((control): control is HTMLInputElement => control instanceof HTMLInputElement)

@@ -1,6 +1,8 @@
 import {useEffect,useRef,useState,type ReactNode} from "react";
 import {authorizeProviderUpload,getProviderUploadAssessment,getProviderUploadOperation,reconcileProviderUpload,retryProviderUploadStart,type ProviderUploadAssessment,type ProviderUploadOperation} from "../api/applicationsApi";
 
+import ProviderFormRecovery from "./ProviderFormRecovery";
+
 export default function ProviderUploadDisclosure({applicationId,onChanged,children}:{applicationId:number;onClose?:()=>void;onChanged?:()=>Promise<void>;children?:ReactNode}){
  const [assessment,setAssessment]=useState<ProviderUploadAssessment|null>(null),[operation,setOperation]=useState<ProviderUploadOperation|null>(null);
  const [error,setError]=useState(""),[busy,setBusy]=useState(false),[retry,setRetry]=useState(0);
@@ -25,6 +27,7 @@ export default function ProviderUploadDisclosure({applicationId,onChanged,childr
   await onChanged?.();
  }catch(reason){setError(`${reason instanceof Error?reason.message:"CareerOS couldn't confirm your upload request."} Check the recorded operation before trying again; the request may already have been accepted.`);}finally{submitting.current=false;setBusy(false);}}
  async function check(){setError("");if(operation)try{setOperation(await reconcileProviderUpload(applicationId,operation.id));await onChanged?.();}catch(reason){setError(reason instanceof Error?reason.message:"CareerOS could not reconcile the previous operation. Do not upload again.");}setRetry(value=>value+1);}
+ if(operation&&["FAILED","INDETERMINATE","RECONCILED_NO_APPLICATION_CHANGE"].includes(operation.state)&&!canRetry)return <ProviderFormRecovery applicationId={applicationId} operationId={operation.id} onChanged={onChanged}>{children}</ProviderFormRecovery>;
  return <section aria-label="Employer document upload">
   {!disclosed&&<p role="status">Checking employer upload readiness…</p>}{!operation&&disclosed&&!canAuthorize&&<p>Employer upload is not available yet.</p>}
   {needsReconciliation&&<p role="alert">Do not upload again until this operation is reconciled. Your selected documents remain saved.</p>}

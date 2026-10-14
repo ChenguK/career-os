@@ -404,3 +404,15 @@ export const reconcileApplicationExecution=(app:number,id:string)=>apiRequest<Ap
 export const revokeApplicationExecution=(app:number,id:string)=>apiRequest<ApplicationExecutionOperation>(`/api/applications/${app}/execution/operations/${id}/revoke`,{method:"POST"});
 
 export const resumeApplicationExecution=(app:number,id:string)=>apiRequest<ApplicationExecutionOperation>(`/api/applications/${app}/execution/operations/${id}/resume`,{method:"POST"});
+
+export interface ProviderFormRecoveryView {
+ operationId:string;scopeHash:string|null;inspectionId:string|null;inspectionState:string|null;
+ action:"INSPECT_EMPLOYER_FORM"|"INSPECTING"|"REVIEW_RECOVERY"|"REVIEW_CHANGES"|"BLOCKED"|"PREPARATION_REVIEW";
+ title:string;message:string;canInspect:boolean;canAcknowledgeRecovery:boolean;canReviewChanges:boolean;
+ historicalOutcomeResolved:boolean;inspectedAt:string|null;
+}
+const formRecoveryPath=(app:number,id:string)=>`/api/applications/${app}/provider-form/operations/${id}`;
+export const getProviderFormRecovery=(app:number,id:string)=>apiRequest<ProviderFormRecoveryView>(formRecoveryPath(app,id));
+export const inspectEmployerForm=(app:number,id:string,expectedScopeHash:string,requestKey:string)=>apiRequest<ProviderFormRecoveryView>(`${formRecoveryPath(app,id)}/inspections`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({expectedScopeHash,requestKey,acknowledged:true})});
+export const acknowledgeProviderRecovery=(app:number,id:string,view:ProviderFormRecoveryView)=>apiRequest<ProviderFormRecoveryView>(`${formRecoveryPath(app,id)}/recovery`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({inspectionId:view.inspectionId,expectedScopeHash:view.scopeHash,acknowledged:true})});
+export const reviewProviderFormChanges=(app:number,id:string,view:ProviderFormRecoveryView)=>apiRequest<ProviderFormRecoveryView>(`${formRecoveryPath(app,id)}/review-changes`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({inspectionId:view.inspectionId,expectedScopeHash:view.scopeHash,acknowledged:true})});
