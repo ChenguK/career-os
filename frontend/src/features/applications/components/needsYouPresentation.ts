@@ -6,3 +6,29 @@ export function presentNeedsYouTask(task:HumanReviewTask,reason:NeedsYouPresenta
  if(reason!=="USER_CLICK"&&reason!=="USER_PRESENCE_CHECK")return null;
  return window.open(`/human-review-controller?applicationId=${task.applicationId}&taskId=${task.id}`,"careeros-human-review","popup,width=420,height=680");
 }
+
+// The controller is a companion window; returning must never replace its document.
+export const CAREEROS_MAIN_WINDOW = "careeros-main";
+export function registerCareerOSMainWindow() {
+ if (!window.name || window.name === CAREEROS_MAIN_WINDOW) window.name = CAREEROS_MAIN_WINDOW;
+}
+export function returnToCareerOS(): boolean {
+ try {
+  const main = window.opener;
+  if (main && main !== window && !main.closed && main.location.origin === window.location.origin && main.location.pathname !== "/human-review-controller") {
+   main.focus();
+   main.postMessage({type:"CAREEROS_HUMAN_REVIEW_UPDATED"}, window.location.origin);
+   return main.document.hasFocus();
+  }
+ } catch { /* The opener can be severed or inaccessible under browser isolation. */ }
+ try {
+  const main = window.open("", CAREEROS_MAIN_WINDOW);
+  if (!main || main === window) return false;
+  // Reuse an existing named tab without reloading or discarding its unsaved work.
+  if (main.location.href === "about:blank") main.location.replace("/applications");
+  else if (main.location.origin !== window.location.origin || main.location.pathname === "/human-review-controller") return false;
+  main.focus();
+  return main.document.hasFocus();
+ } catch { /* Keep the controller intact and offer an explicit link below. */ }
+ return false;
+}

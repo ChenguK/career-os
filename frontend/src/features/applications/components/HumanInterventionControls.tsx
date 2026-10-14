@@ -11,15 +11,15 @@ export default function HumanInterventionControls({applicationId,task}:{applicat
  if(!decision)return <p role="status">Loading intervention state…</p>;
  const state=decision.interventionState;
  const preparing=Boolean(recovery)||decision.recoveryPreparing;
- if(state==="COMPLETED")return <section aria-label="Human intervention controls"><h1>CAPTCHA complete</h1><p>CareerOS finished checking the application. You can return to the application tracker for final review.</p></section>;
+ if(state==="COMPLETED")return <section aria-label="Human intervention controls"><h3>CAPTCHA complete</h3><p>CareerOS finished checking the application. You can return to the application tracker for final review.</p></section>;
  const checking=state==="HAND_BACK_REQUESTED"||state==="RESUMING";
- return <section aria-label="Human intervention controls"><h1>CareerOS needs you for a CAPTCHA</h1>
+ return <section aria-label="Human intervention controls"><h3>Complete the CAPTCHA</h3>
   <p>{checking?"CareerOS is checking the application after your CAPTCHA.":"Complete the provider CAPTCHA in the open supervised browser, then hand back to CareerOS."}</p>
   {state==="RECOVERY_REQUIRED"&&!decision.recoverEligible&&<p>CareerOS cannot safely start this task because the approved application state is no longer available.</p>}
-  {decision.startAllowed&&<button disabled={busy} onClick={()=>void control("start")}>Start</button>}
-  {decision.continueAllowed&&state!=="USER_IN_CONTROL"&&<button disabled={busy} onClick={()=>void control("continue")}>Continue</button>}
-  {state==="USER_IN_CONTROL"&&decision.continueAllowed&&<button disabled={busy} onClick={()=>void handBack()}>Hand Back</button>}
-  {state==="RECOVERY_REQUIRED"&&decision.recoverEligible&&!preparing&&<button disabled={busy} onClick={()=>void startRecoverable()}>{busy?"Starting…":"Start"}</button>}
+  {decision.startAllowed&&<button className="primary-action" disabled={busy} onClick={()=>void control("start")}>Start</button>}
+  {decision.continueAllowed&&state!=="USER_IN_CONTROL"&&<button className="primary-action" disabled={busy} onClick={()=>void control("continue")}>Continue</button>}
+  {state==="USER_IN_CONTROL"&&decision.continueAllowed&&<button className="primary-action" disabled={busy} onClick={()=>void handBack()}>Hand Back</button>}
+  {state==="RECOVERY_REQUIRED"&&decision.recoverEligible&&!preparing&&<button className="primary-action" disabled={busy} onClick={()=>void startRecoverable()}>{busy?"Starting…":"Start"}</button>}
   {preparing&&<div role="status"><p>CareerOS is preparing the application for this task.</p><span className="indeterminate-progress" aria-label="Preparing application"/></div>}
   {checking&&<span role="status" className="indeterminate-progress" aria-label="Checking application"/>}
   {!preparing&&message&&<p role="status">{message}</p>}{error&&<p role="alert">{error}</p>}

@@ -793,8 +793,7 @@ describe("ApplicationsPage", () => {
     expect(await screen.findByRole("heading", {
       name: "Edit Platform Engineer",
     })).toBeInTheDocument();
-    expect(screen.getByLabelText("Application Details editor"))
-      .toHaveFocus();
+    await waitFor(()=>expect(screen.getByLabelText("Application Details editor")).toHaveFocus());
   });
 
   it.each([

@@ -7,4 +7,5 @@ After adding or changing Maven runtime dependencies, fully stop and restart the 
 ## Architecture
 
 - [ATS provider architecture](docs/provider-architecture.md)
+- [Application controller](docs/provider-architecture.md#application-controller)
 - [Application writing authority](docs/application-writing-authority.md)

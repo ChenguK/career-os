@@ -34,11 +34,11 @@ export default function HumanAvailabilityPrompt({ kind, company, role, onDecisio
   }, [decide]);
 
   return <section role="alertdialog" aria-labelledby="availability-heading">
-    <h2 id="availability-heading">{prompt[kind]}</h2>
+    <h3 id="availability-heading">{prompt[kind]}</h3>
     {(company || role) && <p><strong>{company ?? "Application"}{role ? ` — ${role}` : ""}</strong></p>}
     <p>Action needed: {kind === "QUESTION" ? "Answer required application questions" : kind === "REVIEW" ? "Review the prepared application" : kind === "CAPTCHA" ? "Complete the provider challenge" : "Complete the manual application step"}.</p>
     <p>{Math.max(0, seconds)} seconds</p>
-    <button onClick={() => decide("YES")}>Yes</button>
-    <button onClick={() => decide("SAVE_FOR_LATER")}>Save for Later</button>
+    <button className="primary-action" onClick={() => decide("YES")}>Yes</button>
+    <details><summary>Not available now?</summary><button onClick={() => decide("SAVE_FOR_LATER")}>Save for Later</button></details>
   </section>;
 }

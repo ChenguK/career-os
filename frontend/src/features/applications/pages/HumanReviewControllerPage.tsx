@@ -1,38 +1,66 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { getApplicationBatch, setBatchHumanAvailability, type ApplicationBatch } from "../api/applicationBatchesApi";
-import { getApplications, getHumanReviewTasks, reconcileHumanReviewQueue, type HumanReviewTask } from "../api/applicationsApi";
+import { getHumanReviewTasks, reconcileHumanReviewQueue, getNeedsYouPacket, getApplicationExecutionOperation, getProviderUploadOperation, type ProviderUploadAssessment, type NeedsYouPacket, type HumanReviewTask } from "../api/applicationsApi";
 import HumanAvailabilityPrompt from "../components/HumanAvailabilityPrompt";
 import LocalNeedsYouPanel from "../components/LocalNeedsYouPanel";
 import HumanReviewPanel from "../components/HumanReviewPanel";
+import {apiRequest} from "../../../shared/api/apiClient";
+import type {ResumePacket} from "../components/ResumeSelection";
+import {returnToCareerOS} from "../components/needsYouPresentation";
 
 export default function HumanReviewControllerPage() {
-  const [localWorkStarted,setLocalWorkStarted]=useState(false);
   const [params] = useSearchParams();
   const batchId = Number(params.get("batchId"));
   const manualApplicationId = Number(params.get("applicationId"));
   const requestedTaskId = Number(params.get("taskId"));
-  const [batch,setBatch]=useState<ApplicationBatch|null>(null),[labels,setLabels]=useState(new Map<number,{company:string|null;role:string}>());
-  const [accepted,setAccepted]=useState<number|null>(null),[manualTasks,setManualTasks]=useState<HumanReviewTask[]>([]),[error,setError]=useState("");
+  const [batch,setBatch]=useState<ApplicationBatch|null>(null);
+  const [accepted,setAccepted]=useState<number|null>(null),[manualTasks,setManualTasks]=useState<HumanReviewTask[]|null>(null),[error,setError]=useState("");
 
-  useEffect(()=>{let cancelled=false;void getApplications().then(apps=>{if(!cancelled)setLabels(new Map(apps.map(app=>[app.id,{company:app.companyName,role:app.positionTitle}])));});return()=>{cancelled=true;};},[]);
-  useEffect(()=>{if(!Number.isSafeInteger(manualApplicationId)||manualApplicationId<=0)return;let cancelled=false;const load=()=>getHumanReviewTasks(manualApplicationId).then(tasks=>{if(!cancelled){setManualTasks(tasks.filter(task=>task.state!=="RESOLVED"));if(tasks.some(task=>task.state!=="RESOLVED"&&isLocalTask(task)))setLocalWorkStarted(true);setError("")}}).catch(e=>{console.error("Needs You tasks unavailable",e);if(!cancelled)setError("CareerOS couldn't continue this step. Nothing was submitted.")});void reconcileHumanReviewQueue(manualApplicationId).then(load).catch(e=>{console.error("Needs You reconciliation failed",e);void load()});const timer=window.setInterval(()=>void load(),1000);return()=>{cancelled=true;clearInterval(timer);};},[manualApplicationId]);
+  useEffect(()=>{if(!Number.isSafeInteger(manualApplicationId)||manualApplicationId<=0)return;let cancelled=false;const load=()=>getHumanReviewTasks(manualApplicationId).then(tasks=>{if(!cancelled){setManualTasks(tasks.filter(task=>task.state!=="RESOLVED"));setError("")}}).catch(e=>{console.error("Needs You tasks unavailable",e);if(!cancelled)setError("CareerOS couldn't continue this step. Nothing was submitted.")});void reconcileHumanReviewQueue(manualApplicationId).then(load).catch(e=>{console.error("Needs You reconciliation failed",e);void load()});const timer=window.setInterval(()=>void load(),1000);return()=>{cancelled=true;clearInterval(timer);};},[manualApplicationId]);
   useEffect(()=>{if(!Number.isSafeInteger(batchId)||batchId<=0)return;let cancelled=false;const load=()=>getApplicationBatch(batchId).then(next=>{if(!cancelled)setBatch(next);}).catch(e=>setError(e instanceof Error?e.message:"Attention channel could not load."));void load();const timer=window.setInterval(()=>void load(),1000);return()=>{cancelled=true;clearInterval(timer);};},[batchId]);
   const waiting=useMemo(()=>batch?.items.find(item=>item.state==="WAITING_FOR_HUMAN")??null,[batch]);
   async function decideBatch(value:"YES"|"SAVE_FOR_LATER"|"TIMEOUT"){try{await setBatchHumanAvailability(batchId,value);if(value==="YES"&&waiting)setAccepted(waiting.applicationId);else window.close();}catch(e){setError(e instanceof Error?e.message:"Availability decision failed.");}}
   if(Number.isSafeInteger(manualApplicationId)&&manualApplicationId>0){
+    if(manualTasks===null)return <main className="human-review-controller"><p role={error?"alert":"status"}>{error||"Checking the current application step…"}</p><ReturnToCareerOS/></main>;
     const selected=Number.isSafeInteger(requestedTaskId)&&requestedTaskId>0?manualTasks.filter(task=>task.id===requestedTaskId):manualTasks;
     const uploadRunning=manualTasks.some(task=>task.externalControlId==="CAREEROS_PROVIDER_UPLOAD_AUTHORITY"&&task.state==="IN_PROGRESS");
     const providerTasks=manualTasks.filter(task=>["CAPTCHA","PROVIDER_INTERACTION","FINAL_REVIEW"].includes(task.taskKind??""));
     const currentTasks=uploadRunning&&providerTasks.length?providerTasks:selected.length?selected:manualTasks;
-    return <main className="human-review-controller">{localWorkStarted||currentTasks.length?<NeedsYouWork key={manualApplicationId} applicationId={manualApplicationId} tasks={currentTasks} taskId={uploadRunning&&providerTasks.length?providerTasks[0].id:selected.length?requestedTaskId:undefined} forceLocal={localWorkStarted&&currentTasks.length===0} onClose={()=>window.close()} onResolved={()=>setLocalWorkStarted(true)}/>:<>{error&&<p role="alert">{error}</p>}<p role="status">No Needs You task is currently available for this application.</p></>}</main>;
+    return <main className="human-review-controller"><NeedsYouWork key={manualApplicationId} applicationId={manualApplicationId} tasks={currentTasks} taskId={uploadRunning&&providerTasks.length?providerTasks[0].id:selected.length?requestedTaskId:undefined} forceLocal={currentTasks.length===0} onClose={()=>window.close()} onResolved={()=>undefined}/>{error&&<p role="alert">{error}</p>}</main>;
   }
-  if(!Number.isSafeInteger(batchId)||batchId<=0)return <main className="human-review-controller"><p>No typed Needs You task is available.</p></main>;
-  if(accepted!==null)return <main className="human-review-controller"><h1>CareerOS needs you</h1><AcceptedNeedsYou applicationId={accepted} onClose={()=>window.close()} onResolved={()=>setAccepted(null)}/></main>;
-  const label=waiting?labels.get(waiting.applicationId):undefined;
-  return <main className="human-review-controller"><h1>CareerOS needs you</h1>{error&&<p role="alert">{error}</p>}{waiting&&batch?.humanAvailabilityMode==="ASK_EACH_TIME"?<HumanAvailabilityPrompt kind={waiting.compactReason??"MANUAL"} company={label?.company} role={label?.role} onDecision={value=>void decideBatch(value)}/>:<p role="status">{batch?"Monitoring this batch for Needs You tasks…":"Connecting to CareerOS…"}</p>}</main>;
+  if(!Number.isSafeInteger(batchId)||batchId<=0)return <main className="human-review-controller"><p>No application step is available.</p><ReturnToCareerOS/></main>;
+  if(accepted!==null)return <main className="human-review-controller"><AcceptedNeedsYou applicationId={accepted} onClose={()=>window.close()} onResolved={()=>setAccepted(null)}/></main>;
+  return <main className="human-review-controller">{error&&<p role="alert">{error}</p>}{waiting&&batch?.humanAvailabilityMode==="ASK_EACH_TIME"?<NeedsYouWork key={waiting.applicationId} applicationId={waiting.applicationId} tasks={[]} onClose={()=>window.close()}><HumanAvailabilityPrompt kind={waiting.compactReason??"MANUAL"} onDecision={value=>void decideBatch(value)}/></NeedsYouWork>:<><h1>CareerOS</h1><p role="status">{batch?"Monitoring this batch for Needs You tasks…":"Connecting to CareerOS…"}</p><ReturnToCareerOS/></>}</main>;
 }
 
 function isLocalTask(task:HumanReviewTask){if(task.externalControlId==="CAREEROS_RESUME_SELECTION")return true;if(task.taskKind==="PROVIDER_INTERACTION")return false;return task.taskKind==="APPLICANT_QUESTION"||task.taskKind==="HUMAN_ONLY_NARRATIVE"||task.taskKind==="LOCAL_MATERIAL"||task.externalControlId!==null&&(task.compactStatus==="QUESTION"||task.externalControlId==="HUMAN_COVER_LETTER_PDF");}
-function NeedsYouWork({applicationId,tasks,taskId,forceLocal=false,onClose,onResolved}:{applicationId:number;tasks:HumanReviewTask[];taskId?:number;forceLocal?:boolean;onClose:()=>void;onResolved?:()=>void}){return forceLocal||tasks.some(isLocalTask)?<LocalNeedsYouPanel applicationId={applicationId} onClose={onClose} onResolved={onResolved}/>:<HumanReviewPanel applicationId={applicationId} taskId={taskId} onClose={onClose} onResolved={onResolved}/>;}
+function NeedsYouWork({applicationId,tasks,taskId,forceLocal=false,onClose,onResolved,children}:{applicationId:number;tasks:HumanReviewTask[];taskId?:number;forceLocal?:boolean;onClose:()=>void;onResolved?:()=>void;children?:ReactNode}) {
+ const [packet,setPacket]=useState<NeedsYouPacket|null>(null),[resume,setResume]=useState<ResumePacket|null>(null),[metadataError,setMetadataError]=useState(false),[executionState,setExecutionState]=useState<string|null>(null),[executionMessage,setExecutionMessage]=useState<string|null>(null),[authorizedDocuments,setAuthorizedDocuments]=useState<ProviderUploadAssessment["documents"]|null>(null);
+ useEffect(()=>{let active=true,inFlight=false;
+  const load=async()=>{if(inFlight)return;inFlight=true;try{const [next,materials,execution,upload]=await Promise.all([getNeedsYouPacket(applicationId),apiRequest<ResumePacket>(`/api/applications/${applicationId}/resume-selection`),getApplicationExecutionOperation(applicationId),getProviderUploadOperation(applicationId)]);if(active){setPacket(next);setResume(materials);setExecutionState(execution?.state??upload?.state??null);setExecutionMessage(execution?.message??upload?.message??null);setAuthorizedDocuments(execution?.review.documents??upload?.scope?.documents??null);setMetadataError(false);}}catch{if(active)setMetadataError(true);}finally{inFlight=false;}};
+  void load();const timer=window.setInterval(()=>void load(),2000);return()=>{active=false;window.clearInterval(timer);};
+ },[applicationId]);
+ const selectedResume=resume?.choices.find(choice=>choice.id===resume.selectedMaterialId);
+ const cover=packet?.coverLetter;
+ const submitted=packet?.nextBoundary?.kind==="APPLIED";
+ const processing=executionState!==null&&["AUTHORIZED","DISPATCHED","RUNNING","PREPARING","FORM_INSPECTED","RESTORING_ANSWERS","UPLOADING_DOCUMENTS","UPLOAD_ATTEMPTED","UPLOADS_VERIFIED","FINAL_FORM_VALIDATED","SUBMISSION_INITIATED"].includes(executionState);
+ const status=submitted?"Submitted":processing?"In progress":packet?.nextBoundary?.actionableUserWork||tasks.length?"Needs attention":"Checking";
+ return <div className="application-controller">
+  <header className="controller-heading"><div><h1>{packet?.company??"Application"}</h1><p>{packet?.role??"Checking application details…"}</p></div><span className="controller-status">{status}</span></header>
+  <p className="controller-explanation" role="status">{metadataError?"CareerOS couldn't confirm the current application state. Check its status before continuing.":executionMessage??(submitted?"CareerOS has recorded this application as submitted.":packet?.items.length?"Your application needs your input before CareerOS can continue.":"Review your application materials and the next step.")}</p>
+  <section className="controller-materials" aria-labelledby="controller-materials-heading"><h2 id="controller-materials-heading">Application Materials</h2>
+   <dl><div><dt>Résumé</dt><dd>{authorizedDocuments?.find(d=>d.materialType==="RESUME")?.filename??selectedResume?.filename??(resume?"No résumé selected":"Checking selected résumé…")}</dd></div><div><dt>Cover letter</dt><dd>{authorizedDocuments?.find(d=>d.materialType==="COVER_LETTER")?.filename??(cover?.selected?cover.deliveryFilename??cover.originalFilename??"Selected document":packet?"No cover letter selected":"Checking selected cover letter…")}</dd></div></dl>
+
+  </section>
+  <section className="controller-next-step" aria-labelledby="controller-next-step-heading"><h2 id="controller-next-step-heading">Next Step</h2>
+   <fieldset className="controller-step" aria-label="Current application step" disabled={!children&&(metadataError||!packet||!resume)}>{children??(forceLocal||tasks.some(isLocalTask)?<LocalNeedsYouPanel applicationId={applicationId} onClose={onClose} onResolved={onResolved}/>:<HumanReviewPanel applicationId={applicationId} taskId={taskId} onClose={onClose} onResolved={onResolved}/>)}</fieldset>
+  </section>
+  <ReturnToCareerOS/>
+ </div>;
+}
+function ReturnToCareerOS() {
+ const [blocked,setBlocked]=useState(false);
+ return <footer className="controller-return"><button type="button" onClick={()=>setBlocked(!returnToCareerOS())}>Return to CareerOS</button>{blocked&&<p role="status">Your browser couldn't focus the main tab. <a href="/applications" target="_blank" rel="noopener noreferrer">Open CareerOS in a main tab</a>, or switch to the existing CareerOS tab.</p>}</footer>;
+}
 function AcceptedNeedsYou({applicationId,onClose,onResolved}:{applicationId:number;onClose:()=>void;onResolved:()=>void}){const[tasks,setTasks]=useState<HumanReviewTask[]|null>(null),[error,setError]=useState("");useEffect(()=>{let cancelled=false;void getHumanReviewTasks(applicationId).then(value=>{if(!cancelled)setTasks(value.filter(task=>task.state!=="RESOLVED"));}).catch(reason=>{console.error("Accepted Needs You task unavailable",reason);setError("CareerOS couldn't continue this step. Nothing was submitted.")});return()=>{cancelled=true;};},[applicationId]);if(error)return <p role="alert">{error}</p>;if(tasks===null)return <p role="status">Loading Needs You tasks…</p>;return <NeedsYouWork applicationId={applicationId} tasks={tasks} onClose={onClose} onResolved={onResolved}/>;}

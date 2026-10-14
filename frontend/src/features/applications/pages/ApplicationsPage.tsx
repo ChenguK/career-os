@@ -1,3 +1,4 @@
+import {registerCareerOSMainWindow} from "../components/needsYouPresentation";
 import {
   useCallback,
   useEffect,
@@ -58,6 +59,7 @@ import {presentNeedsYouTask} from "../components/needsYouPresentation";
 import {batchAction,createApplicationBatch,getApplicationBatch,getApplicationBatches,previewApplicationBatch,type ApplicationBatch,type BatchPreview} from "../api/applicationBatchesApi";
 
 export default function ApplicationsPage() {
+  useEffect(()=>registerCareerOSMainWindow(),[]);
   const location = useLocation();
   const navigate = useNavigate();
   const handledHandoffState = useRef<unknown>(null);

@@ -79,6 +79,33 @@ tasks and batch items; a durable checkpoint schedules owning batch continuation
 without overriding an explicit user pause. Repeated status checks cannot create
 another upload or submission interaction.
 
+## Application controller
+
+CareerOS has one application controller at `/human-review-controller`, opened
+through the existing tracker/task and batch entry points. It remains a named,
+small companion window (420 × 680). Local preparation, provider intervention,
+execution, and reconciliation are task states within this controller, not separate
+embedded and companion presentations.
+
+The controller shows the employer and role, a small state indicator, a concise
+status explanation, selected application materials, and the authoritative next
+step. An existing operation's immutable document scope takes precedence over
+current selections in the displayed authorization. Routine views expose one
+primary workflow action and a secondary **Return to CareerOS** action. Approved
+answers, transfer details, writing evidence, and exceptional execution options
+are expandable when needed. Detailed execution diagnostics remain in backend
+ledgers, provider evidence, logs, and developer tooling.
+
+**Return to CareerOS** first focuses the existing same-origin main opener and
+requests a tracker refresh without navigating the companion. If that opener is
+closed or inaccessible, the existing named main tab is focused without reloading
+its document; a new main tab is created only if that named tab is absent. If focus or popups are
+blocked, an explicit main-tab link and manual tab-switch instruction are shown;
+the controller remains intact. Returning does not grant, revoke, defer, retry,
+upload, or submit. Task actions continue to use their existing backend authority
+and verification guards; an indeterminate operation offers status reconciliation
+rather than another execution.
+
 ## Material changes and recovery
 
 New required questions or documents, changed question meaning/types/choices,
