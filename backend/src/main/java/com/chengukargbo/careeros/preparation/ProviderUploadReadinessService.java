@@ -44,7 +44,9 @@ public class ProviderUploadReadinessService {
         this.approvalStatus=approvalStatus;this.materials=materials;this.verification=verification;
         this.coverLetters=coverLetters;this.uploads=uploads;}
 
-    public Assessment get(Long applicationId){
+    public Assessment get(Long applicationId){return assess(applicationId,false);}
+    public Assessment getFull(Long applicationId){return assess(applicationId,true);}
+    private Assessment assess(Long applicationId,boolean includeApprovedOptional){
         var application=applications.findById(applicationId).orElseThrow(()->new BusinessValidationException("Application not found"));
         String employer=application.getJobOpportunity().getCompany()==null?null:application.getJobOpportunity().getCompany().getName();
         var approval=approvals.findFirstByApplicationIdOrderByVersionNumberDescIdDesc(applicationId).orElse(null);
@@ -60,7 +62,7 @@ public class ProviderUploadReadinessService {
             var status=approvalStatus.status(applicationId);
             if(status.status()!=PreparationApprovalDtos.Status.CURRENT&&status.status()!=PreparationApprovalDtos.Status.EXECUTED)
                 blockers.add(new Blocker("PREPARATION_APPROVAL_NOT_CURRENT","The preparation approval needs reconciliation. Your saved answers and documents are preserved."));
-            for(var item:approval.getItems().stream().filter(i->i.isRequired()&&"UPLOAD".equals(i.getItemKind())&&i.getMaterialId()!=null).toList()){
+            for(var item:approval.getItems().stream().filter(i->(i.isRequired()||includeApprovedOptional)&&"UPLOAD".equals(i.getItemKind())&&i.getMaterialId()!=null).toList()){
                 var material=materials.findById(item.getMaterialId()).orElse(null);
                 if(material==null){blockers.add(new Blocker("MATERIAL_UNAVAILABLE","An approved document is no longer available. No upload was started."));continue;}
                 boolean verified=material.isActive()&&material.getDeletedAt()==null
@@ -73,7 +75,7 @@ public class ProviderUploadReadinessService {
                     var selected=coverLetters.current(applicationId,null,Math.max(1L,material.getFileSize()));
                     verified&=selected.ready()&&Objects.equals(selected.materialId(),material.getId());
                     if(Objects.equals(selected.materialId(),material.getId()))filename=selected.deliveryFilename();
-                }else verified=false;
+                }else {verified=false;blockers.add(new Blocker("MATERIAL_CAPABILITY_UNSUPPORTED","This approved document type has no supported exact upload execution capability."));}
                 verified&=verification.verify(new MaterialContentVerificationService.Expected(material.getId(),material.getStorageKey(),material.getFileSize(),material.getContentSha256())).verified();
                 documents.add(new Document(material.getId(),item.getMaterialType(),filename,material.getFileSize(),material.getContentSha256(),verified));
                 if(!verified)blockers.add(new Blocker("MATERIAL_CHANGED","An approved document no longer matches the current selection or stored file. Refresh and review the selection before authorizing upload."));
@@ -91,7 +93,7 @@ public class ProviderUploadReadinessService {
             if(application.getStatus()!=com.chengukargbo.careeros.applications.ApplicationStatus.SAVED||application.getApplicationDate()!=null)throw new BusinessValidationException("Only an unsubmitted saved application can authorize upload.");
             var observed=requirements.findBySnapshotIdOrderByDisplayOrderAscExternalFieldIdAsc(approval.getSnapshot().getId());
             var providers=new HashSet<String>();
-            for(var item:approval.getItems())if(item.isRequired()&&"UPLOAD".equals(item.getItemKind())){
+            for(var item:approval.getItems())if((item.isRequired()||includeApprovedOptional&&item.getMaterialId()!=null)&&"UPLOAD".equals(item.getItemKind())){
                 var requirement=observed.stream().filter(r->Objects.equals(r.getExternalFieldId(),item.getExternalId())).findFirst().orElseThrow(()->new BusinessValidationException("Approved upload field is missing from the observed form."));
                 var material=materials.findById(item.getMaterialId()).orElseThrow(()->new BusinessValidationException("Selected document is unavailable."));
                 MaterialFileCompatibility.require(requirement,material);

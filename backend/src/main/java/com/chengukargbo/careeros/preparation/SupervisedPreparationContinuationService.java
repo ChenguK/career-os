@@ -16,6 +16,7 @@ import static com.chengukargbo.careeros.preparation.PreparationExecutionDtos.*;
 public class SupervisedPreparationContinuationService {
     private com.chengukargbo.careeros.humanreview.OwnedSupervisedWorkerRegistry workers;
     private ProviderUploadOperationService uploadOperations;
+    @org.springframework.beans.factory.annotation.Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
     @org.springframework.beans.factory.annotation.Autowired void operations(@org.springframework.context.annotation.Lazy ProviderUploadOperationService value){uploadOperations=value;}
     @org.springframework.beans.factory.annotation.Autowired void setWorkers(com.chengukargbo.careeros.humanreview.OwnedSupervisedWorkerRegistry value){workers=value;}
     private com.chengukargbo.careeros.humanreview.SupervisedBrowserSessionService browserSessions;
@@ -55,6 +56,8 @@ public class SupervisedPreparationContinuationService {
         try{if(!java.nio.file.Files.readString(workerDirectory.resolve("dist/index.js")).contains("CAREEROS_PROVIDER_UPLOAD_OPERATION_ID"))throw new BusinessValidationException("Rebuild the CareerOS provider worker to enable scoped document upload.");}catch(IOException failure){throw new BusinessValidationException("The scoped provider worker is unavailable.");}
         verifyWorkerRuntime();
     }
+    public void requireFullRuntime(){requireScopedRuntime();try{if(!java.nio.file.Files.readString(workerDirectory.resolve("dist/index.js")).contains("APPLICATION_EXECUTION_CLAIM_V1")||!java.nio.file.Files.readString(workerDirectory.resolve("dist/continuousSessionWorker.js")).contains("applicationExecutionFinalContract"))throw new BusinessValidationException("Rebuild the CareerOS worker before full application submission is available.");}catch(IOException failure){throw new BusinessValidationException("The full application execution worker is unavailable.");}}
+    public boolean hasOwnedWorker(Long app){return launching.contains(app)||workers!=null&&workers.hasLiveWorker(app);}
     public void requireScopedReady(Long app){if(launching.contains(app)||workers!=null&&workers.hasLiveWorker(app))throw new BusinessValidationException("CareerOS already owns a live provider session for this application. Complete or reconcile it first.");requireScopedRuntime();}
     public Contract scopedRetryContract(Long app,Long approvalId,String hash){requireScopedReady(app);var approval=approvals.status(app);if(approval.status()!=Status.CURRENT||!java.util.Objects.equals(approval.approvalId(),approvalId)||!java.util.Objects.equals(approval.approvedPlanHash(),hash))throw new BusinessValidationException("The previous approved upload scope is no longer current.");return executions.authorizeForSupervisedContinuation(app,new ResumeRequest(approval.sessionId(),approvalId,hash));}
     public Contract scopedContract(Long applicationId,Long approvalId,String hash){
@@ -79,12 +82,12 @@ public class SupervisedPreparationContinuationService {
     private void launch(Long applicationId,Contract contract,boolean completedReviewContinuation,java.util.UUID operationId){
         if(!launching.add(applicationId)){if(operationId!=null)throw new BusinessValidationException("Another provider worker is already active for this application.");return;}
         try{ProcessBuilder builder=new ProcessBuilder(nodeExecutable,"dist/index.js").directory(workerDirectory.toFile()).inheritIO();var env=builder.environment();env.keySet().removeIf(key->key.startsWith("CAREEROS_"));
-            if(operationId!=null)env.put("CAREEROS_PROVIDER_UPLOAD_OPERATION_ID",operationId.toString());
+            if(operationId!=null){env.put("CAREEROS_PROVIDER_UPLOAD_OPERATION_ID",operationId.toString());var root=jdbc.queryForObject("select application_execution_operation_id from provider_upload_operations where id=?",java.util.UUID.class,operationId);if(root!=null){requireFullRuntime();env.put("CAREEROS_APPLICATION_EXECUTION_OPERATION_ID",root.toString());}}
             env.put("CAREEROS_API_URL","http://127.0.0.1:8080");env.put("CAREEROS_APPLICATION_ID",applicationId.toString());env.put("CAREEROS_SUPERVISED_CONTINUATION","true");
             if(completedReviewContinuation)env.put("CAREEROS_COMPLETED_REVIEW_CONTINUATION","true");
             env.put("CAREEROS_SESSION_ID",contract.sessionId().toString());env.put("CAREEROS_SNAPSHOT_ID",contract.snapshotId().toString());env.put("CAREEROS_PREPARATION_APPROVAL_ID",contract.preparationApprovalId().toString());
             env.put("CAREEROS_EXECUTION_AUTHORIZATION_ID",contract.executionAuthorizationId().toString());env.put("CAREEROS_APPROVED_FIELD_PLAN_ID",contract.approvedFieldPlanId().toString());env.put("CAREEROS_APPROVED_PLAN_HASH",contract.planHash());
-            var materials=contract.materials().stream().filter(FrozenMaterial::required).toList();if(materials.isEmpty())throw new BusinessValidationException("A current approved required material is required");
+            boolean fullApplication=env.containsKey("CAREEROS_APPLICATION_EXECUTION_OPERATION_ID");var materials=contract.materials().stream().filter(material->material.required()||fullApplication&&material.materialId()!=null).toList();if(materials.isEmpty())throw new BusinessValidationException("A current approved required material is required");
             env.put("CAREEROS_MATERIAL_UPLOADS",materials.stream().map(value->value.materialId()+"|"+value.materialType()+"|"+value.externalId()).collect(java.util.stream.Collectors.joining(";")));
             materials.stream().filter(value->"RESUME".equals(value.materialType())).findFirst().ifPresent(resume->env.put("CAREEROS_CAREER_MATERIAL_ID",resume.materialId().toString()));
             env.put("CAREEROS_OPTIONAL_EXTERNAL_IDS",String.join(",",contract.intentionallyUnmappedOptionalIds()));Process process=builder.start();if(workers!=null)workers.register(applicationId,process,()->{if(browserSessions!=null)browserSessions.failActive(applicationId,contract.sessionId(),"WORKER_PROCESS_EXITED","Owned supervised worker process exited before lifecycle completion");if(operationId!=null&&uploadOperations!=null)uploadOperations.fail(applicationId,operationId);});Thread.ofVirtual().start(()->{try{process.waitFor();}catch(InterruptedException interrupted){Thread.currentThread().interrupt();}finally{launching.remove(applicationId);}});

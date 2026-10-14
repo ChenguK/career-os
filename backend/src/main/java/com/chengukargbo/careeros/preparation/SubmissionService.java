@@ -30,6 +30,9 @@ public class SubmissionService {
     private final SubmissionProviderPolicyRegistry providerPolicies;private final ApplicationStatusHistoryService statusHistory;
     private final PreparationManualReviewCompletionRepository reviewCompletions;
     private GeneratedCoverLetterService coverLetters;
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate executionJdbc;
+    private ApplicationExecutionOperationService applicationExecutions;
+    @Autowired void applicationExecutions(@org.springframework.context.annotation.Lazy ApplicationExecutionOperationService value){applicationExecutions=value;}
     private ApplicationBatchService batches;private HumanReviewService humanReview;
     public SubmissionService(ApplicationRepository applications,ApplicationPreparationSessionRepository sessions,
         FormObservationSnapshotRepository snapshots,PreparationApprovalRepository approvals,
@@ -57,19 +60,22 @@ public class SubmissionService {
         catch (BusinessValidationException failure) { return ineligible(applicationId,new Ineligible("INVARIANT_FAILED",failure.getMessage())); }
     }
 
-    public AuthorizationResponse authorize(Long applicationId,AuthorizeRequest request) {
+    public AuthorizationResponse authorize(Long applicationId,AuthorizeRequest request) {return authorize(applicationId,request,null);}
+    public AuthorizationResponse authorizeDelegated(Long app,AuthorizeRequest request,UUID root){applicationExecutions.requireSubmission(app,root);return authorize(app,request,root);}
+    private AuthorizationResponse authorize(Long applicationId,AuthorizeRequest request,UUID root) {
         if(!request.userAcknowledgedFinalSubmission())throw error("Explicit final-submission acknowledgement is required");
-        Validated value=validate(applicationId,request);OffsetDateTime now=OffsetDateTime.now();
+        Validated value=validate(applicationId,request,root);OffsetDateTime now=OffsetDateTime.now();
         SubmissionAuthorization active=active(value.session().getId(),now);
-        if(active!=null){if(!same(active,value))throw error("A conflicting submission authorization is already active");return response(active,now);}
+        if(active!=null){if(!Objects.equals(active.getApplicationExecutionOperationId(),root)||!same(active,value))throw error("A conflicting submission authorization is already active");return response(active,now);}
         SubmissionAuthorization created=new SubmissionAuthorization(value.application(),value.session(),value.approval(),
             value.execution(),value.plan(),value.provider(),now,now.plusMinutes(LIFETIME_MINUTES));
+        if(root!=null)created.bindApplicationExecution(root);
         return response(authorizations.saveAndFlush(created),now);
     }
 
     @Transactional(readOnly=true)
     public ExecutionContract contract(Long applicationId,Long authorizationId) {
-        SubmissionAuthorization a=requireCurrent(authorizationId);Validated v=validate(applicationId,null);
+        SubmissionAuthorization a=requireCurrent(authorizationId);Validated v=validate(applicationId,null,a.getApplicationExecutionOperationId());
         if(!same(a,v))throw error("Submission authorization identity no longer matches");
         var materials=v.approval().getItems().stream().filter(item->"UPLOAD".equals(item.getItemKind())&&item.isRequired())
             .map(item->new ExecutionMaterial(item.getMaterialId(),item.getMaterialType(),item.getExternalId())).toList();
@@ -85,6 +91,7 @@ public class SubmissionService {
         SubmissionAuthorization locked=authorizations.findForUpdate(authorization.getId()).orElseThrow(()->error("Submission authorization not found"));
         if(locked.getConsumedAt()!=null)throw error("Submission authorization is consumed");
         if(locked.getRevokedAt()!=null||!locked.getExpiresAt().isAfter(OffsetDateTime.now()))throw error("Submission authorization is not current");
+        if(locked.getApplicationExecutionOperationId()!=null)applicationExecutions.submissionInitiated(applicationId,locked.getApplicationExecutionOperationId());
         locked.consume();authorizations.saveAndFlush(locked);
     }
 
@@ -130,12 +137,18 @@ public class SubmissionService {
         SubmissionProviderVerification verification=verifications.saveAndFlush(new SubmissionProviderVerification(result,
             request.verificationKey(),outcome,request.providerSubmissionReferenceHash(),request.confirmationStatePresent(),request.observedAt()));
         boolean transitioned=false;
-        if(outcome==SubmissionProviderVerification.Outcome.ACCEPTED){transitionVerified(applicationId,result);result.verified();automation.recordSubmitted(applicationId);if(batches!=null)batches.projectVerifiedSubmission(applicationId);if(coverLetters!=null)coverLetters.cleanup(applicationId,"PROVIDER_SUBMISSION_ACCEPTED");transitioned=true;}
+        if(outcome==SubmissionProviderVerification.Outcome.ACCEPTED){var application=applications.findById(applicationId).orElseThrow();if(application.getStatus()==ApplicationStatus.SAVED&&application.getApplicationDate()==null&&lockGuard.state(applicationId)==ApplicationLockState.NOT_SUBMITTED){transitionVerified(applicationId,result);automation.recordSubmitted(applicationId);if(coverLetters!=null)coverLetters.cleanup(applicationId,"PROVIDER_SUBMISSION_ACCEPTED");transitioned=true;}result.verified();if(batches!=null)batches.projectVerifiedSubmission(applicationId);}
         else {if(outcome==SubmissionProviderVerification.Outcome.REJECTED)result.rejected();if(humanReview!=null&&humanReview.summary(applicationId).pendingCount()==0)humanReview.queue(applicationId,null,Category.PROVIDER_MANUAL_ACTION,outcome==SubmissionProviderVerification.Outcome.REJECTED?"Provider rejected submission because application validation requires attention":"CareerOS cannot determine whether the provider accepted the submission.",null,authorization.getSessionId());}
         results.saveAndFlush(result);return verificationResponse(verification,transitioned);
     }
 
-    private Validated validate(Long applicationId,AuthorizeRequest request) {
+    private Validated validate(Long applicationId,AuthorizeRequest request) {return validate(applicationId,request,null);}
+    private Validated validate(Long applicationId,AuthorizeRequest request,UUID root) {
+        if(root!=null)applicationExecutions.requireSubmission(applicationId,root);
+        if(executionJdbc!=null){
+            if(root==null&&Boolean.TRUE.equals(executionJdbc.queryForObject("select exists(select 1 from application_execution_operations where application_id=? and state not in ('CONFIRMED','FAILED','CHANGES_REQUIRED','REVOKED'))",Boolean.class,applicationId)))throw ineligible("APPLICATION_EXECUTION_OWNS_SUBMISSION","The active full application operation owns submission; another workflow cannot submit concurrently.");
+            if(Boolean.TRUE.equals(executionJdbc.queryForObject("select exists(select 1 from submission_authorizations a where a.application_id=? and a.consumed_at is not null and not exists(select 1 from submission_provider_verifications v where v.authorization_id=a.id and v.outcome='REJECTED'))",Boolean.class,applicationId)))throw ineligible("PRIOR_SUBMISSION_OUTCOME_UNRESOLVED","A previous submission may have reached the employer. Reconcile its outcome before another interaction.");
+        }
         Application application=applications.findById(applicationId).orElseThrow(()->ineligible("APPLICATION_NOT_FOUND","Application not found"));
         if(application.getStatus()!=ApplicationStatus.SAVED||application.getApplicationDate()!=null)throw ineligible("APPLICATION_NOT_SAVED","Application must remain unsubmitted and SAVED");
         if(lockGuard.state(applicationId)!=ApplicationLockState.NOT_SUBMITTED)throw ineligible("APPLICATION_LOCKED","Submission lock must be NOT_SUBMITTED");
@@ -144,7 +157,7 @@ public class SubmissionService {
             .orElseThrow(()->ineligible("SESSION_MISSING","Preparation session not found"));
         if(session.getState()!=PreparationEnums.SessionState.READY_FOR_REVIEW)throw ineligible("SESSION_NOT_READY","Preparation session is not ready for review");
         boolean explicitlyAuthorized=permission.state()==State.APPROVED_TO_SUBMIT&&permission.submissionMode()==SubmissionMode.REQUIRE_REVIEW_BEFORE_SUBMIT;
-        if(!explicitlyAuthorized&&reviewCompletions.findBySessionId(session.getId()).isEmpty())
+        if(root==null&&!explicitlyAuthorized&&reviewCompletions.findBySessionId(session.getId()).isEmpty())
             throw ineligible("SUBMISSION_PERMISSION","Submission permission requires completed final review and explicit final-submission confirmation");
         PreparationExecutionAuthorization execution=executions.findFirstBySessionIdAndResultOrderByOccurredAtDescIdDesc(session.getId(),PreparationExecutionAuthorization.Result.AUTHORIZED)
             .orElseThrow(()->ineligible("EXECUTION_MISSING","Authorized preparation execution not found"));
@@ -192,7 +205,7 @@ public class SubmissionService {
     private boolean satisfiedForSubmission(MaterialUploadResult result,boolean required){var latest=retentionVerifications.findFirstByUploadResultIdOrderByObservedAtDescIdDesc(result.getId());
         if(latest.isPresent())return latest.get().getOutcome()==MaterialUploadRetentionVerification.Outcome.ATTACHED_VERIFIED;
         return uploadVerifications.findByUploadResultId(result.getId()).map(v->RequiredMaterialSatisfactionPolicy.evaluate(required,result,v)!=RequiredMaterialSatisfactionPolicy.State.NOT_SATISFIED).orElse(false);}
-    private SubmissionAuthorization requireExecution(Long applicationId,Long sessionId,Long authorizationId){SubmissionAuthorization value=requireCurrent(authorizationId);Validated current=validate(applicationId,null);
+    private SubmissionAuthorization requireExecution(Long applicationId,Long sessionId,Long authorizationId){SubmissionAuthorization value=requireCurrent(authorizationId);Validated current=validate(applicationId,null,value.getApplicationExecutionOperationId());
         if(!Objects.equals(value.getSessionId(),sessionId)||!same(value,current))throw error("Submission authorization identity no longer matches");return value;}
     private SubmissionAuthorization requireCurrent(Long id){SubmissionAuthorization value=authorizations.findById(id).orElseThrow(()->error("Submission authorization not found"));
         if(value.getRevokedAt()!=null)throw error("Submission authorization is revoked");if(value.getConsumedAt()!=null)throw error("Submission authorization is consumed");
@@ -207,7 +220,7 @@ public class SubmissionService {
             throw error("Submission result is not eligible for provider verification");}
     private void transitionVerified(Long applicationId,SubmissionAttemptResult result){Application application=applications.findById(applicationId).orElseThrow();
         if(application.getStatus()!=ApplicationStatus.SAVED||application.getApplicationDate()!=null||lockGuard.state(applicationId)!=ApplicationLockState.NOT_SUBMITTED)
-            throw error("Application lifecycle no longer permits verified submission");ApplicationStatus previous=application.getStatus();
+            throw error("Application lifecycle no longer permits verified submission");locks.initialize(application);ApplicationStatus previous=application.getStatus();
         application.recordVerifiedAutomatedSubmission(LocalDate.now());applications.saveAndFlush(application);
         statusHistory.recordTransition(application,previous,ApplicationTransitionSource.AUTOMATION);locks.recordVerifiedAutomatedSubmission(applicationId);}
     private Readiness readiness(Validated v){OffsetDateTime now=OffsetDateTime.now();SubmissionAuthorization active=active(v.session().getId(),now);return new Readiness(active==null,active==null?null:"CURRENT_AUTHORIZATION_EXISTS",active==null?null:"A current submission authorization already exists",

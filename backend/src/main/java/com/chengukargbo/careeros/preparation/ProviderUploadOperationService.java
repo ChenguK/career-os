@@ -17,6 +17,7 @@ import com.chengukargbo.careeros.automation.ApplicationAutomationService;
 /** Consent/dispatch coordinator. File transfer and provider evidence use the existing upload ledgers. */
 @Service
 public class ProviderUploadOperationService {
+    public record ClaimContext(Long executionAuthorizationId,Long approvedFieldPlanId,String claimProtocol) {}
     public record Authorize(@NotBlank String expectedScopeHash,@AssertTrue boolean acknowledged) {}
     public record Operation(UUID id,String state,String scopeHash,String message,OffsetDateTime expiresAt,boolean canRetryStart,ProviderUploadReadinessService.Assessment scope) {}
     private final JdbcTemplate jdbc;private final ApplicationRepository applications;
@@ -26,6 +27,8 @@ public class ProviderUploadOperationService {
     private final SupervisedPreparationContinuationService continuation;private final HumanReviewService humans;
     private final com.chengukargbo.careeros.batch.LocalAnswerBatchContinuationService batches;
     private final TransactionTemplate transactions;
+    private ApplicationExecutionOperationService applicationExecutions;
+    @org.springframework.beans.factory.annotation.Autowired void applicationExecutions(@org.springframework.context.annotation.Lazy ApplicationExecutionOperationService value){applicationExecutions=value;}
     public ProviderUploadOperationService(JdbcTemplate jdbc,ApplicationRepository applications,ProviderUploadReadinessService readiness,
         PreparationApprovalRepository approvals,PreparationApprovalService approvalStatus,ObservedMaterialRequirementRepository requirements,
         MaterialUploadProviderPolicyRegistry providers,ApplicationAutomationService automation,SupervisedPreparationContinuationService continuation,
@@ -33,13 +36,15 @@ public class ProviderUploadOperationService {
         org.springframework.transaction.PlatformTransactionManager manager){this.jdbc=jdbc;this.applications=applications;this.readiness=readiness;this.approvals=approvals;
         this.approvalStatus=approvalStatus;this.requirements=requirements;this.providers=providers;this.automation=automation;this.continuation=continuation;this.humans=humans;this.batches=batches;transactions=new TransactionTemplate(manager);}
 
-    public Operation authorize(Long app,Authorize request){return transactions.execute(tx->{
+    public Operation authorize(Long app,Authorize request){return authorize(app,request,null);}
+    public Operation authorizeDelegated(Long app,Authorize request,UUID root){applicationExecutions.requireCurrent(app,root);return authorize(app,request,root);}
+    private Operation authorize(Long app,Authorize request,UUID root){return transactions.execute(tx->{
         applications.lockForMaterialSelectionById(app).orElseThrow(()->error("Application not found"));
         if(!request.acknowledged())throw error("Explicit document upload and approved-answer restoration permission is required.");
         var same=jdbc.queryForList("select * from provider_upload_operations where application_id=? and scope_hash=?",app,request.expectedScopeHash());
         if(!same.isEmpty())return view(same.getFirst()); // lost response / repeated gesture never relaunches
         if(!jdbc.queryForList("select id from provider_upload_operations where application_id=? and state in ('AUTHORIZED','DISPATCHED','RUNNING','UPLOAD_ATTEMPTED','INDETERMINATE')",app).isEmpty())throw error("An existing upload operation must be reconciled before another can start.");
-        var scope=readiness.get(app);
+        var scope=root==null?readiness.get(app):readiness.getFull(app);
         if(!scope.canAuthorize()||!Objects.equals(scope.scopeHash(),request.expectedScopeHash()))throw error("Upload scope or readiness changed. Refresh and review the documents and destination.");
         var approval=approvals.findById(scope.preparationApprovalId()).orElseThrow(()->error("Preparation approval is unavailable"));
         var item=approval.getItems().stream().filter(i->i.isRequired()&&"UPLOAD".equals(i.getItemKind())).findFirst().orElseThrow(()->error("Upload scope is empty"));
@@ -49,6 +54,7 @@ public class ProviderUploadOperationService {
         UUID id=UUID.randomUUID();String encoded;
         try{encoded=new tools.jackson.databind.ObjectMapper().writeValueAsString(scope);}catch(Exception invalid){throw new IllegalStateException(invalid);}
         jdbc.update("insert into provider_upload_operations(id,application_id,preparation_approval_id,scope_hash,scope_json,state,execution_authorization_id,approved_field_plan_id,expires_at,safe_message) values (?,?,?,?,?,'AUTHORIZED',?,?,now()+interval '10 minutes',?)",id,app,approval.getId(),scope.scopeHash(),encoded,contract.executionAuthorizationId(),contract.approvedFieldPlanId(),"Permission recorded. Employer upload has not yet been attempted. Nothing was submitted.");
+        if(root!=null)jdbc.update("update provider_upload_operations set application_execution_operation_id=? where id=?",root,id);
         humans.beginUploadAuthority(app,scope.sourceTasks().stream().map(ProviderUploadReadinessService.SourceTask::taskId).toList());
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization(){public void afterCommit(){
             int claimed=jdbc.update("update provider_upload_operations set state='DISPATCHED',updated_at=now(),safe_message=? where id=? and state='AUTHORIZED'","CareerOS is starting supervised preparation and upload. Nothing was submitted.",id);
@@ -64,34 +70,46 @@ public class ProviderUploadOperationService {
         requireScope(app,value);var approval=approvals.findById(((Number)value.get("preparation_approval_id")).longValue()).orElseThrow();
         if(Boolean.TRUE.equals(jdbc.queryForObject("select begun_at is not null from preparation_execution_authorizations where id=?",Boolean.class,value.get("execution_authorization_id"))))throw error("The previous provider execution has begun. Reconciliation is required, not a retry.");
         var contract=continuation.scopedRetryContract(app,approval.getId(),approval.getPlanHash());
+        jdbc.update("update provider_upload_operations set execution_authorization_id=?,approved_field_plan_id=? where id=?",contract.executionAuthorizationId(),contract.approvedFieldPlanId(),id);
         update(id,"AUTHORIZED","Retry permission recorded for the unchanged operation. Nothing was submitted.");
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization(){public void afterCommit(){if(jdbc.update("update provider_upload_operations set state='DISPATCHED',updated_at=now() where id=? and state='AUTHORIZED'",id)==1)try{continuation.launchScoped(app,contract,id);}catch(RuntimeException failure){fail(app,id);}}});
         return view(row(app,id,false));
     });}
-    @Transactional public Operation claim(Long app,UUID id){var value=row(app,id,true);requireScope(app,value);
+    @Transactional public Operation claim(Long app,UUID id){return claim(app,id,null);}
+    @Transactional public Operation claim(Long app,UUID id,ClaimContext context){var value=row(app,id,true);requireScope(app,value);
+        if(value.get("application_execution_operation_id")!=null&&(context==null||!"APPLICATION_EXECUTION_CLAIM_V1".equals(context.claimProtocol())))throw error("A full application worker must present its current dispatch identity.");
+        if(context!=null&&(!Objects.equals(context.executionAuthorizationId(),((Number)value.get("execution_authorization_id")).longValue())||!Objects.equals(context.approvedFieldPlanId(),((Number)value.get("approved_field_plan_id")).longValue())))throw error("Worker dispatch identity is stale. It will not acquire execution ownership.");
+        if(value.get("application_execution_operation_id")!=null&&!Boolean.TRUE.equals(jdbc.queryForObject("select begun_at is null and expires_at>now() and result='AUTHORIZED' from preparation_execution_authorizations where id=?",Boolean.class,value.get("execution_authorization_id"))))throw error("Technical dispatch authorization expired or began already. Refresh the unchanged operation before execution.");
         if(!"DISPATCHED".equals(value.get("state"))||!expiry(value).isAfter(OffsetDateTime.now()))throw error("Upload dispatch is expired or already claimed. It will not be replayed.");
         jdbc.update("update provider_upload_operations set state='RUNNING',worker_acknowledged_at=now(),updated_at=now(),safe_message=? where id=?","CareerOS is restoring approved answers and preparing the disclosed documents. Nothing was submitted.",id);return view(row(app,id,false));}
     @Transactional public void requireMaterial(Long app,UUID id,Long approvalId,Long materialId){var value=row(app,id,true);requireScope(app,value);
         if(!Set.of("RUNNING","UPLOAD_ATTEMPTED").contains(value.get("state"))||!expiry(value).isAfter(OffsetDateTime.now())||!Objects.equals(((Number)value.get("preparation_approval_id")).longValue(),approvalId))throw error("Upload operation is not current.");
-        if(readiness.get(app).documents().stream().noneMatch(d->Objects.equals(d.materialId(),materialId)&&d.verified()))throw error("Document is outside the applicant's upload scope.");}
+        if((value.get("application_execution_operation_id")==null?readiness.get(app):readiness.getFull(app)).documents().stream().noneMatch(d->Objects.equals(d.materialId(),materialId)&&d.verified()))throw error("Document is outside the applicant's upload scope.");}
     @Transactional(readOnly=true) public String deliveryFilename(Long app,UUID id,Long material){try{var scope=new tools.jackson.databind.ObjectMapper().readTree(row(app,id,false).get("scope_json").toString());for(var document:scope.get("documents"))if(document.get("materialId").asLong()==material)return document.get("filename").asString();throw error("Document is outside upload scope");}catch(BusinessValidationException failure){throw failure;}catch(Exception failure){throw error("Stored upload disclosure is unavailable");}}
     @Transactional public void attempted(Long app,UUID id){var value=row(app,id,true);requireScope(app,value);if(!Set.of("RUNNING","UPLOAD_ATTEMPTED").contains(value.get("state")))throw error("Upload operation cannot begin another interaction.");update(id,"UPLOAD_ATTEMPTED","Employer upload was attempted. Provider confirmation is required; nothing was submitted.");}
     @Transactional public Operation reconcile(Long app,UUID id){var value=row(app,id,true);
         if("CONFIRMED".equals(value.get("state")))return view(value);
-        requireScope(app,value);
+        var terminal=jdbc.queryForList("select e.event_type,e.execution_stage,e.sanitized_error_code from preparation_execution_attempts a join preparation_execution_attempt_events e on e.attempt_id=a.id where a.execution_authorization_id=? and e.event_type in ('FAILED_LOCAL','FAILED_AFTER_CONTACT','FAILED_AFTER_MUTATION','COMPLETED') order by e.id desc",value.get("execution_authorization_id"));
+        if(!terminal.isEmpty()&&Set.of("FAILED_LOCAL","FAILED_AFTER_CONTACT").contains(terminal.getFirst().get("event_type"))&&Boolean.TRUE.equals(jdbc.queryForObject("select not exists(select 1 from material_upload_authorizations where provider_upload_operation_id=?)",Boolean.class,id))){
+            String classification=terminal.getFirst().get("event_type").equals("FAILED_LOCAL")?"LOCAL_FAILURE_NO_DOCUMENT_INTERACTION":"PROVIDER_CONTACT_PREPARATION_CHECK_FAILED_NO_DOCUMENT_AUTHORITY";
+            jdbc.update("insert into provider_upload_operation_reconciliations(operation_id,classification,evidence_json) values(?,?,?) on conflict(operation_id) do nothing",id,classification,"{\"documentInteractionAuthorized\":false,\"submissionAuthorized\":false,\"terminalEvent\":\""+terminal.getFirst().get("event_type")+"\"}");
+            update(id,"INDETERMINATE","Preparation stopped before CareerOS authorized any document interaction. The employer form check failed after contact; review is required before a fresh execution. Nothing was submitted by this operation.");return view(row(app,id,false));
+        }
+        // Outcome evidence remains recordable after expiry, revocation or canonical changes.
+        // It never restores permission for another external interaction.
         var evidence=jdbc.queryForList("select a.career_material_id,r.status,coalesce((select case when rv.outcome='ATTACHED_VERIFIED' then 'PROVIDER_ACCEPTED' else v.outcome end from material_upload_retention_verifications rv where rv.upload_result_id=r.id order by rv.observed_at desc limit 1),v.outcome) as outcome from material_upload_authorizations a left join material_upload_results r on r.authorization_id=a.id left join material_upload_provider_verifications v on v.upload_result_id=r.id where a.provider_upload_operation_id=?",id);
-        var scope=readiness.get(app);var expected=scope.documents().stream().map(ProviderUploadReadinessService.Document::materialId).collect(java.util.stream.Collectors.toSet());
-        boolean rejected=evidence.stream().anyMatch(e->"PROVIDER_REJECTED".equals(e.get("outcome"))||e.get("status")!=null&&!"INTERACTION_COMPLETED_PENDING_PROVIDER_VERIFICATION".equals(e.get("status")));
-        boolean unknown=evidence.stream().anyMatch(e->e.get("outcome")==null&&(e.get("status")==null||"INTERACTION_COMPLETED_PENDING_PROVIDER_VERIFICATION".equals(e.get("status")))||e.get("outcome")!=null&&Set.of("PROVIDER_STATE_INDETERMINATE","PROVIDER_PROCESSING_TIMEOUT").contains(e.get("outcome")));
+        var scope=view(value).scope();var expected=scope.documents().stream().map(ProviderUploadReadinessService.Document::materialId).collect(java.util.stream.Collectors.toSet());
+        boolean rejected=evidence.stream().anyMatch(e->"PROVIDER_REJECTED".equals(e.get("outcome")));
+        boolean unknown=evidence.stream().anyMatch(e->e.get("outcome")==null||e.get("outcome")!=null&&Set.of("PROVIDER_STATE_INDETERMINATE","PROVIDER_PROCESSING_TIMEOUT").contains(e.get("outcome")));
         var accepted=evidence.stream().filter(e->"PROVIDER_ACCEPTED".equals(e.get("outcome"))).map(e->((Number)e.get("career_material_id")).longValue()).collect(java.util.stream.Collectors.toSet());
         if(unknown)update(id,"INDETERMINATE","CareerOS must verify whether the employer received your documents. Do not upload them again. Nothing was submitted.");
         else if(rejected)update(id,"FAILED","The employer did not accept the document upload. Your selected documents are preserved. Nothing was submitted.");
-        else if(!expected.isEmpty()&&accepted.equals(expected)){update(id,"CONFIRMED","The provider confirmed the disclosed document uploads. Final submission still requires separate authorization.");humans.completeUploadAuthority(app,sourceTasks(value));}
+        else if(!expected.isEmpty()&&accepted.equals(expected)){update(id,"CONFIRMED","The provider confirmed the disclosed document uploads. Final submission still requires separate authorization.");if(value.get("application_execution_operation_id")==null&&Objects.equals(readiness.get(app).scopeHash(),value.get("scope_hash")))humans.completeUploadAuthority(app,sourceTasks(value));}
         return view(row(app,id,false));
     }
-    public void fail(Long app,UUID id){transactions.executeWithoutResult(tx->{var value=row(app,id,true);if(Set.of("CONFIRMED","FAILED","INDETERMINATE").contains(value.get("state")))return;
+    public void fail(Long app,UUID id){transactions.executeWithoutResult(tx->{var value=row(app,id,true);if(Set.of("CONFIRMED","FAILED","INDETERMINATE").contains(value.get("state"))){if(value.get("application_execution_operation_id")!=null)applicationExecutions.stopped(app,(UUID)value.get("application_execution_operation_id"),false);return;}
         boolean acknowledged=value.get("worker_acknowledged_at")!=null;
-        update(id,acknowledged?"INDETERMINATE":"FAILED",acknowledged?"Provider execution stopped. CareerOS must reconcile the previous attempt before retrying. Nothing was submitted.":"CareerOS could not start provider execution. Your documents are preserved. Nothing was submitted.");});}
+        update(id,acknowledged?"INDETERMINATE":"FAILED",acknowledged?"Provider execution stopped. CareerOS must reconcile the previous attempt before retrying. Nothing was submitted.":"CareerOS could not start provider execution. Your documents are preserved. Nothing was submitted.");if(value.get("application_execution_operation_id")!=null)applicationExecutions.stopped(app,(UUID)value.get("application_execution_operation_id"),false);});}
     public void handoff(Long app,UUID id){var operation=latest(app);if(operation==null||!operation.id().equals(id)||!operation.state().equals("CONFIRMED"))throw error("Document upload has not been confirmed.");
         if(Boolean.TRUE.equals(jdbc.queryForObject("select handed_off_at is not null from provider_upload_operations where id=?",Boolean.class,id)))return;
         if(!Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from application_human_review_tasks t join preparation_approvals p on p.session_id=t.preparation_session_id join provider_upload_operations o on o.preparation_approval_id=p.id where o.id=? and t.application_id=? and t.state<>'RESOLVED' and t.return_channel_ready_at is not null and t.category in ('FINAL_APPLICATION_REVIEW','COMPLETE_HUMAN_CHALLENGE','HUMAN_PROVIDER_INPUT_REQUIRED','PROVIDER_MANUAL_ACTION'))",Boolean.class,id,app)))throw error("The next provider review is not ready yet. CareerOS will keep the operation open.");
@@ -99,8 +117,9 @@ public class ProviderUploadOperationService {
         var ids=sourceBatches(row(app,id,false));
         try{batches.resume(ids);}catch(RuntimeException failure){jdbc.update("update provider_upload_operations set handed_off_at=null,safe_message=? where id=?","Documents are confirmed, but batch continuation needs recovery. Nothing was submitted.",id);throw failure;}
     }
-    private void requireScope(Long app,Map<String,Object> row){var current=readiness.get(app);var status=approvalStatus.status(app);
-        var application=applications.findById(app).orElseThrow();if(application.getStatus()!=com.chengukargbo.careeros.applications.ApplicationStatus.SAVED||application.getApplicationDate()!=null||automation.get(app).state()!=com.chengukargbo.careeros.automation.AutomationEnums.State.APPROVED_FOR_PREP)throw error("This application no longer permits the approved upload execution.");
+    private void requireScope(Long app,Map<String,Object> row){var current=row.get("application_execution_operation_id")==null?readiness.get(app):readiness.getFull(app);var status=approvalStatus.status(app);
+        var application=applications.findById(app).orElseThrow();if(row.get("application_execution_operation_id")!=null)applicationExecutions.requireCurrent(app,(UUID)row.get("application_execution_operation_id"));
+        if(application.getStatus()!=com.chengukargbo.careeros.applications.ApplicationStatus.SAVED||application.getApplicationDate()!=null||automation.get(app).state()!=com.chengukargbo.careeros.automation.AutomationEnums.State.APPROVED_FOR_PREP)throw error("This application no longer permits the approved upload execution.");
         if(!Objects.equals(current.scopeHash(),row.get("scope_hash"))||current.documents().stream().anyMatch(d->!d.verified())||!(status.status()==PreparationApprovalDtos.Status.CURRENT||status.status()==PreparationApprovalDtos.Status.EXECUTED))throw error("Approved answers, documents, or destination changed. This authorization cannot be reused.");}
     private Map<String,Object> row(Long app,UUID id,boolean lock){var values=jdbc.queryForList("select * from provider_upload_operations where application_id=? and id=?"+(lock?" for update":""),app,id);if(values.isEmpty())throw error("Upload operation does not belong to this application");return values.getFirst();}
     private List<Long> sourceTasks(Map<String,Object> row){return contextIds(row,"taskId");}
@@ -109,7 +128,7 @@ public class ProviderUploadOperationService {
     private OffsetDateTime expiry(Map<String,Object> row){return ((java.sql.Timestamp)row.get("expires_at")).toInstant().atOffset(java.time.ZoneOffset.UTC);}
     private Operation view(Map<String,Object> row){String state=row.get("state").toString();String message=row.get("safe_message").toString();if(Set.of("AUTHORIZED","DISPATCHED","RUNNING","UPLOAD_ATTEMPTED").contains(state)&&!expiry(row).isAfter(OffsetDateTime.now())){state="INDETERMINATE";message="The provider operation has expired. CareerOS must reconcile its outcome before retrying. Nothing was submitted.";}
         ProviderUploadReadinessService.Assessment scope;try{scope=new tools.jackson.databind.ObjectMapper().readValue(row.get("scope_json").toString(),ProviderUploadReadinessService.Assessment.class);}catch(Exception invalid){throw error("Stored upload scope is unavailable. The operation will not be replayed.");}
-        return new Operation((UUID)row.get("id"),state,row.get("scope_hash").toString(),message,expiry(row),state.equals("FAILED")&&row.get("worker_acknowledged_at")==null&&expiry(row).isAfter(OffsetDateTime.now()),scope);}
+        return new Operation((UUID)row.get("id"),state,row.get("scope_hash").toString(),message,expiry(row),(state.equals("FAILED")||Set.of("AUTHORIZED","DISPATCHED").contains(state)&&((java.sql.Timestamp)row.get("updated_at")).toInstant().isBefore(java.time.Instant.now().minusSeconds(5)))&&row.get("worker_acknowledged_at")==null&&expiry(row).isAfter(OffsetDateTime.now())&&!continuation.hasOwnedWorker(((Number)row.get("application_id")).longValue()),scope);}
     private void update(UUID id,String state,String message){jdbc.update("update provider_upload_operations set state=?,safe_message=?,updated_at=now() where id=?",state,message,id);}
     private static BusinessValidationException error(String message){return new BusinessValidationException(message);}
 }
@@ -119,7 +138,7 @@ class ProviderUploadOperationController {
     private final ProviderUploadOperationService service;ProviderUploadOperationController(ProviderUploadOperationService service){this.service=service;}
     @GetMapping ProviderUploadOperationService.Operation latest(@PathVariable Long applicationId){return service.latest(applicationId);}
     @PostMapping ProviderUploadOperationService.Operation authorize(@PathVariable Long applicationId,@Valid @RequestBody ProviderUploadOperationService.Authorize request){return service.authorize(applicationId,request);}
-    @PostMapping("/{id}/claim") ProviderUploadOperationService.Operation claim(@PathVariable Long applicationId,@PathVariable UUID id){return service.claim(applicationId,id);}
+    @PostMapping("/{id}/claim") ProviderUploadOperationService.Operation claim(@PathVariable Long applicationId,@PathVariable UUID id,@RequestBody(required=false) ProviderUploadOperationService.ClaimContext context){return service.claim(applicationId,id,context);}
     @PostMapping("/{id}/reconcile") ProviderUploadOperationService.Operation reconcile(@PathVariable Long applicationId,@PathVariable UUID id){return service.reconcile(applicationId,id);}
     @PostMapping("/{id}/retry-start") ProviderUploadOperationService.Operation retry(@PathVariable Long applicationId,@PathVariable UUID id,@Valid @RequestBody ProviderUploadOperationService.Authorize request){return service.retryStart(applicationId,id,request);}
     @PostMapping("/{id}/failed") void failed(@PathVariable Long applicationId,@PathVariable UUID id){service.fail(applicationId,id);}

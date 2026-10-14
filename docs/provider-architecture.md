@@ -1,144 +1,163 @@
 # ATS provider architecture
 
-CareerOS Core owns authorization, immutable preparation, execution safety,
-generic evidence, lifecycle state, and the submission boundary. Provider
-adapters own provider DOM details, transport protocols, API semantics, and
-verification mechanics.
+CareerOS Core owns applicant consent, approved application snapshots, scope
+validation, durable execution state, idempotency, task and batch ownership,
+recovery decisions, and verified lifecycle transitions. Provider adapters own
+form inspection, exact field identities, upload protocols, submission controls,
+and interpretation of provider acknowledgments.
 
-The scaling model is:
+## Applicant authorization and technical capabilities
 
-```text
-CareerOS Core
-    ↓
-Application Preparation Coordinator
-    ↓
-Capability Registry
-    ↓
-Provider Adapter
-    ├── Observation
-    ├── Field Preparation
-    ├── Material Upload
-    ├── Provider Verification
-    ├── Draft Persistence (optional)
-    └── Submission (separately authorized)
-```
+The normal supported workflow is **Prepare → Review → Submit → Verify**.
+Local preparation and writing approvals establish the exact approved content.
+The final application review discloses the employer, role, official destination,
+approved answers, and exact selected documents. One explicit **Submit Application**
+action records an `ApplicationExecutionOperation` permitting restoration of those
+answers, transfer of those documents, and one verified submission. It does not
+permit new answers, writing generation, document substitution, or unrelated jobs.
 
-The coordinator consumes immutable preparation lineage and provider-neutral
-requirements. It can execute only deterministic steps for which an existing
-authorization is represented, carries completed requirement identities in a
-bounded resumable checkpoint, and emits bounded human-input requests for
-contextual or written responses. Application-only answers and answers reusable
-with explicit approval remain distinct; answering once never silently creates a
-global reusable answer. Preparation readiness never grants submission authority.
-
-Worker orchestration selects one adapter at the edge and dispatches through its
-explicit, optional capabilities: observation, field preparation, single-file
-upload, provider verification, draft persistence, and submission. Upload never
-implies submission. Providers without reliable verification return
-`PROVIDER_STATE_INDETERMINATE`.
-
-The generic HTML adapter supports exact `id:` and `name:` identities for native
-controls without depending on React, Vue, Angular, server rendering, or another
-site implementation framework. It does not guess from labels or visual order.
-Unknown sites use only deterministic declared capabilities and otherwise pause
-for manual handling. The fallback is bound to the initially approved HTTPS
-origin so cross-origin navigation still fails closed.
-
-Adding an ATS should normally require an adapter, capability implementations, a
-registry entry, sanitized fixtures, and provider tests. Core changes are
-appropriate only when a provider reveals a genuinely new reusable capability.
-Provider diagnostics must remain bounded and allowlisted; raw payload or
-response persistence is not an extension mechanism.
-
-A provider-specific implementation detail is not, by itself, justification for
-a new Core abstraction. A new provider should not require coordinator changes
-unless it demonstrates a genuinely new generic capability that the current
-capability model cannot represent safely.
-
-The durable user workflow is:
+A single applicant approval does not merge technical capabilities:
 
 ```text
-Approved Application → Preparation Coordinator → authorized deterministic steps
-→ Human Input Requests → Resume → separate Material Authorization when required
-→ Provider Verification → Manual Review → READY_FOR_SUBMISSION
-→ separate Submission Authorization
+CareerOS Core: application execution consent and immutable scope
+    ↓
+Preparation / supervised continuation coordinator
+    ↓
+Capability registry → one provider adapter
+    ├── Observation and semantic compatibility
+    ├── Exact approved field preparation / restoration
+    ├── Single-file upload and per-file authority
+    ├── Upload verification and attachment retention
+    ├── Human challenge / bounded provider input
+    └── Single-interaction final submission and outcome verification
 ```
 
-Coordinator state is reconstructed from durable sessions, observations,
-approvals, field results, material verification, reviews, and lineage-bound user
-responses; a process-local checkpoint is never required for correctness.
-Provider adapters do not own user decisions, and user decisions do not own
-provider mechanics. Current response rows are application/session/snapshot
-scoped; a future authenticated-user foreign key can be added at that ownership
-seam without changing Job/Application or provider logic.
+`ApplicationExecutionOperationService` delegates to the existing preparation,
+upload, and submission services. `provider_upload_operations` retains its
+upload-only constraints, including `submission_authorized=false`. Each delegated
+upload operation and final submission authorization is linked to its full
+application execution. The final submission authority is issued only after
+confirmed uploads and final form validation, under the original applicant consent;
+it does not require a second routine approval.
 
-A generated review package and a completed human review are different facts.
-CareerOS records explicit manual-review completion against the same immutable
-application/session/snapshot/approval lineage. Only that confirmation can move
-the user workflow from `READY_FOR_REVIEW` to `READY_FOR_SUBMISSION`; it never
-creates submission authorization or submits an application.
+The immutable scope covers the applicant, application, job, employer, provider
+and destination/form identity, preparation approval, approved plan and snapshot,
+exact required and intended optional answers, and selected file identities,
+filenames, lengths, and content hashes. Task/batch ownership is preserved in the
+delegated operation. Consent is time-limited, revocable before submission begins,
+and protected by application locking, a scope idempotency key, and durable
+ownership. Full readiness requires the matching worker build; claims bind the
+current preparation authorization and field plan so stale dispatches cannot
+acquire a replacement execution. Cancellation stops future execution where possible; it cannot undo a
+submission already initiated.
 
-Backend material authorization follows the same boundary. Generic services
-validate application/session/snapshot/approval/plan/material lineage, digest,
-one-use limits, permission isolation, and immutable external-control identity.
-A capability-oriented provider policy decides whether that immutable
-observation supports a single-file upload and validates provider-owned bounded
-diagnostic origins. The core does not branch on provider names, selectors,
-widget structure, request protocols, or endpoints. Historical `ResumeUpload*`
-Java and database names remain compatibility names; their runtime contract is a
-provider-neutral `SINGLE_FILE_UPLOAD` capability.
+## Execution and verification
 
-Final submission is a separate `FINAL_SUBMISSION` capability and authorization
-boundary. Core decides whether immutable reviewed preparation is complete,
-issues one short-lived single-interaction authorization after explicit user
-acknowledgement, records the interaction, and changes lifecycle/lock state only
-after deterministic provider-owned acceptance evidence. An HTTP success or DOM
-interaction alone is never acceptance. Selectors, finalization protocols, and
-confirmation semantics stay inside the provider capability.
+Durable operation stages record authorization, preparation, form inspection,
+answer restoration, document upload, verified uploads, final form validation,
+submission initiation, and confirmation or an explicit exception. Existing
+preparation attempt events and per-file ledgers retain the more detailed evidence.
+The backend validates application scope before delegated actions. The worker
+checks semantic compatibility before mutation and again before submission.
 
-Ashby exposes the bounded public-applicant finalization interaction and verifies
-the public `ApiSubmitMultipleFormsAction` response inside its provider module.
-Acceptance requires `FormSubmitSuccess` for the application and every returned
-survey; returned `FormRender`, GraphQL errors, timeout, and unknown unions map to
-safe provider-neutral outcomes. No variables, response bodies, form values, or
-provider IDs leave transient adapter memory. Greenhouse hosted forms currently compose the generic
-native-control observation, preparation, and single-file upload capabilities;
-submission is intentionally absent. Greenhouse's employer Job Board submission
-API requires employer credentials and is not an applicant-side CareerOS path.
-Generic HTML also omits submission because an arbitrary submit control cannot
-provide a provider-owned, deterministic acceptance contract.
+Final validation compares exact answer readback with the approved values,
+rejects additional unapproved populated information, checks the unchanged
+normalized destination/form identity, and verifies the disclosed attachments.
+Full execution requires affirmative upload acceptance; the legacy provisional
+material-satisfaction policy is insufficient. The final submit control must be
+safe and deterministic, and its authorization can be consumed once.
 
-Preparation execution permission covers one bounded run. The user-facing
-workflow creates a short-lived authorization; the worker—not the UI or an
-operator—owns the internal `/begin` transition. After begin, CareerOS persists
-provider-neutral execution evidence in this order: worker attempt started,
-provider-interaction boundary crossed, and terminal outcome. The provider
-boundary marker is committed before adapter construction or browser launch.
-Recovery decisions use this durable evidence and never infer safety merely from
-the absence of field results. Pre-V37 authorizations have incomplete historical
-execution evidence and cannot be recovered automatically.
+Late provider outcome evidence is preserved after expiration, cancellation or
+canonical changes without renewing permission. Upload reconciliation compares the
+original disclosed scope. Confirmed submission does not overwrite a lifecycle
+state the applicant has already advanced.
 
-An eligible pre-V37 consumed authorization can be closed only through an
-explicit provider-neutral legacy reconciliation. The append-only
-`LEGACY_EXECUTION_ABANDONED_UNCERTAIN` record preserves the consumed
-authorization, original `begunAt`, approval, plan, and any field results. It
-creates no execution attempt and makes no claim about whether provider
-interaction occurred. The historical session becomes terminal, and any later
-execution requires a new session with its own session-bound observation,
-approval, and authorization.
-# Application writing authority
+Only meaningful provider acceptance evidence changes the application to `APPLIED`
+and its lock to `SUBMITTED`. A click, navigation, HTTP success, recorded consent,
+or upload completion is insufficient. Confirmed submission reconciles owning
+tasks and batch items; a durable checkpoint schedules owning batch continuation
+without overriding an explicit user pause. Repeated status checks cannot create
+another upload or submission interaction.
 
-Provider observation, application-writing meaning, and provider execution are separate authority layers:
+## Material changes and recovery
 
-1. A provider adapter observes bounded controls and application-level or question-level instruction evidence.
-2. The provider-neutral writing layer classifies semantic question intent.
-3. Bounded employer/application instructions establish an employer writing policy; absence of evidence remains `UNKNOWN`.
-4. Answer provenance records whether text is user-authored, imported user-authored, AI-assisted, AI-generated, or historically unknown.
-5. The user explicitly approves the exact response.
-6. Preparation approval separately freezes the current plan and snapshot.
-7. Execution authority separately permits exact provider interactions.
-8. Submission authority remains an independent final boundary.
+New required questions or documents, changed question meaning/types/choices,
+new sensitive employer disclosures or attestations, altered approved answers or
+files, changed employer/job/destination, unverifiable attachments, and uncertain
+form compatibility stop execution. Required fields and intended optional answers
+are checked. New optional questions requiring judgment also stop; other new
+optional populated information must pass final approved-content validation.
+Whitespace, case, trailing label punctuation, field order, and equivalent DOM
+structure do not by themselves invalidate stable semantic identities.
 
-Provider adapters determine how CareerOS interacts with a site. They do not determine what an application question means, whether AI-written prose is permitted, or whether the user has approved an answer.
+The controller explains the exception and preserves canonical content and
+external evidence. Changed content requires its existing approval workflow and
+fresh execution authority; the original permission is never broadened. Startup
+recovery reuses the same operation only when the delegated worker was neither
+acknowledged nor begun, the scope remains unchanged, and consent is unexpired.
+Expired sessions, partial transfers, acknowledged crashes, and unknown outcomes
+require reconciliation. Confirmed files are never blindly transferred again.
 
-Historical text is never inferred to be user-authored merely because it exists. Employer-interest generation requires bounded employer context; qualification evidence alone is not an employer-interest answer. Explicit user-authorship requirements prevent generated submission prose while still permitting the user to enter and explicitly approve exact text.
+Status reconciliation reads durable evidence. It is not an implicit browser
+restart or provider replay. An unknown submission outcome blocks another submit
+interaction. If provider/session durability cannot establish a safe continuation,
+CareerOS leaves the exception open rather than reconstructing an unverified state.
+A safe startup retry is available; automatic continuation after confirmed partial
+uploads or a lost provider browser is not assumed.
+
+## Provider boundaries
+
+Adapters expose explicit optional capabilities through `AtsCapabilities`.
+Missing capabilities are blockers, not invitations to guess selectors or use an
+arbitrary submit button. The generic HTML profile uses exact `id:`/`name:`
+identities and is bound to the approved HTTPS origin. Standards composition occurs
+only when the selected provider explicitly declares compatibility.
+
+Ashby implements bounded public-applicant submission and interprets
+`ApiSubmitMultipleFormsAction` in its provider module. Acceptance requires
+`FormSubmitSuccess` for the application and every returned survey; validation
+responses, GraphQL errors, timeouts, and unknown unions remain distinct safe
+outcomes. Exact final file verification handles résumé and cover-letter controls.
+Provider payloads, cookies, tokens, and raw responses are not persisted as generic
+audit evidence.
+
+Greenhouse hosted forms currently compose native observation, preparation, and
+single-file upload capabilities. Their submission capability is absent. The
+employer-credential Job Board API is not an applicant-side execution path. Generic
+HTML also omits submission without a deterministic provider acceptance contract.
+The full-operation review remains blocked for unsupported answer or document
+types without an exact execution path. Supported selected optional documents
+are included in the same disclosure, transfer scope and final verification;
+legacy upload-only operations retain their original required-document scope.
+
+Adding an ATS normally requires its adapter, capability declarations, registry
+entry, sanitized fixtures, and provider tests. Core changes require a new reusable
+capability, not a provider-specific selector, widget, or endpoint.
+
+## Historical compatibility
+
+Historical upload-only operations retain their original permission and distinct
+recovery UI. They cannot become submission authority. Unresolved legacy effects
+block a new full application execution. Per-file authorizations/results and
+provider verification remain authoritative; an operation is not assumed atomic.
+A reconciliation audit can establish that document interaction was never
+authorized while retaining uncertainty about a provider contact or failed form
+check. That fact alone does not permit a live restart.
+
+Historical `ResumeUpload*` names represent the provider-neutral
+`SINGLE_FILE_UPLOAD` contract. Legacy standalone final-review/submission paths
+retain their permission isolation. Preparation readiness alone never authorizes
+submission. Current preparation evidence distinguishes browser launch, provider
+contact, mutation, field/material interactions, and terminal results. Older
+provider-interaction intent markers are not proof of contact or mutation.
+
+Consumed pre-V37 authorizations have incomplete execution evidence and cannot be
+recovered automatically. Explicit append-only legacy abandonment preserves the
+original authorization, `begunAt`, approval, plan and field results, makes no claim
+about provider effects, and requires new session-bound observation, approval and
+authority for later work.
+
+## Application writing authority
+
+See [Application writing authority](application-writing-authority.md). Provider
+execution consent covers approved content; it does not grant writing authority.

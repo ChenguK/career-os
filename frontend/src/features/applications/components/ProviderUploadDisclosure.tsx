@@ -17,6 +17,7 @@ export default function ProviderUploadDisclosure({applicationId,onClose,onChange
  const confirmed=operation?.state==="CONFIRMED";
  const canAuthorize=assessment?.applicationId===applicationId&&assessment.canAuthorize&&!!assessment.scopeHash&&!operation&&!error;
  const canRetry=operation?.canRetryStart===true&&assessment?.scopeHash===operation.scopeHash&&!error;
+ const needsReconciliation=!!operation&&["FAILED","INDETERMINATE"].includes(operation.state)&&!canRetry;
  const disclosed=operation?.scope??assessment;
  async function authorize(){if((!canAuthorize&&!canRetry)||!assessment?.scopeHash||submitting.current)return;submitting.current=true;setBusy(true);setError("");try{
   const result=canRetry&&operation?await retryProviderUploadStart(applicationId,operation.id,assessment.scopeHash):await authorizeProviderUpload(applicationId,assessment.scopeHash);setOperation(result);
@@ -36,10 +37,10 @@ export default function ProviderUploadDisclosure({applicationId,onClose,onChange
   {operation&&<p role="status">{operation.message}</p>}
   {operation&&["FAILED","INDETERMINATE"].includes(operation.state)&&<p role="alert">{canRetry?"The worker did not begin execution. You can retry starting the same unchanged operation.":"Do not upload again until CareerOS has reconciled this operation. Your selected documents remain saved."}</p>}
   {error&&<p role="alert">{error}</p>}
-  <button type="button" disabled={busy||processing} onClick={()=>void check()}>Check upload readiness again</button>
+  {!needsReconciliation&&<button type="button" disabled={busy||processing} onClick={()=>void check()}>Check upload readiness again</button>}
   {children}
   {processing&&<p>Closing this controller does not cancel the recorded operation. CareerOS will stop at the next required human decision.</p>}
   <p><a href="/applications">Return to tracker</a></p>
-  <div className="needs-you-actions"><button className="primary-action" type="button" disabled={busy||processing||(!confirmed&&!canAuthorize&&!canRetry)} onClick={()=>void (confirmed?onChanged?.():authorize())}>{busy||processing?"Processing…":confirmed?"Review next step":canRetry?"Retry starting upload":"Upload Documents & Continue"}</button><button type="button" onClick={onClose}>Save for Later</button><p>Nothing is submitted by this action. Final submission requires separate permission.</p></div>
+  <div className="needs-you-actions"><button className="primary-action" type="button" disabled={busy||processing||(!confirmed&&!canAuthorize&&!canRetry&&!needsReconciliation)} onClick={()=>void (confirmed?onChanged?.():needsReconciliation?check():authorize())}>{busy||processing?"Processing…":confirmed?"Review next step":needsReconciliation?"Check Status":canRetry?"Retry starting upload":"Upload Documents & Continue"}</button><button type="button" onClick={onClose}>Save for Later</button><p>Nothing is submitted by this action. Final submission requires separate permission.</p></div>
  </section>;
 }

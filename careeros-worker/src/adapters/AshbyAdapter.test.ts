@@ -19,6 +19,20 @@ describe("AshbyAdapter", () => {
     return page;
   }
 
+  it("verifies the exact selected cover-letter file as a material before final submission",async()=>{
+    const page=await fixture(`<form data-ashby-application-form><fieldset data-state="uploaded"><label for="cover_letter">Cover letter</label><input id="cover_letter" name="cover_letter" type="file" required><button data-action="remove" type="button">Remove</button></fieldset><button type="submit">Submit Application</button></form>`);
+    await page.locator('#cover_letter').setInputFiles({name:"Approved.pdf",mimeType:"application/pdf",buffer:Buffer.from("pdf")});
+    expect((await adapter.inspectMaterialRetention(page,"cover_letter")).outcome).toBe("ATTACHED_VERIFIED");
+    expect(await adapter.verifyPreparedFileIdentity(page,"cover_letter",{filename:"Approved.pdf",bytes:3,mime:"application/pdf"})).toBe(true);
+    expect(await adapter.verifyPreparedFileIdentity(page,"cover_letter",{filename:"Other.pdf",bytes:3,mime:"application/pdf"})).toBe(false);
+    const required=await adapter.inspectRequiredState(page,["cover_letter"],[]);expect(required.controls[0]).toMatchObject({externalId:"cover_letter",kind:"MATERIAL",satisfied:true});
+    await page.close();
+  });
+  it("refuses final file identity when a different-size replacement is present",async()=>{
+    const page=await fixture(`<form data-ashby-application-form><fieldset data-state="uploaded"><input id="_systemfield_resume" type="file"><button data-action="remove">Remove</button></fieldset></form>`);
+    await page.locator('#_systemfield_resume').setInputFiles({name:"Approved.pdf",mimeType:"application/pdf",buffer:Buffer.from("different bytes")});
+    expect(await adapter.verifyPreparedFileIdentity(page,"_systemfield_resume",{filename:"Approved.pdf",bytes:3,mime:"application/pdf"})).toBe(false);await page.close();
+  });
   it("detects only public Ashby job URLs", () => {
     expect(adapter.canHandle(new URL("https://jobs.ashbyhq.com/acme/job-123")))
       .toBe(true);

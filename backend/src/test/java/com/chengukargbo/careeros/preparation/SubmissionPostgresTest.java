@@ -52,6 +52,8 @@ class SubmissionPostgresTest {
         assertThat(jdbc.queryForObject("select submission_mode from application_automation where application_id=?",String.class,value.application())).isEqualTo("CAREEROS_SUBMITTED");
     }
 
+    @Test void providerAcceptanceRemainsDurableWhenTheApplicantAlreadyAdvancedTheLifecycle(){Fixture value=fixture("late-acceptance-lifecycle");var authority=service.authorize(value.application(),request(value,true));service.beginInteraction(value.application(),authority.authorizationId(),new InteractionRequest(value.session()));var result=service.record(value.application(),authority.authorizationId(),new ResultRequest("SUBMISSION_INTERACTION_COMPLETED_PENDING_VERIFICATION",true,"Awaiting actual provider acknowledgment"));jdbc.update("update applications set status='APPLIED',application_date=current_date where id=?",value.application());jdbc.update("update application_locks set lock_state='SUBMITTED' where application_id=?",value.application());entityManager.clear();var verified=service.verify(value.application(),result.resultId(),new VerificationRequest("1".repeat(64),"ACCEPTED","2".repeat(64),true,OffsetDateTime.now()));assertThat(verified.lifecycleTransitioned()).isFalse();assertThat(verified.applicationStatus()).isEqualTo("APPLIED");assertThat(jdbc.queryForObject("select outcome from submission_provider_verifications where submission_result_id=?",String.class,result.resultId())).isEqualTo("ACCEPTED");assertThat(jdbc.queryForObject("select status from submission_attempt_results where id=?",String.class,result.resultId())).isEqualTo("SUBMISSION_VERIFIED");assertThat(jdbc.queryForObject("select count(*) from application_status_history where application_id=? and new_status='APPLIED'",Long.class,value.application())).isZero();}
+
     @Test void rejectionTimeoutAndIndeterminateNeverMarkApplied() {
         for(String outcome:new String[]{"REJECTED","PROCESSING_TIMEOUT","INDETERMINATE"}){
             Fixture value=fixture(outcome.toLowerCase());var authorization=service.authorize(value.application(),request(value,true));
@@ -61,6 +63,7 @@ class SubmissionPostgresTest {
             var response=service.verify(value.application(),result.resultId(),new VerificationRequest(
                 Integer.toHexString(outcome.hashCode()).replace("-","").repeat(64).substring(0,64),outcome,null,false,OffsetDateTime.now()));
             assertThat(response.lifecycleTransitioned()).isFalse();
+            if(!outcome.equals("REJECTED"))assertThatThrownBy(()->service.authorize(value.application(),request(value,true))).hasMessageContaining("previous submission");
             assertThat(jdbc.queryForObject("select status from applications where id=?",String.class,value.application())).isEqualTo("SAVED");
             assertThat(jdbc.queryForObject("select application_date is null from applications where id=?",Boolean.class,value.application())).isTrue();
             assertThat(jdbc.queryForObject("select lock_state from application_locks where application_id=?",String.class,value.application())).isEqualTo("NOT_SUBMITTED");

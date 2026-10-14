@@ -22,7 +22,7 @@ export interface WorkerDependencies {
 
 export interface ExecutionIdentity {
   sessionId: number; preparationApprovalId: number; planHash: string;
-  uploadOperationId?:string;
+  uploadOperationId?:string;applicationExecutionId?:string;
 }
 export interface UploadExecutionIdentity {sessionId:number;authorizationId:number;}
 export interface RetentionVerificationIdentity {resultId:number;}
@@ -302,7 +302,7 @@ export async function runApplication(applicationId: number,
         throw new Error("Application form redirected outside the approved ATS");
       }
       await enter("FIELD_EXECUTION");
-      if(executionIdentity.uploadOperationId){const approved=await dependencies.client.getSnapshotQuestions(applicationId,contract.snapshotId);const observed=await registry.capability(adapter,"observation").collectObservation(page);assertApprovedProviderSurface(observed,approved,contract.materials,contract.fields.map(field=>field.externalId));}
+      if(executionIdentity.uploadOperationId){const approved=await dependencies.client.getSnapshotQuestions(applicationId,contract.snapshotId);const observation=registry.capability(adapter,"observation");const currentIdentity=await observation.inspectIdentity(page);if(currentIdentity.normalizedFormUrl!==contract.normalizedFormUrl)throw Object.assign(new Error("Approved provider destination changed"),{terminalClassification:"APPROVED_PLAN_STALE",safeCode:"APPROVED_DESTINATION_CHANGED"});const observed=await observation.collectObservation(page);assertApprovedProviderSurface(observed,approved,contract.materials.filter(material=>material.required||executionIdentity.applicationExecutionId&&material.materialId!==null),contract.fields.map(field=>field.externalId));}
       await dependencies.client.markPreparationExecutionStage(applicationId,
         contract.executionAuthorizationId,attempt.attemptId,"FIELD_INTERACTION_STARTED");
       fieldInteractionStarted=true;
@@ -323,7 +323,7 @@ export async function runApplication(applicationId: number,
         safeInspectionFailureMessage(error),true,failureCode);
       else await dependencies.client.markFailed(applicationId, contract.sessionId,
         "Approved field preparation could not be completed", true);
-      throw new Error("Approved field preparation failed",{cause:error});
+      throw Object.assign(new Error("Approved field preparation failed",{cause:error}),error&&typeof error==="object"&&"terminalClassification" in error?{terminalClassification:error.terminalClassification,...("safeScopeMessage" in error?{safeScopeMessage:error.safeScopeMessage}:{})}:{});
     } finally {
       await context?.close();
       await browser?.close();
@@ -353,6 +353,7 @@ export async function runApplication(applicationId: number,
 }
 
 function sanitizedExecutionError(stage:PreparationLocalExecutionStage,error:unknown):string{
+  if(error&&typeof error==="object"&&"safeCode" in error&&typeof error.safeCode==="string"&&/^[A-Z][A-Z0-9_]{0,79}$/.test(error.safeCode))return error.safeCode;
   if(stage==="ADAPTER_RESOLUTION")return "ADAPTER_UNAVAILABLE";
   if(stage==="CAPABILITY_RESOLUTION")return "REQUIRED_CAPABILITY_UNAVAILABLE";
   if(stage==="BROWSER_LAUNCH")return "BROWSER_LAUNCH_FAILED";

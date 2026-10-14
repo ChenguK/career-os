@@ -1,0 +1,1 @@
+ALTER TABLE application_execution_operations ADD COLUMN batch_continuation_requested_at TIMESTAMPTZ;

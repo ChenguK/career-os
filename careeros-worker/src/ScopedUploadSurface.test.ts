@@ -16,3 +16,8 @@ describe("scoped upload surface",()=>{
 });
 
 it("validates optional questions whose approved answers will be restored",()=>{const optional={...approved,externalQuestionId:"optional",required:false};expect(()=>assertApprovedProviderSurface({...observation,questions:[question,{...optional,questionText:"Changed meaning"}]},[approved,optional],[{externalId:"resume"}],["optional"])).toThrow("question changed");expect(()=>assertApprovedProviderSurface(observation,[approved,optional],[{externalId:"resume"}],["optional"])).toThrow("question changed");});
+
+it("stops for a new optional legal attestation or compensation disclosure",()=>{for(const label of ["I certify these statements","Expected salary","Work authorization","Do you require sponsorship?"])expect(()=>assertApprovedProviderSurface({...observation,questions:[question,{...question,externalQuestionId:"new",questionText:label,required:false}]},[approved],[{externalId:"resume"}])).toThrow("disclosure requires");});
+it("accepts harmless case, punctuation and field order without changing meaning",()=>expect(()=>assertApprovedProviderSurface({...observation,questions:[{...question,questionText:"NAME:"}]},[approved],[{externalId:"resume"}])).not.toThrow());
+
+it("validates a disclosed selected optional document without asserting it is employer-required",()=>expect(()=>assertApprovedProviderSurface({...observation,materialRequirements:[{...material,required:false}]},[approved],[{externalId:"resume",materialType:"RESUME"}])).not.toThrow());

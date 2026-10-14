@@ -9,6 +9,7 @@ export async function startWorker(
   environment: NodeJS.ProcessEnv = process.env,
   dependencies?: WorkerDependencies,
 ): Promise<"idle" | "completed"> {
+  if(environment.CAREEROS_APPLICATION_EXECUTION_OPERATION_ID&&(!environment.CAREEROS_PROVIDER_UPLOAD_OPERATION_ID||environment.CAREEROS_SUPERVISED_CONTINUATION!=="true"||environment.CAREEROS_SUBMISSION_AUTHORIZATION_ID||environment.CAREEROS_BATCH_ID||environment.CAREEROS_OBSERVATION_SESSION_ID))throw new Error("Full application authority cannot be combined with another execution mode");
   if(environment.CAREEROS_PROVIDER_UPLOAD_OPERATION_ID&&(environment.CAREEROS_SUPERVISED_CONTINUATION!=="true"||environment.CAREEROS_SUBMISSION_AUTHORIZATION_ID||environment.CAREEROS_BATCH_ID||environment.CAREEROS_OBSERVATION_SESSION_ID))throw new Error("Scoped upload cannot be combined with another execution mode");
   const rawBatchId = environment.CAREEROS_BATCH_ID;
   if (rawBatchId) {
@@ -40,11 +41,14 @@ export async function startWorker(
     const workerDependencies=dependencies??defaultDependencies(baseUrl);const execution=readExecutionIdentity(environment);
     if(!execution)throw new Error("Supervised continuation execution identity is required");
     const operationId=environment.CAREEROS_PROVIDER_UPLOAD_OPERATION_ID;
-    if(operationId){if(!/^[0-9a-f-]{36}$/.test(operationId)||environment.CAREEROS_SUBMISSION_AUTHORIZATION_ID||environment.CAREEROS_COMPLETED_REVIEW_CONTINUATION==="true")throw new Error("Scoped upload dispatch identity is invalid");const claimed=await workerDependencies.client.providerUploadOperation(applicationId,operationId,"claim");if(claimed.state!=="RUNNING")throw new Error("Upload operation could not be claimed");}
+    const applicationExecutionId=environment.CAREEROS_APPLICATION_EXECUTION_OPERATION_ID;
+    if(applicationExecutionId&&(!operationId||!/^[0-9a-f-]{36}$/.test(applicationExecutionId)))throw new Error("Full application execution must be linked to its delegated upload operation");
+    if(operationId){if(!/^[0-9a-f-]{36}$/.test(operationId)||environment.CAREEROS_SUBMISSION_AUTHORIZATION_ID||environment.CAREEROS_COMPLETED_REVIEW_CONTINUATION==="true")throw new Error("Scoped upload dispatch identity is invalid");const claimed=applicationExecutionId?await workerDependencies.client.providerUploadOperation(applicationId,operationId,"claim",{executionAuthorizationId:readContinuousIdentity(environment).executionAuthorizationId,approvedFieldPlanId:readContinuousIdentity(environment).approvedFieldPlanId,claimProtocol:"APPLICATION_EXECUTION_CLAIM_V1"}):await workerDependencies.client.providerUploadOperation(applicationId,operationId,"claim");if(claimed.state!=="RUNNING")throw new Error("Upload operation could not be claimed");}
     try{
-      if(requiresPreparationExecution(environment))await runApplication(applicationId,workerDependencies,{...execution,uploadOperationId:operationId});
-      await runContinuousSupervisedPreparation(applicationId,workerDependencies,{...readContinuousIdentity(environment),uploadOperationId:operationId},undefined,environment.CAREEROS_COMPLETED_REVIEW_CONTINUATION==="true");return "completed";
-    }catch(error){if(operationId)try{await workerDependencies.client.providerUploadOperation(applicationId,operationId,"failed");}catch{/* Durable consumed file authorities still prohibit replay. */}throw error;}}
+      if(applicationExecutionId)await workerDependencies.client.applicationExecutionStage(applicationId,applicationExecutionId,"PREPARING");
+      if(requiresPreparationExecution(environment))await runApplication(applicationId,workerDependencies,{...execution,uploadOperationId:operationId,applicationExecutionId});
+      await runContinuousSupervisedPreparation(applicationId,workerDependencies,{...readContinuousIdentity(environment),uploadOperationId:operationId,applicationExecutionId},undefined,environment.CAREEROS_COMPLETED_REVIEW_CONTINUATION==="true");return "completed";
+    }catch(error){if(applicationExecutionId)await workerDependencies.client.applicationExecutionAction(applicationId,applicationExecutionId,"stopped",{materialChange:!!(error&&typeof error==="object"&&"terminalClassification" in error&&error.terminalClassification==="APPROVED_PLAN_STALE"),safeMessage:error&&typeof error==="object"&&"safeScopeMessage" in error&&typeof error.safeScopeMessage==="string"?error.safeScopeMessage:null}).catch(()=>undefined);if(operationId)try{await workerDependencies.client.providerUploadOperation(applicationId,operationId,"failed");}catch{/* Durable consumed file authorities still prohibit replay. */}throw error;}}
   if(environment.CAREEROS_CONTINUOUS_SUPERVISED==="true"){
     await runContinuousSupervisedPreparation(applicationId,dependencies??defaultDependencies(baseUrl),readContinuousIdentity(environment));return "completed";}
   const retentionResult=environment.CAREEROS_MATERIAL_RETENTION_RESULT_ID;

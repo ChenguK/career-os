@@ -394,3 +394,13 @@ export const getProviderUploadOperation=(applicationId:number)=>apiRequest<Provi
 export const authorizeProviderUpload=(applicationId:number,expectedScopeHash:string)=>apiRequest<ProviderUploadOperation>(`/api/applications/${applicationId}/needs-you/provider-upload/operations`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({expectedScopeHash,acknowledged:true})});
 export const reconcileProviderUpload=(applicationId:number,id:string)=>apiRequest<ProviderUploadOperation>(`/api/applications/${applicationId}/needs-you/provider-upload/operations/${id}/reconcile`,{method:"POST"});
 export const retryProviderUploadStart=(applicationId:number,id:string,expectedScopeHash:string)=>apiRequest<ProviderUploadOperation>(`/api/applications/${applicationId}/needs-you/provider-upload/operations/${id}/retry-start`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({expectedScopeHash,acknowledged:true})});
+
+export interface ApplicationExecutionReview {applicationId:number;employer:string;role:string;destinationUrl:string;provider:string|null;approvalId:number|null;scopeHash:string|null;documents:ProviderUploadAssessment['documents'];answers:{externalId:string;label:string;inputType:string;required:boolean;approvedValue:string}[];canAuthorize:boolean;blockers:string[]}
+export interface ApplicationExecutionOperation {id:string;state:string;message:string;expiresAt:string;canRevoke:boolean;canResume?:boolean;review:ApplicationExecutionReview}
+export const getApplicationExecutionReview=(app:number)=>apiRequest<ApplicationExecutionReview>(`/api/applications/${app}/execution/review`);
+export const getApplicationExecutionOperation=(app:number)=>apiRequest<ApplicationExecutionOperation|null>(`/api/applications/${app}/execution/operations`);
+export const authorizeApplicationExecution=(app:number,expectedScopeHash:string)=>apiRequest<ApplicationExecutionOperation>(`/api/applications/${app}/execution/operations`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({expectedScopeHash,acknowledged:true})});
+export const reconcileApplicationExecution=(app:number,id:string)=>apiRequest<ApplicationExecutionOperation>(`/api/applications/${app}/execution/operations/${id}/reconcile`,{method:"POST"});
+export const revokeApplicationExecution=(app:number,id:string)=>apiRequest<ApplicationExecutionOperation>(`/api/applications/${app}/execution/operations/${id}/revoke`,{method:"POST"});
+
+export const resumeApplicationExecution=(app:number,id:string)=>apiRequest<ApplicationExecutionOperation>(`/api/applications/${app}/execution/operations/${id}/resume`,{method:"POST"});

@@ -1,0 +1,60 @@
+# Application writing authority
+
+Provider observation, application-writing meaning, approved content, and external
+execution are separate authority layers. See also
+[ATS provider architecture](provider-architecture.md).
+
+## Content authority
+
+1. Provider adapters observe bounded controls and employer/application/question
+   instruction evidence.
+2. The provider-neutral writing layer classifies semantic question intent.
+3. Bounded employer/application instructions establish writing policy. Missing
+   evidence remains `UNKNOWN`.
+4. Provenance distinguishes user-authored, imported user-authored, AI-assisted,
+   AI-generated, and historically unknown text.
+5. The applicant approves the exact response or writing revision.
+6. Preparation approval freezes the current canonical plan, answers, selected
+   materials, snapshot and integrity fingerprints.
+7. Application execution consent permits exact external interactions with that
+   approved content. It never authorizes writing generation or semantic edits.
+
+Adapters determine how to interact with an ATS. They do not determine what a
+question means, whether AI-written prose is allowed, or whether an applicant has
+approved an answer. Historical text is never inferred to be user-authored merely
+because it exists. Employer-interest generation requires bounded employer
+context; qualification evidence alone is insufficient. Explicit user-authorship
+requirements prohibit generated submission prose while permitting the applicant
+to enter and approve exact text.
+
+Application-only answers and answers reusable with explicit permission remain
+distinct. Answering once never silently creates a globally reusable answer.
+Approved writing, revision history, PDF/DOCX artifacts, selection state, and
+content-integrity checks retain their established authority and lineage rules.
+
+## One execution approval, unchanged writing authority
+
+For supported normal application execution, the final review's **Submit
+Application** action authorizes approved-answer restoration, exact selected-file
+upload, final submission and provider outcome verification. Internal restoration,
+upload and submission capabilities remain distinct, with separate single-use
+technical authorities and durable evidence. A second routine upload or submission
+approval is unnecessary for the unchanged disclosed scope.
+
+This consent does not authorize reanswering questions, contextual inference,
+regenerating a cover letter, modifying an approved revision, selecting a different
+file, or responding to a new employer question. Restoration reproduces an
+approved answer; it is not editing or replacement authority. Human edits or newly
+required information must pass the existing canonical approval workflow and
+invalidate execution permission when the submitted scope changes.
+
+Before final submission, exact provider answer readback must match approved
+content. New required disclosures, attestations, work-authorization/sponsorship
+questions, compensation judgments, changed choices, or uncertain semantic
+compatibility stop execution. Harmless presentation changes do not create new
+writing work. Unapproved populated optional information cannot silently enter
+the submission.
+
+Historical upload-only permissions and standalone submission approvals keep their
+original scopes. They are never retroactively expanded. Neither local preparation
+readiness nor approval of a writing revision grants employer submission authority.

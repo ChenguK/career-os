@@ -437,7 +437,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
 
   async inspectResumeUploadControl(page:Page,externalId:string):Promise<"EMPTY"|"EXISTING_FILE_PRESENT"|"UNKNOWN"|"MISSING"|"AMBIGUOUS">{
     if(externalId!=="_systemfield_resume")return "MISSING";
-    const locator=page.locator(`input[type="file"][id="${escapeUploadIdentity(externalId)}"]`);
+    const locator=page.locator(`input[type="file"][id="${escapeUploadIdentity(externalId)}"],input[type="file"][name="${escapeUploadIdentity(externalId)}"]`);
     const count=await locator.count();if(count===0)return "MISSING";if(count>1)return "AMBIGUOUS";
     return locator.evaluate((element:HTMLInputElement)=>{
       if(element.type!=="file"||element.disabled)return "UNKNOWN";
@@ -450,13 +450,13 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
 
   async inspectMaterialRetention(page:Page,externalId:string){
     const started=Date.now();
-    if(externalId!=="_systemfield_resume")return {outcome:"MISSING" as const,evidence:emptyRetention(0,Date.now()-started)};
-    const controls=page.locator(`input[type="file"][id="${escapeUploadIdentity(externalId)}"]`);
+
+    const controls=page.locator(`input[type="file"][id="${escapeUploadIdentity(externalId)}"],input[type="file"][name="${escapeUploadIdentity(externalId)}"]`);
     const count=await controls.count();
     if(count===0)return {outcome:"MISSING" as const,evidence:emptyRetention(0,Date.now()-started)};
     if(count>1)return {outcome:"AMBIGUOUS" as const,evidence:emptyRetention(Math.min(20,count),Date.now()-started)};
     const evidence=await controls.evaluate((element:HTMLInputElement)=>{
-      const scope=(element.closest('[data-upload-state],[data-state],[data-testid],fieldset')
+      const scope=(element.closest('.ashby-application-form-field-entry, [data-upload-state],[data-state],[data-testid],fieldset')
         ??element.parentElement?.parentElement??element.parentElement) as HTMLElement|null;
       const nodes=scope?[scope,...Array.from(scope.querySelectorAll<HTMLElement>('[data-upload-state],[data-state],[data-status]'))]:[];
       const states=nodes.map(node=>`${node.dataset.uploadState??""} ${node.dataset.state??""} ${node.dataset.status??""}`).join(" ").toLowerCase();
@@ -481,6 +481,17 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
     return {outcome:"INDETERMINATE" as const,evidence};
   }
 
+  async verifyPreparedFileIdentity(page:Page,externalId:string,expected:{filename:string;bytes:number;mime:string}){
+    const file=page.locator(`input[type="file"][id="${escapeUploadIdentity(externalId)}"],input[type="file"][name="${escapeUploadIdentity(externalId)}"]`);
+    if(await file.count()!==1)return false;
+    if((await this.inspectMaterialRetention(page,externalId)).outcome!=="ATTACHED_VERIFIED")return false;
+    return file.evaluate((element:HTMLInputElement,expected)=>{
+      if(element.files?.length)return element.files.length===1&&element.files[0]!.name===expected.filename&&element.files[0]!.size===expected.bytes&&element.files[0]!.type===expected.mime;
+      const scope=element.closest('.ashby-application-form-field-entry,[data-upload-state],[data-state],fieldset')??element.parentElement;
+      return !!scope&&Array.from(scope.querySelectorAll<HTMLElement>('[data-filename], [data-file-name], span, p, a')).some(node=>node.dataset.filename===expected.filename||node.dataset.fileName===expected.filename||node.textContent?.trim()===expected.filename);
+    },expected).catch(()=>false);
+  }
+
   async inspectHumanChallenge(page:Page){
     const challenge=page.locator('iframe[title*="challenge" i],iframe[title*="captcha" i],textarea[name="g-recaptcha-response"],textarea[name="h-captcha-response"]');
     const count=await challenge.count();if(count===0)return "NO_HUMAN_CHALLENGE" as const;
@@ -492,7 +503,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
 
   async inspectRequiredState(page:Page,requiredIds:readonly string[],optionalIds:readonly string[]){
     const controls=[];for(const externalId of requiredIds){
-      if(externalId==="_systemfield_resume"){const retention=await this.inspectMaterialRetention(page,externalId);controls.push({externalId,required:true,satisfied:retention.outcome==="ATTACHED_VERIFIED",kind:"MATERIAL" as const});continue;}
+      if(externalId==="_systemfield_resume"||await page.locator(`input[type="file"][id="${escapeUploadIdentity(externalId)}"],input[type="file"][name="${escapeUploadIdentity(externalId)}"]`).count()>0){const retention=await this.inspectMaterialRetention(page,externalId);controls.push({externalId,required:true,satisfied:retention.outcome==="ATTACHED_VERIFIED",kind:"MATERIAL" as const});continue;}
       const locator=page.locator(buildAshbyExactIdentitySelector(externalId));const count=await locator.count();let satisfied=false;
       if(count===1)satisfied=await locator.evaluate((element:HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement)=>{
         if(element instanceof HTMLInputElement&&(element.type==="checkbox"||element.type==="radio"))return element.checked;
@@ -626,7 +637,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
       const candidate=required.nth(index);if(!await candidate.isVisible().catch(()=>false)||await candidate.isDisabled().catch(()=>false))continue;
       const detail=await candidate.evaluate((element:Element)=>{const input=element as HTMLInputElement;
         const externalId=element.getAttribute("id")||element.getAttribute("name")||element.getAttribute("data-field-id")||element.getAttribute("data-testid")||"";
-        const scope=(element.closest('[data-upload-state],[data-state],[data-testid],fieldset')??element.parentElement) as HTMLElement|null;
+        const scope=(element.closest('.ashby-application-form-field-entry, [data-upload-state],[data-state],[data-testid],fieldset')??element.parentElement) as HTMLElement|null;
         const providerAttached=input instanceof HTMLInputElement&&input.type==="file"&&!!scope&&/(uploaded|attached|complete|success)/.test(`${scope.dataset.uploadState??""} ${scope.dataset.state??""} ${scope.dataset.status??""}`.toLowerCase());
         const invalid=!providerAttached&&(element.getAttribute("aria-invalid")==="true"||("checkValidity" in input&&!input.checkValidity()));
         const conditional=element.hasAttribute("aria-required")&&!element.hasAttribute("required");
@@ -660,7 +671,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
   async prepareResumeUpload(page:Page,externalId:string,payload:{name:string;mimeType:string;buffer:Buffer}){
     const state=await this.inspectResumeUploadControl(page,externalId);
     if(state!=="EMPTY")return this.legacyUnsafeResult(state);
-    const locator=page.locator(`input[type="file"][id="${escapeUploadIdentity(externalId)}"]`);
+    const locator=page.locator(`input[type="file"][id="${escapeUploadIdentity(externalId)}"],input[type="file"][name="${escapeUploadIdentity(externalId)}"]`);
     try{await locator.setInputFiles(payload);return {status:"INTERACTION_COMPLETED_PENDING_PROVIDER_VERIFICATION" as const,
       interactionAttempted:true,safeMessage:"Resume file interaction completed; provider verification remains pending"};}
     catch{return {status:"FAILED_PROVIDER" as const,interactionAttempted:true,
@@ -674,7 +685,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
         enabled:false,attachmentPresent:false,removeControlPresent:false,replaceControlPresent:false,
         statusRolePresent:false,progressPresent:false,errorState:false,successState:false,additionalActionPresent:false},
         timedOut:false,observationDurationMs:0,pendingRequestCount:0}};
-    const locator=page.locator(`input[type="file"][id="${escapeUploadIdentity(externalId)}"]`);
+    const locator=page.locator(`input[type="file"][id="${escapeUploadIdentity(externalId)}"],input[type="file"][name="${escapeUploadIdentity(externalId)}"]`);
     try{const diagnostic=await observeAshbyUploadCompletion(page,locator,
       ()=>locator.setInputFiles(payload),this.uploadDiagnosticTimeoutMs);
       return {result:{status:"INTERACTION_COMPLETED_PENDING_PROVIDER_VERIFICATION" as const,

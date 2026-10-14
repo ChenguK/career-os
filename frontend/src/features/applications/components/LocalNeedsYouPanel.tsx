@@ -7,6 +7,7 @@ import WritingWorkspace from "./WritingWorkspace";
 import ResumeSelection from "./ResumeSelection";
 import CompletionCountdown from "./CompletionCountdown";
 import ProviderUploadDisclosure from "./ProviderUploadDisclosure";
+import ApplicationExecutionReview from "./ApplicationExecutionReview";
 import WritingConfirmation from "./WritingConfirmation";
 import WritingArtifactDownload from "./WritingArtifactDownload";
 import {writingArtifactDownloadUrl} from "../api/applicationsApi";
@@ -37,6 +38,7 @@ export default function LocalNeedsYouPanel({applicationId,onClose,onResolved}:{a
   async function finishMaterials(){setBusy(true);setError("");try{const next=await submitNeedsYouPacket(applicationId,[]);setPacket(next);if(next.errors.length)setError(next.errors.join(" "));if(next.continuationAccepted)setClosingIn(10);}catch(reason){setError(reason instanceof Error?reason.message:"Couldn't continue preparation.");}finally{setBusy(false);}}
   async function saveForLater(){if(!packet)return;setBusy(true);try{await Promise.all(packet.items.map(item=>saveHumanReviewTask(applicationId,item.taskId)));onClose();}catch(reason){setError(reason instanceof Error?reason.message:"The packet could not be deferred.");setBusy(false);}}
   if(!packet)return <section>{error||loadError||refreshError?<p role="alert">{error||loadError||refreshError}</p>:<p>Loading this application’s input packet…</p>}</section>;
+  if(packet.nextBoundary?.kind==="APPLIED")return <section><h2>Application submitted</h2><p role="status">CareerOS recorded the verified submission outcome.</p><a href="/applications">View Submitted Application</a><button type="button" onClick={onClose}>Close</button></section>;
   if(writingTask!==null)return <>{refreshError&&<p role="alert">{refreshError}</p>}<WritingWorkspace applicationId={applicationId} taskId={writingTask} onReady={()=>void returnFromWriting()}/></>;
   if(closingAllowed)return <CompletionCountdown onClose={()=>{onResolved?.();onClose();}}/>;
   const hasHumanOnly=packet.items.some(item=>item.kind==="HUMAN_ONLY_NARRATIVE");
@@ -44,7 +46,7 @@ export default function LocalNeedsYouPanel({applicationId,onClose,onResolved}:{a
   const current=questions[0]??packet.items[0];
   const completed=packet.completedQuestions??0,total=packet.totalQuestions??questions.length;
   const selected=packet.coverLetter;
-  if(["MATERIAL_UPLOAD_AUTHORITY","PROVIDER_UPLOAD_PROCESSING","PROVIDER_UPLOAD_RECOVERY"].includes(packet.nextBoundary?.kind??""))return <section role="dialog" aria-labelledby="needs-you-title" className="needs-you-packet"><header className="needs-you-summary"><h2 id="needs-you-title">{packet.company} — application preparation</h2><p>{packet.role}</p></header><ProviderUploadDisclosure applicationId={applicationId} onClose={onClose} onChanged={()=>load()}><ResumeSelection applicationId={applicationId} onChanged={()=>load()}/>{selected?.selected&&<section aria-label="Selected cover-letter document"><h3>Cover letter — Ready</h3><p>{selected.deliveryFilename??selected.originalFilename}</p>{selected.materialId&&<WritingArtifactDownload format="PDF" filename={selected.deliveryFilename??selected.originalFilename??"cover-letter.pdf"} mime={selected.mimeType??"application/pdf"} url={selected.artifactId?writingArtifactDownloadUrl(applicationId,selected.artifactId,selected.workspaceId??undefined):careerMaterialDownloadUrl(selected.materialId)}/>}</section>}</ProviderUploadDisclosure></section>;
+  if(["APPLICATION_EXECUTION","MATERIAL_UPLOAD_AUTHORITY","PROVIDER_UPLOAD_PROCESSING","PROVIDER_UPLOAD_RECOVERY"].includes(packet.nextBoundary?.kind??""))return <section role="dialog" aria-labelledby="needs-you-title" className="needs-you-packet"><header className="needs-you-summary"><h2 id="needs-you-title">{packet.company} — application preparation</h2><p>{packet.role}</p></header><ApplicationExecutionReview applicationId={applicationId} onClose={onClose} onChanged={()=>load()}><ResumeSelection applicationId={applicationId} onChanged={()=>load()}/>{selected?.selected&&<section aria-label="Selected cover-letter document"><h3>Cover letter — Ready</h3><p>{selected.deliveryFilename??selected.originalFilename}</p>{selected.materialId&&<WritingArtifactDownload format="PDF" filename={selected.deliveryFilename??selected.originalFilename??"cover-letter.pdf"} mime={selected.mimeType??"application/pdf"} url={selected.artifactId?writingArtifactDownloadUrl(applicationId,selected.artifactId,selected.workspaceId??undefined):careerMaterialDownloadUrl(selected.materialId)}/>}</section>}</ApplicationExecutionReview></section>;
   return <section role="dialog" aria-labelledby="needs-you-title" className="needs-you-packet">
     <header className="needs-you-summary"><h2 id="needs-you-title">{packet.company} — application preparation</h2><p>{packet.role}</p>
       {packet.nextBoundary?.kind==="MATERIAL_UPLOAD_AUTHORITY"&&<ProviderUploadDisclosure applicationId={applicationId}/>}

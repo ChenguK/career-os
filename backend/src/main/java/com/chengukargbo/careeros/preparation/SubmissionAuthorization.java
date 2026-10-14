@@ -31,6 +31,9 @@ public class SubmissionAuthorization {
     @Column(name="expires_at",nullable=false) private OffsetDateTime expiresAt;
     @Column(name="revoked_at") private OffsetDateTime revokedAt;
     @Column(name="consumed_at") private OffsetDateTime consumedAt;
+    @Column(name="application_execution_operation_id") private java.util.UUID applicationExecutionOperationId;
+    void bindApplicationExecution(java.util.UUID id){applicationExecutionOperationId=id;}
+    public java.util.UUID getApplicationExecutionOperationId(){return applicationExecutionOperationId;}
     protected SubmissionAuthorization() {}
     SubmissionAuthorization(Application application,ApplicationPreparationSession session,
         PreparationApproval approval,PreparationExecutionAuthorization execution,ApprovedFieldPlan plan,
