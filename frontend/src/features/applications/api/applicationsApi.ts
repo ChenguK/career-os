@@ -382,3 +382,10 @@ export function getImportBatch(
     `/api/applications/imports/${batchId}?page=${page}&size=${size}`,
   );
 }
+export interface ProviderUploadAssessment {
+  applicationId:number; employer:string; destinationUrl:string|null; provider:string|null;
+  preparationApprovalId:number|null;
+  documents:{materialId:number;materialType:string;filename:string;bytes:number;sha256:string;verified:boolean}[];
+  canAuthorize:boolean; blockers:{code:string;message:string}[];
+}
+export const getProviderUploadAssessment=(applicationId:number)=>apiRequest<ProviderUploadAssessment>(`/api/applications/${applicationId}/needs-you/provider-upload`);
