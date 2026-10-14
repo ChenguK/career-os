@@ -33,6 +33,10 @@ public class ApplicationTrackerService {
     private final ApplicationLockGuard lockGuard;
     private final HumanReviewService humanReviewService;
     private com.chengukargbo.careeros.preparation.PreparationNextBoundaryService boundaries;
+    private TrackedEntryRemovalService removals;
+    private org.springframework.jdbc.core.JdbcTemplate queueJdbc;
+    @Autowired void setQueueJdbc(org.springframework.jdbc.core.JdbcTemplate value){queueJdbc=value;}
+    @Autowired void setRemovals(TrackedEntryRemovalService value){removals=value;}
     @Autowired void setBoundaries(com.chengukargbo.careeros.preparation.PreparationNextBoundaryService value){boundaries=value;}
 
     @Autowired
@@ -72,9 +76,11 @@ public class ApplicationTrackerService {
                     )
                 );
 
+        var removed=removals==null?java.util.Set.<Long>of():removals.removedJobs();
         return jobRepository
             .findAllByOrderByPriorityAscCreatedAtDescIdDesc()
             .stream()
+            .filter(job->!removed.contains(job.getId()))
             .map(job -> trackerResponse(job, applicationsByJobId.get(job.getId())))
             .toList();
     }
@@ -83,6 +89,12 @@ public class ApplicationTrackerService {
         ApplicationTrackerQuery query
     ) {
         return queryEngine.execute(findAll(), query);
+    }
+    public List<ApplicationTrackerResponse> needsYouQueue(){
+        var rows=queryEngine.executeAll(findAll(),new ApplicationTrackerQuery(null,List.of(),List.of(),List.of(),null,null,null,null,null,null,null,"priority","asc",0,100,true));
+        Map<Long,Long> firstTask=new java.util.HashMap<>();
+        if(queueJdbc!=null)queueJdbc.queryForList("select application_id,min(id) as task_id from application_human_review_tasks where state<>'RESOLVED' group by application_id").forEach(r->firstTask.put(((Number)r.get("application_id")).longValue(),((Number)r.get("task_id")).longValue()));
+        return rows.stream().sorted(java.util.Comparator.<ApplicationTrackerResponse,Long>comparing(r->firstTask.getOrDefault(r.applicationId(),Long.MAX_VALUE)).thenComparing(ApplicationTrackerResponse::applicationId,java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()))).toList();
     }
 
     public ApplicationTrackerResponse findByJobOpportunityId(

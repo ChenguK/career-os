@@ -15,6 +15,7 @@ import com.chengukargbo.careeros.profile.ApplicantProfile;
 
 @ExtendWith(MockitoExtension.class)
 class MaterialContentVerificationServiceTest {
+    @Test void invalidStorageIdentityFailsClosedInsteadOfMisreportingADigestAlgorithmFailure() throws Exception {byte[] bytes="resume".getBytes();var material=material(bytes,sha(bytes),true);when(materials.findById(1L)).thenReturn(Optional.of(material));when(storage.read(material.getStorageKey())).thenThrow(new IllegalArgumentException("Invalid material storage key"));assertThat(service.verify(expected(material)).status()).isEqualTo(MaterialContentVerificationService.Status.STORAGE_ERROR);}
     @Mock CareerMaterialRepository materials; @Mock CareerMaterialStorage storage;
     @InjectMocks MaterialContentVerificationService service;
     @Test void verifiesActualBytesAndDeterministicDigest() throws Exception {

@@ -12,9 +12,11 @@ import com.chengukargbo.careeros.applications.dto.ApplicationRequest;
 class PreparationReadinessReconciliationPostgresTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private ApplicationService applications;
+    @Autowired private com.chengukargbo.careeros.materials.CareerMaterialStorage storage;
+    private String fixtureStorageKey;
 
     @Test
-    void materialSelectionAndRemovalReconcileAcrossPostgresqlReloadWithOptionalInput() {
+    void materialSelectionAndRemovalReconcileAcrossPostgresqlReloadWithOptionalInput() throws Exception {
         Fixture fixture = fixture();
         try {
             assertThat(state(fixture.applicationId())).isEqualTo("NEEDS_ANSWERS");
@@ -23,10 +25,9 @@ class PreparationReadinessReconciliationPostgresTest {
             assertThat(state(fixture.applicationId())).isEqualTo("APPROVED_FOR_PREP");
 
             applications.update(fixture.applicationId(), request(fixture, null));
-            // Removing an application selection does not remove a user-controlled
-            // active Profile default. Never modify the real Profile to shape a fixture.
-            boolean hasDefault=Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM applicant_profiles p JOIN career_materials m ON m.id=p.default_resume_material_id WHERE p.profile_key='PRIMARY' AND m.active)",Boolean.class));
-            assertThat(state(fixture.applicationId())).isEqualTo(hasDefault?"APPROVED_FOR_PREP":"NEEDS_ANSWERS");
+            // A library default remains untouched, but it is not an explicit
+            // selection for this application under the Increment 156 contract.
+            assertThat(state(fixture.applicationId())).isEqualTo("NEEDS_ANSWERS");
         } finally {
             cleanup(fixture);
         }
@@ -45,7 +46,10 @@ class PreparationReadinessReconciliationPostgresTest {
             null, null, null, null, null, null, null);
     }
 
-    private Fixture fixture() {
+    private Fixture fixture() throws Exception {
+        byte[] bytes="%PDF-1.7 reconciliation fixture".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        fixtureStorageKey=storage.store(new java.io.ByteArrayInputStream(bytes));
+        String digest=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
         Long profileId = jdbc.queryForObject(
             "SELECT id FROM applicant_profiles WHERE profile_key = 'PRIMARY'",
             Long.class
@@ -56,10 +60,9 @@ class PreparationReadinessReconciliationPostgresTest {
                  storage_key, mime_type, file_size, active, created_at, updated_at,
                  content_sha256)
             VALUES (?, 'RESUME', 'Reconciliation fixture', 'fixture.pdf',
-                    'reconciliation-fixture', 'application/pdf', 1, true, now(), now(),
-                    repeat('a', 64))
+                    ?, 'application/pdf', ?, true, now(), now(), ?)
             RETURNING id
-            """, Long.class, profileId);
+            """, Long.class, profileId,fixtureStorageKey,bytes.length,digest);
         Long jobId = jdbc.queryForObject("""
             INSERT INTO job_opportunities
                 (position_title, remote_type, salary_currency, priority, created_at, updated_at)
@@ -129,6 +132,7 @@ class PreparationReadinessReconciliationPostgresTest {
         jdbc.update("DELETE FROM applications WHERE id = ?", value.applicationId());
         jdbc.update("DELETE FROM job_opportunities WHERE id = ?", value.jobId());
         jdbc.update("DELETE FROM career_materials WHERE id = ?", value.materialId());
+        try{if(fixtureStorageKey!=null)storage.delete(fixtureStorageKey);}catch(java.io.IOException failure){throw new java.io.UncheckedIOException(failure);}
     }
 
     private record Fixture(Long profileId, Long materialId, Long jobId,

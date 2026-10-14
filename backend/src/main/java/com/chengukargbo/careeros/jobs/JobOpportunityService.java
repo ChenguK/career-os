@@ -18,6 +18,8 @@ import com.chengukargbo.careeros.common.url.ApplicationUrlService;
 @Service
 @Transactional
 public class JobOpportunityService {
+    private com.chengukargbo.careeros.applications.TrackedEntryRemovalService removals;
+    @org.springframework.beans.factory.annotation.Autowired void setRemovals(com.chengukargbo.careeros.applications.TrackedEntryRemovalService value){removals=value;}
 
     private final JobOpportunityRepository jobRepository;
     private final CompanyRepository companyRepository;
@@ -130,12 +132,13 @@ public class JobOpportunityService {
         if (normalizedSearch == null) {
             return findAll();
         }
-
+        var removed=removals==null?java.util.Set.<Long>of():removals.removedJobs();
         return jobRepository
             .findByPositionTitleContainingIgnoreCaseOrderByPriorityAscCreatedAtDesc(
                 normalizedSearch
             )
             .stream()
+            .filter(job->!removed.contains(job.getId()))
             .map(JobOpportunityResponse::from)
             .toList();
     }
@@ -149,9 +152,11 @@ public class JobOpportunityService {
 
     @Transactional(readOnly = true)
     public List<JobOpportunityResponse> findAll() {
+        var removed=removals==null?java.util.Set.<Long>of():removals.removedJobs();
         return jobRepository
             .findAllByOrderByPriorityAscCreatedAtDesc()
             .stream()
+            .filter(job->!removed.contains(job.getId()))
             .map(JobOpportunityResponse::from)
             .toList();
     }

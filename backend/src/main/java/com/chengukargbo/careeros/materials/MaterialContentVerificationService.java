@@ -35,6 +35,7 @@ public class MaterialContentVerificationService {
             return new Result(actual.equals(expected.sha256())?Status.VERIFIED:Status.DIGEST_MISMATCH);
         }catch(java.nio.file.NoSuchFileException ex){return new Result(Status.STORAGE_MISSING);
         }catch(IOException ex){return new Result(Status.STORAGE_ERROR);
+        }catch(IllegalArgumentException ex){return new Result(Status.STORAGE_ERROR);
         }catch(Exception ex){throw new IllegalStateException("SHA-256 is unavailable",ex);}
     }
 }

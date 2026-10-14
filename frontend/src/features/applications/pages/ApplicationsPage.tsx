@@ -18,12 +18,14 @@ import type { Company } from "../../companies/types/company";
 import {
   createApplication,
   deleteApplication,
+  removeTrackedJob,
   exportApplicationTrackerCsv,
   exportApplicationTrackerXlsx,
   getApplicationTracker,
   getApplicationTrackerRow,
   getApplications,
   getHumanReviewTasks,
+  reconcileHumanReviewQueue,
   updateApplication,
   markApplicationApplied,
 } from "../api/applicationsApi";
@@ -50,7 +52,8 @@ import type { TrackerEditorFocus } from "../components/TrackerRecordEditor";
 import { getCareerMaterials } from "../../profile/api/careerMaterialsApi";
 import type { CareerMaterial } from "../../profile/types/careerMaterial";
 import NarrativeReviewPanel from "../components/NarrativeReviewPanel";
-import ApplicationBatchPanel from "../components/ApplicationBatchPanel";
+import CompactBatchControl from "../components/CompactBatchControl";
+import NeedsYouQueue from "../components/NeedsYouQueue";
 import {presentNeedsYouTask} from "../components/needsYouPresentation";
 import {batchAction,createApplicationBatch,getApplicationBatch,getApplicationBatches,previewApplicationBatch,type ApplicationBatch,type BatchPreview} from "../api/applicationBatchesApi";
 
@@ -109,17 +112,18 @@ export default function ApplicationsPage() {
   const [selectedBatchIds,setSelectedBatchIds]=useState<Set<number>>(new Set());
   const [batchPreview,setBatchPreview]=useState<BatchPreview|null>(null);
   const [activeBatch,setActiveBatch]=useState<ApplicationBatch|null>(null);
+  const [batches,setBatches]=useState<ApplicationBatch[]>([]);
+  const [queueOpen,setQueueOpen]=useState(false);
   const [batchBusy,setBatchBusy]=useState(false);
-  const [attentionChannelAvailable,setAttentionChannelAvailable]=useState(false);
-  const applicationLabels=useMemo(()=>new Map(applications.map(application=>[application.id,{company:application.companyName,role:application.positionTitle}])),[applications]);
   const activeBatchId=activeBatch?.id;
   const activeBatchState=activeBatch?.state;
-  async function openNeedsYou(applicationId:number){try{const task=(await getHumanReviewTasks(applicationId)).findLast(value=>value.state!=="RESOLVED");if(!task){setHandoffMessage("This Needs You item is no longer current.");return;}const controller=presentNeedsYouTask(task,"USER_CLICK");if(!controller)setHandoffMessage("Needs You could not open. Allow popups for CareerOS and try again.");}catch(error){console.error("Needs You task could not be opened",error);setHandoffMessage("CareerOS couldn't open this task. Nothing was submitted.");}}
+  async function openNeedsYou(applicationId:number){try{let tasks=await getHumanReviewTasks(applicationId);if(!tasks.some(value=>value.state!=="RESOLVED")){await reconcileHumanReviewQueue(applicationId);tasks=await getHumanReviewTasks(applicationId);}const task=tasks.findLast(value=>value.state!=="RESOLVED");if(!task){setHandoffMessage("This Needs You item is no longer current.");return;}const controller=presentNeedsYouTask(task,"USER_CLICK");if(!controller)setHandoffMessage("Needs You could not open. Allow popups for CareerOS and try again.");}catch(error){console.error("Needs You task could not be opened",error);setHandoffMessage("CareerOS couldn't open this task. Nothing was submitted.");}}
 
   useEffect(()=>{
     let cancelled=false;
     void getApplicationBatches().then(batches=>{
       if(cancelled)return;
+      setBatches(batches);
       const current=batches.find(batch=>["CREATED","RUNNING","PAUSED"].includes(batch.state));
       if(current)setActiveBatch(current);
     }).catch(()=>{/* Batch discovery must not prevent the tracker from loading. */});
@@ -129,13 +133,13 @@ export default function ApplicationsPage() {
   useEffect(()=>{
     if(!activeBatchId||!activeBatchState||!["CREATED","RUNNING","PAUSED"].includes(activeBatchState))return;
     const id=activeBatchId;
-    const timer=window.setInterval(()=>{void getApplicationBatch(id).then(setActiveBatch).catch(()=>{/* Keep the last durable view and retry on the next bounded poll. */});},1000);
+    const timer=window.setInterval(()=>{void getApplicationBatch(id).then(setActiveBatch).catch(()=>{/* Keep the last durable view and retry on the next bounded poll. */});void getApplicationBatches().then(setBatches).catch(()=>{});},2000);
     return()=>clearInterval(timer);
   },[activeBatchId,activeBatchState]);
 
   async function previewBatch(){setBatchBusy(true);setError("");try{setBatchPreview(await previewApplicationBatch([...selectedBatchIds]));}catch(e){setError(e instanceof Error?e.message:"Batch preview could not be created.");}finally{setBatchBusy(false);}}
-  async function startBatch(){setAttentionChannelAvailable(false);setBatchBusy(true);setError("");try{const created=await createApplicationBatch([...selectedBatchIds]);setActiveBatch(await batchAction(created.id,"start"));setBatchPreview(null);setSelectedBatchIds(new Set());setMessage("Application batch started. Needs You work will appear in the tracker.");}catch(e){setError(e instanceof Error?e.message:"Application batch could not start.");}finally{setBatchBusy(false);}}
-  async function controlBatch(action:"pause"|"resume"|"cancel"){if(!activeBatch)return;setBatchBusy(true);try{setActiveBatch(await batchAction(activeBatch.id,action));}catch(e){setError(e instanceof Error?e.message:"Batch action failed.");}finally{setBatchBusy(false);}}
+  async function startBatch(){setBatchBusy(true);setError("");try{const created=await createApplicationBatch([...selectedBatchIds]);setActiveBatch(await batchAction(created.id,"start"));setBatchPreview(null);setSelectedBatchIds(new Set());setMessage("Application batch started. Needs You work will appear in the tracker.");}catch(e){setError(e instanceof Error?e.message:"Application batch could not start.");}finally{setBatchBusy(false);}}
+  async function controlBatch(action:"start"|"pause"|"resume"|"cancel"){if(!activeBatch)return;setBatchBusy(true);try{setActiveBatch(await batchAction(activeBatch.id,action));}catch(e){setError(e instanceof Error?e.message:"Batch action failed.");}finally{setBatchBusy(false);}}
 
   const loadApplications = useCallback(async () => {
     setIsLoading(true);
@@ -185,7 +189,8 @@ export default function ApplicationsPage() {
   ) => {
     setIsTrackerLoading(true);
     try {
-      const result = await getApplicationTracker(query);
+      let result = await getApplicationTracker(query);
+      if(result.totalRows>0&&result.page>=result.totalPages)result=await getApplicationTracker({...query,page:Math.max(0,result.totalPages-1)});
       setTrackerRows(result.content);
       setTrackerPage(result.page);
       setTrackerTotalRows(result.totalRows);
@@ -524,34 +529,31 @@ export default function ApplicationsPage() {
   }
 
   async function handleDelete(row: ApplicationTrackerRow) {
-    if (row.applicationId === null) {
-      setError("The selected tracker row has no application to delete.");
-      return;
-    }
 
     const confirmed = window.confirm(
-      `Delete the application for ${row.positionTitle}? This action cannot be undone.`,
+      `Remove ${row.positionTitle} from active tracking? Its job, company, documents and application history will be retained.`,
     );
 
     if (!confirmed) {
       return;
     }
 
-    setDeletingId(row.applicationId);
+    setDeletingId(row.applicationId??-row.jobOpportunityId);
     setError("");
     setMessage("");
 
     try {
-      await deleteApplication(row.applicationId);
+      if(row.applicationId!==null)await deleteApplication(row.applicationId);else await removeTrackedJob(row.jobOpportunityId);
+      setSelectedBatchIds(current=>new Set([...current].filter(id=>id!==row.applicationId)));
 
       if (
-        editingRecord?.applicationId === row.applicationId
+        editingRecord?.jobOpportunityId === row.jobOpportunityId
       ) {
         setEditingRecord(null);
       }
 
       setMessage(
-        `${row.positionTitle} application was deleted.`,
+        `${row.positionTitle} was removed from active tracking. Its history is retained.`,
       );
 
       await Promise.all([
@@ -753,7 +755,7 @@ export default function ApplicationsPage() {
         </p>
       )}
 
-      {activeBatch&&<ApplicationBatchPanel batch={activeBatch} applicationLabels={applicationLabels} attentionChannelAvailable={attentionChannelAvailable} onAction={action=>void controlBatch(action)} onOpenHumanReview={applicationId=>void openNeedsYou(applicationId)}/>}
+      {queueOpen&&<NeedsYouQueue onReview={id=>void openNeedsYou(id)} onClose={()=>{setQueueOpen(false);setHumanReviewRevision(v=>v+1);}}/>}
 
       {!editingRecord &&
         availableJobs.length === 0 &&
@@ -915,7 +917,7 @@ export default function ApplicationsPage() {
         <button type="button" onClick={clearFilters}>
           Clear filters
         </button>
-        <button type="button" disabled={!selectedBatchIds.size||batchBusy} onClick={()=>void previewBatch()}>Start Application Batch ({selectedBatchIds.size})</button>
+        <CompactBatchControl batch={activeBatch} batches={batches} onSelect={setActiveBatch} onAction={action=>void controlBatch(action)} onQueue={()=>setQueueOpen(true)} onStart={()=>void previewBatch()} startDisabled={!selectedBatchIds.size||batchBusy} selected={selectedBatchIds.size}/>
       </section>
 
       {batchPreview&&<section role="dialog" aria-modal="true" aria-labelledby="batch-preview-heading"><h2 id="batch-preview-heading">Batch preview</h2><p>{batchPreview.selected} selected • {batchPreview.eligible} currently eligible • {batchPreview.alreadyApplied} already Applied • {batchPreview.blockedBeforeProvider} blocked before provider contact • {batchPreview.likelyHumanReview} likely need Needs You</p><p>Starting the batch does not grant upload or submission authority.</p><button disabled={batchBusy} onClick={()=>void startBatch()}>Start Batch</button><button onClick={()=>setBatchPreview(null)}>Cancel</button></section>}

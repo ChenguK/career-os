@@ -18,6 +18,7 @@ public class PreparationNextBoundaryService {
  public Boundary project(Long app){return project(app,true);}
  private Boundary project(Long app,boolean includeActiveProcessing){
   if(jdbc!=null){
+   if(Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from tracked_entry_removals r join applications a on a.job_opportunity_id=r.job_opportunity_id where a.id=?)",Boolean.class,app)))return new Boundary("REMOVED",null,"TRACKER_ENTRY_REMOVED","Removed from active tracking","TERMINAL",false,"Removed from tracker",null,"STOP");
    var application=jdbc.queryForMap("select status,application_date from applications where id=?",app);
    if("APPLIED".equals(application.get("status")))return new Boundary("APPLIED",null,"APPLICATION_APPLIED","Application submitted","TERMINAL",false,"Applied"+(application.get("application_date")==null?"":" — "+application.get("application_date")),null,"STOP");
    String status=application.get("status").toString();if(!status.equals("SAVED")&&!status.equals("PREPARING"))return new Boundary("TERMINAL",null,"PREPARATION_FINISHED","Preparation no longer active","TERMINAL",false,status.replace('_',' '),null,"STOP");
@@ -29,7 +30,7 @@ public class PreparationNextBoundaryService {
   }
   var run=workflow.get(app);
   if(!run.humanRequests().isEmpty())return user("APPLICATION_QUESTIONS","QUESTION","QUESTION_HUMAN_REVIEW_REQUIRED","Application Questions","APPLICANT_QUESTIONS");
-  if(run.waitingMaterialCount()>0){boolean cover=plans.get(app).items().stream().anyMatch(i->i.required()&&"UPLOAD_COVER_LETTER".equals(i.inputType())&&i.status()!=AtsPreparationPlanDtos.ItemStatus.READY);
+  if(run.waitingMaterialCount()>0){var materialPlan=plans.get(app);if(materialPlan.items().stream().filter(i->i.required()&&i.kind()==AtsPreparationPlanDtos.ItemKind.UPLOAD).allMatch(i->i.status()==AtsPreparationPlanDtos.ItemStatus.READY))return user("MATERIAL_UPLOAD_AUTHORITY","REVIEW","MATERIAL_UPLOAD_AUTHORITY_REQUIRED","Provider Upload Approval","LOCAL_MATERIAL");boolean cover=materialPlan.items().stream().anyMatch(i->i.required()&&"UPLOAD_COVER_LETTER".equals(i.inputType())&&i.status()!=AtsPreparationPlanDtos.ItemStatus.READY);
    if(cover){boolean drafted=jdbc!=null&&Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from writing_revisions r join writing_contents c on c.id=r.writing_content_id where c.application_id=? and c.requirement_id='CAREEROS_COVER_LETTER_WRITING' and r.authorship='AI_GENERATED')",Boolean.class,app));
     boolean humanOnly=jdbc!=null&&Boolean.TRUE.equals(jdbc.queryForObject("select coalesce((select plan_json like '%NEEDS_USER_AUTHORED_MATERIAL%' from local_preparation_plans where application_id=? order by id desc limit 1),false)",Boolean.class,app));
     if(!drafted&&!humanOnly)return new Boundary("WRITING_GENERATION","REVIEW","COVER_LETTER_GENERATION_PENDING","CareerOS must prepare the cover-letter draft before requesting review","CAREEROS",false,"Preparing cover letter",null,"CONTINUE");

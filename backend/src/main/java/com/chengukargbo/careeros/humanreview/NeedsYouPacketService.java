@@ -14,7 +14,7 @@ public class NeedsYouPacketService {
     public record Packet(Long applicationId,String company,String role,String state,List<Item> items,
         Long preparationApprovalId,List<String> errors,int totalQuestions,int completedQuestions,boolean questionsComplete,String continuationMessage,
         com.chengukargbo.careeros.generation.JobContextAcquisitionService.Result jobContext,boolean continuationAccepted,
-        com.chengukargbo.careeros.writing.ApplicationCoverLetterSelectionService.Selection coverLetter,List<String> remainingPreparationBlockers) {}
+        com.chengukargbo.careeros.writing.ApplicationCoverLetterSelectionService.Selection coverLetter,List<String> remainingPreparationBlockers,PreparationNextBoundaryService.Boundary nextBoundary) {}
     public record Answer(Long taskId,String requirementId,String text,List<String> externalOptionIds,boolean reuse) {}
     public record Submit(List<Answer> answers) {}
 
@@ -29,6 +29,8 @@ public class NeedsYouPacketService {
     private com.chengukargbo.careeros.generation.JobContextAcquisitionService jobContexts;
     private com.chengukargbo.careeros.batch.LocalAnswerBatchContinuationService continuation;
     private com.chengukargbo.careeros.writing.ApplicationCoverLetterSelectionService selections;
+    private PreparationNextBoundaryService boundaries;
+    @org.springframework.beans.factory.annotation.Autowired void setBoundaries(PreparationNextBoundaryService value){boundaries=value;}
     @org.springframework.beans.factory.annotation.Autowired void setSelections(com.chengukargbo.careeros.writing.ApplicationCoverLetterSelectionService value){selections=value;}
     @org.springframework.beans.factory.annotation.Autowired void setJobContexts(com.chengukargbo.careeros.generation.JobContextAcquisitionService value){jobContexts=value;}
     @org.springframework.beans.factory.annotation.Autowired void setContinuation(com.chengukargbo.careeros.batch.LocalAnswerBatchContinuationService value){continuation=value;}
@@ -43,7 +45,7 @@ public class NeedsYouPacketService {
     public Packet reconcile(Long applicationId){if(jobContexts!=null)jobContexts.ensure(applicationId);reviews.reconcileQueue(applicationId);return packet(applicationId,List.of(),null);}
     public Packet current(Long applicationId){return packet(applicationId,List.of(),null,false);}
 
-    public Packet submit(Long applicationId,Submit request){List<String> errors=new ArrayList<>();
+    public synchronized Packet submit(Long applicationId,Submit request){List<String> errors=new ArrayList<>();
         List<Long> batchIds=java.util.stream.Stream.concat(reviews.details(applicationId).stream(),reviews.writingTasks(applicationId).stream()).map(HumanReviewService.TaskView::batchId).filter(Objects::nonNull).distinct().toList();
         Map<String,HumanReviewService.TaskView> active=new LinkedHashMap<>();reviews.details(applicationId).forEach(task->{if(task.externalControlId()!=null)active.put(task.externalControlId(),task);});
         List<Answer> submitted=request.answers()==null?List.of():request.answers();
@@ -60,11 +62,14 @@ public class NeedsYouPacketService {
         if(errors.isEmpty())try{preparationReady=finalizeLocal(applicationId);}catch(RuntimeException failure){errors.add(failure.getMessage());}
         reviews.reconcileQueue(applicationId);
         String message=null;if(errors.isEmpty()&&workflow.get(applicationId).humanRequests().isEmpty()&&(!submitted.isEmpty()||preparationReady)&&continuation!=null)try{message=continuation.resume(batchIds);}catch(RuntimeException failure){errors.add("Preparation saved, but CareerOS could not confirm automatic continuation. Your saved work has not been lost.");}
+        if(message==null&&errors.isEmpty())message="Preparation saved. Review the current preparation boundary below; upload and submission remain separately authorized.";
         return packet(applicationId,List.copyOf(errors),message);
     }
 
     private boolean finalizeLocal(Long applicationId){var plan=plans.get(applicationId);if(!plan.summary().automationReady())return false;
-        for(var task:java.util.stream.Stream.concat(reviews.details(applicationId).stream(),reviews.writingTasks(applicationId).stream()).distinct().toList())if("HUMAN_COVER_LETTER_PDF".equals(task.externalControlId())||HumanReviewService.COVER_LETTER_WRITING_CONTROL.equals(task.externalControlId())||HumanReviewService.RESUME_SELECTION_CONTROL.equals(task.externalControlId()))reviews.resolveLocal(applicationId,task.id());
+        var local=java.util.stream.Stream.concat(reviews.details(applicationId).stream(),reviews.writingTasks(applicationId).stream()).distinct().filter(task->"HUMAN_COVER_LETTER_PDF".equals(task.externalControlId())||HumanReviewService.COVER_LETTER_WRITING_CONTROL.equals(task.externalControlId())||HumanReviewService.RESUME_SELECTION_CONTROL.equals(task.externalControlId())).toList();
+        if(local.isEmpty()&&approvals.status(applicationId).status()==PreparationApprovalDtos.Status.CURRENT)return false;
+        for(var task:local)reviews.resolveLocal(applicationId,task.id());
         String hash=approvals.currentPlanHash(applicationId);approvals.approve(applicationId,new PreparationApprovalDtos.ApproveRequest(hash,true));
         return true;
     }
@@ -74,6 +79,7 @@ public class NeedsYouPacketService {
         Map<String,PreparationWorkflowDtos.HumanRequest> requests=new LinkedHashMap<>();run.humanRequests().forEach(item->requests.put(item.requirementId(),item));run.optionalRequests().forEach(item->requests.put(item.requirementId(),item));
         for(var task:reviews.details(applicationId)){String id=task.externalControlId();if(id==null)continue;
             if(HumanReviewService.RESUME_SELECTION_CONTROL.equals(id))continue;
+            if(HumanReviewService.UPLOAD_AUTHORITY_CONTROL.equals(id))continue;
             if("HUMAN_COVER_LETTER_PDF".equals(id)||HumanReviewService.COVER_LETTER_WRITING_CONTROL.equals(id)){items.add(new Item(task.id(),"LOCAL_MATERIAL",id,task.explanation(),true,"PDF",false,List.of(),null,null));continue;}
             var request=requests.get(id);if(request==null||id.startsWith("NARRATIVE:"))continue;var control=controls.current(applicationId,id);
             QuestionAssistanceService.Packet help=assistance.get(applicationId,task.id());SourceReferenceService.Packet refs=sources.get(applicationId,task.id());
@@ -88,7 +94,7 @@ public class NeedsYouPacketService {
         int total=progress==null||progress.total()==0?unresolved:progress.total(),completed=progress==null?0:progress.completed();
         var selected=selections==null?null:selections.current(applicationId,"application/pdf",com.chengukargbo.careeros.materials.HumanCoverLetterService.MAXIMUM_BYTES);
         var plan=selections==null?null:plans.get(applicationId);
-        return new Packet(applicationId,run.company(),run.role(),state,List.copyOf(items),approval.approvalId(),errors,total,completed,run.humanRequests().isEmpty(),continuationMessage,jobContexts==null?null:acquireContext?jobContexts.ensure(applicationId):jobContexts.current(applicationId),errors.isEmpty()&&continuationMessage!=null&&continuationMessage.contains("CareerOS resumed your batch"),selected,plan==null?List.of():plan.summary().blockers());
+        return new Packet(applicationId,run.company(),run.role(),state,List.copyOf(items),approval.approvalId(),errors,total,completed,run.humanRequests().isEmpty(),continuationMessage,jobContexts==null?null:acquireContext?jobContexts.ensure(applicationId):jobContexts.current(applicationId),errors.isEmpty()&&continuationMessage!=null&&continuationMessage.contains("CareerOS resumed your batch"),selected,plan==null?List.of():plan.summary().blockers(),boundaries==null?null:boundaries.project(applicationId));
     }
 
     private String value(ObservedControlContractService.Control control,Answer answer){String type=control.answerType();

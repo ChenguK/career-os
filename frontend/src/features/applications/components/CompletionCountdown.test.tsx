@@ -1,0 +1,8 @@
+import {act,fireEvent,render,screen} from "@testing-library/react";
+import {afterEach,expect,test,vi} from "vitest";
+import CompletionCountdown from "./CompletionCountdown";
+afterEach(()=>vi.useRealTimers());
+test("three seconds of elapsed time closes once, not three callbacks",()=>{vi.useFakeTimers();vi.setSystemTime(0);const close=vi.fn();render(<CompletionCountdown onClose={close}/>);act(()=>vi.advanceTimersByTime(1000));expect(screen.getByRole("status")).toHaveTextContent("2 seconds");vi.setSystemTime(10000);fireEvent(window,new Event("focus"));expect(close).toHaveBeenCalledOnce();act(()=>vi.advanceTimersByTime(5000));expect(close).toHaveBeenCalledOnce();});
+test("manual close is once-only and unmount cancels delayed work",()=>{vi.useFakeTimers();const close=vi.fn();const view=render(<CompletionCountdown onClose={close}/>);fireEvent.click(screen.getByRole("button",{name:"Close now"}));fireEvent.click(screen.getByRole("button",{name:"Close now"}));expect(close).toHaveBeenCalledOnce();view.unmount();act(()=>vi.advanceTimersByTime(5000));expect(close).toHaveBeenCalledOnce();});
+test("unmount before success deadline never closes another controller",()=>{vi.useFakeTimers();const close=vi.fn();const view=render(<CompletionCountdown onClose={close}/>);view.unmount();act(()=>vi.advanceTimersByTime(10000));expect(close).not.toHaveBeenCalled();});
+test("a rerender cannot reset the deadline",()=>{vi.useFakeTimers();const close=vi.fn();const view=render(<CompletionCountdown onClose={close}/>);act(()=>vi.advanceTimersByTime(2500));view.rerender(<CompletionCountdown onClose={()=>close()}/>);act(()=>vi.advanceTimersByTime(700));expect(close).toHaveBeenCalledOnce();});

@@ -1,0 +1,24 @@
+package com.chengukargbo.careeros.applications;
+import static org.assertj.core.api.Assertions.*;
+import org.junit.jupiter.api.*;import org.springframework.beans.factory.annotation.Autowired;import org.springframework.boot.test.context.SpringBootTest;import org.springframework.jdbc.core.JdbcTemplate;import org.springframework.transaction.annotation.Transactional;
+import com.chengukargbo.careeros.jobs.JobOpportunityService;
+/** Isolated opportunities/applications; all writes roll back. No live removal. */
+@SpringBootTest @Transactional
+class TrackedEntryRemovalPostgresTest {
+ @Autowired JdbcTemplate jdbc;@Autowired TrackedEntryRemovalService removals;@Autowired ApplicationTrackerService tracker;@Autowired ApplicationService applications;@Autowired JobOpportunityService jobs;
+ @Autowired jakarta.persistence.EntityManager entities;
+ Long job,app,other,company;
+ @BeforeEach void fixture(){company=jdbc.queryForObject("select min(id) from companies",Long.class);job=job("Removal fixture");other=job("Unrelated fixture");app=jdbc.queryForObject("insert into applications(job_opportunity_id,status,cover_letter_needed,created_at,updated_at) values(?,'SAVED',false,now(),now()) returning id",Long.class,job);}
+ Long job(String title){return jdbc.queryForObject("insert into job_opportunities(company_id,position_title,remote_type,salary_currency,priority,created_at,updated_at) values(?,?,'REMOTE','USD',3,now(),now()) returning id",Long.class,company,title);}
+ @Test void removingAnApplicationHidesTheWholeRowAndPreservesEvidenceIdempotently(){
+  assertThat(tracker.findAll()).anyMatch(r->job.equals(r.jobOpportunityId()));
+  applications.delete(app);applications.delete(app);
+  assertThat(tracker.findAll()).noneMatch(r->job.equals(r.jobOpportunityId()));assertThat(applications.findAll()).noneMatch(a->app.equals(a.id()));assertThat(jobs.search("Removal fixture")).isEmpty();assertThat(jobs.findAll()).noneMatch(j->job.equals(j.id()));
+  assertThat(jdbc.queryForObject("select count(*) from applications where id=?",Long.class,app)).isEqualTo(1);assertThat(jdbc.queryForObject("select count(*) from job_opportunities where id in(?,?)",Long.class,job,other)).isEqualTo(2);assertThat(jdbc.queryForObject("select count(*) from companies where id=?",Long.class,company)).isEqualTo(1);assertThat(jdbc.queryForObject("select count(*) from tracked_entry_removals where job_opportunity_id=?",Long.class,job)).isEqualTo(1);
+ }
+ @Test void savedJobWithoutApplicationCanBeRemoved(){removals.removeJob(other);assertThat(tracker.findAll()).noneMatch(r->other.equals(r.jobOpportunityId()));assertThat(tracker.findAll()).anyMatch(r->job.equals(r.jobOpportunityId()));}
+ @Test void submittedApplicationsRemainRecorded(){jdbc.update("update applications set status='APPLIED',application_date=current_date where id=?",app);removals.removeApplication(app);assertThat(jdbc.queryForObject("select status from applications where id=?",String.class,app)).isEqualTo("APPLIED");}
+ @Test void pendingTasksResolveButBatchHistorySurvives(){Long batch=jdbc.queryForObject("insert into automation_batches(status,human_availability_mode,created_at,updated_at) values('PAUSED','ASK_EACH_TIME',now(),now()) returning id",Long.class);Long item=jdbc.queryForObject("insert into application_batch_items(batch_id,application_id,queue_order,state,updated_at) values(?,?,1,'WAITING_FOR_HUMAN',now()) returning id",Long.class,batch,app);jdbc.update("insert into application_human_review_tasks(application_id,batch_id,category,compact_status,explanation,state,created_at,updated_at) values(?,?,'VERIFY_REQUIRED_MATERIAL','REVIEW','Fixture','PENDING',now(),now())",app,batch);removals.removeApplication(app);entities.flush();assertThat(jdbc.queryForObject("select state from application_batch_items where id=?",String.class,item)).isEqualTo("SKIPPED");assertThat(jdbc.queryForObject("select state from application_human_review_tasks where application_id=?",String.class,app)).isEqualTo("RESOLVED");}
+ @Test void activeExecutionMustReachASafeBoundaryBeforeRemoval(){Long batch=jdbc.queryForObject("insert into automation_batches(status,human_availability_mode,created_at,updated_at) values('RUNNING','ASK_EACH_TIME',now(),now()) returning id",Long.class);jdbc.update("insert into application_batch_items(batch_id,application_id,queue_order,state,updated_at) values(?,?,1,'RUNNING',now())",batch,app);assertThatThrownBy(()->removals.removeApplication(app)).hasMessageContaining("safe boundary");assertThat(removals.removedJobs()).doesNotContain(job);}
+ @Test void oneApplicationPerOpportunityInvariantRemains(){assertThatThrownBy(()->jdbc.update("insert into applications(job_opportunity_id,status,cover_letter_needed,created_at,updated_at) values(?,'SAVED',false,now(),now())",job)).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);}
+}

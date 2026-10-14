@@ -101,7 +101,7 @@ export const saveHumanCoverLetter=(applicationId:number,file:File,replaceMateria
 export interface CoverLetterSelection {applicationId:number;materialId:number|null;artifactId:number|null;workspaceId:number|null;revisionId:number|null;revisionNumber:number|null;source:string;originalFilename:string|null;deliveryFilename:string|null;mimeType:string|null;bytes:number;sha256:string|null;selected:boolean;ready:boolean;issue:string|null;approvalStatus:string|null;approvedAt:string|null}
 export interface NeedsYouOption {externalOptionId:string;providerValue:string;label:string;displayOrder:number}
 export interface NeedsYouItem {taskId:number;kind:"APPLICANT_QUESTION"|"HUMAN_ONLY_NARRATIVE"|"LOCAL_MATERIAL";requirementId:string;question:string;required:boolean;answerType:string;reusableAllowed:boolean;options:NeedsYouOption[];assistance:QuestionAssistance|null;sources:SourceReferencePacket|null}
-export interface NeedsYouPacket {applicationId:number;company:string;role:string;state:string;items:NeedsYouItem[];preparationApprovalId:number|null;errors:string[];totalQuestions?:number;completedQuestions?:number;questionsComplete?:boolean;continuationMessage?:string|null;continuationAccepted?:boolean;coverLetter?:CoverLetterSelection|null;remainingPreparationBlockers?:string[];jobContext?:{state:string;sourceUrl:string|null;postingUrl:string|null;title:string|null;fingerprint:string|null;fullText:string|null;message:string|null}|null}
+export interface NeedsYouPacket {applicationId:number;company:string;role:string;state:string;items:NeedsYouItem[];preparationApprovalId:number|null;errors:string[];totalQuestions?:number;completedQuestions?:number;questionsComplete?:boolean;continuationMessage?:string|null;continuationAccepted?:boolean;coverLetter?:CoverLetterSelection|null;remainingPreparationBlockers?:string[];nextBoundary?:{kind:string;actionableUserWork:boolean;compactStatus:string}|null;jobContext?:{state:string;sourceUrl:string|null;postingUrl:string|null;title:string|null;fingerprint:string|null;fullText:string|null;message:string|null}|null}
 export interface NeedsYouAnswer {taskId:number;requirementId:string;text:string|null;externalOptionIds:string[];reuse:boolean}
 export const reconcileNeedsYouPacket=(applicationId:number)=>apiRequest<NeedsYouPacket>(`/api/applications/${applicationId}/needs-you/reconcile`,{method:"POST"});
 export const getNeedsYouPacket=(applicationId:number)=>apiRequest<NeedsYouPacket>(`/api/applications/${applicationId}/needs-you`,{cache:"no-store"});
@@ -205,6 +205,9 @@ export function getApplicationTrackerRow(
     `/api/applications/tracker/jobs/${jobOpportunityId}`,
   );
 }
+
+export const removeTrackedJob=(id:number)=>apiRequest<void>(`/api/applications/tracker/jobs/${id}`,{method:"DELETE"});
+export const getNeedsYouQueue=()=>apiRequest<ApplicationTrackerRow[]>("/api/applications/tracker/needs-you-queue");
 
 function trackerParameters(
   query: ApplicationTrackerQuery,

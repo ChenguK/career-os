@@ -20,6 +20,11 @@ import com.chengukargbo.careeros.jobs.RemoteType;
 public class ApplicationTrackerController {
 
     private final ApplicationTrackerService trackerService;
+    @GetMapping("/needs-you-queue") public List<ApplicationTrackerResponse> needsYouQueue(){return trackerService.needsYouQueue();}
+    @org.springframework.beans.factory.annotation.Autowired private TrackedEntryRemovalService removals;
+    @org.springframework.web.bind.annotation.DeleteMapping("/jobs/{jobOpportunityId}")
+    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
+    public void removeJob(@PathVariable Long jobOpportunityId){removals.removeJob(jobOpportunityId);}
 
     public ApplicationTrackerController(
         ApplicationTrackerService trackerService

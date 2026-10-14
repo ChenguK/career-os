@@ -701,6 +701,9 @@ button {
 .human-review-actions button { padding:.35rem .55rem; }
 .needs-you-file-picker { display:flex; align-items:center; gap:.75rem; flex-wrap:wrap; padding:1rem; border:1px dashed #94a3b8; border-radius:.5rem; background:#f8fafc; }
 .needs-you-file-picker [role="status"] { color:#475569; overflow-wrap:anywhere; }
+.application-table button:not(.high-risk-action) { border: 0; background: transparent; border-radius: 0; padding: .25rem; min-height: 2.25rem; color: var(--color-primary); }
+.application-table button:not(.high-risk-action):hover { text-decoration: underline; background: var(--color-selected); }
+.compact-batch-control { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-small); padding-block: .5rem; }
 .careeros-brand { display: inline-flex; align-items: center; gap: var(--space-small); font-weight: 750; color: var(--color-primary); letter-spacing: -.025em; }
 .app-navigation { flex-wrap: wrap; align-items: center; gap: var(--space-small); padding: .65rem 1rem; }
 .app-navigation a { color: var(--color-navy); border-radius: var(--radius-control); }
@@ -717,6 +720,7 @@ a:focus-visible, summary:focus-visible, input:focus-visible, select:focus-visibl
 .needs-you-actions { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: var(--space-small); padding: 1rem; background: var(--color-card); border-top: 1px solid var(--color-border); }
 .needs-you-actions button:first-child, button.primary-action { background: var(--color-primary); color: var(--color-card); }
 .needs-you-actions button:first-child:hover { background: var(--color-primary-hover); }
+.needs-you-actions button:disabled { background: var(--color-selected); color: var(--color-muted); border-color: var(--color-border); cursor: not-allowed; }
 .human-review-controller:has(.needs-you-packet) { max-width: 68rem; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 .visually-hidden { position:absolute!important; width:1px!important; height:1px!important; padding:0!important; margin:-1px!important; overflow:hidden!important; clip:rect(0,0,0,0)!important; white-space:nowrap!important; border:0!important; }

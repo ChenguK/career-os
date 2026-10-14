@@ -35,6 +35,8 @@ public class ApplicationService {
     private final ApplicationLockGuard lockGuard;
     private final ApplicationEventPublisher events;
     private GeneratedCoverLetterService generatedCoverLetters;
+    private TrackedEntryRemovalService removals;
+    @Autowired void setRemovals(TrackedEntryRemovalService value){removals=value;}
 
     public ApplicationService(
         ApplicationRepository applicationRepository,
@@ -123,9 +125,11 @@ public class ApplicationService {
 
     @Transactional(readOnly = true)
     public List<ApplicationResponse> findAll() {
+        var removed=removals==null?java.util.Set.<Long>of():removals.removedJobs();
         return applicationRepository
             .findAllByOrderByUpdatedAtDesc()
             .stream()
+            .filter(app->!removed.contains(app.getJobOpportunity().getId()))
             .map(ApplicationResponse::from)
             .toList();
     }
@@ -208,8 +212,7 @@ public class ApplicationService {
     }
 
     public void delete(Long id) {
-        if(generatedCoverLetters!=null)generatedCoverLetters.cleanup(id,"APPLICATION_DELETED");
-        applicationRepository.delete(findEntityById(id));
+        removals.removeApplication(id);
     }
 
     private Application findEntityById(Long id) {

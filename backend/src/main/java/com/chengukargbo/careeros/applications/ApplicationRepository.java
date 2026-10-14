@@ -21,7 +21,7 @@ public interface ApplicationRepository
 
     boolean existsByResumeMaterialId(Long materialId);
 
-    @Query("select application.id from Application application order by application.id")
+    @Query(value="select a.id from applications a where not exists(select 1 from tracked_entry_removals r where r.job_opportunity_id=a.job_opportunity_id) order by a.id",nativeQuery=true)
     List<Long> findAllIds();
 
     @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "jobOpportunity")
