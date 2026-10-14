@@ -1,5 +1,6 @@
 import {act,fireEvent,render,screen} from "@testing-library/react";import userEvent from "@testing-library/user-event";import {beforeEach,describe,expect,it,vi} from "vitest";
 import LocalNeedsYouPanel from "./LocalNeedsYouPanel";import {getNeedsYouPacket,reconcileNeedsYouPacket,submitNeedsYouPacket} from "../api/applicationsApi";
+vi.mock("./ResumeSelection",()=>({default:()=>null}));
 vi.mock("../api/applicationsApi",()=>({getNeedsYouPacket:vi.fn(),reconcileNeedsYouPacket:vi.fn(),submitNeedsYouPacket:vi.fn(),saveHumanCoverLetter:vi.fn(),saveHumanReviewTask:vi.fn()}));
 const packet={applicationId:2517,company:"Corporate Tools",role:"Software Engineer",state:"WAITING_FOR_USER_INPUT",preparationApprovalId:null,errors:[],items:[
  {taskId:165,kind:"HUMAN_ONLY_NARRATIVE" as const,requirementId:"principles",question:"Which principles resonate?",required:true,answerType:"TEXT",reusableAllowed:false,options:[],assistance:null,sources:{applicationId:2517,taskId:165,employerInstruction:"",allAiAssistanceProhibited:false,references:[{kind:"COMPANY_PRINCIPLE",title:"Level Up",text:"Official fact",sourceIdentity:"https://example.com/principles",materialId:null,digest:"a",extractionId:null,schemaVersion:null,startLine:null,endLine:null}]}},

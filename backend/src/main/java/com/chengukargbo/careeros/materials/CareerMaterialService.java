@@ -38,7 +38,7 @@ public class CareerMaterialService {
     public CareerMaterialService(CareerMaterialRepository m,ApplicantProfileRepository p,ApplicationRepository a,CareerMaterialStorage s,ApplicationEventPublisher e){this(m,p,a,s,e,null);}
 
     @Transactional(readOnly=true) public List<Response> list(){ApplicantProfile p=profile();
-        return materials.findByApplicantProfileIdOrderByActiveDescDisplayNameAscIdAsc(p.getId()).stream().filter(m->!m.isApplicationGenerated()).map(m->response(m,p)).toList();}
+        return materials.findByApplicantProfileIdOrderByActiveDescDisplayNameAscIdAsc(p.getId()).stream().filter(m->m.getMaterialType()==CareerMaterial.MaterialType.RESUME&&!m.isApplicationScoped()).map(m->response(m,p)).toList();}
 
     public Response upload(MultipartFile file,String displayName,String targetJobFamily,
         String targetSeniority,String versionLabel,String notes) {
@@ -63,7 +63,7 @@ public class CareerMaterialService {
         }
     }
 
-    public Response setDefault(Long id){ApplicantProfile p=profile();CareerMaterial m=owned(id,p);
+    public Response setDefault(Long id){ApplicantProfile p=profile();CareerMaterial m=requireOwnedActive(id);
         if(!m.isActive()) throw new BusinessValidationException("Only an active resume can be the profile default");
         p.setDefaultResumeMaterial(m); profiles.saveAndFlush(p); changed(); return response(m,p);}
 
@@ -84,7 +84,7 @@ public class CareerMaterialService {
             return new Download(stored.content().readAllBytes(),m.getMimeType(),m.getOriginalFilename());
         } catch(IOException ex){throw new BusinessValidationException("Resume file is unavailable");}}
 
-    public CareerMaterial requireOwnedActive(Long id){CareerMaterial m=owned(id,profile());if(!m.isActive())
+    public CareerMaterial requireOwnedActive(Long id){CareerMaterial m=owned(id,profile());if(m.getMaterialType()!=CareerMaterial.MaterialType.RESUME||m.isApplicationScoped())throw new BusinessValidationException("Selected material is not a reusable résumé");if(!m.isActive())
         throw new BusinessValidationException("Selected resume is archived");return m;}
     private ApplicantProfile profile(){return profiles.findByProfileKey(ApplicantProfile.PRIMARY_PROFILE_KEY)
         .orElseThrow(()->new BusinessValidationException("Save the applicant profile before adding career materials"));}

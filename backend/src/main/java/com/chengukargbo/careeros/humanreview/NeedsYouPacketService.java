@@ -44,7 +44,7 @@ public class NeedsYouPacketService {
     public Packet current(Long applicationId){return packet(applicationId,List.of(),null,false);}
 
     public Packet submit(Long applicationId,Submit request){List<String> errors=new ArrayList<>();
-        List<Long> batchIds=reviews.details(applicationId).stream().map(HumanReviewService.TaskView::batchId).filter(Objects::nonNull).distinct().toList();
+        List<Long> batchIds=java.util.stream.Stream.concat(reviews.details(applicationId).stream(),reviews.writingTasks(applicationId).stream()).map(HumanReviewService.TaskView::batchId).filter(Objects::nonNull).distinct().toList();
         Map<String,HumanReviewService.TaskView> active=new LinkedHashMap<>();reviews.details(applicationId).forEach(task->{if(task.externalControlId()!=null)active.put(task.externalControlId(),task);});
         List<Answer> submitted=request.answers()==null?List.of():request.answers();
         for(Answer answer:submitted)try{
@@ -64,7 +64,7 @@ public class NeedsYouPacketService {
     }
 
     private boolean finalizeLocal(Long applicationId){var plan=plans.get(applicationId);if(!plan.summary().automationReady())return false;
-        for(var task:reviews.details(applicationId))if("HUMAN_COVER_LETTER_PDF".equals(task.externalControlId())||HumanReviewService.COVER_LETTER_WRITING_CONTROL.equals(task.externalControlId()))reviews.resolveLocal(applicationId,task.id());
+        for(var task:java.util.stream.Stream.concat(reviews.details(applicationId).stream(),reviews.writingTasks(applicationId).stream()).distinct().toList())if("HUMAN_COVER_LETTER_PDF".equals(task.externalControlId())||HumanReviewService.COVER_LETTER_WRITING_CONTROL.equals(task.externalControlId())||HumanReviewService.RESUME_SELECTION_CONTROL.equals(task.externalControlId()))reviews.resolveLocal(applicationId,task.id());
         String hash=approvals.currentPlanHash(applicationId);approvals.approve(applicationId,new PreparationApprovalDtos.ApproveRequest(hash,true));
         return true;
     }
@@ -73,6 +73,7 @@ public class NeedsYouPacketService {
     private Packet packet(Long applicationId,List<String> errors,String continuationMessage,boolean acquireContext){var run=workflow.get(applicationId);List<Item> items=new ArrayList<>();
         Map<String,PreparationWorkflowDtos.HumanRequest> requests=new LinkedHashMap<>();run.humanRequests().forEach(item->requests.put(item.requirementId(),item));run.optionalRequests().forEach(item->requests.put(item.requirementId(),item));
         for(var task:reviews.details(applicationId)){String id=task.externalControlId();if(id==null)continue;
+            if(HumanReviewService.RESUME_SELECTION_CONTROL.equals(id))continue;
             if("HUMAN_COVER_LETTER_PDF".equals(id)||HumanReviewService.COVER_LETTER_WRITING_CONTROL.equals(id)){items.add(new Item(task.id(),"LOCAL_MATERIAL",id,task.explanation(),true,"PDF",false,List.of(),null,null));continue;}
             var request=requests.get(id);if(request==null||id.startsWith("NARRATIVE:"))continue;var control=controls.current(applicationId,id);
             QuestionAssistanceService.Packet help=assistance.get(applicationId,task.id());SourceReferenceService.Packet refs=sources.get(applicationId,task.id());

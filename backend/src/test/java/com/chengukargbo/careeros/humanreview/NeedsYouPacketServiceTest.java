@@ -11,6 +11,13 @@ import com.chengukargbo.careeros.preparation.*;
 import tools.jackson.databind.ObjectMapper;
 
 class NeedsYouPacketServiceTest {
+ @Test void completedMaterialsResolveAndContinueFromDurableTasksEvenWhenProjectionHidesThem(){
+  var continuation=mock(com.chengukargbo.careeros.batch.LocalAnswerBatchContinuationService.class);service.setContinuation(continuation);
+  var before=workflow.get(1L);var after=new PreparationWorkflowDtos.RunView(1L,"Employer","Engineer",PreparationWorkflowDtos.WorkflowState.PREPARATION_NOT_STARTED,3,3,0,0,0,0,List.of(),false,false,PreparationWorkflowDtos.NextAction.NONE,List.of(),List.of(),List.of(),before.advanced());when(workflow.get(1L)).thenReturn(after);
+  when(reviews.details(1L)).thenReturn(List.of());var task=new HumanReviewService.TaskView(91L,1L,108L,Category.VERIFY_REQUIRED_MATERIAL,"REVIEW","Résumé","PENDING",HumanReviewService.RESUME_SELECTION_CONTROL,4L,"LOCAL_MATERIAL");when(reviews.writingTasks(1L)).thenReturn(List.of(task));
+  var plan=mock(AtsPreparationPlanDtos.Response.class);var summary=mock(AtsPreparationPlanDtos.Summary.class);when(plan.summary()).thenReturn(summary);when(summary.automationReady()).thenReturn(true);when(plans.get(1L)).thenReturn(plan);when(continuation.resume(List.of(108L))).thenReturn("CareerOS resumed your batch");
+  var packet=service.submit(1L,new NeedsYouPacketService.Submit(List.of()));verify(reviews).resolveLocal(1L,91L);verify(continuation).resume(List.of(108L));assertThat(packet.continuationAccepted()).isTrue();
+ }
  private final HumanReviewService reviews=mock(HumanReviewService.class);private final ApplicationPreparationWorkflowService workflow=mock(ApplicationPreparationWorkflowService.class);private final AtsPreparationPlanService plans=mock(AtsPreparationPlanService.class);private final ObservedControlContractService controls=mock(ObservedControlContractService.class);private final QuestionAssistanceService assistance=mock(QuestionAssistanceService.class);private final SourceReferenceService sources=mock(SourceReferenceService.class);private final PreparationApprovalService approvals=mock(PreparationApprovalService.class);
  private final NeedsYouPacketService service=new NeedsYouPacketService(reviews,workflow,plans,controls,assistance,sources,approvals,new ObjectMapper());
  private final String principles="principles",essential="essential";

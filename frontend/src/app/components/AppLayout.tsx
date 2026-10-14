@@ -4,6 +4,7 @@ import {
   useLocation,
 } from "react-router-dom";
 import { useState } from "react";
+import CareerOSBrand from "./CareerOSBrand";
 
 export default function AppLayout() {
   const location = useLocation();
@@ -19,6 +20,7 @@ export default function AppLayout() {
         className="app-navigation"
         aria-label="Main navigation"
       >
+        <NavLink to="/dashboard" aria-label="CareerOS home"><CareerOSBrand/></NavLink>
         <NavLink
             to="/dashboard"
             className={({ isActive }) =>

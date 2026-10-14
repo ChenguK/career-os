@@ -78,7 +78,8 @@ export default function ApplicationsPage() {
   const [priorityFilter, setPriorityFilter] = useState("");
   const [remoteTypeFilter, setRemoteTypeFilter] = useState("");
   const [companyFilter, setCompanyFilter] = useState("");
-  const [needsMe, setNeedsMe] = useState(false);
+  const needsMe = new URLSearchParams(location.search).get("needsYou") === "true";
+  function setNeedsMe(value:boolean){const params=new URLSearchParams(location.search);if(value)params.set("needsYou","true");else params.delete("needsYou");navigate({pathname:location.pathname,search:params.toString()},{replace:true,state:location.state});}
   const [humanReviewRevision,setHumanReviewRevision]=useState(0);
   const [sortField, setSortField] =
     useState<ApplicationTrackerSort>("priority");
@@ -865,7 +866,7 @@ export default function ApplicationsPage() {
             </select>
           </label>
 
-          <label className="checkbox-field"><input type="checkbox" checked={needsMe} onChange={event=>{setNeedsMe(event.target.checked);resetPage();}}/>Needs Me</label>
+          <label className="checkbox-field"><input type="checkbox" checked={needsMe} onChange={event=>{setNeedsMe(event.target.checked);resetPage();}}/>Needs You</label>
 
           <label>
             Sort by

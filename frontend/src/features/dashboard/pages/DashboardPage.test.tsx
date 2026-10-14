@@ -4,12 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, useLocation } from "react-router-dom";
 
 import DashboardPage from "./DashboardPage";
-import { getApplications } from "../../applications/api/applicationsApi";
+import { getApplications, getApplicationTracker } from "../../applications/api/applicationsApi";
 import { getJobs } from "../../jobs/api/jobsApi";
 import { getCompanies } from "../../companies/api/companiesApi";
 
 vi.mock("../../applications/api/applicationsApi", () => ({
   getApplications: vi.fn(),
+  getApplicationTracker: vi.fn(),
 }));
 
 vi.mock("../../jobs/api/jobsApi", () => ({
@@ -27,7 +28,7 @@ const mockedGetCompanies = vi.mocked(getCompanies);
 function LocationProbe() {
   const location = useLocation();
   return <output data-testid="location-state">
-    {JSON.stringify({ pathname: location.pathname, state: location.state })}
+    {JSON.stringify({ pathname: location.pathname, search: location.search, state: location.state })}
   </output>;
 }
 
@@ -40,9 +41,19 @@ function renderDashboard() {
   );
 }
 
+it.each([0,3])("Needs You uses authoritative tracker total %s and links to the existing filtered tracker",async(count)=>{
+ vi.mocked(getApplications).mockResolvedValue([]);vi.mocked(getJobs).mockResolvedValue([]);vi.mocked(getCompanies).mockResolvedValue([]);
+ vi.mocked(getApplicationTracker).mockResolvedValue({content:[],totalRows:count,page:0,size:1,totalPages:count});
+ renderDashboard();const link=await screen.findByRole("link",{name:"Needs You"});expect(link).toHaveAttribute("href","/applications?needsYou=true");
+ expect(getApplicationTracker).toHaveBeenCalledWith({needsMe:true,size:1});
+ expect(screen.getByText(count===0?"You're all caught up. No applications currently need your action.":"3 applications waiting for your attention")).toBeVisible();
+ await userEvent.click(link);expect(screen.getByTestId("location-state")).toHaveTextContent('"search":"?needsYou=true"');
+});
+
 describe("DashboardPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(getApplicationTracker).mockResolvedValue({content:[],totalRows:0,page:0,size:1,totalPages:0});
     
     vi.useFakeTimers({
         shouldAdvanceTime: true,
@@ -591,6 +602,7 @@ describe("DashboardPage", () => {
       expect(JSON.parse(screen.getByTestId("location-state").textContent ?? ""))
         .toEqual({
           pathname: "/applications",
+          search: "",
           state: {
             dashboardHandoff: {
               action,

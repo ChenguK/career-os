@@ -1,5 +1,6 @@
 import {act,fireEvent,render,screen} from "@testing-library/react";import userEvent from "@testing-library/user-event";import {beforeEach,expect,test,vi} from "vitest";
 import LocalNeedsYouPanel from "./LocalNeedsYouPanel";import {getNeedsYouPacket,reconcileNeedsYouPacket,submitNeedsYouPacket,saveHumanCoverLetter,type NeedsYouPacket,type CoverLetterSelection} from "../api/applicationsApi";
+vi.mock("./ResumeSelection",()=>({default:()=>null}));
 vi.mock("../api/applicationsApi",()=>({getNeedsYouPacket:vi.fn(),reconcileNeedsYouPacket:vi.fn(),submitNeedsYouPacket:vi.fn(),saveHumanCoverLetter:vi.fn(),saveHumanReviewTask:vi.fn(),writingArtifactDownloadUrl:vi.fn()}));
 vi.mock("./WritingWorkspace",()=>({default:({onReady}:{onReady:()=>void})=><section><p>Selected PDF in writing</p><button onClick={onReady}>Writing complete — return to Needs You</button></section>}));
 vi.mock("./WritingArtifactDownload",()=>({default:()=> <p>Selected-file download controls</p>}));

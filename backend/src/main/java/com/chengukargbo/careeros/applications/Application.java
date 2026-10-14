@@ -243,6 +243,7 @@ public class Application {
     }
 
     public CareerMaterial getResumeMaterial() { return resumeMaterial; }
+    public void selectResumeMaterial(CareerMaterial material) { resumeMaterial=material; }
 
     public boolean isCoverLetterNeeded() {
         return coverLetterNeeded;

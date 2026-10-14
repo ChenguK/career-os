@@ -13,6 +13,7 @@ import com.chengukargbo.careeros.preparation.PreparationWorkflowDtos.WorkflowSta
 public class HumanReviewService {
     public static final String PREPARATION_APPROVAL_CONTROL="CAREEROS_PREPARATION_APPROVAL";
     public static final String COVER_LETTER_WRITING_CONTROL="CAREEROS_COVER_LETTER_WRITING";
+    public static final String RESUME_SELECTION_CONTROL="CAREEROS_RESUME_SELECTION";
     private com.chengukargbo.careeros.preparation.AtsPreparationPlanService preparationPlans;
     private com.chengukargbo.careeros.preparation.PreparationNextBoundaryService boundaries;
     @org.springframework.beans.factory.annotation.Autowired void setBoundaries(com.chengukargbo.careeros.preparation.PreparationNextBoundaryService value){boundaries=value;}
@@ -51,6 +52,8 @@ public class HumanReviewService {
         return reconcileQueue(applicationId,null);
     }
     public TaskView reconcileQueue(Long applicationId,Long owningBatchId){
+        // Serialize task discovery/creation across simultaneously opened controllers.
+        applications.lockForMaterialSelectionById(applicationId);
         List<HumanReviewTask> current=new ArrayList<>(active(applicationId));var run=workflow.get(applicationId);
         var previous=tasks.findFirstByApplicationIdOrderByCreatedAtDescIdDesc(applicationId).orElse(null);
         Long batchId=owningBatchId!=null?owningBatchId:previous==null?null:previous.getBatchId(),sessionId=run.advanced()==null?null:run.advanced().sessionId();
@@ -67,6 +70,7 @@ public class HumanReviewService {
         }
         boolean coverNeeded=run.advanced()!=null&&run.advanced().preparationApprovalId()==null&&localPlans!=null&&localPlans.findFirstByApplicationIdOrderByIdDesc(applicationId).map(p->p.getJson().contains("NEEDS_USER_AUTHORED_MATERIAL")).orElse(false);
         if(coverNeeded&&existing.add("HUMAN_COVER_LETTER_PDF"))current.add(tasks.save(new HumanReviewTask(applicationId,batchId,Category.PROVIDER_MANUAL_ACTION,"Provide the employer-required human-authored cover letter as a searchable PDF (maximum 5,242,880 bytes)","HUMAN_COVER_LETTER_PDF",sessionId)));
+        if(run.waitingMaterialCount()>0&&preparationPlans!=null&&preparationPlans.get(applicationId).items().stream().anyMatch(item->item.required()&&"UPLOAD_RESUME".equals(item.inputType())&&item.status()!=com.chengukargbo.careeros.preparation.AtsPreparationPlanDtos.ItemStatus.READY)&&existing.add(RESUME_SELECTION_CONTROL))current.add(tasks.save(new HumanReviewTask(applicationId,batchId,Category.VERIFY_REQUIRED_MATERIAL,"Choose and confirm a résumé from your CareerOS library. No employer upload is authorized.",RESUME_SELECTION_CONTROL,sessionId)));
         if(!current.isEmpty())return view(ordered(current).getFirst());
         if(run.state()!=WorkflowState.READY_FOR_REVIEW)return null;
         return view(tasks.save(new HumanReviewTask(applicationId,batchId,Category.FINAL_APPLICATION_REVIEW,"Final review — confirm the prepared application is ready for a separately authorized submission",null,sessionId)));
@@ -89,6 +93,6 @@ public class HumanReviewService {
     private HumanReviewTask owned(Long app,Long id){HumanReviewTask task=tasks.findById(id).orElseThrow(()->new BusinessValidationException("Human review task not found"));if(!task.getApplicationId().equals(app))throw new BusinessValidationException("Human review task belongs to another application");return task;}
     private List<HumanReviewTask> ordered(List<HumanReviewTask> values){return values.stream().sorted(Comparator.comparingInt((HumanReviewTask t)->priority(t.getCompactStatus())).thenComparing(HumanReviewTask::getCreatedAt).thenComparing(HumanReviewTask::getId,Comparator.nullsLast(Long::compareTo))).toList();}
     private static int priority(HumanReviewTask.CompactStatus s){return switch(s){case QUESTION->0;case CAPTCHA->1;case REVIEW->2;case MANUAL->3;};}
-    private TaskView view(HumanReviewTask t){return new TaskView(t.getId(),t.getApplicationId(),t.getBatchId(),t.getCategory(),t.getCompactStatus().name(),t.getExplanation(),t.getState().name(),t.getExternalControlId(),t.getPreparationSessionId(),kind(t));}
+    private TaskView view(HumanReviewTask t){return new TaskView(t.getId(),t.getApplicationId(),t.getBatchId(),t.getCategory(),t.getCompactStatus().name(),t.getExplanation(),t.getState().name(),t.getExternalControlId(),t.getPreparationSessionId(),RESUME_SELECTION_CONTROL.equals(t.getExternalControlId())?"LOCAL_MATERIAL":kind(t));}
     private static String kind(HumanReviewTask task){if(PREPARATION_APPROVAL_CONTROL.equals(task.getExternalControlId()))return "PREPARATION_APPROVAL";if(COVER_LETTER_WRITING_CONTROL.equals(task.getExternalControlId()))return "LOCAL_MATERIAL";if(task.getCategory()==Category.COMPLETE_HUMAN_CHALLENGE)return "CAPTCHA";if(task.getCategory()==Category.FINAL_APPLICATION_REVIEW)return "FINAL_REVIEW";if("HUMAN_COVER_LETTER_PDF".equals(task.getExternalControlId()))return "LOCAL_MATERIAL";if(task.getCategory()==Category.HUMAN_PROVIDER_INPUT_REQUIRED||task.getCategory()==Category.PROVIDER_MANUAL_ACTION)return "PROVIDER_INTERACTION";if(task.getCompactStatus()==HumanReviewTask.CompactStatus.QUESTION)return QuestionAssistanceService.classify(task.getExplanation())==QuestionAssistanceService.Mode.HUMAN_ONLY_NO_AI_ASSISTANCE?"HUMAN_ONLY_NARRATIVE":"APPLICANT_QUESTION";return "PROVIDER_INTERACTION";}
 }

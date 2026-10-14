@@ -5,7 +5,7 @@ import {
 } from "react";
 import { Link } from "react-router-dom";
 
-import { getApplications } from "../../applications/api/applicationsApi";
+import { getApplications, getApplicationTracker } from "../../applications/api/applicationsApi";
 import type {
   Application,
   ApplicationStatus,
@@ -84,6 +84,8 @@ function formatDateTime(value: string): string {
 }
 
 export default function DashboardPage() {
+  const [needsYouCount,setNeedsYouCount]=useState<number|null>(null);
+  useEffect(()=>{let active=true;void getApplicationTracker({needsMe:true,size:1}).then(page=>{if(active)setNeedsYouCount(page.totalRows);}).catch(()=>{if(active)setNeedsYouCount(null);});return()=>{active=false;};},[]);
   const [applications, setApplications] =
     useState<Application[]>([]);
 
@@ -331,6 +333,7 @@ export default function DashboardPage() {
         className="dashboard-stats"
         aria-label="Career summary"
       >
+        <article className="dashboard-stat needs-you-tile"><Link to="/applications?needsYou=true">Needs You</Link><strong>{needsYouCount??"—"}</strong><span>{needsYouCount===0?"You're all caught up. No applications currently need your action.":needsYouCount===null?"Attention count unavailable. Open tracker to retry.":`${needsYouCount} application${needsYouCount===1?"":"s"} waiting for your attention`}</span></article>
         <article className="dashboard-stat">
           <span>Applications</span>
           <strong>{applications.length}</strong>
