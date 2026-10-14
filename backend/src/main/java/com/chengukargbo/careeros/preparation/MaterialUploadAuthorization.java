@@ -46,6 +46,9 @@ public class MaterialUploadAuthorization {
     @Column(name="submission_authorized",nullable=false) private boolean submissionAuthorized;
     @Column(name="human_intervention_recovery_operation_id") private Long humanInterventionRecoveryOperationId;
     @Column(name="human_intervention_recovery_dispatch_attempt_id") private Long humanInterventionRecoveryDispatchAttemptId;
+    @Column(name="provider_upload_operation_id") private java.util.UUID providerUploadOperationId;
+    void bindProviderUploadOperation(java.util.UUID id){providerUploadOperationId=id;}
+    public java.util.UUID getProviderUploadOperationId(){return providerUploadOperationId;}
     protected MaterialUploadAuthorization(){}
     // Only the invariant-validating service may construct this immutable capability.
     MaterialUploadAuthorization(Application application,ApplicationPreparationSession session,

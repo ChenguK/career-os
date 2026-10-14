@@ -1,5 +1,6 @@
 :root {
   --color-primary: #174c91;
+  --color-position-link: #0000ee; /* Exact existing Position Links browser color, shared by tracker links/actions. */
   --color-navy: #173452;
   --color-primary-hover: #103b74;
   --color-selected: #e9f2ff;
@@ -701,8 +702,10 @@ button {
 .human-review-actions button { padding:.35rem .55rem; }
 .needs-you-file-picker { display:flex; align-items:center; gap:.75rem; flex-wrap:wrap; padding:1rem; border:1px dashed #94a3b8; border-radius:.5rem; background:#f8fafc; }
 .needs-you-file-picker [role="status"] { color:#475569; overflow-wrap:anywhere; }
-.application-table button:not(.high-risk-action) { border: 0; background: transparent; border-radius: 0; padding: .25rem; min-height: 2.25rem; color: var(--color-primary); }
-.application-table button:not(.high-risk-action):hover { text-decoration: underline; background: var(--color-selected); }
+.application-table button:not(.high-risk-action) { border: 0; background: transparent; border-radius: 0; padding: .25rem; min-height: 2.25rem; color: var(--color-position-link); }
+.application-table a, .application-table a:visited { color: var(--color-position-link); }
+.application-table__actions button { width: 2rem; min-width: 2rem; display: inline-flex; align-items: center; justify-content: center; }
+.application-table button:not(.high-risk-action):hover { text-decoration: underline; background: transparent; }
 .compact-batch-control { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-small); padding-block: .5rem; }
 .careeros-brand { display: inline-flex; align-items: center; gap: var(--space-small); font-weight: 750; color: var(--color-primary); letter-spacing: -.025em; }
 .app-navigation { flex-wrap: wrap; align-items: center; gap: var(--space-small); padding: .65rem 1rem; }

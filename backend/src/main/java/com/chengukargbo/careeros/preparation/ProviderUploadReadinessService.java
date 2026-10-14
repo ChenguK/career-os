@@ -16,8 +16,9 @@ import com.chengukargbo.careeros.writing.ApplicationCoverLetterSelectionService;
 public class ProviderUploadReadinessService {
     public record Document(Long materialId,String materialType,String filename,long bytes,String sha256,boolean verified) {}
     public record Blocker(String code,String message) {}
+    public record SourceTask(Long taskId,Long batchId) {}
     public record Assessment(Long applicationId,String employer,String destinationUrl,String provider,
-        Long preparationApprovalId,List<Document> documents,boolean canAuthorize,List<Blocker> blockers) {}
+        Long preparationApprovalId,List<Document> documents,boolean canAuthorize,List<Blocker> blockers,String scopeHash,List<SourceTask> sourceTasks) {}
     private final ApplicationRepository applications;
     private final PreparationApprovalRepository approvals;
     private final PreparationApprovalService approvalStatus;
@@ -25,6 +26,16 @@ public class ProviderUploadReadinessService {
     private final MaterialContentVerificationService verification;
     private final ApplicationCoverLetterSelectionService coverLetters;
     private final MaterialUploadAuthorizationService uploads;
+    private AtsPreparationPlanService plans;
+    private MaterialUploadProviderPolicyRegistry policies;
+    private ObservedMaterialRequirementRepository requirements;
+    private SupervisedPreparationContinuationService continuation;
+    private com.chengukargbo.careeros.automation.ApplicationAutomationService automation;
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
+    @org.springframework.beans.factory.annotation.Autowired void jdbc(org.springframework.jdbc.core.JdbcTemplate value){jdbc=value;}
+    @org.springframework.beans.factory.annotation.Autowired void executionReadiness(AtsPreparationPlanService plans,MaterialUploadProviderPolicyRegistry policies,
+        ObservedMaterialRequirementRepository requirements,SupervisedPreparationContinuationService continuation,
+        com.chengukargbo.careeros.automation.ApplicationAutomationService automation){this.plans=plans;this.policies=policies;this.requirements=requirements;this.continuation=continuation;this.automation=automation;}
 
     public ProviderUploadReadinessService(ApplicationRepository applications,PreparationApprovalRepository approvals,
         PreparationApprovalService approvalStatus,CareerMaterialRepository materials,
@@ -35,8 +46,11 @@ public class ProviderUploadReadinessService {
 
     public Assessment get(Long applicationId){
         var application=applications.findById(applicationId).orElseThrow(()->new BusinessValidationException("Application not found"));
+        String employer=application.getJobOpportunity().getCompany()==null?null:application.getJobOpportunity().getCompany().getName();
         var approval=approvals.findFirstByApplicationIdOrderByVersionNumberDescIdDesc(applicationId).orElse(null);
         var documents=new ArrayList<Document>();var blockers=new ArrayList<Blocker>();
+        if(employer==null||employer.isBlank())blockers.add(new Blocker("EMPLOYER_UNVERIFIED","The destination employer needs to be identified before documents can be sent outside CareerOS."));
+        List<SourceTask> sourceTasks=jdbc==null?List.of():jdbc.queryForList("select id,batch_id from application_human_review_tasks where application_id=? and state<>'RESOLVED' and external_control_id='CAREEROS_PROVIDER_UPLOAD_AUTHORITY' order by id",applicationId).stream().map(t->new SourceTask(((Number)t.get("id")).longValue(),t.get("batch_id")==null?null:((Number)t.get("batch_id")).longValue())).toList();
         String destination=approval==null?null:approval.getSession().getFormTarget().getNormalizedFormUrl();
         // A host is disclosed as a host, not asserted to be an adapter identity.
         String provider=null;
@@ -46,7 +60,7 @@ public class ProviderUploadReadinessService {
             var status=approvalStatus.status(applicationId);
             if(status.status()!=PreparationApprovalDtos.Status.CURRENT&&status.status()!=PreparationApprovalDtos.Status.EXECUTED)
                 blockers.add(new Blocker("PREPARATION_APPROVAL_NOT_CURRENT","The preparation approval needs reconciliation. Your saved answers and documents are preserved."));
-            for(var item:approval.getItems().stream().filter(i->"UPLOAD".equals(i.getItemKind())&&i.getMaterialId()!=null).toList()){
+            for(var item:approval.getItems().stream().filter(i->i.isRequired()&&"UPLOAD".equals(i.getItemKind())&&i.getMaterialId()!=null).toList()){
                 var material=materials.findById(item.getMaterialId()).orElse(null);
                 if(material==null){blockers.add(new Blocker("MATERIAL_UNAVAILABLE","An approved document is no longer available. No upload was started."));continue;}
                 boolean verified=material.isActive()&&material.getDeletedAt()==null
@@ -66,14 +80,38 @@ public class ProviderUploadReadinessService {
             }
         }
         if(documents.isEmpty())blockers.add(new Blocker("UPLOAD_SCOPE_EMPTY","No selected documents are available for employer upload."));
-        var eligibility=uploads.eligibility(applicationId);
-        if(!eligibility.eligible())blockers.add(new Blocker(eligibility.reasonCode(),explain(eligibility.reasonCode())));
-        else provider=eligibility.provider();
-        // Existing continuation mints restoration authority and uploads internally. It is not
-        // an upload-only dispatcher. Never advertise it as a narrow applicant upload action.
-        blockers.add(new Blocker("SCOPED_UPLOAD_DISPATCH_UNAVAILABLE","CareerOS cannot yet continue this preparation state using upload-only permission. Your documents remain ready in CareerOS. No upload has started; you do not need to repeat your answers or select the documents again."));
-        return new Assessment(applicationId,application.getJobOpportunity().getCompany().getName(),destination,provider,
-            approval==null?null:approval.getId(),List.copyOf(documents),false,List.copyOf(blockers));
+        if(plans==null){var eligibility=uploads.eligibility(applicationId);if(!eligibility.eligible())blockers.add(new Blocker(eligibility.reasonCode(),explain(eligibility.reasonCode())));blockers.add(new Blocker("SCOPED_UPLOAD_DISPATCH_UNAVAILABLE","Upload execution is unavailable."));}
+        else if(approval!=null)try{
+            var plan=plans.get(applicationId);
+            if(sourceTasks.isEmpty())throw new BusinessValidationException("Open the application's Needs You workflow to establish its current upload work.");
+            if(!plan.summary().automationReady()||!Objects.equals(plan.snapshotId(),approval.getSnapshot().getId()))throw new BusinessValidationException("Current approved preparation needs reconciliation before upload.");
+            var permission=automation.get(applicationId);
+            if(permission.approvedForPrepAt()==null||permission.state()==com.chengukargbo.careeros.automation.AutomationEnums.State.NOT_APPROVED||permission.state()==com.chengukargbo.careeros.automation.AutomationEnums.State.BLOCKED||permission.submissionMode()!=com.chengukargbo.careeros.automation.AutomationEnums.SubmissionMode.PREPARE_ONLY)
+                throw new BusinessValidationException("Preparation permission is unavailable. Upload cannot override a blocked or revoked permission.");
+            if(application.getStatus()!=com.chengukargbo.careeros.applications.ApplicationStatus.SAVED||application.getApplicationDate()!=null)throw new BusinessValidationException("Only an unsubmitted saved application can authorize upload.");
+            var observed=requirements.findBySnapshotIdOrderByDisplayOrderAscExternalFieldIdAsc(approval.getSnapshot().getId());
+            var providers=new HashSet<String>();
+            for(var item:approval.getItems())if(item.isRequired()&&"UPLOAD".equals(item.getItemKind())){
+                var requirement=observed.stream().filter(r->Objects.equals(r.getExternalFieldId(),item.getExternalId())).findFirst().orElseThrow(()->new BusinessValidationException("Approved upload field is missing from the observed form."));
+                var material=materials.findById(item.getMaterialId()).orElseThrow(()->new BusinessValidationException("Selected document is unavailable."));
+                MaterialFileCompatibility.require(requirement,material);
+                providers.add(policies.observed(approval.getSession().getFormTarget(),approval.getSnapshot(),requirement,item).provider());
+            }
+            if(providers.size()!=1)throw new BusinessValidationException("Provider identity is unavailable or ambiguous.");
+            if(approval.getItems().stream().noneMatch(PreparationExecutableItemPolicy::isExecutableQuestion)||approval.getItems().stream().anyMatch(i->i.isRequired()&&"QUESTION".equals(i.getItemKind())&&!PreparationExecutableItemPolicy.isExecutableQuestion(i)))throw new BusinessValidationException("The approved employer answers require a supported preparation path before document upload.");
+            provider=providers.iterator().next();
+            if(approval.getSession().getState()!=PreparationEnums.SessionState.WAITING_FOR_USER||approval.getSession().getResumeState()!=PreparationEnums.SessionState.PREPARING_FIELDS)
+                throw new BusinessValidationException("An existing provider execution needs reconciliation before another upload can be authorized.");
+            continuation.requireScopedReady(applicationId);
+        }catch(BusinessValidationException failure){blockers.add(new Blocker("EXECUTION_NOT_READY",failure.getMessage()));}
+        String scopeHash=approval==null?null:scope(applicationId,application.getJobOpportunity().getId(),employer,destination,
+            approval.getSession().getFormTarget().getExternalFormKey(),approval.getId(),approval.getPlanHash(),approval.getSnapshotFingerprint(),documents,sourceTasks);
+        return new Assessment(applicationId,employer,destination,provider,
+            approval==null?null:approval.getId(),List.copyOf(documents),blockers.isEmpty(),List.copyOf(blockers),scopeHash,sourceTasks);
+    }
+    static String scope(Long app,Long job,String employer,String destination,String formKey,Long approval,String plan,String snapshot,List<Document> documents,List<SourceTask> context){
+        try{String value=new tools.jackson.databind.ObjectMapper().writeValueAsString(Arrays.asList("UPLOAD_WITH_APPROVED_ANSWER_RESTORATION:v1:submission=false",app,job,employer,destination,formKey,approval,plan,snapshot,documents,context));return HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));}
+        catch(Exception failure){throw new IllegalStateException("Upload scope could not be calculated",failure);}
     }
     static String explain(String code){return switch(code==null?"":code){
         case "AUTOMATION_PERMISSION" -> "CareerOS has not reconciled provider preparation with your completed local preparation. Upload is unavailable until CareerOS resolves that state.";

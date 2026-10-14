@@ -9,6 +9,7 @@ export async function startWorker(
   environment: NodeJS.ProcessEnv = process.env,
   dependencies?: WorkerDependencies,
 ): Promise<"idle" | "completed"> {
+  if(environment.CAREEROS_PROVIDER_UPLOAD_OPERATION_ID&&(environment.CAREEROS_SUPERVISED_CONTINUATION!=="true"||environment.CAREEROS_SUBMISSION_AUTHORIZATION_ID||environment.CAREEROS_BATCH_ID||environment.CAREEROS_OBSERVATION_SESSION_ID))throw new Error("Scoped upload cannot be combined with another execution mode");
   const rawBatchId = environment.CAREEROS_BATCH_ID;
   if (rawBatchId) {
     const batchId = Number(rawBatchId);
@@ -38,8 +39,12 @@ export async function startWorker(
   if(environment.CAREEROS_SUPERVISED_CONTINUATION==="true"){
     const workerDependencies=dependencies??defaultDependencies(baseUrl);const execution=readExecutionIdentity(environment);
     if(!execution)throw new Error("Supervised continuation execution identity is required");
-    if(requiresPreparationExecution(environment))await runApplication(applicationId,workerDependencies,execution);
-    await runContinuousSupervisedPreparation(applicationId,workerDependencies,readContinuousIdentity(environment),undefined,environment.CAREEROS_COMPLETED_REVIEW_CONTINUATION==="true");return "completed";}
+    const operationId=environment.CAREEROS_PROVIDER_UPLOAD_OPERATION_ID;
+    if(operationId){if(!/^[0-9a-f-]{36}$/.test(operationId)||environment.CAREEROS_SUBMISSION_AUTHORIZATION_ID||environment.CAREEROS_COMPLETED_REVIEW_CONTINUATION==="true")throw new Error("Scoped upload dispatch identity is invalid");const claimed=await workerDependencies.client.providerUploadOperation(applicationId,operationId,"claim");if(claimed.state!=="RUNNING")throw new Error("Upload operation could not be claimed");}
+    try{
+      if(requiresPreparationExecution(environment))await runApplication(applicationId,workerDependencies,{...execution,uploadOperationId:operationId});
+      await runContinuousSupervisedPreparation(applicationId,workerDependencies,{...readContinuousIdentity(environment),uploadOperationId:operationId},undefined,environment.CAREEROS_COMPLETED_REVIEW_CONTINUATION==="true");return "completed";
+    }catch(error){if(operationId)try{await workerDependencies.client.providerUploadOperation(applicationId,operationId,"failed");}catch{/* Durable consumed file authorities still prohibit replay. */}throw error;}}
   if(environment.CAREEROS_CONTINUOUS_SUPERVISED==="true"){
     await runContinuousSupervisedPreparation(applicationId,dependencies??defaultDependencies(baseUrl),readContinuousIdentity(environment));return "completed";}
   const retentionResult=environment.CAREEROS_MATERIAL_RETENTION_RESULT_ID;

@@ -386,6 +386,11 @@ export interface ProviderUploadAssessment {
   applicationId:number; employer:string; destinationUrl:string|null; provider:string|null;
   preparationApprovalId:number|null;
   documents:{materialId:number;materialType:string;filename:string;bytes:number;sha256:string;verified:boolean}[];
-  canAuthorize:boolean; blockers:{code:string;message:string}[];
+  canAuthorize:boolean; blockers:{code:string;message:string}[];scopeHash?:string|null;
 }
 export const getProviderUploadAssessment=(applicationId:number)=>apiRequest<ProviderUploadAssessment>(`/api/applications/${applicationId}/needs-you/provider-upload`);
+export interface ProviderUploadOperation {id:string;state:string;scopeHash:string;message:string;expiresAt:string;canRetryStart?:boolean;scope?:ProviderUploadAssessment}
+export const getProviderUploadOperation=(applicationId:number)=>apiRequest<ProviderUploadOperation|null>(`/api/applications/${applicationId}/needs-you/provider-upload/operations`);
+export const authorizeProviderUpload=(applicationId:number,expectedScopeHash:string)=>apiRequest<ProviderUploadOperation>(`/api/applications/${applicationId}/needs-you/provider-upload/operations`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({expectedScopeHash,acknowledged:true})});
+export const reconcileProviderUpload=(applicationId:number,id:string)=>apiRequest<ProviderUploadOperation>(`/api/applications/${applicationId}/needs-you/provider-upload/operations/${id}/reconcile`,{method:"POST"});
+export const retryProviderUploadStart=(applicationId:number,id:string,expectedScopeHash:string)=>apiRequest<ProviderUploadOperation>(`/api/applications/${applicationId}/needs-you/provider-upload/operations/${id}/retry-start`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({expectedScopeHash,acknowledged:true})});

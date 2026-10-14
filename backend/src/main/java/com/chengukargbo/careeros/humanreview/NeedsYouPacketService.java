@@ -46,6 +46,7 @@ public class NeedsYouPacketService {
     public Packet current(Long applicationId){return packet(applicationId,List.of(),null,false);}
 
     public synchronized Packet submit(Long applicationId,Submit request){List<String> errors=new ArrayList<>();
+        if(boundaries!=null){var boundary=boundaries.get(applicationId);if(java.util.Set.of("MATERIAL_UPLOAD_AUTHORITY","PROVIDER_UPLOAD_PROCESSING","PROVIDER_UPLOAD_RECOVERY").contains(boundary.kind()))return packet(applicationId,List.of("Preparation is already saved. Use the document-upload action to continue, or review the current upload outcome. Save & Continue does not grant employer upload permission."),null,false);}
         List<Long> batchIds=java.util.stream.Stream.concat(reviews.details(applicationId).stream(),reviews.writingTasks(applicationId).stream()).map(HumanReviewService.TaskView::batchId).filter(Objects::nonNull).distinct().toList();
         Map<String,HumanReviewService.TaskView> active=new LinkedHashMap<>();reviews.details(applicationId).forEach(task->{if(task.externalControlId()!=null)active.put(task.externalControlId(),task);});
         List<Answer> submitted=request.answers()==null?List.of():request.answers();

@@ -27,6 +27,8 @@ public class MaterialUploadAuthorizationService {
     private final ApplicationAutomationService automation;private final MaterialUploadProviderPolicyRegistry providerPolicies;
     private final MaterialUploadResultRepository uploadResults;private final MaterialVerificationRecoveryAssessmentRepository recoveryAssessments;
     private final HumanInterventionRecoveryAuthority recoveryAuthority;
+    private ProviderUploadOperationService uploadOperations;
+    @org.springframework.beans.factory.annotation.Autowired void uploadOperations(@org.springframework.context.annotation.Lazy ProviderUploadOperationService value){uploadOperations=value;}
 
     public MaterialUploadAuthorizationService(ApplicationRepository applications,
         ApplicationPreparationSessionRepository sessions,FormObservationSnapshotRepository snapshots,
@@ -53,13 +55,16 @@ public class MaterialUploadAuthorizationService {
     }
 
     public AuthorizationResponse authorize(Long applicationId,AuthorizeRequest request){
+        if(!request.acknowledged())throw error("Explicit document upload permission is required");
+        if(request.providerUploadOperationId()!=null&&request.recoveryDispatchId()!=null)throw error("Upload operation and recovery permissions cannot be combined");
+        if(request.providerUploadOperationId()!=null)uploadOperations.requireMaterial(applicationId,request.providerUploadOperationId(),request.preparationApprovalId(),request.careerMaterialId());
         sessions.findForExecution(request.sessionId(),applicationId)
             .orElseThrow(()->error("Preparation session not found for application"));
         Validated value=validate(applicationId,request);
         OffsetDateTime now=OffsetDateTime.now();
         var active=active(value.session().getId(),now);
         if(active!=null){
-            if(!sameIdentity(active,value))throw error("A different resume-upload authorization is already active");
+            if(!sameIdentity(active,value)||!Objects.equals(active.getProviderUploadOperationId(),request.providerUploadOperationId()))throw error("A different resume-upload authorization is already active");
             return response(active,now);
         }
         MaterialUploadAuthorization authorization=new MaterialUploadAuthorization(value.application(),value.session(),
@@ -68,6 +73,7 @@ public class MaterialUploadAuthorizationService {
             value.provider().externalId(),value.provider().expectedControlType(),value.provider().maximumInteractions(),
             value.material(),now,now.plusMinutes(LIFETIME_MINUTES));
         if(request.recoveryDispatchId()!=null){var owner=recoveryAuthority.requireAcknowledgedOwner(request.recoveryDispatchId(),applicationId,value.session().getId(),value.snapshot().getId(),value.approval().getId(),value.plan().getId(),HumanInterventionRecoveryAuthority.Phase.MATERIAL_RECONSTRUCTION);authorization.bindRecoveryOperation(owner.operationId());authorization.bindRecoveryDispatch(owner.dispatchAttemptId());}
+        if(request.providerUploadOperationId()!=null)authorization.bindProviderUploadOperation(request.providerUploadOperationId());
         return response(authorizations.saveAndFlush(authorization),now);
     }
 
@@ -83,6 +89,7 @@ public class MaterialUploadAuthorizationService {
     @Transactional(readOnly=true)
     MaterialUploadAuthorization requireExecution(Long applicationId,Long sessionId,Long authorizationId){
         MaterialUploadAuthorization authorization=requireCurrent(authorizationId);
+        if(authorization.getProviderUploadOperationId()!=null)uploadOperations.requireMaterial(applicationId,authorization.getProviderUploadOperationId(),authorization.getPreparationApprovalId(),authorization.getMaterialId());
         Validated current=validate(applicationId,null,authorization);
         if(!Objects.equals(authorization.getApplicationId(),applicationId)
             ||!Objects.equals(authorization.getSessionId(),sessionId)

@@ -4,6 +4,8 @@ import type { CareerOsClient } from "./backend/CareerOsClient.js";
 import { isMainModule, requiresPreparationExecution, startWorker } from "./index.js";
 
 describe("worker startup", () => {
+  it("scoped upload cannot borrow submission, batch, or observation execution",async()=>{for(const other of [{CAREEROS_SUBMISSION_AUTHORIZATION_ID:"99"},{CAREEROS_BATCH_ID:"8"},{CAREEROS_OBSERVATION_SESSION_ID:"7"}])await expect(startWorker({CAREEROS_APPLICATION_ID:"12",CAREEROS_SUPERVISED_CONTINUATION:"true",CAREEROS_PROVIDER_UPLOAD_OPERATION_ID:"00000000-0000-4000-8000-000000000001",...other})).rejects.toThrow("cannot be combined");});
+  it("an unclaimable scoped operation never touches the provider",async()=>{const launchBrowser=vi.fn();const client={providerUploadOperation:vi.fn().mockRejectedValue(new Error("already claimed"))} as unknown as CareerOsClient;await expect(startWorker({CAREEROS_APPLICATION_ID:"12",CAREEROS_SUPERVISED_CONTINUATION:"true",CAREEROS_PROVIDER_UPLOAD_OPERATION_ID:"00000000-0000-4000-8000-000000000001",CAREEROS_SESSION_ID:"7",CAREEROS_PREPARATION_APPROVAL_ID:"8",CAREEROS_APPROVED_PLAN_HASH:"a".repeat(64)},{client,launchBrowser})).rejects.toThrow("already claimed");expect(client.providerUploadOperation).toHaveBeenCalledWith(12,"00000000-0000-4000-8000-000000000001","claim");expect(launchBrowser).not.toHaveBeenCalled();});
   it("recognizes an entry path containing spaces as the main module", () => {
     expect(isMainModule(
       "file:///Users/example/GA%20Study%20Guides/career-os/careeros-worker/dist/index.js",

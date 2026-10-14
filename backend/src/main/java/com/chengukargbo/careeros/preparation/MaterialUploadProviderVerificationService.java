@@ -13,6 +13,8 @@ public class MaterialUploadProviderVerificationService {
     private final MaterialUploadAuthorizationRepository authorizations;
     private final MaterialUploadProviderVerificationRepository verifications;
     private final MaterialUploadProviderPolicyRegistry providerPolicies;
+    private ProviderUploadOperationService uploadOperations;
+    @org.springframework.beans.factory.annotation.Autowired void uploadOperations(@org.springframework.context.annotation.Lazy ProviderUploadOperationService value){uploadOperations=value;}
     public MaterialUploadProviderVerificationService(MaterialUploadResultRepository results,
         MaterialUploadAuthorizationRepository authorizations,MaterialUploadProviderVerificationRepository verifications,
         MaterialUploadProviderPolicyRegistry providerPolicies){
@@ -77,7 +79,7 @@ public class MaterialUploadProviderVerificationService {
         if(outcome==MaterialUploadProviderVerification.Outcome.PROVIDER_REJECTED
             &&!e.widget().errorState()&&e.failedRequestCount()==0&&!e.directTransferFailed()&&!e.providerErrorsPresent())throw error("Provider rejection evidence is inconsistent");
         var f=request.fileObservation();if(f!=null&&(!e.targetFieldCorrelated()||!e.fileValueAttached()
-            ||!Objects.equals(f.providerFieldId(),authorization.getExternalId())||!Objects.equals(f.filename(),authorization.getMaterialOriginalFilename())
+            ||!Objects.equals(f.providerFieldId(),authorization.getExternalId())||!Objects.equals(f.filename(),authorization.getProviderUploadOperationId()==null?authorization.getMaterialOriginalFilename():uploadOperations.deliveryFilename(authorization.getApplicationId(),authorization.getProviderUploadOperationId(),authorization.getMaterialId()))
             ||f.size()!=authorization.getMaterialFileSize()||!Objects.equals(f.mimeType(),authorization.getMaterialMimeType())))throw error("Observed file identity does not match the authorized material");
     }
     private MaterialUploadProviderVerification.Outcome parse(String value){try{return MaterialUploadProviderVerification.Outcome.valueOf(value);}

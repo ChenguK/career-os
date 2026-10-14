@@ -22,7 +22,10 @@ export default function HumanReviewControllerPage() {
   async function decideBatch(value:"YES"|"SAVE_FOR_LATER"|"TIMEOUT"){try{await setBatchHumanAvailability(batchId,value);if(value==="YES"&&waiting)setAccepted(waiting.applicationId);else window.close();}catch(e){setError(e instanceof Error?e.message:"Availability decision failed.");}}
   if(Number.isSafeInteger(manualApplicationId)&&manualApplicationId>0){
     const selected=Number.isSafeInteger(requestedTaskId)&&requestedTaskId>0?manualTasks.filter(task=>task.id===requestedTaskId):manualTasks;
-    return <main className="human-review-controller">{localWorkStarted||selected.length?<NeedsYouWork key={manualApplicationId} applicationId={manualApplicationId} tasks={selected} taskId={requestedTaskId} forceLocal={localWorkStarted} onClose={()=>window.close()} onResolved={()=>setLocalWorkStarted(true)}/>:<>{error&&<p role="alert">{error}</p>}<p role="status">No Needs You task is currently available for this application.</p></>}</main>;
+    const uploadRunning=manualTasks.some(task=>task.externalControlId==="CAREEROS_PROVIDER_UPLOAD_AUTHORITY"&&task.state==="IN_PROGRESS");
+    const providerTasks=manualTasks.filter(task=>["CAPTCHA","PROVIDER_INTERACTION","FINAL_REVIEW"].includes(task.taskKind??""));
+    const currentTasks=uploadRunning&&providerTasks.length?providerTasks:selected.length?selected:manualTasks;
+    return <main className="human-review-controller">{localWorkStarted||currentTasks.length?<NeedsYouWork key={manualApplicationId} applicationId={manualApplicationId} tasks={currentTasks} taskId={uploadRunning&&providerTasks.length?providerTasks[0].id:selected.length?requestedTaskId:undefined} forceLocal={localWorkStarted&&currentTasks.length===0} onClose={()=>window.close()} onResolved={()=>setLocalWorkStarted(true)}/>:<>{error&&<p role="alert">{error}</p>}<p role="status">No Needs You task is currently available for this application.</p></>}</main>;
   }
   if(!Number.isSafeInteger(batchId)||batchId<=0)return <main className="human-review-controller"><p>No typed Needs You task is available.</p></main>;
   if(accepted!==null)return <main className="human-review-controller"><h1>CareerOS needs you</h1><AcceptedNeedsYou applicationId={accepted} onClose={()=>window.close()} onResolved={()=>setAccepted(null)}/></main>;

@@ -9,12 +9,14 @@ import {createHash} from "node:crypto";
 import type {FormObservation,ObservedQuestionRecord,SubmissionExecutionContract} from "./domain.js";
 import {RecoveryStageFailure} from "./ObservationFailure.js";
 import {classifyRepeatableGroupAutomation} from "./ProgressiveFormDiscovery.js";
+import {assertApprovedProviderSurface,assertUploadAccepts} from "./ApprovedFieldExecutionIdentity.js";
 
 export interface ContinuousExecutionIdentity {sessionId:number;snapshotId:number;preparationApprovalId:number;
   executionAuthorizationId:number;approvedFieldPlanId:number;materials:readonly {materialId:number;materialType:"RESUME"|"COVER_LETTER";externalId:string}[];planHash:string;
-  optionalExternalIds:readonly string[];recovery?:{dispatchId:string;workerId:string;supervisedBrowserSessionId:string}}
+  optionalExternalIds:readonly string[];uploadOperationId?:string;recovery?:{dispatchId:string;workerId:string;supervisedBrowserSessionId:string}}
 
 export async function runContinuousSupervisedPreparation(applicationId:number,deps:WorkerDependencies,id:ContinuousExecutionIdentity,submission?:SubmissionExecutionContract,reconstructionOnly=false){
+  if(id.uploadOperationId&&(submission||reconstructionOnly))throw new Error("Document upload permission cannot authorize submission or reconstruction");
   const evidence=await deps.client.getPreparationExecutionEvidence(applicationId,id.executionAuthorizationId);
   const attemptId=evidence.attemptId;
   if(!attemptId||!evidence.attempt)throw new Error("Preparation execution attempt evidence is unavailable");
@@ -92,11 +94,12 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
       },
     executeSingleFileUpload:async(page:Page)=>{if(tracksExecution)await deps.client.markPreparationLocalExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"MATERIAL_UPLOAD");const satisfactions=[];for(const material of id.materials){const authorization=await deps.client.authorizeResumeUpload(applicationId,{sessionId:id.sessionId,
       snapshotId:id.snapshotId,preparationApprovalId:id.preparationApprovalId,executionAuthorizationId:id.executionAuthorizationId,
-      approvedFieldPlanId:id.approvedFieldPlanId,careerMaterialId:material.materialId,expectedPlanHash:id.planHash,acknowledged:true,recoveryDispatchId:id.recovery?.dispatchId});
+      approvedFieldPlanId:id.approvedFieldPlanId,careerMaterialId:material.materialId,expectedPlanHash:id.planHash,acknowledged:true,recoveryDispatchId:id.recovery?.dispatchId,providerUploadOperationId:id.uploadOperationId});
       uploadAuthorizationIds.push(authorization.authorizationId);const contract=await deps.client.getResumeUploadContract(applicationId,id.sessionId,authorization.authorizationId);
       if(id.recovery)await deps.client.bindRecoveryAuthority(id.recovery.dispatchId,undefined,authorization.authorizationId);
       if(contract.externalId!==material.externalId||contract.materialType!==material.materialType||contract.materialId!==material.materialId||contract.maximumUploadInteractions!==1||!contract.uploadAuthorized||contract.submissionAuthorized)
         throw new Error("Upload contract exceeds its authority");
+      if(id.uploadOperationId){const current=await observation.collectObservation(page);assertApprovedSurface(current,questions,id.materials,restorationContract.items.map(item=>item.externalId));assertUploadAccepts(current,contract);}
       if(await upload.inspectFileControl(page,contract.externalId)!=="EMPTY")throw new Error("Approved resume control is not empty and unique");
       const bytes=await deps.client.getAuthorizedMaterial(applicationId,authorization.authorizationId,contract.byteCapability);
       if(bytes.byteLength!==contract.materialSize)throw new Error("Authorized material byte count does not match");
@@ -109,12 +112,13 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
       if(tracksExecution)await deps.client.markPreparationLocalExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"PROVIDER_VERIFICATION");
       if(tracksExecution)await deps.client.markPreparationExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"PROVIDER_VERIFICATION_COMPLETED");
       if(attempt.diagnostic.triggerBoundary)await deps.client.recordResumeUploadTriggerDiagnostic(applicationId,persisted.resultId,triggerDiagnosticRequest(persisted.resultId,attempt.diagnostic));
+      if(id.uploadOperationId){const operation=await deps.client.providerUploadOperation(applicationId,id.uploadOperationId,"reconcile");if(operation.state==="INDETERMINATE"||operation.state==="FAILED")throw new Error(operation.message);}
       const satisfaction=evaluateMaterialSatisfaction(true,attempt,contract.maximumUploadInteractions);
       if(satisfaction==="NOT_SATISFIED")throw new Error("Required material upload did not satisfy policy");
       if(tracksExecution)await deps.client.markPreparationExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"MATERIAL_INTERACTION_COMPLETED");
       satisfactions.push({externalId:contract.externalId,state:satisfaction});}return satisfactions;},
     onProviderPageReady:async page=>{providerPage=page;await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"ACTIVE");},
-    validateCurrentSurface:async page=>assertApprovedSurface(await observation.collectObservation(page),questions,id.materials),
+    validateCurrentSurface:async page=>assertApprovedSurface(await observation.collectObservation(page),questions,id.materials,restorationContract.items.map(item=>item.externalId)),
     humanFinalizationRequest:async()=>adapter.executionMode==="HUMAN_FINALIZATION",
     onHumanFinalizationReady:async page=>{const identity=await observation.inspectIdentity(page);if(!identity.externalFormKey)throw new Error("Provider form identity is unavailable for Human Finalization");await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"WAITING_FOR_HUMAN");humanFinalizationBoundary=await deps.client.createHumanFinalizationBoundary(applicationId,{preparationSessionId:id.sessionId,snapshotId:id.snapshotId,preparationApprovalId:id.preparationApprovalId,approvedFieldPlanId:id.approvedFieldPlanId,supervisedBrowserSessionId:supervised.sessionId,provider:adapter.provider,formExternalKey:identity.externalFormKey,preparedAnswerCount:restorationContract.items.length,materialAttached:id.materials.length>0,humanOwnedActions:["PROJECTS","CAPTCHA_IF_PRESENT","FINAL_REVIEW","SUBMIT"]});if(id.recovery){await deps.client.markRecoveryWaitingForHuman(id.recovery.dispatchId,id.recovery.workerId);await deps.client.bindRecoveryEvidence(id.recovery.dispatchId,undefined,undefined,humanFinalizationBoundary.taskId);}},
     humanProviderInputRequest:async page=>{if(adapter.executionMode==="HUMAN_FINALIZATION")return null;const structural=adapter.capabilities?.structuralDiscovery;if(!structural)return null;const identity=await observation.inspectIdentity(page);if(!identity.externalFormKey)return null;
@@ -123,12 +127,12 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
       humanProviderBoundary=await deps.client.createHumanProviderInputBoundary(applicationId,{preparationSessionId:id.sessionId,snapshotId:id.snapshotId,preparationApprovalId:id.preparationApprovalId,approvedFieldPlanId:id.approvedFieldPlanId,supervisedBrowserSessionId:supervised.sessionId,provider:adapter.provider,formExternalKey:identity.externalFormKey,externalGroupId:candidate.externalGroupId,reasonCode:candidate.automationDispositionReason??"PROVIDER_AUTOMATION_UNSAFE",sectionLabel:"Projects"});
       if(id.recovery){await deps.client.markRecoveryWaitingForHuman(id.recovery.dispatchId,id.recovery.workerId);await deps.client.bindRecoveryEvidence(id.recovery.dispatchId,undefined,undefined,humanProviderBoundary.taskId);}
       return{category:"HUMAN_PROVIDER_INPUT_REQUIRED",heading:"Action needed in the open application",explanation:"Complete the Projects section in the open application, or leave it blank if you don't want to add a project. Then return here and choose Hand Back.",checklist:["Complete or skip Projects in the provider application","Return to CareerOS and choose Hand Back"],revalidateAfterContinue:["PROVIDER_STATE_CHANGED"],providerBrowserMustRemainOpen:true,completionTimer:null};},
-    onHumanProviderInputReady:async()=>{if(!humanProviderBoundary)throw new Error("Human provider input boundary evidence is unavailable");await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"WAITING_FOR_HUMAN");await deps.client.markHumanProviderInputReturnChannelReady(applicationId,humanProviderBoundary.boundaryId);},
+    onHumanProviderInputReady:async()=>{if(!humanProviderBoundary)throw new Error("Human provider input boundary evidence is unavailable");await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"WAITING_FOR_HUMAN");await deps.client.markHumanProviderInputReturnChannelReady(applicationId,humanProviderBoundary.boundaryId);if(id.uploadOperationId)await deps.client.providerUploadOperation(applicationId,id.uploadOperationId,"handoff");},
     onHumanProviderInputHandBack:async()=>{if(!humanProviderBoundary)throw new Error("Human provider input boundary evidence is unavailable");await deps.client.completeHumanProviderInputBoundary(applicationId,humanProviderBoundary.boundaryId);},
     onHumanChallengeReady:async()=>{await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"WAITING_FOR_HUMAN");const task=await challengeTask;if(!task)throw new Error("Human challenge return channel is unavailable");await deps.client.markHumanInterventionReturnChannelReady(applicationId,task.id);},
-    onFinalReviewReady:async()=>{if(!finalReviewTask){finalReviewTask=await deps.client.queueRetainedBrowserFinalReview(applicationId,id.sessionId,supervised.sessionId,id.recovery?.dispatchId);if(id.recovery)await deps.client.markRecoveryWaitingForHuman(id.recovery.dispatchId,id.recovery.workerId);}await deps.client.markHumanInterventionReturnChannelReady(applicationId,finalReviewTask.id);},
+    onFinalReviewReady:async()=>{if(!finalReviewTask){finalReviewTask=await deps.client.queueRetainedBrowserFinalReview(applicationId,id.sessionId,supervised.sessionId,id.recovery?.dispatchId);if(id.recovery)await deps.client.markRecoveryWaitingForHuman(id.recovery.dispatchId,id.recovery.workerId);}await deps.client.markHumanInterventionReturnChannelReady(applicationId,finalReviewTask.id);if(id.uploadOperationId)await deps.client.providerUploadOperation(applicationId,id.uploadOperationId,"handoff");},
     waitForContinue:async()=>waitForCareerOsCommand(deps,supervised.sessionId,()=>providerPage),
-    onHumanHandBack:async page=>{try{await assertApprovedSurface(await observation.collectObservation(page),questions,id.materials);const identity=await observation.inspectIdentity(page);if(!identity.externalFormKey)throw new Error("Provider form identity is unavailable for answer capture");const values=await registry.capability(adapter,"humanAnswerCapture").captureApplicationAnswers(page,questions,restoredBaseline);await deps.client.captureHumanApplicationAnswers(applicationId,{preparationSessionId:id.sessionId,snapshotId:id.snapshotId,preparationApprovalId:id.preparationApprovalId,supervisedBrowserSessionId:supervised.sessionId,provider:adapter.provider,formExternalKey:identity.externalFormKey,capturedAt:new Date().toISOString(),values});}catch(error){console.error(`CareerOS application-answer persistence failed: ${error instanceof Error?error.message:"unknown persistence error"}`);throw error;}},
+    onHumanHandBack:async page=>{try{await assertApprovedSurface(await observation.collectObservation(page),questions,id.materials,restorationContract.items.map(item=>item.externalId));const identity=await observation.inspectIdentity(page);if(!identity.externalFormKey)throw new Error("Provider form identity is unavailable for answer capture");const values=await registry.capability(adapter,"humanAnswerCapture").captureApplicationAnswers(page,questions,restoredBaseline);await deps.client.captureHumanApplicationAnswers(applicationId,{preparationSessionId:id.sessionId,snapshotId:id.snapshotId,preparationApprovalId:id.preparationApprovalId,supervisedBrowserSessionId:supervised.sessionId,provider:adapter.provider,formExternalKey:identity.externalFormKey,capturedAt:new Date().toISOString(),values});}catch(error){console.error(`CareerOS application-answer persistence failed: ${error instanceof Error?error.message:"unknown persistence error"}`);throw error;}},
     onSuccessfulCompletion:id.recovery?async()=>{await deps.client.completeRecoveryDispatch(id.recovery!.dispatchId,id.recovery!.workerId);}:undefined,
     inspectFinalizationReadiness:undefined,
     holdForFinalReview:!submission&&!reconstructionOnly,onReadyForFinalization:submission?async page=>{
@@ -158,13 +162,6 @@ function terminalError(classification:string,message:string,cause?:unknown){retu
 function terminalDiagnostic(error:unknown):{classification:string;message:string}{if(error&&typeof error==="object"&&"terminalClassification" in error&&typeof error.terminalClassification==="string")return{classification:error.terminalClassification,message:error instanceof Error?error.message:"Supervised lifecycle failed"};if(error instanceof RecoveryStageFailure)return{classification:"RECOVERY_STAGE_FAILED",message:`Recovery failed at ${error.stage}`};return{classification:"UNHANDLED_WORKER_EXCEPTION",message:"Supervised worker ended after an unhandled error"};}
 
 export function assertApprovedSurface(observed:FormObservation,approvedQuestions:readonly ObservedQuestionRecord[],
-  approvedMaterials:readonly {externalId:string}[]):void{
-  const questionIds=new Set(approvedQuestions.filter(question=>question.active&&question.required).map(question=>question.externalQuestionId));
-  const materialIds=new Set(approvedMaterials.map(material=>material.externalId));
-  const observedRequiredQuestions=new Set(observed.questions.filter(question=>question.required).map(question=>question.externalQuestionId));
-  const observedRequiredMaterials=new Set(observed.materialRequirements.filter(material=>material.required).map(material=>material.externalFieldId));
-  const newRequired=[...observedRequiredQuestions].filter(id=>!questionIds.has(id)).concat(
-    [...observedRequiredMaterials].filter(id=>!materialIds.has(id)),[...questionIds].filter(id=>!observedRequiredQuestions.has(id)),
-    [...materialIds].filter(id=>!observedRequiredMaterials.has(id)));
-  if(newRequired.length)throw terminalError("APPROVED_PLAN_STALE","Current application surface contains required fields that need review");
+  approvedMaterials:readonly {externalId:string;materialType?:string|null}[],restoredExternalIds:readonly string[]=[]):void{
+  try{assertApprovedProviderSurface(observed,approvedQuestions,approvedMaterials,restoredExternalIds);}catch(error){throw terminalError("APPROVED_PLAN_STALE",error instanceof Error?error.message:"Approved provider surface changed",error);}
 }

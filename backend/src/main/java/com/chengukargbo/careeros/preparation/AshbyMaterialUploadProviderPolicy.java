@@ -2,6 +2,7 @@ package com.chengukargbo.careeros.preparation;
 
 import java.net.URI;
 import java.util.Locale;
+import java.util.Arrays;
 import org.springframework.stereotype.Component;
 import com.chengukargbo.careeros.automation.AutomationEnums.AtsType;
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
@@ -13,9 +14,9 @@ final class AshbyMaterialUploadProviderPolicy implements MaterialUploadProviderP
     public String provider(){return "ASHBY";}
     public boolean supports(AuthorizationContext context){
         if(context.atsType()!=AtsType.ASHBY)return false;
-        try{URI url=URI.create(context.formTarget().getNormalizedFormUrl());return "https".equalsIgnoreCase(url.getScheme())
-            &&"jobs.ashbyhq.com".equalsIgnoreCase(url.getHost())&&context.formTarget().getExternalFormKey()!=null
-            &&context.formTarget().getExternalFormKey().startsWith("ashby:");}catch(RuntimeException ignored){return false;}
+        try{URI url=URI.create(context.formTarget().getNormalizedFormUrl());var segments=Arrays.stream(url.getPath().split("/")).filter(v->!v.isBlank()).toList();return "https".equalsIgnoreCase(url.getScheme())&&url.getUserInfo()==null
+            &&"jobs.ashbyhq.com".equalsIgnoreCase(url.getHost())&&(segments.size()==2||segments.size()==3&&segments.get(2).equals("application"))
+            &&context.formTarget().getExternalFormKey()!=null&&context.formTarget().getExternalFormKey().equals("ashby:"+segments.get(0)+":"+segments.get(1));}catch(RuntimeException ignored){return false;}
     }
     public AuthorizationDescriptor authorize(AuthorizationContext context){
         if(context.requirement().getMaterialType()!=PreparationEnums.MaterialType.RESUME

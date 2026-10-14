@@ -21,6 +21,8 @@ public class ResumeUploadExecutionService {
     private final MaterialUploadProviderPolicyRegistry providerPolicies;
     private final com.chengukargbo.careeros.humanreview.SupervisedBrowserSessionRepository browserSessions;
     private final SecureRandom random=new SecureRandom();
+    private ProviderUploadOperationService uploadOperations;
+    @org.springframework.beans.factory.annotation.Autowired void uploadOperations(@org.springframework.context.annotation.Lazy ProviderUploadOperationService value){uploadOperations=value;}
     public ResumeUploadExecutionService(MaterialUploadAuthorizationService authorizations,
         MaterialUploadByteCapabilityRepository capabilities,MaterialUploadResultRepository results,
         CareerMaterialRepository materials,CareerMaterialStorage storage,
@@ -47,7 +49,7 @@ public class ResumeUploadExecutionService {
             authorization.getSnapshotFingerprint(),authorization.getProvider(),authorization.getFormNormalizedUrl(),
             authorization.getExternalId(),authorization.getExpectedControlType(),authorization.getMaterialId(),
             authorization.getMaterialType(),authorization.getMaterialFileSize(),safeMime(authorization.getMaterialMimeType()),
-            safeFilename(authorization.getMaterialOriginalFilename()),token,expiry,authorization.getMaximumUploadInteractions(),
+            safeFilename(authorization.getProviderUploadOperationId()==null?authorization.getMaterialOriginalFilename():uploadOperations.deliveryFilename(applicationId,authorization.getProviderUploadOperationId(),authorization.getMaterialId())),token,expiry,authorization.getMaximumUploadInteractions(),
             true,false,false,false,"PREPARE_ONLY");
     }
 
@@ -70,7 +72,8 @@ public class ResumeUploadExecutionService {
     }
 
     public void beginInteraction(Long applicationId,Long authorizationId,ContractRequest request){
-        authorizations.requireExecution(applicationId,request.sessionId(),authorizationId);
+        var authority=authorizations.requireExecution(applicationId,request.sessionId(),authorizationId);
+        if(authority.getProviderUploadOperationId()!=null)uploadOperations.attempted(applicationId,authority.getProviderUploadOperationId());
         authorizations.consume(authorizationId);
     }
 

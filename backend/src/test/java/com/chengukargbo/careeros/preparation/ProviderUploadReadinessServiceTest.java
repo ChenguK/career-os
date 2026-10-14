@@ -35,6 +35,7 @@ class ProviderUploadReadinessServiceTest {
   when(target.getNormalizedFormUrl()).thenReturn("https://fixture.example/employer/job");when(approval.getItems()).thenReturn(List.of(item));
   var current=mock(PreparationApprovalDtos.Response.class);when(current.status()).thenReturn(PreparationApprovalDtos.Status.CURRENT);when(status.status(9L)).thenReturn(current);
   when(item.getItemKind()).thenReturn("UPLOAD");when(item.getMaterialId()).thenReturn(66L);when(item.getMaterialType()).thenReturn("RESUME");
+  when(item.isRequired()).thenReturn(true);
   when(materials.findById(66L)).thenReturn(Optional.of(material));when(application.getResumeMaterial()).thenReturn(material);
   when(material.getId()).thenReturn(66L);when(material.isActive()).thenReturn(true);when(material.getStorageKey()).thenReturn("stored");when(item.getMaterialStorageKey()).thenReturn("stored");
   when(material.getFileSize()).thenReturn(13L);when(item.getMaterialFileSize()).thenReturn(13L);var now=java.time.OffsetDateTime.now();when(material.getUpdatedAt()).thenReturn(now);when(item.getMaterialUpdatedAt()).thenReturn(now);

@@ -10,7 +10,7 @@ import { CareerOsClient,BackendRequestError } from "./backend/CareerOsClient.js"
 import { chromium, type Browser, type BrowserContext } from "playwright";
 import { createHash } from "node:crypto";
 import {failureEvidence,failurePrefix,ObservationRunFailure,type ObservationProgress,type ObservationPhase} from './ObservationFailure.js';
-import { classifyApprovedFieldIdentity, hasApprovedFieldValue } from "./ApprovedFieldExecutionIdentity.js";
+import { classifyApprovedFieldIdentity, hasApprovedFieldValue,assertApprovedProviderSurface } from "./ApprovedFieldExecutionIdentity.js";
 
 export interface WorkerDependencies {
   client: CareerOsClient;
@@ -22,6 +22,7 @@ export interface WorkerDependencies {
 
 export interface ExecutionIdentity {
   sessionId: number; preparationApprovalId: number; planHash: string;
+  uploadOperationId?:string;
 }
 export interface UploadExecutionIdentity {sessionId:number;authorizationId:number;}
 export interface RetentionVerificationIdentity {resultId:number;}
@@ -301,6 +302,7 @@ export async function runApplication(applicationId: number,
         throw new Error("Application form redirected outside the approved ATS");
       }
       await enter("FIELD_EXECUTION");
+      if(executionIdentity.uploadOperationId){const approved=await dependencies.client.getSnapshotQuestions(applicationId,contract.snapshotId);const observed=await registry.capability(adapter,"observation").collectObservation(page);assertApprovedProviderSurface(observed,approved,contract.materials,contract.fields.map(field=>field.externalId));}
       await dependencies.client.markPreparationExecutionStage(applicationId,
         contract.executionAuthorizationId,attempt.attemptId,"FIELD_INTERACTION_STARTED");
       fieldInteractionStarted=true;

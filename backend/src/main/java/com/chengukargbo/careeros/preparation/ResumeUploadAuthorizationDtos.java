@@ -11,7 +11,9 @@ public final class ResumeUploadAuthorizationDtos {
         @NotNull Long approvedFieldPlanId,@NotNull Long careerMaterialId,
         @NotBlank @Pattern(regexp="[0-9a-f]{64}") String expectedPlanHash,
         @AssertTrue(message="Explicit resume-upload authorization acknowledgement is required")
-        boolean acknowledged,UUID recoveryDispatchId) {public AuthorizeRequest(Long sessionId,Long snapshotId,Long preparationApprovalId,Long executionAuthorizationId,Long approvedFieldPlanId,Long careerMaterialId,String expectedPlanHash,boolean acknowledged){this(sessionId,snapshotId,preparationApprovalId,executionAuthorizationId,approvedFieldPlanId,careerMaterialId,expectedPlanHash,acknowledged,null);}}
+        boolean acknowledged,UUID recoveryDispatchId,UUID providerUploadOperationId) {
+        public AuthorizeRequest(Long sessionId,Long snapshotId,Long preparationApprovalId,Long executionAuthorizationId,Long approvedFieldPlanId,Long careerMaterialId,String expectedPlanHash,boolean acknowledged,UUID recoveryDispatchId){this(sessionId,snapshotId,preparationApprovalId,executionAuthorizationId,approvedFieldPlanId,careerMaterialId,expectedPlanHash,acknowledged,recoveryDispatchId,null);}
+        public AuthorizeRequest(Long sessionId,Long snapshotId,Long preparationApprovalId,Long executionAuthorizationId,Long approvedFieldPlanId,Long careerMaterialId,String expectedPlanHash,boolean acknowledged){this(sessionId,snapshotId,preparationApprovalId,executionAuthorizationId,approvedFieldPlanId,careerMaterialId,expectedPlanHash,acknowledged,null,null);}}
     public record Eligibility(boolean eligible,String reasonCode,String reason,
         Long applicationId,Long sessionId,String sessionState,Long snapshotId,
         String snapshotFingerprint,Long preparationApprovalId,Long executionAuthorizationId,
