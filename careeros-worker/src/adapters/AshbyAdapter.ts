@@ -17,7 +17,7 @@ export type AshbyFailureCode = "ASHBY_FORM_ENTRY_NOT_FOUND" | "ASHBY_FORM_NOT_OP
   "ASHBY_APPLICATION_ROOT_NOT_FOUND" | "ASHBY_STABLE_FIELD_ID_MISSING" |
   "ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING" |
   "ASHBY_SEARCHABLE_SELECT_IDENTITY_AMBIGUOUS" |
-  "ASHBY_REQUIREDNESS_UNDETERMINED" | "ASHBY_UNSUPPORTED_LAYOUT" | "ASHBY_OBSERVATION_PERSIST_FAILED";
+  "ASHBY_REQUIREDNESS_UNDETERMINED" | "ASHBY_UNSUPPORTED_LAYOUT" | "ASHBY_OBSERVATION_PERSIST_FAILED" | "ASHBY_SURVEY_CLASSIFICATION_UNSUPPORTED";
 
 export class AshbyFormOpeningError extends Error {
   readonly code: AshbyFailureCode;
@@ -229,6 +229,9 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
       const root = document.querySelector<HTMLElement>('[data-testid="application-form"],form[data-ashby-application-form]')
         ?? validProductionRoot ?? document.querySelector<HTMLElement>(legacyRootSelector);
       if (!root) throw new Error("ASHBY_APPLICATION_ROOT_NOT_FOUND");
+      // The current observation model has no survey discriminator. Never merge survey answers
+      // into application questions or silently omit a rendered required survey field.
+      if((root.closest('#form')??root).querySelector('.ashby-survey-form-container input:not([type="hidden"]),.ashby-survey-form-container textarea,.ashby-survey-form-container select'))throw new Error('ASHBY_SURVEY_CLASSIFICATION_UNSUPPORTED');
       const labelText = (node: Element | null) => {
         if (!node) return null;
         const structural = node.cloneNode(true) as Element;
@@ -517,7 +520,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
       const code = (["ASHBY_APPLICATION_ROOT_NOT_FOUND", "ASHBY_STABLE_FIELD_ID_MISSING",
         "ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING",
         "ASHBY_SEARCHABLE_SELECT_IDENTITY_AMBIGUOUS",
-        "ASHBY_REQUIREDNESS_UNDETERMINED", "ASHBY_UNSUPPORTED_LAYOUT"] as AshbyFailureCode[]).find(value => message.includes(value));
+        "ASHBY_REQUIREDNESS_UNDETERMINED", "ASHBY_UNSUPPORTED_LAYOUT", "ASHBY_SURVEY_CLASSIFICATION_UNSUPPORTED"] as AshbyFailureCode[]).find(value => message.includes(value));
       const resolvedCode = code ?? "ASHBY_UNSUPPORTED_LAYOUT";
       throw new AshbyFormOpeningError(resolvedCode,
         resolvedCode === "ASHBY_APPLICATION_ROOT_NOT_FOUND"

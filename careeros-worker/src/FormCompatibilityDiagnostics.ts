@@ -30,7 +30,7 @@ export interface FormDiagnostic {
 }
 export interface InspectionEvidence {
  discovery?:DiscoveryEvidence;
- policyVersion:"GUARDED_FORM_INSPECTION_V2"|"GUARDED_FORM_INSPECTION_V3"|"GUARDED_FORM_INSPECTION_V4"|"GUARDED_FORM_INSPECTION_V5"|"GUARDED_FORM_INSPECTION_V6"|"GUARDED_FORM_INSPECTION_V7";applicationNavigation?:ApplicationNavigationEvidence;bootstrap?:BootstrapEvidence;readiness?:FormReadinessEvidence;phase:"NAVIGATION"|"HYDRATION"|"EXTRACTION";
+ policyVersion:"GUARDED_FORM_INSPECTION_V2"|"GUARDED_FORM_INSPECTION_V3"|"GUARDED_FORM_INSPECTION_V4"|"GUARDED_FORM_INSPECTION_V5"|"GUARDED_FORM_INSPECTION_V6"|"GUARDED_FORM_INSPECTION_V7"|"GUARDED_FORM_INSPECTION_V8";applicationNavigation?:ApplicationNavigationEvidence;bootstrap?:BootstrapEvidence;readiness?:FormReadinessEvidence;phase:"NAVIGATION"|"HYDRATION"|"EXTRACTION";
  navigationState:"NOT_STARTED"|"LOADED"|"BLOCKED"|"FAILED";
  extractionState:"NOT_STARTED"|"COMPLETE"|"INCOMPLETE"|"FAILED";responseStatus:number|null;
  requests:InspectionRequestEvidence[];
@@ -119,7 +119,7 @@ export function boundedFormFailure(error:unknown,stage:DiagnosticStage="FORM_INS
     const value=(raw as Record<string,unknown>)[key];
     if(typeof safe[key]==="boolean"&&typeof value==="boolean")Object.assign(safe,{[key]:value});
     else if(key==="itemKind"&&["QUESTION","DOCUMENT","FORM"].includes(String(value)))safe.itemKind=value as FormDiagnostic["itemKind"];
-    else if(key==="providerObservationCode"&&typeof value==="string"&&["ASHBY_REQUIREDNESS_UNDETERMINED","ASHBY_FORM_ENTRY_NOT_FOUND","ASHBY_FORM_NOT_OPENED","ASHBY_APPLICATION_ROOT_NOT_FOUND","ASHBY_STABLE_FIELD_ID_MISSING","ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING","ASHBY_SEARCHABLE_SELECT_IDENTITY_AMBIGUOUS","ASHBY_UNSUPPORTED_LAYOUT","ASHBY_OBSERVATION_PERSIST_FAILED"].includes(value))safe.providerObservationCode=value as AshbyFailureCode;
+    else if(key==="providerObservationCode"&&typeof value==="string"&&["ASHBY_REQUIREDNESS_UNDETERMINED","ASHBY_FORM_ENTRY_NOT_FOUND","ASHBY_FORM_NOT_OPENED","ASHBY_APPLICATION_ROOT_NOT_FOUND","ASHBY_STABLE_FIELD_ID_MISSING","ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING","ASHBY_SEARCHABLE_SELECT_IDENTITY_AMBIGUOUS","ASHBY_UNSUPPORTED_LAYOUT","ASHBY_OBSERVATION_PERSIST_FAILED","ASHBY_SURVEY_CLASSIFICATION_UNSUPPORTED"].includes(value))safe.providerObservationCode=value as AshbyFailureCode;
     else if(key.endsWith("Hash")&&(value===null||typeof value==="string"&&/^[0-9a-f]{64}$/.test(value)))Object.assign(safe,{[key]:value});
     else if(key.endsWith("Required")&&(value===null||typeof value==="boolean"))Object.assign(safe,{[key]:value});
     else if(key.endsWith("OptionCount")&&(value===null||Number.isInteger(value)&&Number(value)>=0&&Number(value)<=2000))Object.assign(safe,{[key]:value});
@@ -131,9 +131,9 @@ export function boundedFormFailure(error:unknown,stage:DiagnosticStage="FORM_INS
   }
  }
  const code=error&&typeof error==="object"&&"code" in error?error.code:null;
- const codes:AshbyFailureCode[]=["ASHBY_REQUIREDNESS_UNDETERMINED","ASHBY_FORM_ENTRY_NOT_FOUND","ASHBY_FORM_NOT_OPENED","ASHBY_APPLICATION_ROOT_NOT_FOUND","ASHBY_STABLE_FIELD_ID_MISSING","ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING","ASHBY_SEARCHABLE_SELECT_IDENTITY_AMBIGUOUS","ASHBY_UNSUPPORTED_LAYOUT","ASHBY_OBSERVATION_PERSIST_FAILED"];
+ const codes:AshbyFailureCode[]=["ASHBY_REQUIREDNESS_UNDETERMINED","ASHBY_FORM_ENTRY_NOT_FOUND","ASHBY_FORM_NOT_OPENED","ASHBY_APPLICATION_ROOT_NOT_FOUND","ASHBY_STABLE_FIELD_ID_MISSING","ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING","ASHBY_SEARCHABLE_SELECT_IDENTITY_AMBIGUOUS","ASHBY_UNSUPPORTED_LAYOUT","ASHBY_OBSERVATION_PERSIST_FAILED","ASHBY_SURVEY_CLASSIFICATION_UNSUPPORTED"];
  const providerObservationCode=typeof code==="string"&&codes.includes(code as AshbyFailureCode)?code as AshbyFailureCode:null;
- const category=providerObservationCode==="ASHBY_REQUIREDNESS_UNDETERMINED"?"REQUIREDNESS_UNDETERMINED":providerObservationCode?.includes("IDENTITY")||providerObservationCode==="ASHBY_STABLE_FIELD_ID_MISSING"?"QUESTION_IDENTITY_CHANGED":providerObservationCode?.includes("NOT_FOUND")||providerObservationCode==="ASHBY_FORM_NOT_OPENED"?"PROVIDER_FORM_UNAVAILABLE":error instanceof Error&&error.name==="TimeoutError"?"INSPECTION_TIMEOUT":"UNKNOWN_FORM_INCOMPATIBILITY";
+ const category=providerObservationCode==="ASHBY_SURVEY_CLASSIFICATION_UNSUPPORTED"?"QUESTION_NOT_OBSERVABLE":providerObservationCode==="ASHBY_REQUIREDNESS_UNDETERMINED"?"REQUIREDNESS_UNDETERMINED":providerObservationCode?.includes("IDENTITY")||providerObservationCode==="ASHBY_STABLE_FIELD_ID_MISSING"?"QUESTION_IDENTITY_CHANGED":providerObservationCode?.includes("NOT_FOUND")||providerObservationCode==="ASHBY_FORM_NOT_OPENED"?"PROVIDER_FORM_UNAVAILABLE":error instanceof Error&&error.name==="TimeoutError"?"INSPECTION_TIMEOUT":"UNKNOWN_FORM_INCOMPATIBILITY";
  return formDiagnostic(category,stage,{providerObservationCode});
 }
 

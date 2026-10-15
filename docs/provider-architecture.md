@@ -757,3 +757,71 @@ request one new **Inspect Employer Form** test; no live inspection runs automati
 Further response failures may still surface. Successful hydration grants no execution
 authority and cannot resolve the historical INDETERMINATE operation. The existing
 compact controller, targeted review and recovery boundaries remain unchanged.
+
+### Shared visibility and bounded response mismatch collection (V8)
+
+Saved V7 inspection `79ec60ab-5fee-4907-ab84-edfb8b12cdc1` rejected explicit null
+at `$.data.jobPosting.surveyForms[].sections[].fieldEntries[].isHidden`.
+Its application-form schema had passed; job identity had not yet been checked.
+The organization response passed including employer identity. Both query roots
+select `FormRenderParts`. In the integrity-verified saved client, the application
+and survey paths both use renderer `M9`, which excludes field entries only when
+`isHidden === true`. A shared internal field-entry check now accepts Boolean or
+explicit null only within these two verified FormRender roots. Missing properties
+and all other types remain invalid. No null coercion or unrelated Boolean/section
+schema change is made.
+
+The authoritative response validator still stops at the first failed check. Its
+accept/reject decision and first-failure V1 evidence are fixed before any additional
+diagnostics. Rejected responses receive one diagnostic-only pass using the same
+schema checks. This pass cannot grant permission, mutate the input or release
+invalid data for rendering/extraction. Candidate mismatches do not authorize rule
+changes; each future correction still requires independent provider evidence.
+It follows only the fixed schema depth,
+skips children of malformed parents and continues independent valid branches.
+Identity remains NOT_CHECKED after a schema error; a diagnostic pass does not infer
+identity MATCH or replace the authoritative identity check.
+
+Optional per-operation `responseMismatches` uses `ASHBY_RESPONSE_MISMATCHES_V1`.
+Each item retains `ASHBY_RESPONSE_DIAGNOSTICS_V1`, including stage, static path,
+rule, expected/observed type or presence, response size and identity-check progress.
+The collection stores at most 16 items, counts at most 4,096 units of check/key work,
+and uses only the existing bounded arrays/2 MiB response. There is one extra bounded
+JSON parse, not a reparse for every error. Schema depth is fixed rather than recursive
+over arbitrary JSON. Collection stops at its work bound; totalMismatchCount is null
+when traversal cannot finish. When traversal finishes, the count describes detected
+rule failures, including repeated generic array paths. Truncation is true whenever
+items or traversal were limited. Invalid-parent descendants are not invented.
+
+No raw responses, field values, question text, IDs, credentials, cookies, error
+messages or dynamic property names are retained. Array paths use `[]`. Backend
+validation enforces item/work/path limits; existing records without the optional
+collection remain readable, and historical diagnostics are not rewritten. Existing
+PostgreSQL evidence storage/retrieval carries both the original failure and the
+collection. The separate collection version reflects an added stored contract;
+individual V1 evidence and controller messages remain compatible.
+
+Survey controls retain their distinct `.ashby-survey-form-container` boundary.
+The current observation DTO supports only application questions, so extraction
+explicitly stops with `ASHBY_SURVEY_CLASSIFICATION_UNSUPPORTED` if that application
+view contains rendered survey controls. It neither silently omits them nor merges
+them into application questions. The guard covers surveys beside the inner main
+application container. Hidden survey entries excluded by the provider renderer add
+no controls. Future survey observation/review support requires its own explicit
+classification contract; nullable visibility alone does not establish that support.
+Controlled fixtures preserve null-visible required survey controls before this
+classification stop, and preserve complete extraction/comparison for the existing
+14-control application fixture and hidden survey entries.
+
+Unknown cross-origin POSTs retain their existing before-transmission block. Existing
+bounded evidence records method, provider/other origin class, resource type, unknown
+classification, permission denial and risk assessment. Destination/payload semantics
+remain unknown; no raw origin, query parameters or body are newly logged. These
+requests are separate from schema failures and gain no allowance or automatic retry.
+
+All pinned query hashes, public variables, endpoint/origin/method constraints,
+credential handling, redirect rules, response limits, discovery and execution
+boundaries remain unchanged. V8 refreshes the inspection scope for an explicit
+applicant-initiated test only. No employer interaction occurred during implementation.
+The compact controller remains intact. Further schema or unsupported-survey failures
+may remain; successful inspection never clears historical INDETERMINATE execution.
