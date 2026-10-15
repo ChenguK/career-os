@@ -17,6 +17,11 @@ public class ObservedQuestion {
     private FormObservationSnapshot snapshot;
     @Column(name = "external_question_id", nullable = false, length = 200)
     private String externalQuestionId;
+    @Convert(converter=com.chengukargbo.careeros.questions.QuestionContextConverter.class)
+    @Column(name="question_context",columnDefinition="text")
+    private com.chengukargbo.careeros.questions.QuestionContext context;
+    public com.chengukargbo.careeros.questions.QuestionContext getContext(){return context;}
+    void context(com.chengukargbo.careeros.questions.QuestionContext value){context=value;}
     @Column(name = "question_text", nullable = false, length = 1000)
     private String questionText;
     @Enumerated(EnumType.STRING) @Column(name = "answer_type", nullable = false, length = 30)

@@ -7,8 +7,8 @@ public class QuestionQueueController {private final QuestionQueueService service
  @GetMapping List<QuestionResponse> all(@RequestParam(required=false) Long applicationId){return service.all(applicationId);}
  @PostMapping List<QuestionResponse> add(@Valid @RequestBody AddTemplatesRequest r){return service.addTemplates(r);}
  @PostMapping("/manual") QuestionResponse manual(@Valid @RequestBody ManualRequest r){return service.manual(r);}
- @PutMapping("/{id}/answer") QuestionResponse answer(@PathVariable Long id,@Valid @RequestBody AnswerRequest r){return service.answer(id,r.answer());}
- @PostMapping("/{id}/approve") QuestionResponse approve(@PathVariable Long id){return service.approve(id);}
+ @PutMapping("/{id}/answer") QuestionResponse answer(@PathVariable Long id,@Valid @RequestBody AnswerRequest r){return service.answer(id,r.answer(),r.expectedFingerprint());}
+ @PostMapping("/{id}/approve") QuestionResponse approve(@PathVariable Long id,@RequestBody(required=false) ApprovalVersion version){return service.approve(id,version==null?null:version.expectedFingerprint());}
  @PostMapping("/{id}/reject-suggestion") QuestionResponse reject(@PathVariable Long id){return service.reject(id);}
  @PostMapping("/{id}/block") QuestionResponse block(@PathVariable Long id){return service.block(id,true);}
  @PostMapping("/{id}/unblock") QuestionResponse unblock(@PathVariable Long id){return service.block(id,false);}

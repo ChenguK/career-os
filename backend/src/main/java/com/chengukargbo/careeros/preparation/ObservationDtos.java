@@ -6,6 +6,8 @@ import java.util.List;
 import com.chengukargbo.careeros.questions.QuestionEnums.AnswerType;
 import com.chengukargbo.careeros.preparation.PreparationEnums.MaterialType;
 
+import com.chengukargbo.careeros.questions.QuestionContext;
+
 public final class ObservationDtos {
     private ObservationDtos() {}
 
@@ -15,8 +17,9 @@ public final class ObservationDtos {
     public enum Availability {AVAILABLE,HIDDEN,DISABLED}
     public record QuestionInput(
         String externalQuestionId, String questionText, AnswerType answerType,
-        boolean required, String pageKey, int displayOrder, List<OptionInput> options, Availability availability
+        boolean required, String pageKey, int displayOrder, List<OptionInput> options, Availability availability, QuestionContext context
     ) {
+        public QuestionInput(String id,String text,AnswerType type,boolean required,String page,int order,List<OptionInput> options,Availability availability){this(id,text,type,required,page,order,options,availability,null);}
         public QuestionInput(String id,String text,AnswerType type,boolean required,String page,int order,List<OptionInput> options){this(id,text,type,required,page,order,options,null);}
         public QuestionInput(String externalQuestionId, String questionText,
             AnswerType answerType, boolean required, int displayOrder,
@@ -121,8 +124,9 @@ public final class ObservationDtos {
         Long id, Long snapshotId, String externalQuestionId,
         String questionText, AnswerType answerType, boolean required, String pageKey,
         boolean active, int displayOrder, String fingerprint,
-        List<OptionResponse> options
+        List<OptionResponse> options, QuestionContext context
     ) {
+        public QuestionResponse(Long id,Long snapshotId,String externalQuestionId,String text,AnswerType type,boolean required,String page,boolean active,int order,String fingerprint,List<OptionResponse> options){this(id,snapshotId,externalQuestionId,text,type,required,page,active,order,fingerprint,options,null);}
         static QuestionResponse from(ObservedQuestion question) {
             return new QuestionResponse(
                 question.getId(), question.getSnapshot().getId(),
@@ -130,7 +134,7 @@ public final class ObservationDtos {
                 question.getAnswerType(), question.isRequired(), question.getPageKey(),
                 question.isActive(), question.getDisplayOrder(),
                 question.getQuestionFingerprint(), question.getOptions().stream()
-                    .map(OptionResponse::from).toList()
+                    .map(OptionResponse::from).toList(),question.getContext()
             );
         }
     }

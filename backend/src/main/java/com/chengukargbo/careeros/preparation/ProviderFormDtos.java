@@ -7,10 +7,10 @@ import jakarta.validation.constraints.*;
 
 public final class ProviderFormDtos {
  private ProviderFormDtos() {}
- public static final String INSPECTION_POLICY="GUARDED_FORM_INSPECTION_V8";
+ public static final String INSPECTION_POLICY="GUARDED_FORM_INSPECTION_V9";
  public static final String SAFETY_PROTOCOL="NON_APPLICATION_CHANGING_OBSERVATION_V1";
  public enum Category {
-  REQUIRED_QUESTION_MISSING,QUESTION_IDENTITY_CHANGED,CONTROL_TYPE_CHANGED,QUESTION_MEANING_CHANGED,
+  SURVEY_REVIEW_REQUIRED,REQUIRED_QUESTION_MISSING,QUESTION_IDENTITY_CHANGED,CONTROL_TYPE_CHANGED,QUESTION_MEANING_CHANGED,
   ANSWER_CHOICE_UNAVAILABLE,REQUIREDNESS_CHANGED,NEW_REQUIRED_QUESTION,REQUIRED_ATTESTATION_ADDED,
   OPTIONAL_QUESTION_MISSING,OPTIONAL_QUESTION_ADDED,DOCUMENT_CONTROL_MISSING,DOCUMENT_FORMAT_UNSUPPORTED,
   FORM_DESTINATION_CHANGED,PROVIDER_CHALLENGE_REQUIRED,SESSION_EXPIRED,PROVIDER_FORM_UNAVAILABLE,
@@ -80,7 +80,7 @@ public final class ProviderFormDtos {
  public enum DiscoveryStop {DESTINATION_CHANGED_OR_REQUEST_BLOCKED}
  public record DiscoveryCandidate(@NotNull DiscoveryCandidateKind kind,@Pattern(regexp="^[0-9a-f]{64}$") String identityHash,@NotNull DiscoveryGoal goal,@NotNull DiscoveryExpectedChange expectedChange,@NotNull DiscoveryVerification verification,@NotNull DiscoveryStop stop,@NotNull @Valid InspectionAssessment assessment) {}
  public record DiscoveryEvidence(@Pattern(regexp="ADAPTIVE_PAGE_DISCOVERY_V1") String version,@NotNull DiscoveryStage stage,@NotNull DiscoveryReason reason,@NotNull @Size(max=48) List<DiscoveryStage> transitions,@NotNull @Size(max=16) List<@Valid DiscoveryObservation> observations,@NotNull @Size(max=12) List<@Valid DiscoveryCandidate> candidates,@Min(0) @Max(6) int actions,@Min(0) @Max(2) int navigationAttempts) {}
- public record InspectionEvidence(@Pattern(regexp="GUARDED_FORM_INSPECTION_V[2345678]") String policyVersion,@NotNull InspectionPhase phase,@NotNull NavigationState navigationState,@NotNull ExtractionState extractionState,@Min(100) @Max(599) Integer responseStatus,@NotNull @Size(max=24) List<@Valid RequestEvidence> requests,@Valid ReadinessEvidence readiness,@Valid ApplicationNavigationEvidence applicationNavigation,@Valid BootstrapEvidence bootstrap,@Valid DiscoveryEvidence discovery) {
+ public record InspectionEvidence(@Pattern(regexp="GUARDED_FORM_INSPECTION_V[23456789]") String policyVersion,@NotNull InspectionPhase phase,@NotNull NavigationState navigationState,@NotNull ExtractionState extractionState,@Min(100) @Max(599) Integer responseStatus,@NotNull @Size(max=24) List<@Valid RequestEvidence> requests,@Valid ReadinessEvidence readiness,@Valid ApplicationNavigationEvidence applicationNavigation,@Valid BootstrapEvidence bootstrap,@Valid DiscoveryEvidence discovery) {
   public InspectionEvidence(String version,InspectionPhase phase,NavigationState navigation,ExtractionState extraction,Integer response,List<RequestEvidence> requests,ReadinessEvidence readiness,ApplicationNavigationEvidence applicationNavigation,BootstrapEvidence bootstrap){this(version,phase,navigation,extraction,response,requests,readiness,applicationNavigation,bootstrap,null);}
   public InspectionEvidence(String version,InspectionPhase phase,NavigationState navigation,ExtractionState extraction,Integer response,List<RequestEvidence> requests,ReadinessEvidence readiness){this(version,phase,navigation,extraction,response,requests,readiness,null,null,null);}
   public InspectionEvidence(String version,InspectionPhase phase,NavigationState navigation,ExtractionState extraction,Integer response,List<RequestEvidence> requests){this(version,phase,navigation,extraction,response,requests,null,null,null,null);}
@@ -114,6 +114,8 @@ public final class ProviderFormDtos {
   String title,String message,boolean canInspect,boolean canAcknowledgeRecovery,boolean canReviewChanges,
   boolean historicalOutcomeResolved,OffsetDateTime inspectedAt) {}
  static String applicantMessage(Diagnostic diagnostic){
+  if(diagnostic.providerObservationCode()!=null&&diagnostic.providerObservationCode().name().startsWith("ASHBY_SURVEY_"))return "The employer has survey questions CareerOS cannot yet reliably classify. Your application and approved work are saved.";
+  if(diagnostic.category()==Category.SURVEY_REVIEW_REQUIRED)return "Employer survey questions are available for review. Optional questions may be left unanswered. Your saved answers and documents are preserved.";
   var evidence=diagnostic.inspectionEvidence();
   if(evidence!=null&&evidence.bootstrap()!=null&&Set.of(BootstrapState.BLOCKED,BootstrapState.UNAVAILABLE,BootstrapState.INVALID_RESPONSE).contains(evidence.bootstrap().state()))return "CareerOS couldn't load a required employer application resource. Your saved application is unchanged.";
   if(evidence!=null&&evidence.requests().stream().anyMatch(request->request.verification()!=null&&request.verification().contractVersion()!=null&&Set.of(VerificationCondition.VARIABLE_MISMATCH,VerificationCondition.HEADER_MISMATCH,VerificationCondition.ENDPOINT_PARAMETERS,VerificationCondition.METHOD_OR_RESOURCE,VerificationCondition.CONTENT_TYPE,VerificationCondition.REQUEST_LIMIT).contains(request.verification().condition())))return "CareerOS blocked employer form data because the request did not match this job's verified inspection contract. Your application remains unchanged.";

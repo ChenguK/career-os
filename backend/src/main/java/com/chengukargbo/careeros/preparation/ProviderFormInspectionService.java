@@ -172,6 +172,8 @@ public class ProviderFormInspectionService {
   if(observation.questions()==null||observation.questions().size()>200||observation.materialRequirements()==null||observation.materialRequirements().size()>32)throw error("Inspection structural bounds exceeded.");
   var identities=new HashSet<String>();
   for(var q:observation.questions()){
+   if(q!=null&&q.context()!=null)try{q.context().validate();if(!q.context().provider().equals(contract.provider()))throw new IllegalArgumentException("Question provider context changed");if("ASHBY".equals(contract.provider())&&!q.context().jobKey().equals(java.net.URI.create(contract.identity().normalizedFormUrl()).getPath().replaceFirst("^/", "").replaceFirst("/application/?$", "")))throw new IllegalArgumentException("Question employer/job context changed");if(!q.context().canonicalIdentity().equals(q.externalQuestionId()))throw new IllegalArgumentException("Question identity does not match source context");}catch(IllegalArgumentException e){throw error(e.getMessage());}
+   if(q!=null&&q.externalQuestionId()!=null&&q.externalQuestionId().startsWith("survey:")&&q.context()==null)throw error("Survey provenance is required");
    if(q==null||q.answerType()==null||!bounded(q.externalQuestionId(),200)||!bounded(q.questionText(),1000)||!identities.add(q.externalQuestionId())||q.options()==null||q.options().size()>200||!"application".equals(q.pageKey()))throw error("Inspection question schema is invalid.");
    var options=new HashSet<String>();for(var option:q.options())if(option==null||!bounded(option.externalOptionId(),200)||(option.value()==null||option.value().length()>2000)||!bounded(option.label(),2000)||!options.add(option.externalOptionId()))throw error("Inspection option schema is invalid.");
   }

@@ -26,12 +26,14 @@ public class ApplicationQuestionEffectiveStateService {
     public Assessment assess(ApplicationQuestion question) {
         MappingState mappingState = mappings.state(
             question.getApplication().getId(), question.getExternalQuestionKey());
+        boolean survey=question.getQuestionContext()!=null&&question.getQuestionContext().survey();
         PreparationAuthorityService.Authority resolved = question.getStatus() == Status.APPROVED
             ? authority.applicationApproved(question.getApprovedAnswer())
-            : authority.resolve(question.getCanonicalQuestionKey());
+            : authority.resolve(survey?null:question.getCanonicalQuestionKey());
         boolean ready = question.getStatus() != Status.BLOCKED
+            && (!survey||Boolean.TRUE.equals(question.getObservedActive()))
             && (question.getStatus() == Status.APPROVED
-                || (question.getCanonicalQuestionKey() != null && resolved.available()));
+                || (!survey&&question.getCanonicalQuestionKey() != null && resolved.available()));
         EffectiveReadiness readiness = question.getStatus() == Status.BLOCKED
             ? EffectiveReadiness.BLOCKED
             : ready ? EffectiveReadiness.READY : EffectiveReadiness.UNRESOLVED;

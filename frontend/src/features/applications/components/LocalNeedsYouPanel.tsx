@@ -52,6 +52,7 @@ export default function LocalNeedsYouPanel({applicationId,onClose,onResolved}:{a
       {packet.nextBoundary?.kind==="MATERIAL_UPLOAD_AUTHORITY"&&<ProviderUploadDisclosure applicationId={applicationId}/>}
       {questions.length>0?<p role="status">Question {completed+1} of {total} · {completed} saved</p>:<p role="status">Required questions complete. {selected?.ready?"Your cover-letter document is selected and ready. Nothing was submitted.":packet.items.some(i=>i.kind==="LOCAL_MATERIAL")?"Your cover letter still needs your review. Nothing was submitted.":packet.continuationMessage??"CareerOS has saved your answers and is checking the next preparation boundary. Nothing was submitted."}</p>}
       {selected?.ready&&(packet.remainingPreparationBlockers??[]).length>0&&<section aria-label="Other preparation requirements"><p>Your cover letter is ready; other preparation work remains:</p><ul>{packet.remainingPreparationBlockers?.map(blocker=><li key={blocker}>{blocker}</li>)}</ul></section>}
+      <p><a href={`/questions?applicationId=${applicationId}`} target="_blank" rel="noreferrer">Review application and survey answers</a></p>
       {hasHumanOnly&&<p role="note"><strong>Some answers need to be written by you.</strong> CareerOS won’t write answers where the employer requires your own response.</p>}
       {packet.continuationMessage&&<p role="status">{packet.continuationMessage}</p>}
 

@@ -3,6 +3,14 @@ import java.time.OffsetDateTime; import java.util.*; import jakarta.persistence.
 @Entity @Table(name="application_questions")
 public class ApplicationQuestion { @Id @GeneratedValue(strategy=GenerationType.IDENTITY) Long id;
  @ManyToOne(fetch=FetchType.LAZY) Application application; @ManyToOne(fetch=FetchType.LAZY) QuestionTemplate template;
+ @Convert(converter=QuestionContextConverter.class) @Column(name="question_context",columnDefinition="text") QuestionContext questionContext;
+ String observedFingerprint;
+ Boolean observedActive;
+ public String getObservedFingerprint(){return observedFingerprint;}
+ public QuestionContext getQuestionContext(){return questionContext;}
+ void observationContext(QuestionContext context,String fingerprint){if(Boolean.FALSE.equals(observedActive))notes=null;observedActive=true;if(observedFingerprint!=null&&!Objects.equals(observedFingerprint,fingerprint)){revokeApprovedAnswer();}questionContext=context;observedFingerprint=fingerprint;}
+ void retireObserved(String fingerprint){observedFingerprint=fingerprint;observedActive=false;status=Status.BLOCKED;notes="This survey question is no longer active in the latest inspected form. Its previous answer is retained for history.";}
+ public Boolean getObservedActive(){return observedActive;}
  String externalQuestionKey; String canonicalQuestionKey; String questionText; @Enumerated(EnumType.STRING) AnswerType answerType;
  boolean required; @Enumerated(EnumType.STRING) Classification classification;
  @OneToMany(mappedBy="question",fetch=FetchType.LAZY,cascade=CascadeType.ALL,orphanRemoval=true)

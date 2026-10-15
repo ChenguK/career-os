@@ -6,7 +6,7 @@ import type {FormIdentity,FormObservation,ObservedQuestionRecord} from "./domain
 import type {WorkerDependencies} from "./worker.js";
 import {compareProviderForm,boundedFormFailure,formDiagnostic,FormCompatibilityError,type FormDiagnostic,type ExpectedDocument,type InspectionEvidence} from "./FormCompatibilityDiagnostics.js";
 
-export const INSPECTION_POLICY_VERSION="GUARDED_FORM_INSPECTION_V8";
+export const INSPECTION_POLICY_VERSION="GUARDED_FORM_INSPECTION_V9";
 export interface ProviderFormInspectionContract {
  inspectionPolicyVersion:typeof INSPECTION_POLICY_VERSION;
  inspectionId:string;applicationId:number;providerUploadOperationId:string;preparationApprovalId:number;

@@ -48,7 +48,7 @@ function renderSyntheticForm(j:ReturnType<typeof jobHydrationResponse>){
  const container=document.createElement('div');container.className='ashby-application-form-container';root.append(container);
  const forms=[{value:j.data.jobPosting.applicationForm,owner:container},...(j.data.jobPosting.surveyForms as typeof j.data.jobPosting.applicationForm[]).map(value=>{const owner=document.createElement('div');owner.className='ashby-survey-form-container';root.append(owner);return {value,owner};})];
  for(const form of forms)for(const section of form.value.sections)for(const e of section.fieldEntries.filter(e=>e.isHidden!==true)){
-  const owner=document.createElement('div');owner.className='ashby-application-form-field-entry';
+  const owner=document.createElement('div');owner.className='ashby-application-form-field-entry';owner.dataset.fieldEntryId=e.id;owner.dataset.fieldPath=e.field.path;
   const label=document.createElement('label');label.htmlFor=e.field.path;label.textContent=e.field.title;
   const input=document.createElement('input');input.name=e.field.path;
   if(e.field.type==='Boolean'){input.type='checkbox';label.className='ashby-application-form-question-title';label.dataset.needed=e.isRequired?'yes':'no';for(const text of ['Yes','No']){const button=document.createElement('button');button.type='button';button.textContent=text;owner.append(button);}}
@@ -66,7 +66,7 @@ async function inspect(options:Options={}){
  const html=`<link rel="preload" as="fetch" crossorigin href="${manifest}"><script>fetch('${manifest}').then(r=>r.json()).then(m=>{const s=document.createElement('script');s.type='module';s.crossOrigin='anonymous';s.integrity=m['index.html'].integrity;s.src='${base}'+m['index.html'].file;document.head.appendChild(s);});</script>`;
  const sent:{operation:string;headers:Record<string,string>}[]=[];let result:ProviderFormInspectionResult|undefined;
  const questions=[...ashbyTextIds.map((externalQuestionId,i)=>({externalQuestionId,questionText:`Question ${i}`,answerType:i===7?'NUMBER' as const:'TEXT' as const,required:i!==1&&i!==2})),...ashbyRequiredBooleanIds.map((externalQuestionId,i)=>({externalQuestionId,questionText:`Decision ${i}`,answerType:'BOOLEAN' as const,required:false}))].map((q,i)=>({...q,pageKey:'application',displayOrder:i,options:[],active:true,fingerprint:'a'.repeat(64)}));
- const contract:ProviderFormInspectionContract={inspectionId:id,applicationId:1,providerUploadOperationId:id,preparationApprovalId:2,preparationSessionId:3,snapshotId:4,scopeHash:'a'.repeat(64),provider:'ASHBY',identity:{normalizedFormUrl:job,externalRequisitionId:hydrationJob,externalFormKey:'ashby:fixture:'+hydrationJob},questions,documents:[{externalId:'_systemfield_resume',materialType:'RESUME',mime:'application/pdf',extension:'.pdf',required:true},{externalId:'cover_letter',materialType:'COVER_LETTER',mime:'application/pdf',extension:'.pdf',required:false}],restoredExternalIds:ashbyTextIds.filter((_,i)=>i!==1&&i!==2),inspectionPolicyVersion:'GUARDED_FORM_INSPECTION_V8',safetyContractVersion:'NON_APPLICATION_CHANGING_OBSERVATION_V1',maximumDurationMs:15000,readOnly:true,restoreAuthorized:false,uploadAuthorized:false,draftPersistenceAuthorized:false,submissionAuthorized:false};
+ const contract:ProviderFormInspectionContract={inspectionId:id,applicationId:1,providerUploadOperationId:id,preparationApprovalId:2,preparationSessionId:3,snapshotId:4,scopeHash:'a'.repeat(64),provider:'ASHBY',identity:{normalizedFormUrl:job,externalRequisitionId:hydrationJob,externalFormKey:'ashby:fixture:'+hydrationJob},questions,documents:[{externalId:'_systemfield_resume',materialType:'RESUME',mime:'application/pdf',extension:'.pdf',required:true},{externalId:'cover_letter',materialType:'COVER_LETTER',mime:'application/pdf',extension:'.pdf',required:false}],restoredExternalIds:ashbyTextIds.filter((_,i)=>i!==1&&i!==2),inspectionPolicyVersion:'GUARDED_FORM_INSPECTION_V9',safetyContractVersion:'NON_APPLICATION_CHANGING_OBSERVATION_V1',maximumDurationMs:15000,readOnly:true,restoreAuthorized:false,uploadAuthorized:false,draftPersistenceAuthorized:false,submissionAuthorized:false};
  const adapter=new AshbyAdapter({hydrationTimeoutMs:600});const changing=vi.spyOn(adapter,'prepareFields'),upload=vi.spyOn(adapter,'prepareSingleFile'),submit=vi.spyOn(adapter,'finalizeOnce');
  await runProviderFormInspection(1,id,token,{client:{claimProviderFormInspection:async()=>contract,completeProviderFormInspection:async(_a:unknown,_i:unknown,r:ProviderFormInspectionResult)=>{result=r;}},adapters:[adapter],launchBrowser:async()=>{const context=await browser.newContext({serviceWorkers:'block'});if(options.cookieAndTelemetry)await context.addCookies([{name:'fixture-session',value:'private-cookie',url:job}]);
   await context.route('**/*',route=>route.request().url()===base+'assets/index.js'?route.fulfill({contentType:'application/javascript',headers:{'access-control-allow-origin':'*'},body:bundle}):route.abort());
@@ -160,7 +160,7 @@ it('extracts a visible required null-visibility field through complete hydration
  expect(result.diagnostics[0].inspectionEvidence?.discovery?.stage).toBe('COMPLETE');
 });
 
-function surveyResponse(value:unknown){const response=jobHydrationResponse(),survey=structuredClone(response.data.jobPosting.applicationForm);survey.sections[0].fieldEntries.splice(1);(survey.sections[0].fieldEntries[0] as {isHidden:unknown}).isHidden=value;survey.sections[0].fieldEntries[0].field.path='survey_fixture';(response.data.jobPosting.surveyForms as unknown[]).push(survey);return response;}
+function surveyResponse(value:unknown){const response=jobHydrationResponse(),survey=structuredClone(response.data.jobPosting.applicationForm);survey.sections[0].fieldEntries.splice(1);(survey.sections[0].fieldEntries[0] as {isHidden:unknown}).isHidden=value;survey.sourceFormDefinitionId='survey_definition';survey.id='survey-render';survey.sections[0].fieldEntries[0].id='survey-entry';survey.sections[0].fieldEntries[0].field.path='survey_fixture';(response.data.jobPosting.surveyForms as unknown[]).push(survey);return response;}
 it.each([true,false,null])('accepts verified survey field-entry visibility %s',value=>{expect(validateAshbyReadResponse(Buffer.from(JSON.stringify(surveyResponse(value))),responseScope)).toBe('RESPONSE_VALIDATED');});
 it.each([undefined,'false',0,{},[]])('rejects missing or invalid survey visibility %j',value=>{expect(inspectAshbyReadResponse(Buffer.from(JSON.stringify(surveyResponse(value))),responseScope)).toMatchObject({condition:'RESPONSE_SCHEMA',evidence:{path:'$.data.jobPosting.surveyForms[].sections[].fieldEntries[].isHidden',rule:'TYPE'}});});
 it('does not grant null visibility to an unverified root property',()=>{const response=jobHydrationResponse();Object.assign(response.data.jobPosting,{isHidden:null});expect(validateAshbyReadResponse(Buffer.from(JSON.stringify(response)),responseScope)).toBe('RESPONSE_SCHEMA');});
@@ -181,7 +181,84 @@ it('bounds collected errors and traversal work with explicit truncation',()=>{
  (large.data.jobPosting.surveyForms as unknown[]).push(structuredClone(large.data.jobPosting.applicationForm));
  const bounded=inspectAshbyReadResponse(Buffer.from(JSON.stringify(large)),responseScope);expect(bounded.condition).toBe('RESPONSE_SCHEMA');expect(bounded.mismatches?.workUnits).toBeLessThanOrEqual(4096);expect(bounded.mismatches?.totalMismatchCount).toBeNull();expect(bounded.mismatches?.truncated).toBe(true);
 });
-it.each([false,null])('keeps visible survey %s distinct and blocks unsupported survey classification',async visibility=>{const {result}=await inspect({responses:{ApiJobPosting:surveyResponse(visibility)}});expect(result.observation).toBeNull();expect(result.diagnostics[0].providerObservationCode).toBe('ASHBY_SURVEY_CLASSIFICATION_UNSUPPORTED');expect(result.diagnostics[0].inspectionEvidence?.requests.filter(r=>r.route==='GRAPHQL').every(r=>r.verification?.condition==='RESPONSE_VALIDATED')).toBe(true);});
+it.each([false,null])('extracts visible survey %s into a distinct review identity',async visibility=>{const {result}=await inspect({responses:{ApiJobPosting:surveyResponse(visibility)}});expect(result.observation?.questions).toHaveLength(13);expect(result.observation?.questions.filter(q=>q.context?.classification==='SURVEY')).toHaveLength(1);expect(result.diagnostics.some(d=>d.category==='SURVEY_REVIEW_REQUIRED')).toBe(true);expect(result.diagnostics[0].inspectionEvidence?.requests.filter(r=>r.route==='GRAPHQL').every(r=>r.verification?.condition==='RESPONSE_VALIDATED')).toBe(true);});
 it('excludes hidden survey entries while preserving complete application extraction',async()=>{const {result}=await inspect({responses:{ApiJobPosting:surveyResponse(true)}});expect(result.observation?.questions).toHaveLength(12);expect(result.observation?.materialRequirements).toHaveLength(2);});
 
 it('blocks unknown cross-origin POSTs before transmission without assigning safe semantics',async()=>{const {result,sent}=await inspect({extraCrossOrigin:true});const request=result.diagnostics[0].inspectionEvidence?.requests.find(r=>r.method==='POST'&&r.origin==='OTHER');expect(request).toMatchObject({classification:'UNKNOWN_POST',permitted:false,hydration:'UNKNOWN'});expect(sent.every(r=>Object.hasOwn(ashbyReadDocuments,r.operation))).toBe(true);expect(JSON.stringify(result)).not.toContain('unknown.example');});
+
+it('keeps repeated labels and field paths distinct across multiple survey forms and stable rerenders',async()=>{
+ const response=surveyResponse(null);const first=response.data.jobPosting.surveyForms[0] as ReturnType<typeof jobHydrationResponse>['data']['jobPosting']['applicationForm'];
+ const second=structuredClone(first);second.sourceFormDefinitionId='survey_definition_two';second.id='survey-render-2';second.sections[0].fieldEntries[0].id='survey-entry-2';(response.data.jobPosting.surveyForms as unknown[]).push(second);
+ const a=(await inspect({responses:{ApiJobPosting:response}})).result;expect(a.observation?.questions).toHaveLength(14);
+ const surveys=a.observation!.questions.filter(q=>q.context?.classification==='SURVEY');expect(surveys).toHaveLength(2);expect(new Set(surveys.map(q=>q.externalQuestionId)).size).toBe(2);expect(surveys[0].questionText).toBe(surveys[1].questionText);
+ first.sections[0].fieldEntries[0].id='rerender-entry-one';second.sections[0].fieldEntries[0].id='rerender-entry-two';
+ const b=(await inspect({responses:{ApiJobPosting:response}})).result;
+ expect(b.observation?.questions.filter(q=>q.context?.classification==='SURVEY').map(q=>q.externalQuestionId)).toEqual(surveys.map(q=>q.externalQuestionId));
+});
+it('retains separate section provenance, requiredness and optional survey questions',async()=>{
+ const response=surveyResponse(null),survey=response.data.jobPosting.surveyForms[0] as ReturnType<typeof jobHydrationResponse>['data']['jobPosting']['applicationForm'];
+ const next=structuredClone(survey.sections[0]);(next as {title:string|null}).title='Synthetic optional section';next.fieldEntries[0].id='second-section-entry';next.fieldEntries[0].isRequired=false;survey.sections.push(next);
+ const {result}=await inspect({responses:{ApiJobPosting:response}});const questions=result.observation!.questions.filter(q=>q.context?.classification==='SURVEY');expect(questions.map(q=>q.required)).toEqual([true,false]);expect(questions.map(q=>q.context?.sectionId)).toEqual(['section:0','section:1']);expect(questions[1].context?.sectionLabel).toBe('Synthetic optional section');
+ expect(result.diagnostics.filter(d=>d.category==='SURVEY_REVIEW_REQUIRED')).toHaveLength(2);
+});
+it.each(['Date','Score','SocialLink'])('fails closed for unsupported survey field type %s',async type=>{
+ const response=surveyResponse(null);const survey=response.data.jobPosting.surveyForms[0] as ReturnType<typeof jobHydrationResponse>['data']['jobPosting']['applicationForm'];survey.sections[0].fieldEntries[0].field.type=type;
+ const {result}=await inspect({responses:{ApiJobPosting:response}});expect(result.observation).toBeNull();expect(result.diagnostics[0].providerObservationCode).toBe('ASHBY_SURVEY_FIELD_TYPE_UNSUPPORTED');
+});
+it('reports conditional survey behavior without deciding its state',async()=>{
+ const response=surveyResponse(null);const survey=response.data.jobPosting.surveyForms[0] as ReturnType<typeof jobHydrationResponse>['data']['jobPosting']['applicationForm'];Object.assign(survey.sections[0].fieldEntries[0].field,{condition:{unverified:'fixture'}});
+ const {result}=await inspect({responses:{ApiJobPosting:response}});expect(result.observation).toBeNull();expect(result.diagnostics[0].providerObservationCode).toBe('ASHBY_SURVEY_CONDITIONAL_UNSUPPORTED');
+});
+it('reports missing source identity rather than treating survey questions as application questions',async()=>{
+ const response=surveyResponse(null);const survey=response.data.jobPosting.surveyForms[0] as ReturnType<typeof jobHydrationResponse>['data']['jobPosting']['applicationForm'];(survey as {sourceFormDefinitionId:unknown}).sourceFormDefinitionId=null;
+ const {result}=await inspect({responses:{ApiJobPosting:response}});expect(result.observation).toBeNull();expect(result.diagnostics[0].providerObservationCode).toBe('ASHBY_SURVEY_IDENTITY_AMBIGUOUS');
+});
+it('rejects survey requiredness that is unknown before rendering',async()=>{
+ const response=surveyResponse(null);const survey=response.data.jobPosting.surveyForms[0] as ReturnType<typeof jobHydrationResponse>['data']['jobPosting']['applicationForm'];(survey.sections[0].fieldEntries[0] as {isRequired:unknown}).isRequired=null;
+ const {result}=await inspect({responses:{ApiJobPosting:response}});expect(result.observation).toBeNull();expect(result.diagnostics[0].inspectionEvidence?.requests.find(r=>r.operationHash===ashbyReadDocuments.ApiJobPosting)?.verification?.responseEvidence?.path).toBe('$.data.jobPosting.surveyForms[].sections[].fieldEntries[].isRequired');
+});
+
+it('supports a synthetic survey-only observation without classifying it as an application question',async()=>{
+ const {classifiedQuestionIdentity}=await import('../QuestionContext.js');const page=await browser.newPage();
+ const context={classification:'SURVEY' as const,provider:'ASHBY',jobKey:'fixture/job',sourceFormId:'survey-only',sectionId:'section:0',sectionLabel:'Synthetic survey',providerQuestionId:'survey_only',fieldId:'survey_only',observationVersion:'ASHBY_FORM_CLASSIFICATION_V1',confidence:'VERIFIED' as const};
+ try{await page.setContent('<form data-ashby-application-form><div class="ashby-survey-form-container"><div class="ashby-application-form-field-entry" data-field-entry-id="entry" data-field-path="survey_only"><label for="survey_only">Synthetic question</label><input id="survey_only" name="survey_only" required></div></div></form>');const result=await new AshbyAdapter().collectObservation(page,[{context,canonicalId:classifiedQuestionIdentity(context),renderEntryId:'entry',required:true,visible:true,fieldType:'String'}]);expect(result.questions).toHaveLength(1);expect(result.questions[0].context?.classification).toBe('SURVEY');expect(result.questions[0].required).toBe(true);expect(result.materialRequirements).toHaveLength(0);
+ await expect(new AshbyAdapter().collectObservation(page,[{context:{...context,classification:'UNKNOWN'},canonicalId:'unknown',renderEntryId:'entry',required:true,visible:true,fieldType:'String'}])).rejects.toMatchObject({code:'ASHBY_SURVEY_CLASSIFICATION_UNSUPPORTED'});
+ }finally{await page.close();}
+});
+
+it('does not approve cross-form reuse and detects only the materially changed survey item',async()=>{
+ const {compareProviderForm}=await import('../FormCompatibilityDiagnostics.js');const {result}=await inspect({responses:{ApiJobPosting:surveyResponse(null)}});const observation=result.observation!;
+ const expected=observation.questions.map(q=>({...q,active:true,fingerprint:'a'.repeat(64)}));
+ const survey=observation.questions.find(q=>q.context?.classification==='SURVEY')!;
+ const documents=observation.materialRequirements.map(m=>({externalId:m.externalFieldId,materialType:m.materialType,mime:'application/pdf',extension:'.pdf',required:m.required}));
+ const stable=compareProviderForm(observation,expected,documents,[]);expect(stable.some(d=>d.category==='MISSING_APPROVED_REQUIRED_ANSWER'&&d.requirementIdentityHash)).toBe(true);
+ const changed={...observation,questions:observation.questions.map(q=>q===survey?{...q,required:false,questionText:'Changed synthetic question'}:q)};
+ const differences=compareProviderForm(changed,expected,documents,expected.map(q=>q.externalQuestionId));expect(differences).toHaveLength(1);expect(differences[0].category).toBe('QUESTION_MEANING_CHANGED');
+ const removed={...observation,questions:observation.questions.filter(q=>q!==survey)};expect(compareProviderForm(removed,expected,documents,expected.map(q=>q.externalQuestionId)).some(d=>d.category==='REQUIRED_QUESTION_MISSING'||d.category==='QUESTION_IDENTITY_CHANGED')).toBe(true);
+});
+
+// Synthetic DOM-only cases; no employer network requests are made.
+it.each([
+ ['duplicate choices','<select id="q" name="q" required><option value="a">First</option><option value="a">Second</option></select>','ValueSelect','ASHBY_SURVEY_IDENTITY_AMBIGUOUS'],
+ ['inactive conditional control','<input id="q" name="q" required disabled>','String','ASHBY_SURVEY_CONDITIONAL_UNSUPPORTED'],
+ ['missing visible entry','<input id="q" name="q" required>','String','ASHBY_SURVEY_EXTRACTION_INCOMPLETE'],
+] as const)('fails closed for %s',async(kind,control,fieldType,code)=>{
+ const {classifiedQuestionIdentity}=await import('../QuestionContext.js');const page=await browser.newPage();
+ const context={classification:'SURVEY' as const,provider:'ASHBY',jobKey:'fixture/job',sourceFormId:'synthetic-survey',sectionId:'section:0',sectionLabel:'Synthetic',providerQuestionId:'q',fieldId:'q',observationVersion:'ASHBY_FORM_CLASSIFICATION_V1',confidence:'VERIFIED' as const};
+ const field={context,canonicalId:classifiedQuestionIdentity(context),renderEntryId:'entry',required:true,visible:true,fieldType};
+ try{await page.setContent(`<form data-ashby-application-form><div class="ashby-survey-form-container"><div class="ashby-application-form-field-entry" data-field-entry-id="entry" data-field-path="q"><label for="q">Synthetic question</label>${control}</div></div></form>`);
+ const fields=kind==='missing visible entry'?[field,{...field,context:{...context,providerQuestionId:'missing',fieldId:'missing'},canonicalId:'survey:missing',renderEntryId:'missing'}]:[field];
+ await expect(new AshbyAdapter().collectObservation(page,fields)).rejects.toMatchObject({code});}finally{await page.close();}
+});
+
+it('compares survey type, requiredness, choices and section changes independently',async()=>{
+ const {compareProviderForm}=await import('../FormCompatibilityDiagnostics.js');const {result}=await inspect({responses:{ApiJobPosting:surveyResponse(null)}});const observation=result.observation!;
+ const expected=observation.questions.map(q=>({...q,active:true,fingerprint:'a'.repeat(64)}));const survey=observation.questions.find(q=>q.context?.classification==='SURVEY')!;
+ const documents=observation.materialRequirements.map(m=>({externalId:m.externalFieldId,materialType:m.materialType,mime:'application/pdf',extension:'.pdf',required:m.required}));
+ for(const [patch,category] of [
+  [{required:!survey.required},'REQUIREDNESS_CHANGED'],
+  [{answerType:'NUMBER'},'CONTROL_TYPE_CHANGED'],
+  [{options:[{externalOptionId:'synthetic',value:'synthetic',label:'Synthetic',displayOrder:0}]},'ANSWER_CHOICE_UNAVAILABLE'],
+  [{context:{...survey.context!,sectionId:'section:99'}},'QUESTION_IDENTITY_CHANGED'],
+ ] as const){const changed={...observation,questions:observation.questions.map(q=>q===survey?{...q,...patch}:q)};const differences=compareProviderForm(changed,expected,documents,expected.map(q=>q.externalQuestionId));expect(differences.map(d=>d.category)).toContain(category);expect(new Set(differences.map(d=>d.requirementIdentityHash)).size).toBe(1);}
+});

@@ -22,6 +22,8 @@ public class FormObservationService {
     private final ObservedQuestionRepository questions;
     private final ObservedMaterialRequirementRepository materialRequirements;
     private final ApplicationUrlService urls;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.chengukargbo.careeros.questions.QuestionQueueService questionQueue;
 
     public FormObservationService(
         ApplicationRepository applications,
@@ -91,6 +93,7 @@ public class FormObservationService {
                 spec.required(), spec.pageKey(), spec.active(), spec.displayOrder(),
                 questionFingerprint(spec, reconciledOptions)
             );
+            question.context(spec.context());
             reconciledOptions.forEach(option -> question.add(new ObservedOption(
                 question, option.externalId(), option.value(), option.label(),
                 option.displayOrder(), option.active()
@@ -105,7 +108,9 @@ public class FormObservationService {
             )
         ));
         try {
-            return SnapshotResponse.from(snapshots.saveAndFlush(snapshot));
+            var saved=snapshots.saveAndFlush(snapshot);
+            if(questionQueue!=null)for(var question:saved.getQuestions())if(question.getContext()!=null&&question.getContext().survey()){if(question.isActive())questionQueue.reconcileObserved(applicationId,question,null,com.chengukargbo.careeros.questions.QuestionEnums.Classification.SENSITIVE,false);else questionQueue.retireObserved(applicationId,question);}
+            return SnapshotResponse.from(saved);
         } catch (RuntimeException primary) {
             throw SnapshotPersistenceFailure.flush(primary, snapshot.getId()!=null,
                 snapshot.getId()!=null && (!complete.isEmpty() || !incomingMaterials.isEmpty()));
@@ -189,6 +194,8 @@ public class FormObservationService {
         Set<String> ids = new HashSet<>();
         List<QuestionSpec> result = new ArrayList<>();
         for (QuestionInput question : input.questions()) {
+            if(question.context()!=null)try{question.context().validate();if(!question.context().canonicalIdentity().equals(question.externalQuestionId()))throw new IllegalArgumentException("Question identity does not match source context");}catch(IllegalArgumentException e){throw new BusinessValidationException(e.getMessage());}
+            if(question.externalQuestionId()!=null&&question.externalQuestionId().startsWith("survey:")&&question.context()==null)throw new BusinessValidationException("Survey provenance is required");
             String id = required(question.externalQuestionId(),
                 "External question ID is required", 200);
             if (!ids.add(id)) {
@@ -204,7 +211,7 @@ public class FormObservationService {
                 question.answerType(), question.required(),
                 required(question.pageKey(), "Question page key is required", 200),
                 question.displayOrder(),
-                normalizeOptions(question.options()), question.availability()==null||question.availability()==ObservationDtos.Availability.AVAILABLE
+                normalizeOptions(question.options()), question.availability()==null||question.availability()==ObservationDtos.Availability.AVAILABLE, question.context()
             ));
         }
         result.sort(Comparator.comparingInt(QuestionSpec::displayOrder)
@@ -307,7 +314,7 @@ public class FormObservationService {
                 .map(option -> new OptionSpec(
                     option.getExternalOptionId(), option.getOptionValue(),
                     option.getOptionLabel(), option.getDisplayOrder(), false
-                )).toList(), false
+                )).toList(), false, question.getContext()
         );
     }
 
@@ -321,7 +328,7 @@ public class FormObservationService {
         List<OptionSpec> options) {
         return hash(question.externalId(), question.text(),
             question.answerType().name(), Boolean.toString(question.required()),
-            question.pageKey(), Boolean.toString(question.active()), options.toString());
+            question.pageKey(), Boolean.toString(question.active()), (question.context()!=null&&question.context().survey()?hash(options.stream().map(o->hash(o.externalId(),o.value(),o.label(),Boolean.toString(o.active()))).sorted().toArray(String[]::new))+new com.chengukargbo.careeros.questions.QuestionContextConverter().convertToDatabaseColumn(question.context()):options.toString()));
     }
 
     private String fingerprint(List<QuestionSpec> questions) {
@@ -369,7 +376,7 @@ public class FormObservationService {
         String externalId, String text,
         com.chengukargbo.careeros.questions.QuestionEnums.AnswerType answerType,
         boolean required, String pageKey, int displayOrder, List<OptionSpec> options,
-        boolean active
+        boolean active, com.chengukargbo.careeros.questions.QuestionContext context
     ) {}
     private record OptionSpec(
         String externalId, String value, String label,

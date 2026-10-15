@@ -802,16 +802,10 @@ collection. The separate collection version reflects an added stored contract;
 individual V1 evidence and controller messages remain compatible.
 
 Survey controls retain their distinct `.ashby-survey-form-container` boundary.
-The current observation DTO supports only application questions, so extraction
-explicitly stops with `ASHBY_SURVEY_CLASSIFICATION_UNSUPPORTED` if that application
-view contains rendered survey controls. It neither silently omits them nor merges
-them into application questions. The guard covers surveys beside the inner main
-application container. Hidden survey entries excluded by the provider renderer add
-no controls. Future survey observation/review support requires its own explicit
-classification contract; nullable visibility alone does not establish that support.
-Controlled fixtures preserve null-visible required survey controls before this
-classification stop, and preserve complete extraction/comparison for the existing
-14-control application fixture and hidden survey entries.
+V9 replaces the V8 blanket survey stop only for structures classified from the
+verified response and matched to the rendered controls, as described below. Hidden
+entries excluded by the verified renderer do not become answerable questions.
+Nullable visibility alone does not establish support for a control.
 
 Unknown cross-origin POSTs retain their existing before-transmission block. Existing
 bounded evidence records method, provider/other origin class, resource type, unknown
@@ -825,3 +819,97 @@ boundaries remain unchanged. V8 refreshes the inspection scope for an explicit
 applicant-initiated test only. No employer interaction occurred during implementation.
 The compact controller remains intact. Further schema or unsupported-survey failures
 may remain; successful inspection never clears historical INDETERMINATE execution.
+
+
+### Provider-neutral question classification and local survey review (V9)
+
+`QuestionContext` accompanies the existing observed/application question and answer
+history models. Its classification is APPLICATION, SURVEY or UNKNOWN. It retains
+provider, employer/job route key, source form definition, section identity/label,
+provider question path, control path, classification version and confidence. Type,
+requiredness, options and availability remain on the existing question contracts;
+active/inactive state represents removal from the inspected form. Null context is
+explicitly legacy metadata, not inferred application provenance. Flyway V107 adds
+nullable context and observed fingerprints; V108 adds nullable review activity.
+Neither migration backfills or reinterprets historical records.
+
+Application IDs retain their existing provider paths for compatibility. Survey IDs
+are `survey:` plus SHA-256 of the JSON tuple (provider, employer/job key, SURVEY,
+source form definition, section identity, provider question path). Display text and
+ephemeral render IDs are not identity. The verified section contract has no stable
+section ID, so section ordinal is used conservatively: moving a question between
+sections produces a new identity requiring review. Changing section labels retains
+identity but changes its observed context/version. Repeated labels and paths in
+different survey forms remain distinct. Duplicate scoped identities or render-entry
+IDs stop extraction; they never overwrite a question.
+
+After the unchanged response validator and job/employer identity checks pass, the
+Ashby hydration session derives a classification manifest from applicationForm and
+surveyForms. The original validated response is rendered unchanged. The adapter
+observes the whole application view, including survey siblings of the main form,
+and binds survey controls by verified `data-field-entry-id` and field path. Application
+controls retain the existing unique-path fallback. Radio/checkbox groups and choices
+remain scoped to their form entry. The manifest carries source metadata, not answers.
+No extra request or GraphQL operation is introduced.
+
+Supported survey types are String, Email, Phone, LongText, Number, Boolean,
+ValueSelect and MultiValueSelect when their rendered controls match the existing
+extractor. Requiredness must agree between verified metadata and DOM signals.
+Unknown requiredness is rejected, never defaulted to optional. Shared field-entry
+visibility still accepts exactly true/false/explicit null; sections retain their
+existing contract. Hidden metadata entries are excluded. Visible entries that become
+hidden or disabled, or expose unverified conditional metadata, stop with
+`ASHBY_SURVEY_CONDITIONAL_UNSUPPORTED`. Survey file controls and unfamiliar types
+stop with `ASHBY_SURVEY_FIELD_TYPE_UNSUPPORTED`; ordinary document controls remain
+separate material requirements. Every visible manifest question must be extracted,
+otherwise `ASHBY_SURVEY_EXTRACTION_INCOMPLETE` stops the observation. Duplicate
+choice identities/values and missing source-form identities stop with
+`ASHBY_SURVEY_IDENTITY_AMBIGUOUS`. Unknown or unbound survey controls retain
+`ASHBY_SURVEY_CLASSIFICATION_UNSUPPORTED`. A successful observation therefore cannot
+silently omit the survey. Diagnostics retain bounded structural codes/hashes, without
+adding raw question text or answers to inspection failure evidence.
+
+The existing compatibility engine compares survey identity/context, wording, type,
+requiredness, choices and removal, including optional survey questions. A new survey
+produces SURVEY_REVIEW_REQUIRED so local adoption is available even when optional;
+optional questions may remain unanswered. The existing explicit local review action
+adopts the inspection into the immutable snapshot and existing application question
+queue. Stable external IDs make repeated adoption idempotent. Removed survey queue
+items become inactive/unanswerable while their prior answer remains historical.
+No answer, approval, document or historical snapshot is rewritten by a read-only
+inspection alone.
+
+Survey answers never resolve automatically through Applicant Knowledge, reusable
+canonical answers, mappings, generated writing or cross-form answer authority.
+Cross-form suggestions are deliberately not provided in this implementation. The
+existing `/questions?applicationId=…` review route presents application questions,
+employer surveys and unknown questions separately. It shows original wording,
+source section, required/optional status, supported choices/type and saved approval.
+The applicant saves an answer and explicitly approves it in separate actions. Every
+survey write requires its current observed question fingerprint; stale requests and
+inactive questions are rejected. Fingerprints include scoped context, semantics,
+requiredness, type, options and activity, excluding option display order. A material
+change revokes only that item's authority and preserves prior answer provenance in
+history. Other question approvals remain intact. Sensitive/legal/consent/demographic
+answers are never inferred, and all survey prose is applicant-authored; no AI-writing
+or employer human-authorship boundary is relaxed.
+
+The existing compact 420 × 680 controller points to this review route and retains
+its current entry points and Return to CareerOS behavior. Unsupported surveys receive
+a concise applicant explanation; raw diagnostics remain outside the ordinary view.
+The source identities are retained for future execution mapping, but survey execution
+is unavailable: preparation plans mark locally approved survey items unsupported,
+executable membership excludes survey IDs, and preparation approval rejects survey
+snapshots. Local question approval grants no employer-side execution authority.
+No speculative survey payload, consent action, draft save or submission is added.
+Historical INDETERMINATE execution still requires separate reconciliation.
+
+V9 refreshes the inspection scope only for a future explicit applicant inspection.
+Synthetic mixed/survey-only fixtures verify classification and local review; they
+are not the Turquoise Health survey. The saved V8 attempt established hydrated
+survey controls but did not capture their exact questions, counts or requiredness.
+Support for that live survey remains unverified until an applicant initiates one
+new inspection. New types, dynamic behavior or ambiguous identities may still stop
+safely. The two GraphQL documents, variables, credential/redirect/response rules,
+unknown-POST blocking, discovery, readiness, selected documents and historical
+execution protections remain unchanged.

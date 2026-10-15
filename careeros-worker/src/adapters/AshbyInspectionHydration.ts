@@ -1,3 +1,4 @@
+import {classifiedQuestionIdentity,type ClassifiedField,type QuestionContext} from '../QuestionContext.js';
 import {createHash} from 'node:crypto';
 import type {Request,Route} from 'playwright';
 import type {InspectionRequestEvidence,ProviderDataVerificationEvidence} from './AtsAdapter.js';
@@ -128,7 +129,7 @@ export function inspectAshbyReadResponse(body:Buffer,c:Pick<AshbyReadContract,'o
 }
 export function validateAshbyReadResponse(body:Buffer,c:Pick<AshbyReadContract,'operation'|'job'|'slug'>):Condition{return inspectAshbyReadResponse(body,c).condition;}
 export function ashbyReadHydration(authorized:string){
- const contracts=new WeakMap<Request,AshbyReadContract>();const active:AshbyReadContract[]=[];let failed=false;
+ const contracts=new WeakMap<Request,AshbyReadContract>();const active:AshbyReadContract[]=[];let failed=false;let fields:ClassifiedField[]|null=null;let classificationFailure:string|null=null;
  function classify(request:Request,ordinary:InspectionRequestEvidence):InspectionRequestEvidence{
   if(ordinary.route!=='GRAPHQL'||ordinary.classification==='APPLICATION_MUTATION')return ordinary;
   const match=matchAshbyRead(request,authorized);
@@ -150,9 +151,28 @@ export function ashbyReadHydration(authorized:string){
    if(Number(responseHeaders['content-length']??0)>2097152)return await reject('RESPONSE_BOUND');
    const body=await response.body(),validation=inspectAshbyReadResponse(body,c),condition=validation.condition;c.verification.responseEvidence=validation.evidence;if('mismatches' in validation)c.verification.responseMismatches=validation.mismatches;if(condition!=='RESPONSE_VALIDATED')return await reject(condition);
    c.verification.condition=condition;
+   if(c.operation==='ApiJobPosting'){classificationFailure=null;try{
+    const jobData=JSON.parse(body.toString()).data.jobPosting as Json;
+    const bound:ClassifiedField[]=[];
+    for(const [classification,forms] of [['APPLICATION',[jobData.applicationForm]],['SURVEY',jobData.surveyForms]] as const){
+     for(const raw of forms as Json[]){
+      if(!text(raw.sourceFormDefinitionId)){if(classification==='SURVEY')throw new Error('ASHBY_SURVEY_IDENTITY_AMBIGUOUS');continue;}
+      for(const [index,section] of (raw.sections as Json[]).entries())for(const entry of section.fieldEntries as Json[]){
+       const field=entry.field as Json;
+       if(classification==='SURVEY'&&!['String','Email','Phone','LongText','Number','Boolean','ValueSelect','MultiValueSelect','File'].includes(String(field.type)))throw new Error('ASHBY_SURVEY_FIELD_TYPE_UNSUPPORTED');
+       if(classification==='SURVEY'&&['condition','conditions','visibilityCondition'].some(key=>field[key]!==undefined&&field[key]!==null))throw new Error('ASHBY_SURVEY_CONDITIONAL_UNSUPPORTED');
+       if(field.type==='File'){if(classification==='SURVEY')throw new Error('ASHBY_SURVEY_FIELD_TYPE_UNSUPPORTED');continue;}
+       const context:QuestionContext={classification,provider:'ASHBY',jobKey:c.slug+'/'+c.job,sourceFormId:raw.sourceFormDefinitionId,sectionId:'section:'+index,sectionLabel:typeof section.title==='string'?section.title:'',providerQuestionId:field.path as string,fieldId:field.path as string,observationVersion:'ASHBY_FORM_CLASSIFICATION_V1',confidence:'VERIFIED'};
+       bound.push({context,canonicalId:classifiedQuestionIdentity(context),renderEntryId:entry.id as string,required:entry.isRequired as boolean,visible:section.isHidden!==true&&entry.isHidden!==true,fieldType:field.type as string});
+      }
+     }
+    }
+    if(bound.some((f,i)=>bound.findIndex(v=>v.canonicalId===f.canonicalId||v.renderEntryId===f.renderEntryId)!==i))throw new Error('ASHBY_SURVEY_IDENTITY_AMBIGUOUS');
+    fields=bound;
+   }catch(error){fields=null;classificationFailure=error instanceof Error&&error.message.startsWith("ASHBY_SURVEY_")?error.message:"ASHBY_SURVEY_CLASSIFICATION_UNSUPPORTED";}}
    await route.fulfill({status:200,headers:{'content-type':'application/json'},body});return true;
   }catch{return await reject('RESPONSE_UNAVAILABLE');}finally{await response?.dispose().catch(()=>undefined);}
  }
  async function settled(){const deadline=Date.now()+10000;while(active.some(c=>c.verification.condition==='VERIFIED_CONTRACT')&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,25));for(const c of active)if(c.verification.condition==='VERIFIED_CONTRACT'){c.verification.condition='RESPONSE_UNAVAILABLE';failed=true;}}
- return {classify,intercept,settled,failed:()=>failed};
+ return {classify,intercept,settled,classifiedFields:()=>fields,classificationFailure:()=>classificationFailure,failed:()=>failed};
 }

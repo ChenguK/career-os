@@ -1,3 +1,4 @@
+import type {QuestionContext} from './QuestionContext.js';
 export type AnswerType = "TEXT" | "BOOLEAN" | "NUMBER" |
   "SINGLE_SELECT" | "MULTI_SELECT";
 
@@ -15,6 +16,7 @@ export interface ObservedOption {
 }
 
 export interface ObservedQuestion {
+  context?:QuestionContext;
   availability?: "AVAILABLE"|"HIDDEN"|"DISABLED";
   externalQuestionId: string;
   questionText: string;

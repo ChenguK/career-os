@@ -1,3 +1,4 @@
+import type {ClassifiedField} from '../QuestionContext.js';
 import type {InspectionAssessment} from '../AdaptivePageDiscovery.js';
 import type { Locator, Page, Request, Route } from "playwright";
 import type {ObservationPhase} from '../ObservationFailure.js';
@@ -70,6 +71,7 @@ export interface ReadOnlyObservationCapability {
   awaitForm(page:Page,expectedExternalIds?:readonly string[],report?:(evidence:FormReadinessEvidence)=>void,maximumMs?:number):Promise<void>;
   inspectIdentity(page:Page):Promise<FormIdentity>;
   collectObservation(page:Page):Promise<FormObservation>;
+  collectClassifiedObservation?(page:Page,fields:ClassifiedField[]):Promise<FormObservation>;
   inspectEnvironment(page:Page):Promise<"AVAILABLE"|"SESSION_EXPIRED"|"PROVIDER_CHALLENGE_REQUIRED">;
   submissionControlAvailable(page:Page):Promise<boolean>;
 }

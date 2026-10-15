@@ -67,7 +67,7 @@ public class NeedsYouPacketService {
         return packet(applicationId,List.copyOf(errors),message);
     }
 
-    private boolean finalizeLocal(Long applicationId){var plan=plans.get(applicationId);if(!plan.summary().automationReady())return false;
+    private boolean finalizeLocal(Long applicationId){var plan=plans.get(applicationId);if(plan.items().stream().anyMatch(i->i.externalId().startsWith("survey:")))return false;if(!plan.summary().automationReady())return false;
         var local=java.util.stream.Stream.concat(reviews.details(applicationId).stream(),reviews.writingTasks(applicationId).stream()).distinct().filter(task->"HUMAN_COVER_LETTER_PDF".equals(task.externalControlId())||HumanReviewService.COVER_LETTER_WRITING_CONTROL.equals(task.externalControlId())||HumanReviewService.RESUME_SELECTION_CONTROL.equals(task.externalControlId())).toList();
         if(local.isEmpty()&&approvals.status(applicationId).status()==PreparationApprovalDtos.Status.CURRENT)return false;
         for(var task:local)reviews.resolveLocal(applicationId,task.id());
@@ -77,12 +77,13 @@ public class NeedsYouPacketService {
 
     private Packet packet(Long applicationId,List<String> errors,String continuationMessage){return packet(applicationId,errors,continuationMessage,true);}
     private Packet packet(Long applicationId,List<String> errors,String continuationMessage,boolean acquireContext){var run=workflow.get(applicationId);List<Item> items=new ArrayList<>();
+        if(java.util.stream.Stream.concat(run.humanRequests().stream(),run.optionalRequests().stream()).anyMatch(r->r.requirementId().startsWith("survey:")))continuationMessage="Review employer survey answers in Application questions. Survey approval is local only; employer-side execution remains unavailable.";
         Map<String,PreparationWorkflowDtos.HumanRequest> requests=new LinkedHashMap<>();run.humanRequests().forEach(item->requests.put(item.requirementId(),item));run.optionalRequests().forEach(item->requests.put(item.requirementId(),item));
         for(var task:reviews.details(applicationId)){String id=task.externalControlId();if(id==null)continue;
             if(HumanReviewService.RESUME_SELECTION_CONTROL.equals(id))continue;
             if(HumanReviewService.UPLOAD_AUTHORITY_CONTROL.equals(id))continue;
             if("HUMAN_COVER_LETTER_PDF".equals(id)||HumanReviewService.COVER_LETTER_WRITING_CONTROL.equals(id)){items.add(new Item(task.id(),"LOCAL_MATERIAL",id,task.explanation(),true,"PDF",false,List.of(),null,null));continue;}
-            var request=requests.get(id);if(request==null||id.startsWith("NARRATIVE:"))continue;var control=controls.current(applicationId,id);
+            var request=requests.get(id);if(id.startsWith("survey:"))continue;if(request==null||id.startsWith("NARRATIVE:"))continue;var control=controls.current(applicationId,id);
             QuestionAssistanceService.Packet help=assistance.get(applicationId,task.id());SourceReferenceService.Packet refs=sources.get(applicationId,task.id());
             String normalized=request.question().toLowerCase(Locale.ROOT);boolean employerContext=normalized.contains("principle")||normalized.contains("value")||normalized.contains("essential")||normalized.contains("schedule")||normalized.contains("hours");
             if(employerContext&&refs.references().stream().noneMatch(ref->ref.kind().startsWith("COMPANY_")||ref.kind().startsWith("JOB_")))throw new BusinessValidationException("Authoritative employer or job support is unavailable for "+request.question());

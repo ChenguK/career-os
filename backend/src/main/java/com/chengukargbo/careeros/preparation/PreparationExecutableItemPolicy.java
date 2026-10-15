@@ -21,6 +21,7 @@ final class PreparationExecutableItemPolicy {
     static boolean isExecutableQuestion(PreparationApprovalItem item) {
         return isApprovedReadyQuestion(item)
             && item.getExternalId() != null
-            && !item.getExternalId().isBlank();
+            && !item.getExternalId().isBlank()
+            && !item.getExternalId().startsWith("survey:");
     }
 }

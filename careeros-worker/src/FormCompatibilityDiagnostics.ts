@@ -8,7 +8,7 @@ import type {FormObservation,ObservedQuestionRecord} from "./domain.js";
 export const mismatchCategories = [
  "REQUIRED_QUESTION_MISSING","QUESTION_IDENTITY_CHANGED","CONTROL_TYPE_CHANGED",
  "QUESTION_MEANING_CHANGED","ANSWER_CHOICE_UNAVAILABLE","REQUIREDNESS_CHANGED",
- "NEW_REQUIRED_QUESTION","REQUIRED_ATTESTATION_ADDED","OPTIONAL_QUESTION_MISSING",
+ "SURVEY_REVIEW_REQUIRED","NEW_REQUIRED_QUESTION","REQUIRED_ATTESTATION_ADDED","OPTIONAL_QUESTION_MISSING",
  "OPTIONAL_QUESTION_ADDED","DOCUMENT_CONTROL_MISSING","DOCUMENT_FORMAT_UNSUPPORTED",
  "FORM_DESTINATION_CHANGED","PROVIDER_CHALLENGE_REQUIRED","SESSION_EXPIRED",
  "PROVIDER_FORM_UNAVAILABLE","INSPECTION_TIMEOUT","SUBMISSION_CAPABILITY_UNAVAILABLE",
@@ -30,7 +30,7 @@ export interface FormDiagnostic {
 }
 export interface InspectionEvidence {
  discovery?:DiscoveryEvidence;
- policyVersion:"GUARDED_FORM_INSPECTION_V2"|"GUARDED_FORM_INSPECTION_V3"|"GUARDED_FORM_INSPECTION_V4"|"GUARDED_FORM_INSPECTION_V5"|"GUARDED_FORM_INSPECTION_V6"|"GUARDED_FORM_INSPECTION_V7"|"GUARDED_FORM_INSPECTION_V8";applicationNavigation?:ApplicationNavigationEvidence;bootstrap?:BootstrapEvidence;readiness?:FormReadinessEvidence;phase:"NAVIGATION"|"HYDRATION"|"EXTRACTION";
+ policyVersion:"GUARDED_FORM_INSPECTION_V2"|"GUARDED_FORM_INSPECTION_V3"|"GUARDED_FORM_INSPECTION_V4"|"GUARDED_FORM_INSPECTION_V5"|"GUARDED_FORM_INSPECTION_V6"|"GUARDED_FORM_INSPECTION_V7"|"GUARDED_FORM_INSPECTION_V8"|"GUARDED_FORM_INSPECTION_V9";applicationNavigation?:ApplicationNavigationEvidence;bootstrap?:BootstrapEvidence;readiness?:FormReadinessEvidence;phase:"NAVIGATION"|"HYDRATION"|"EXTRACTION";
  navigationState:"NOT_STARTED"|"LOADED"|"BLOCKED"|"FAILED";
  extractionState:"NOT_STARTED"|"COMPLETE"|"INCOMPLETE"|"FAILED";responseStatus:number|null;
  requests:InspectionRequestEvidence[];
@@ -75,10 +75,11 @@ export function compareProviderForm(observed:FormObservation,questions:readonly 
   expectedSemanticHash:expected?structuralHash(normalize(expected.questionText)+optionStructure(expected)):null,
   observedSemanticHash:current?structuralHash(normalize(current.questionText)+optionStructure(current)):null,
  });
- for(const expected of active.filter(q=>q.required||restored.has(q.externalQuestionId)||observed.questions.some(current=>current.externalQuestionId===q.externalQuestionId&&current.required))) {
+ for(const expected of active.filter(q=>q.context?.classification==="SURVEY"||q.required||restored.has(q.externalQuestionId)||observed.questions.some(current=>current.externalQuestionId===q.externalQuestionId&&current.required))) {
   const matches=observed.questions.filter(q=>q.externalQuestionId===expected.externalQuestionId),current=matches.length===1?matches[0]:undefined;
   if(!current){const renamed=observed.questions.find(q=>normalize(q.questionText)===normalize(expected.questionText));add(questionDiagnostic(renamed||matches.length>1?"QUESTION_IDENTITY_CHANGED":expected.required?"REQUIRED_QUESTION_MISSING":"OPTIONAL_QUESTION_MISSING",expected,renamed));continue;}
   if(current.availability&&current.availability!=="AVAILABLE")add(questionDiagnostic("QUESTION_NOT_OBSERVABLE",expected,current));
+  if(expected.context&&JSON.stringify(current.context)!==JSON.stringify(expected.context))add(questionDiagnostic("QUESTION_IDENTITY_CHANGED",expected,current));
   if(current.answerType!==expected.answerType)add(questionDiagnostic("CONTROL_TYPE_CHANGED",expected,current));
   else if(normalize(current.questionText)!==normalize(expected.questionText))add(questionDiagnostic("QUESTION_MEANING_CHANGED",expected,current));
   else if(current.required!==expected.required)add(questionDiagnostic("REQUIREDNESS_CHANGED",expected,current));
@@ -89,8 +90,8 @@ export function compareProviderForm(observed:FormObservation,questions:readonly 
  if(restoredIds!==undefined)for(const current of observed.questions.filter(q=>q.required&&!restored.has(q.externalQuestionId)&&active.some(old=>old.externalQuestionId===q.externalQuestionId)))add(questionDiagnostic("MISSING_APPROVED_REQUIRED_ANSWER",active.find(q=>q.externalQuestionId===current.externalQuestionId),current));
  for(const current of observed.questions.filter(q=>!active.some(old=>old.externalQuestionId===q.externalQuestionId))) {
   const judgment=/certif|attest|declar|consent|salary|compensation|sponsor|work authori[sz]|legal|agree to|citizen/i.test(current.questionText);
-  const d=questionDiagnostic(judgment?"REQUIRED_ATTESTATION_ADDED":current.required?"NEW_REQUIRED_QUESTION":"OPTIONAL_QUESTION_ADDED",undefined,current);
-  add({...d,material:judgment||current.required,applicantInputRequired:judgment||current.required});
+  const d=questionDiagnostic(current.context?.classification==="SURVEY"?"SURVEY_REVIEW_REQUIRED":judgment?"REQUIRED_ATTESTATION_ADDED":current.required?"NEW_REQUIRED_QUESTION":"OPTIONAL_QUESTION_ADDED",undefined,current);
+  add({...d,material:current.context?.classification==="SURVEY"||judgment||current.required,applicantInputRequired:current.required||judgment});
  }
  for(const expected of materials) {
   const matches=observed.materialRequirements.filter(m=>m.externalFieldId===expected.externalId),current=matches.length===1?matches[0]:undefined;
@@ -119,7 +120,7 @@ export function boundedFormFailure(error:unknown,stage:DiagnosticStage="FORM_INS
     const value=(raw as Record<string,unknown>)[key];
     if(typeof safe[key]==="boolean"&&typeof value==="boolean")Object.assign(safe,{[key]:value});
     else if(key==="itemKind"&&["QUESTION","DOCUMENT","FORM"].includes(String(value)))safe.itemKind=value as FormDiagnostic["itemKind"];
-    else if(key==="providerObservationCode"&&typeof value==="string"&&["ASHBY_REQUIREDNESS_UNDETERMINED","ASHBY_FORM_ENTRY_NOT_FOUND","ASHBY_FORM_NOT_OPENED","ASHBY_APPLICATION_ROOT_NOT_FOUND","ASHBY_STABLE_FIELD_ID_MISSING","ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING","ASHBY_SEARCHABLE_SELECT_IDENTITY_AMBIGUOUS","ASHBY_UNSUPPORTED_LAYOUT","ASHBY_OBSERVATION_PERSIST_FAILED","ASHBY_SURVEY_CLASSIFICATION_UNSUPPORTED"].includes(value))safe.providerObservationCode=value as AshbyFailureCode;
+    else if(key==="providerObservationCode"&&typeof value==="string"&&["ASHBY_REQUIREDNESS_UNDETERMINED","ASHBY_FORM_ENTRY_NOT_FOUND","ASHBY_FORM_NOT_OPENED","ASHBY_APPLICATION_ROOT_NOT_FOUND","ASHBY_STABLE_FIELD_ID_MISSING","ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING","ASHBY_SEARCHABLE_SELECT_IDENTITY_AMBIGUOUS","ASHBY_UNSUPPORTED_LAYOUT","ASHBY_OBSERVATION_PERSIST_FAILED","ASHBY_SURVEY_CLASSIFICATION_UNSUPPORTED","ASHBY_SURVEY_IDENTITY_AMBIGUOUS","ASHBY_SURVEY_FIELD_TYPE_UNSUPPORTED","ASHBY_SURVEY_CONDITIONAL_UNSUPPORTED","ASHBY_SURVEY_EXTRACTION_INCOMPLETE"].includes(value))safe.providerObservationCode=value as AshbyFailureCode;
     else if(key.endsWith("Hash")&&(value===null||typeof value==="string"&&/^[0-9a-f]{64}$/.test(value)))Object.assign(safe,{[key]:value});
     else if(key.endsWith("Required")&&(value===null||typeof value==="boolean"))Object.assign(safe,{[key]:value});
     else if(key.endsWith("OptionCount")&&(value===null||Number.isInteger(value)&&Number(value)>=0&&Number(value)<=2000))Object.assign(safe,{[key]:value});
@@ -131,9 +132,9 @@ export function boundedFormFailure(error:unknown,stage:DiagnosticStage="FORM_INS
   }
  }
  const code=error&&typeof error==="object"&&"code" in error?error.code:null;
- const codes:AshbyFailureCode[]=["ASHBY_REQUIREDNESS_UNDETERMINED","ASHBY_FORM_ENTRY_NOT_FOUND","ASHBY_FORM_NOT_OPENED","ASHBY_APPLICATION_ROOT_NOT_FOUND","ASHBY_STABLE_FIELD_ID_MISSING","ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING","ASHBY_SEARCHABLE_SELECT_IDENTITY_AMBIGUOUS","ASHBY_UNSUPPORTED_LAYOUT","ASHBY_OBSERVATION_PERSIST_FAILED","ASHBY_SURVEY_CLASSIFICATION_UNSUPPORTED"];
+ const codes:AshbyFailureCode[]=["ASHBY_REQUIREDNESS_UNDETERMINED","ASHBY_FORM_ENTRY_NOT_FOUND","ASHBY_FORM_NOT_OPENED","ASHBY_APPLICATION_ROOT_NOT_FOUND","ASHBY_STABLE_FIELD_ID_MISSING","ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING","ASHBY_SEARCHABLE_SELECT_IDENTITY_AMBIGUOUS","ASHBY_UNSUPPORTED_LAYOUT","ASHBY_OBSERVATION_PERSIST_FAILED","ASHBY_SURVEY_CLASSIFICATION_UNSUPPORTED","ASHBY_SURVEY_IDENTITY_AMBIGUOUS","ASHBY_SURVEY_FIELD_TYPE_UNSUPPORTED","ASHBY_SURVEY_CONDITIONAL_UNSUPPORTED","ASHBY_SURVEY_EXTRACTION_INCOMPLETE"];
  const providerObservationCode=typeof code==="string"&&codes.includes(code as AshbyFailureCode)?code as AshbyFailureCode:null;
- const category=providerObservationCode==="ASHBY_SURVEY_CLASSIFICATION_UNSUPPORTED"?"QUESTION_NOT_OBSERVABLE":providerObservationCode==="ASHBY_REQUIREDNESS_UNDETERMINED"?"REQUIREDNESS_UNDETERMINED":providerObservationCode?.includes("IDENTITY")||providerObservationCode==="ASHBY_STABLE_FIELD_ID_MISSING"?"QUESTION_IDENTITY_CHANGED":providerObservationCode?.includes("NOT_FOUND")||providerObservationCode==="ASHBY_FORM_NOT_OPENED"?"PROVIDER_FORM_UNAVAILABLE":error instanceof Error&&error.name==="TimeoutError"?"INSPECTION_TIMEOUT":"UNKNOWN_FORM_INCOMPATIBILITY";
+ const category=providerObservationCode?.startsWith("ASHBY_SURVEY_")?"QUESTION_NOT_OBSERVABLE":providerObservationCode==="ASHBY_REQUIREDNESS_UNDETERMINED"?"REQUIREDNESS_UNDETERMINED":providerObservationCode?.includes("IDENTITY")||providerObservationCode==="ASHBY_STABLE_FIELD_ID_MISSING"?"QUESTION_IDENTITY_CHANGED":providerObservationCode?.includes("NOT_FOUND")||providerObservationCode==="ASHBY_FORM_NOT_OPENED"?"PROVIDER_FORM_UNAVAILABLE":error instanceof Error&&error.name==="TimeoutError"?"INSPECTION_TIMEOUT":"UNKNOWN_FORM_INCOMPATIBILITY";
  return formDiagnostic(category,stage,{providerObservationCode});
 }
 

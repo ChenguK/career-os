@@ -1,3 +1,4 @@
+import type {ClassifiedField} from '../QuestionContext.js';
 import {ashbyInspectionSession} from "./AshbyInspectionSession.js";
 import {createHash} from "node:crypto";
 import type {FormReadinessEvidence} from "./AtsAdapter.js";
@@ -17,7 +18,7 @@ export type AshbyFailureCode = "ASHBY_FORM_ENTRY_NOT_FOUND" | "ASHBY_FORM_NOT_OP
   "ASHBY_APPLICATION_ROOT_NOT_FOUND" | "ASHBY_STABLE_FIELD_ID_MISSING" |
   "ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING" |
   "ASHBY_SEARCHABLE_SELECT_IDENTITY_AMBIGUOUS" |
-  "ASHBY_REQUIREDNESS_UNDETERMINED" | "ASHBY_UNSUPPORTED_LAYOUT" | "ASHBY_OBSERVATION_PERSIST_FAILED" | "ASHBY_SURVEY_CLASSIFICATION_UNSUPPORTED";
+  "ASHBY_REQUIREDNESS_UNDETERMINED" | "ASHBY_UNSUPPORTED_LAYOUT" | "ASHBY_OBSERVATION_PERSIST_FAILED" | "ASHBY_SURVEY_CLASSIFICATION_UNSUPPORTED" | "ASHBY_SURVEY_IDENTITY_AMBIGUOUS" | "ASHBY_SURVEY_FIELD_TYPE_UNSUPPORTED" | "ASHBY_SURVEY_CONDITIONAL_UNSUPPORTED" | "ASHBY_SURVEY_EXTRACTION_INCOMPLETE";
 
 export class AshbyFormOpeningError extends Error {
   readonly code: AshbyFailureCode;
@@ -60,6 +61,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
       awaitForm:(page,ids,report,maximumMs)=>this.awaitReadOnlyForm(page,ids,report,maximumMs),
       inspectIdentity:(page)=>this.inspectIdentity(page),
       collectObservation:(page)=>this.collectObservation(page),
+      collectClassifiedObservation:(page,fields)=>this.collectObservation(page,fields),
       inspectEnvironment:async(page)=>{
         if(await page.locator('input[type="password"]').count()>0)return "SESSION_EXPIRED";
         return await this.inspectHumanChallenge(page)==="HUMAN_CHALLENGE_PRESENT"?"PROVIDER_CHALLENGE_REQUIRED":"AVAILABLE";
@@ -214,10 +216,11 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
     };
   }
 
-  async collectObservation(page: Page): Promise<FormObservation> {
+  async collectObservation(page: Page, progressOrFields:ClassifiedField[]|((phase:import('../ObservationFailure.js').ObservationPhase,controlCount?:number)=>Promise<void>)=[]): Promise<FormObservation> {
+    const classifiedFields=Array.isArray(progressOrFields)?progressOrFields:[];
     let result: { questions: ObservedQuestion[]; materialRequirements: FormObservation["materialRequirements"] };
     try {
-      result = await page.evaluate(({ legacyRootSelector, productionRootSelector }) => {
+      result = await page.evaluate(({ legacyRootSelector, productionRootSelector, classifiedFields }) => {
       type RawOption = { externalOptionId: string; value: string; label: string; displayOrder: number };
       type RawQuestion = { externalQuestionId: string; questionText: string; answerType: string; required: boolean; availability?: "AVAILABLE" | "HIDDEN" | "DISABLED"; pageKey: string; displayOrder: number; options: RawOption[] };
       type RawMaterial = { externalFieldId: string; materialType: "RESUME" | "COVER_LETTER" | "OTHER"; label: string; required: boolean; availability?: "AVAILABLE" | "HIDDEN" | "DISABLED"; acceptTypes: string | null; displayOrder: number; pageKey: string };
@@ -226,12 +229,23 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
       const productionRoot = document.querySelector<HTMLElement>(productionRootSelector);
       const validProductionRoot = productionRoot?.querySelector("#_systemfield_name")
         && productionRoot.querySelector("#_systemfield_email") ? productionRoot : null;
-      const root = document.querySelector<HTMLElement>('[data-testid="application-form"],form[data-ashby-application-form]')
+      const innerRoot = document.querySelector<HTMLElement>('[data-testid="application-form"],form[data-ashby-application-form]')
         ?? validProductionRoot ?? document.querySelector<HTMLElement>(legacyRootSelector);
+      const root=innerRoot?.closest<HTMLElement>('#form')??innerRoot;
       if (!root) throw new Error("ASHBY_APPLICATION_ROOT_NOT_FOUND");
-      // The current observation model has no survey discriminator. Never merge survey answers
-      // into application questions or silently omit a rendered required survey field.
-      if((root.closest('#form')??root).querySelector('.ashby-survey-form-container input:not([type="hidden"]),.ashby-survey-form-container textarea,.ashby-survey-form-container select'))throw new Error('ASHBY_SURVEY_CLASSIFICATION_UNSUPPORTED');
+      const binding=(control:Element)=>{
+        if(control instanceof HTMLInputElement&&control.type==='file')return undefined;
+        const owner=control.closest<HTMLElement>('[data-field-entry-id]');
+        const direct=owner?classifiedFields.find(f=>f.renderEntryId===owner.dataset.fieldEntryId):undefined;
+        const path=control.closest<HTMLElement>('[data-field-path]')?.dataset.fieldPath||control.getAttribute('name')||control.id;
+        const appMatches=classifiedFields.filter(f=>f.context.classification==='APPLICATION'&&f.context.fieldId===path);
+        const field=direct??(!control.closest('.ashby-survey-form-container')&&appMatches.length===1?appMatches[0]:undefined);
+        if(classifiedFields.length&&!field)throw new Error('ASHBY_SURVEY_CLASSIFICATION_UNSUPPORTED');
+        const survey=!!control.closest('.ashby-survey-form-container');
+        if(survey&&(!field||field.context.classification!=='SURVEY'))throw new Error('ASHBY_SURVEY_CLASSIFICATION_UNSUPPORTED');
+        if(field&&(!field.visible||field.context.classification==='UNKNOWN'||field.context.confidence!=='VERIFIED'||survey!==(field.context.classification==='SURVEY')))throw new Error('ASHBY_SURVEY_CLASSIFICATION_UNSUPPORTED');
+        return field;
+      };
       const labelText = (node: Element | null) => {
         if (!node) return null;
         const structural = node.cloneNode(true) as Element;
@@ -241,6 +255,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
         return structural.textContent?.trim() || null;
       };
       const labelFor = (control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement) => {
+        const local=control.closest('[data-field-entry-id]')?.querySelector('label');if(binding(control)&&local)return labelText(local);
         if (control.id) {
           const label = root.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(control.id)}"]`);
           if (labelText(label)) return labelText(label);
@@ -314,6 +329,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
         return 'AVAILABLE' as const;
       };
       const files = Array.from(root.querySelectorAll<HTMLInputElement>('input[type="file"]'));
+      if(files.some(file=>file.closest('.ashby-survey-form-container')))throw new Error('ASHBY_SURVEY_FIELD_TYPE_UNSUPPORTED');
       const materialRequirements = files.map((file, displayOrder): RawMaterial | null => {
         const externalFieldId = file.name || file.id;
         if (!externalFieldId) return null; // Ignore anonymous upload-widget internals.
@@ -387,7 +403,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
         if (!path || !fieldEntryId) throw new Error("ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING");
         const matchingPaths = Array.from(root.querySelectorAll<HTMLElement>(
           "[data-field-path][data-field-entry-id]",
-        )).filter(pathOwner => pathOwner.dataset.fieldPath?.trim() === path
+        )).filter(pathOwner => (binding(control)?.context.classification==='SURVEY'?pathOwner.dataset.fieldEntryId===owner.dataset.fieldEntryId:!pathOwner.closest('.ashby-survey-form-container'))&&pathOwner.dataset.fieldPath?.trim() === path
           && pathOwner !== root && pathOwner.tagName !== "FORM" && pathOwner.tagName !== "SECTION"
           && (pathOwner === owner
             || pathOwner.classList.contains("ashby-application-form-field-entry")
@@ -417,14 +433,14 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
         && !yesNoControls.has(control as HTMLInputElement)).forEach(control => {
         if (isSearchableSelect(control)) {
           const { owner, path } = searchableOwner(control);
-          if (searchablePaths.has(path)) {
+          if (searchablePaths.has(binding(control)?.canonicalId??path)) {
             throw new Error("ASHBY_SEARCHABLE_SELECT_IDENTITY_AMBIGUOUS");
           }
-          searchablePaths.add(path);
+          searchablePaths.add(binding(control)?.canonicalId??path);
           groups.push({ container: owner, controls: [control] });
           return;
         }
-        const key = control.name || control.id;
+        const key = binding(control)?.canonicalId??(control.name || control.id);
         if (!key) throw new Error("ASHBY_STABLE_FIELD_ID_MISSING");
         nativeGroups.set(key, [...(nativeGroups.get(key) ?? []), control]);
       });
@@ -465,7 +481,8 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
           let hasLabelDerivedRadioValue = false;
           options = groupControls.map((control, index) => {
             const input = control as HTMLInputElement;
-            const label = input.id ? document.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(input.id)}"]`) : null;
+            const labelScope = binding(input)?.context.classification === "SURVEY" ? input.closest("[data-field-entry-id]") : document;
+            const label = input.id ? labelScope?.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(input.id)}"]`) : null;
             const optionLabel = label?.textContent?.trim();
             const explicitValue = input.getAttribute("value")?.trim();
             const missingRadioValue = input.type.toLowerCase() === "radio" && !explicitValue;
@@ -506,12 +523,15 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
       }));
       orderedQuestions.sort((left, right) => controls.indexOf(left.control)
         - controls.indexOf(right.control));
-      const questions = orderedQuestions.map(({ question }, displayOrder) => ({
-        ...question, displayOrder,
-      }));
+      const questions = orderedQuestions.map(({ question,control }, displayOrder) => {
+        const field=binding(control);const expectedTypes:Record<string,string>={String:'TEXT',Email:'TEXT',Phone:'TEXT',LongText:'TEXT',Number:'NUMBER',Boolean:'BOOLEAN',ValueSelect:'SINGLE_SELECT',MultiValueSelect:'MULTI_SELECT'};if(field?.context.classification==='SURVEY'&&expectedTypes[field.fieldType]!==question.answerType)throw new Error('ASHBY_SURVEY_FIELD_TYPE_UNSUPPORTED');if(field?.context.classification==='SURVEY'&&question.availability&&question.availability!=='AVAILABLE')throw new Error('ASHBY_SURVEY_CONDITIONAL_UNSUPPORTED');if(field&&(field.required!==question.required||field.context.fieldId!==(control.closest<HTMLElement>('[data-field-path]')?.dataset.fieldPath||control.getAttribute('name')||control.id)))throw new Error('ASHBY_REQUIREDNESS_UNDETERMINED');
+        return {...question,displayOrder,...(field?{externalQuestionId:field.canonicalId,context:field.context}:{})};
+      });
+      for(const q of questions.filter(q=>q.context?.classification==='SURVEY'))if(new Set(q.options.map(o=>o.externalOptionId)).size!==q.options.length||new Set(q.options.map(o=>o.value)).size!==q.options.length)throw new Error('ASHBY_SURVEY_IDENTITY_AMBIGUOUS');
+      for(const field of classifiedFields.filter(f=>f.visible))if(!questions.some(q=>q.externalQuestionId===field.canonicalId))throw new Error('ASHBY_SURVEY_EXTRACTION_INCOMPLETE');
       return { questions, materialRequirements };
       }, { legacyRootSelector: LEGACY_APPLICATION_ROOT,
-        productionRootSelector: PRODUCTION_APPLICATION_ROOT }) as {
+        productionRootSelector: PRODUCTION_APPLICATION_ROOT, classifiedFields }) as {
           questions: ObservedQuestion[];
           materialRequirements: FormObservation["materialRequirements"];
         };
@@ -520,7 +540,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
       const code = (["ASHBY_APPLICATION_ROOT_NOT_FOUND", "ASHBY_STABLE_FIELD_ID_MISSING",
         "ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING",
         "ASHBY_SEARCHABLE_SELECT_IDENTITY_AMBIGUOUS",
-        "ASHBY_REQUIREDNESS_UNDETERMINED", "ASHBY_UNSUPPORTED_LAYOUT", "ASHBY_SURVEY_CLASSIFICATION_UNSUPPORTED"] as AshbyFailureCode[]).find(value => message.includes(value));
+        "ASHBY_REQUIREDNESS_UNDETERMINED", "ASHBY_UNSUPPORTED_LAYOUT", "ASHBY_SURVEY_CLASSIFICATION_UNSUPPORTED","ASHBY_SURVEY_IDENTITY_AMBIGUOUS","ASHBY_SURVEY_FIELD_TYPE_UNSUPPORTED","ASHBY_SURVEY_CONDITIONAL_UNSUPPORTED","ASHBY_SURVEY_EXTRACTION_INCOMPLETE"] as AshbyFailureCode[]).find(value => message.includes(value));
       const resolvedCode = code ?? "ASHBY_UNSUPPORTED_LAYOUT";
       throw new AshbyFormOpeningError(resolvedCode,
         resolvedCode === "ASHBY_APPLICATION_ROOT_NOT_FOUND"

@@ -89,6 +89,7 @@ public class PreparationApprovalService {
     }
 
     private Contract contract(Long applicationId,boolean approving,boolean requireWaiting){var plan=plans.get(applicationId);var session=sessions.findFirstByApplicationIdOrderByCreatedAtDescIdDesc(applicationId).orElseThrow(()->new BusinessValidationException("No preparation session is available"));var snapshot=snapshots.findByIdAndFormTargetApplicationId(plan.snapshotId(),applicationId).orElseThrow(()->new BusinessValidationException("Preparation snapshot is unavailable"));
+        if(approving&&snapshot.getQuestions().stream().anyMatch(q->q.getContext()!=null&&q.getContext().survey()))throw new BusinessValidationException("Survey answer review is local only; employer-side survey execution is not implemented");
         if(requireWaiting&&session.getState()!=SessionState.WAITING_FOR_USER)throw new BusinessValidationException("Preparation session must be waiting for user review");
         if(snapshot.getPreparationSession()==null||!snapshot.getPreparationSession().getId().equals(session.getId()))throw new BusinessValidationException("Preparation session and snapshot lineage do not match");
         if(!snapshot.getSnapshotFingerprint().equals(plan.snapshotFingerprint())||!snapshot.getSnapshotFingerprint().equals(session.getCheckpointSnapshotHash()))throw new BusinessValidationException("Preparation snapshot fingerprint changed");
