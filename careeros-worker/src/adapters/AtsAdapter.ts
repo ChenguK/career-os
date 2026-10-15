@@ -1,3 +1,4 @@
+import type {InspectionAssessment} from '../AdaptivePageDiscovery.js';
 import type { Locator, Page, Request, Route } from "playwright";
 import type {ObservationPhase} from '../ObservationFailure.js';
 import type {StructuralDiscoveryCandidate} from '../ProgressiveFormDiscovery.js';
@@ -17,7 +18,6 @@ export interface ObservationCapability {
   inspectIdentity(page: Page): Promise<FormIdentity>;
   collectObservation(page: Page, progress?:(phase:ObservationPhase,controlCount?:number)=>Promise<void>): Promise<FormObservation>;
 }
-/** Explicit opt-in. No form-entry clicks, values, file operations, draft saves or finalization. */
 /** Sanitized inspection-only verification evidence; recognition is not permission. */
 export interface ProviderDataVerificationEvidence {
  operationType:'QUERY'|'MUTATION'|'SUBSCRIPTION'|'PERSISTED'|'BATCH'|'UNKNOWN';
@@ -30,7 +30,7 @@ export interface InspectionRequestEvidence {
  route:'APPLICATION_VIEW'|'GRAPHQL'|'PUBLIC_ASSET'|'PROVIDER_DATA'|'APPLICATION_ACTION'|'BOOTSTRAP_MANIFEST'|'UNKNOWN';
  classification:'PUBLIC_PAGE_READ'|'PUBLIC_RESOURCE_READ'|'PUBLIC_DATA_READ'|'VERIFIED_READ_ONLY_HYDRATION'|'GRAPHQL_QUERY_UNVERIFIED'|'APPLICATION_MUTATION'|'UNKNOWN_POST'|'BOOTSTRAP_MANIFEST'|'UNKNOWN_REQUEST';
  resourceType?:'DOCUMENT'|'SCRIPT'|'STYLESHEET'|'IMAGE'|'FONT'|'MEDIA'|'XHR'|'FETCH'|'EVENTSOURCE'|'WEBSOCKET'|'MANIFEST'|'OTHER';
- verification?:ProviderDataVerificationEvidence;
+ assessment?:InspectionAssessment;verification?:ProviderDataVerificationEvidence;
  permitted:boolean;hydration:'YES'|'NO'|'UNKNOWN';operationHash:string|null;
 }
 export interface FormReadinessEvidence {
@@ -41,17 +41,19 @@ export interface FormReadinessEvidence {
 }
 export interface ApplicationNavigationEvidence {state:'UNKNOWN'|'OVERVIEW'|'ALREADY_SELECTED'|'FORM_RENDERED'|'SELECTED'|'UNAVAILABLE'|'AMBIGUOUS'|'UNEXPECTED_DESTINATION'|'UNSAFE_CONTROL'|'TIMEOUT'|'MUTATION_BLOCKED';needed:boolean;attempted:boolean;}
 export interface BootstrapEvidence {state:'NOT_DISCOVERED'|'NOT_REQUIRED'|'DECLARED'|'COMPLETE'|'BLOCKED'|'UNAVAILABLE'|'INVALID_RESPONSE';condition:'NONE'|'INVALID_DECLARATION'|'REQUEST_CONTRACT'|'REDIRECT'|'HTTP_STATUS'|'CONTENT_TYPE'|'RESPONSE_BOUND'|'MANIFEST_SCHEMA'|'TIMEOUT'|'FETCH_FAILED';manifestIdentityHash:string|null;}
+/** Explicit inspection opt-in: no answer entry, files, draft saves or finalization. */
 export interface ReadOnlyObservationCapability {
   readonly safetyContractVersion: "NON_APPLICATION_CHANGING_OBSERVATION_V1";
   inspectionSession?(authorizedUrl:string):ReadOnlyObservationCapability;
   handleInspectionRequest?(route:Route):Promise<boolean>;
-  ensureApplicationView?(page:Page):Promise<void>;
+  ensureApplicationView?(page:Page,maximumMs?:number):Promise<void>;
+  discoveryFormSelector?:string;
   inspectionProgress?():{applicationNavigation:ApplicationNavigationEvidence;bootstrap:BootstrapEvidence};
   navigationUrl(authorizedUrl:string):string;
   equivalentDestination(observedUrl:string,authorizedUrl:string):boolean;
   providerDataRequest(url:string):boolean;
   classifyRequest?(request:Request,authorizedUrl:string):InspectionRequestEvidence;
-  awaitForm(page:Page,expectedExternalIds?:readonly string[],report?:(evidence:FormReadinessEvidence)=>void):Promise<void>;
+  awaitForm(page:Page,expectedExternalIds?:readonly string[],report?:(evidence:FormReadinessEvidence)=>void,maximumMs?:number):Promise<void>;
   inspectIdentity(page:Page):Promise<FormIdentity>;
   collectObservation(page:Page):Promise<FormObservation>;
   inspectEnvironment(page:Page):Promise<"AVAILABLE"|"SESSION_EXPIRED"|"PROVIDER_CHALLENGE_REQUIRED">;

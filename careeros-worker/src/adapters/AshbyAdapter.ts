@@ -51,12 +51,13 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
     observation: this,
     readOnlyObservation: {
       safetyContractVersion:"NON_APPLICATION_CHANGING_OBSERVATION_V1",
+      discoveryFormSelector:'[data-testid="application-form"],form[data-ashby-application-form],div#form[role="tabpanel"]:has(.ashby-application-form-container),form',
       inspectionSession:(url)=>ashbyInspectionSession(this.capabilities.readOnlyObservation!,url),
       navigationUrl:(authorizedUrl)=>this.readOnlyNavigationUrl(authorizedUrl),
       equivalentDestination:(observedUrl,authorizedUrl)=>this.equivalentDestination(observedUrl,authorizedUrl),
       providerDataRequest:(value)=>{try{return ["jobs.ashbyhq.com","api.ashbyhq.com"].includes(new URL(value).hostname);}catch{return false;}},
       classifyRequest:classifyAshbyInspectionRequest,
-      awaitForm:(page,ids,report)=>this.awaitReadOnlyForm(page,ids,report),
+      awaitForm:(page,ids,report,maximumMs)=>this.awaitReadOnlyForm(page,ids,report,maximumMs),
       inspectIdentity:(page)=>this.inspectIdentity(page),
       collectObservation:(page)=>this.collectObservation(page),
       inspectEnvironment:async(page)=>{
@@ -107,10 +108,10 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
   private equivalentDestination(observed:string,authorized:string):boolean {
     try{return this.canonicalDestination(observed).toString()===this.canonicalDestination(authorized).toString();}catch{return false;}
   }
-  private async awaitReadOnlyForm(page:Page,expectedExternalIds:readonly string[]=[],report?:(evidence:FormReadinessEvidence)=>void):Promise<void> {
+  private async awaitReadOnlyForm(page:Page,expectedExternalIds:readonly string[]=[],report?:(evidence:FormReadinessEvidence)=>void,maximumMs=this.hydrationTimeoutMs):Promise<void> {
     const started=Date.now();let previous='',stableSince=0,sampleCount=0;
     let last:FormReadinessEvidence|undefined;
-    try { while(Date.now()-started<this.hydrationTimeoutMs){
+    try { while(Date.now()-started<Math.min(this.hydrationTimeoutMs,Math.max(1,maximumMs))){
       if(await this.inspectHumanChallenge(page)==='HUMAN_CHALLENGE_PRESENT')throw Object.assign(new Error('Provider human verification is required.'),{safeCode:'INSPECTION_PROVIDER_CHALLENGE'});
       const sample=await page.evaluate(({production,ids})=>{
         const providers=[...document.querySelectorAll<HTMLElement>(production)];

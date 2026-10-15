@@ -451,3 +451,103 @@ positive and negative fixture evidence. Until then, manifest/navigation/readines
 support and complete-form comparison remain available in controlled fixtures, but
 the live GraphQL hydration boundary remains unresolved. Successful future form
 compatibility still cannot reconcile historical execution or authorize writes.
+
+## Adaptive Page Discovery and inspection action policy
+
+`AdaptivePageDiscovery` is the provider-neutral orchestration layer inside guarded
+form inspection. It is not another browser worker or execution controller. The
+existing provider registry, isolated browser context, network interception,
+semantic readiness, extraction, comparison, and immutable review workflow remain
+authoritative. Working visible forms go directly to semantic verification without
+exploratory interaction. Provider-specific root selectors and navigation callbacks
+come from the registered read-only capability; the engine has no Ashby selectors. Generic HTML and a structurally different
+Greenhouse-shaped native-controls fixture exercise the same engine; this does not
+opt the production Greenhouse adapter into guarded inspection.
+
+The bounded lifecycle is OBSERVING → CLASSIFYING → DISCOVERING → EVALUATING_ACTION
+→ ACTING → VERIFYING, ending COMPLETE, NEEDS_HUMAN, BLOCKED, or FAILED. COMPLETE
+requires the existing semantic-readiness callback, not click completion. Structural
+observations record hashed origin/route/title/headings, navigation/selected-state
+counts, form/control/group/document/loading/frame counts, below-fold state,
+challenge/authentication classification and hashed candidate targets. They exclude
+HTML, raw page labels, applicant values, cookies, URL parameters and payloads.
+Main-frame extraction is unchanged. At most four already-present same-origin
+frames are inspected structurally; finding a child-frame form requires human/provider
+support rather than silently adopting that frame for extraction.
+
+Discovery proposes only bounded structural waits, native disclosures containing
+form structure, same-job Application-route anchors with tab/accessibility semantics,
+and registered provider navigation. Disclosure targets must be closed native details
+with a direct summary, relevant form descendants, and no inline click/toggle
+handler, customized native element, or form-owned summary. Navigation requires an exact equivalent authorized
+job destination, HTTPS same origin, no parameters/fragments or alternate target,
+and a unique relevant candidate. Provider callbacks revalidate their stronger
+provider-specific contracts, including Ashby's existing tab checks. Ambiguous
+controls, changed target bindings, challenges, unexpected destinations, repeated
+states and exhausted budgets stop discovery. No arbitrary button, Apply, Continue,
+Save, Upload or Submit action is generated. Below-fold forms need no navigation;
+existing DOM observation already sees them. Unknown/custom expanders and frames
+without an extraction capability stay unsupported.
+
+Candidates identify goal, hashed target, expected structural change, required
+inspection category, supporting source, uncertainty, verification and stop condition.
+Core-generated target bindings are re-observed before DOM interaction. Candidate
+proposals are not execution authority. Default bounds are ten seconds, four
+interactions, one navigation, twelve observations, eight repeated identical states,
+and 150 ms structural sampling. Configurable limits are capped at ten seconds,
+six interactions, two navigations, sixteen observations, eight repeated states and
+500 ms sampling. Wait observations consume observation/candidate budgets rather
+than interaction authority. The existing request guard independently limits main
+navigation to two requests and validates redirects; discovery grants no redirect
+exception. Ashby's provider navigation and semantic readiness both receive the remaining
+discovery budget. A completed verification beyond that budget cannot claim success.
+The enclosing authorized inspection deadline and browser teardown remain in force.
+
+| Action category | Evidence and inspection permission |
+| --- | --- |
+| OBSERVATION | Authorized inspection, bound destination and structural target; no applicant transmission or application persistence |
+| VERIFIED_NAVIGATION | Observation scope plus verified target/destination and native or provider-owned nonmutating semantics |
+| INSPECTION_DATA_REQUEST | Verified operation identity, destination, payload/variables and response contract, with sufficient nonmutating semantics |
+| APPLICATION_MUTATION | Never permitted by discovery; existing execution approval, provenance, idempotency and recovery rules remain separate |
+| FINAL_SUBMISSION | Never permitted by discovery; existing submission and durable provider-verification rules remain separate |
+| UNKNOWN | Denied; confidence, likely usefulness and absence of an observed mutation cannot supply missing evidence |
+
+A reusable assessment keeps category, known purpose, evidence source, identity hash,
+unverified assumptions, potential consequences, authorization, historical-outcome
+knowledge, denial and reconsideration requirements separate. Ordinary viewing can
+produce logs, analytics, sessions and caching; these are not automatically application
+mutations. Applicant records, saved answers, files, consent and submission remain
+consequential. Unknown persistence or applicant transmission is denied. Network
+request assessments are descriptive additions to the bounded request evidence;
+they never enable a request rejected by the existing provider classifier or guard.
+Blocked application writes or unknown POSTs after discovery interaction invalidate
+that exploration. Unrelated blocked nonessential GETs retain existing informational
+handling. Neither successful discovery nor low risk resolves historical execution.
+If the worker lacks authoritative historical-outcome information, its assessment
+records UNKNOWN; Core retains the actual operation lineage and recovery gates.
+
+Schema-2 inspection evidence adds optional `ADAPTIVE_PAGE_DISCOVERY_V1` evidence:
+at most 48 transitions, 16 sanitized observations and 12 assessed candidates, plus
+bounded interaction/navigation counts and a terminal condition. Old schema-1/2
+records remain readable. The existing compact controller receives concise final
+messages; internal observation traces and assessments stay in developer diagnostics.
+No second controller, new live-progress channel, or automatic retry is introduced.
+
+Observation/candidate contracts permit future model suggestions, but no model is
+required or called. Model suggestions are untrusted proposals and cannot mint the
+engine's DOM bindings, registered callbacks, authority or verified evidence. They
+must be resolved to a core-discovered candidate and pass the same deterministic
+assessment and network guard. Employer text is never interpreted as authorization
+or an instruction to reveal credentials, supply answers, change policy or submit.
+
+The Ashby query findings above are unchanged. Both recognized query documents stay
+blocked, with missing variable/header contracts, response schemas, server-side
+side-effect evidence and individual hydration necessity still explicit. Local static
+query fixtures and saved diagnostics establish document identities only. Provider
+documentation/source, trusted implementation details or existing sanitized captures
+could add evidence; obtaining new external evidence or performing a live inspection
+requires the appropriate separate authorization and safety determination. The
+unresolved Ashby dependency does not prevent discovery on generic HTML or other
+registered provider capabilities. Inspection policy V4 and the existing blocked
+Ashby scope remain unchanged, so this architectural addition does not offer an
+identical live inspection as a remedy for the known GraphQL blocker.

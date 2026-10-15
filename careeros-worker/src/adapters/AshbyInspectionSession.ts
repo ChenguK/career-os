@@ -67,8 +67,8 @@ export function ashbyInspectionSession(base:ReadOnlyObservationCapability,author
   }catch{bootstrapFailure('UNAVAILABLE','FETCH_FAILED');await route.abort().catch(()=>undefined);return true;}
   finally{await response?.dispose().catch(()=>undefined);}
  }
- async function ensureApplication(page:Page){
-  const deadline=Date.now()+10000;
+ async function ensureApplication(page:Page,maximumMs=10000){
+  const deadline=Date.now()+Math.max(1,Math.min(10000,maximumMs));
   while(Date.now()<deadline){
    check();if(!base.equivalentDestination(page.url(),authorizedUrl)){navigation.state='UNEXPECTED_DESTINATION';throw fail('INSPECTION_NAVIGATION_BLOCKED');}
    const environment=await base.inspectEnvironment(page);if(environment!=='AVAILABLE')throw fail(environment==='PROVIDER_CHALLENGE_REQUIRED'?'INSPECTION_PROVIDER_CHALLENGE':environment);
@@ -100,5 +100,5 @@ export function ashbyInspectionSession(base:ReadOnlyObservationCapability,author
   navigation.state=bootstrap.state==='DECLARED'?'TIMEOUT':'UNAVAILABLE';
   if(bootstrap.state==='DECLARED')bootstrapFailure('UNAVAILABLE','TIMEOUT');check();throw fail('INSPECTION_NAVIGATION_BLOCKED');
  }
- return {...base,classifyRequest:classify,handleInspectionRequest:intercept,ensureApplicationView:ensureApplication,inspectionProgress:()=>({applicationNavigation:{...navigation},bootstrap:{...bootstrap}}),awaitForm:async(page,ids,report)=>{check();await base.awaitForm(page,ids,report);check();if(navigation.state==='MUTATION_BLOCKED')throw fail('INSPECTION_NAVIGATION_BLOCKED');}};
+ return {...base,classifyRequest:classify,handleInspectionRequest:intercept,ensureApplicationView:ensureApplication,inspectionProgress:()=>({applicationNavigation:{...navigation},bootstrap:{...bootstrap}}),awaitForm:async(page,ids,report,maximumMs)=>{check();await base.awaitForm(page,ids,report,maximumMs);check();if(navigation.state==='MUTATION_BLOCKED')throw fail('INSPECTION_NAVIGATION_BLOCKED');}};
 }
