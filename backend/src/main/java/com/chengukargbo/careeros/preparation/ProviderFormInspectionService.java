@@ -43,8 +43,17 @@ public class ProviderFormInspectionService {
   if(last!=null&&state.equals("ADOPTED"))return result(candidate,last,Action.PREPARATION_REVIEW,"Review application","The refreshed form is available in Needs You. Review it before new authorization.",false,false,false,resolved);
   if(last==null||!current)return result(candidate,last,canInspect?Action.INSPECT_EMPLOYER_FORM:Action.BLOCKED,"Inspect the employer form",!current&&last!=null?"The inspection rules or saved application scope changed. Inspect the current employer form before continuing.":"No new local evidence explains the stopped form check. Your approved answers and documents remain saved.",canInspect,false,false,resolved);
   if(Set.of("COMPATIBLE","CHANGES_REQUIRED").contains(state)&&(resolved||state.equals("CHANGES_REQUIRED"))&&fresh(last))return result(candidate,last,Action.REVIEW_CHANGES,state.equals("CHANGES_REQUIRED")?"Requirements need review":"Review application",state.equals("CHANGES_REQUIRED")?last.get("safe_message").toString()+" Review affected questions locally. The earlier outcome still requires separate reconciliation before execution.":"The current form is compatible. Review the refreshed local application before a fresh full-workflow authorization.",false,false,true,resolved);
-  String message=(state.equals("COMPATIBLE")?"CareerOS successfully inspected the employer’s current application form.":last.get("safe_message").toString())+(!resolved?" The earlier external outcome remains uncertain; this inspection cannot clear it. Further investigation is required before another execution.":" Your application is saved; no execution permission was renewed.");
+  String message=(state.equals("COMPATIBLE")?"CareerOS successfully inspected the employer’s current application form.":savedInspectionMessage(last))+(!resolved?" The earlier external outcome remains uncertain; this inspection cannot clear it. Further investigation is required before another execution.":" Your application is saved; no execution permission was renewed.");
   return new View(operationId,candidate.scopeHash(),inspection,state,Action.BLOCKED,"Further review required",message,false,false,false,resolved,timestamp(last,"completed_at"));
+ }
+ /** Derive clearer presentation from append-only evidence without rewriting history. */
+ private String savedInspectionMessage(Map<String,Object> last){
+  if("BLOCKED".equals(last.get("state")))for(var row:jdbc.queryForList("select diagnostic_json from provider_form_diagnostics where inspection_id=? order by id limit 64",last.get("id"))){
+   try{var diagnostic=safety.read(row.get("diagnostic_json").toString(),Diagnostic.class);
+    if(diagnostic.material()&&diagnostic.category()==Category.INSPECTION_REQUEST_BLOCKED&&diagnostic.inspectionEvidence()!=null&&diagnostic.inspectionEvidence().requests().stream().anyMatch(request->!request.permitted()&&request.classification()==RequestClass.GRAPHQL_QUERY_UNVERIFIED))return applicantMessage(diagnostic);
+   }catch(RuntimeException unreadable){/* Retain the original safe message for legacy evidence. */}
+  }
+  return last.get("safe_message").toString();
  }
  private View result(Contract candidate,Map<String,Object> last,Action action,String title,String message,boolean inspect,boolean recover,boolean adopt,boolean resolved){return new View(candidate.providerUploadOperationId(),candidate.scopeHash(),last==null?null:(UUID)last.get("id"),last==null?null:last.get("state").toString(),action,title,message,inspect,recover,adopt,resolved,last==null?null:timestamp(last,"completed_at"));}
 

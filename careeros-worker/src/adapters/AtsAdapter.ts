@@ -18,12 +18,19 @@ export interface ObservationCapability {
   collectObservation(page: Page, progress?:(phase:ObservationPhase,controlCount?:number)=>Promise<void>): Promise<FormObservation>;
 }
 /** Explicit opt-in. No form-entry clicks, values, file operations, draft saves or finalization. */
+/** Sanitized inspection-only verification evidence; recognition is not permission. */
+export interface ProviderDataVerificationEvidence {
+ operationType:'QUERY'|'MUTATION'|'SUBSCRIPTION'|'PERSISTED'|'BATCH'|'UNKNOWN';
+ knownDocument:boolean;contractMatched:boolean;responseReceived:boolean;
+ condition:'UNVERIFIED_SEMANTICS'|'UNVERIFIED_DOCUMENT'|'BATCH_UNSUPPORTED'|'PERSISTED_QUERY_UNVERIFIED'|'MALFORMED_BODY'|'BODY_LIMIT'|'NON_QUERY'|'DESTINATION_MISMATCH';
+}
 export interface InspectionRequestEvidence {
  method:'GET'|'HEAD'|'POST'|'PUT'|'PATCH'|'DELETE'|'OPTIONS'|'OTHER';
  origin:'PROVIDER'|'ASSET'|'OTHER'|'UNEXPECTED';
  route:'APPLICATION_VIEW'|'GRAPHQL'|'PUBLIC_ASSET'|'PROVIDER_DATA'|'APPLICATION_ACTION'|'BOOTSTRAP_MANIFEST'|'UNKNOWN';
  classification:'PUBLIC_PAGE_READ'|'PUBLIC_RESOURCE_READ'|'PUBLIC_DATA_READ'|'VERIFIED_READ_ONLY_HYDRATION'|'GRAPHQL_QUERY_UNVERIFIED'|'APPLICATION_MUTATION'|'UNKNOWN_POST'|'BOOTSTRAP_MANIFEST'|'UNKNOWN_REQUEST';
  resourceType?:'DOCUMENT'|'SCRIPT'|'STYLESHEET'|'IMAGE'|'FONT'|'MEDIA'|'XHR'|'FETCH'|'EVENTSOURCE'|'WEBSOCKET'|'MANIFEST'|'OTHER';
+ verification?:ProviderDataVerificationEvidence;
  permitted:boolean;hydration:'YES'|'NO'|'UNKNOWN';operationHash:string|null;
 }
 export interface FormReadinessEvidence {

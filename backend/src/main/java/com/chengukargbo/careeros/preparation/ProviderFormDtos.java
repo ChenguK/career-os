@@ -31,8 +31,12 @@ public final class ProviderFormDtos {
  public enum RequestClass { PUBLIC_PAGE_READ,PUBLIC_RESOURCE_READ,PUBLIC_DATA_READ,VERIFIED_READ_ONLY_HYDRATION,GRAPHQL_QUERY_UNVERIFIED,APPLICATION_MUTATION,UNKNOWN_POST,BOOTSTRAP_MANIFEST,UNKNOWN_REQUEST }
  public enum Hydration { YES,NO,UNKNOWN }
  public enum ResourceType { DOCUMENT,SCRIPT,STYLESHEET,IMAGE,FONT,MEDIA,XHR,FETCH,EVENTSOURCE,WEBSOCKET,MANIFEST,OTHER }
- public record RequestEvidence(@NotNull RequestMethod method,@NotNull RequestOrigin origin,@NotNull RequestRoute route,@NotNull RequestClass classification,boolean permitted,@NotNull Hydration hydration,@Pattern(regexp="^[0-9a-f]{64}$") String operationHash,ResourceType resourceType) {
-  public RequestEvidence(RequestMethod method,RequestOrigin origin,RequestRoute route,RequestClass classification,boolean permitted,Hydration hydration,String hash){this(method,origin,route,classification,permitted,hydration,hash,null);}
+ public enum DataOperationType {QUERY,MUTATION,SUBSCRIPTION,PERSISTED,BATCH,UNKNOWN}
+ public enum VerificationCondition {UNVERIFIED_SEMANTICS,UNVERIFIED_DOCUMENT,BATCH_UNSUPPORTED,PERSISTED_QUERY_UNVERIFIED,MALFORMED_BODY,BODY_LIMIT,NON_QUERY,DESTINATION_MISMATCH}
+ public record ProviderDataVerificationEvidence(@NotNull DataOperationType operationType,boolean knownDocument,boolean contractMatched,boolean responseReceived,@NotNull VerificationCondition condition) {}
+ public record RequestEvidence(@NotNull RequestMethod method,@NotNull RequestOrigin origin,@NotNull RequestRoute route,@NotNull RequestClass classification,boolean permitted,@NotNull Hydration hydration,@Pattern(regexp="^[0-9a-f]{64}$") String operationHash,ResourceType resourceType,@Valid ProviderDataVerificationEvidence verification) {
+  public RequestEvidence(RequestMethod method,RequestOrigin origin,RequestRoute route,RequestClass classification,boolean permitted,Hydration hydration,String hash,ResourceType resource){this(method,origin,route,classification,permitted,hydration,hash,resource,null);}
+  public RequestEvidence(RequestMethod method,RequestOrigin origin,RequestRoute route,RequestClass classification,boolean permitted,Hydration hydration,String hash){this(method,origin,route,classification,permitted,hydration,hash,null,null);}
  }
  public enum ReadinessCondition {CONTAINER_MISSING,CONTAINER_AMBIGUOUS,CONTAINER_HIDDEN,PROVIDER_LOADING,CONTROLS_MISSING,EXPECTED_CONTROLS_MISSING,SUBMISSION_CONTROL_MISSING,STRUCTURE_UNSTABLE,READY}
  public enum DocumentState {LOADING,INTERACTIVE,COMPLETE}
@@ -79,6 +83,7 @@ public final class ProviderFormDtos {
   var evidence=diagnostic.inspectionEvidence();
   if(evidence!=null&&evidence.bootstrap()!=null&&Set.of(BootstrapState.BLOCKED,BootstrapState.UNAVAILABLE,BootstrapState.INVALID_RESPONSE).contains(evidence.bootstrap().state()))return "CareerOS couldn't load a required employer application resource. Your saved application is unchanged.";
   if(diagnostic.category()==Category.INSPECTION_NAVIGATION_BLOCKED)return "CareerOS reached the employer page but could not safely open the application section. Your application is saved.";
+  if(diagnostic.category()==Category.INSPECTION_REQUEST_BLOCKED&&evidence!=null&&evidence.requests().stream().anyMatch(request->!request.permitted()&&request.classification()==RequestClass.GRAPHQL_QUERY_UNVERIFIED))return "CareerOS could not verify that a required employer data request was safe to perform. Your application remains unchanged.";
   if(diagnostic.category()==Category.INSPECTION_REQUEST_BLOCKED&&evidence!=null&&evidence.requests().stream().noneMatch(request->!request.permitted()&&request.hydration()==Hydration.YES))return "CareerOS blocked an unverified browser request and could not verify the complete form. Your application is saved.";
   if(diagnostic.category()==Category.INSPECTION_HYDRATION_INCOMPLETE&&evidence!=null&&evidence.readiness()!=null)return switch(evidence.readiness().condition()){
    case CONTAINER_MISSING->"CareerOS reached the employer page, but the application form did not appear. Your application is saved.";

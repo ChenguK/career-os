@@ -1,0 +1,40 @@
+query ApiOrganizationFromHostedJobsPageName($organizationHostedJobsPageName: String!, $searchContext: OrganizationSearchContext) {
+  organization: organizationFromHostedJobsPageName(
+    organizationHostedJobsPageName: $organizationHostedJobsPageName
+    searchContext: $searchContext
+  ) {
+    ...OrganizationParts
+    __typename
+  }
+}
+
+fragment OrganizationParts on Organization {
+  organizationId
+  name
+  publicWebsite
+  customJobsPageUrl
+  hostedJobsPageSlug
+  allowJobPostIndexing
+  isDemoOrg
+  theme {
+    colors
+    showJobFilters
+    showLocationAddress
+    showTeams
+    showAutofillApplicationsBox
+    logoWordmarkImageUrl
+    logoSquareImageUrl
+    applicationSubmittedSuccessMessage
+    jobBoardTopDescriptionHtml
+    jobBoardBottomDescriptionHtml
+    jobPostingBackUrl
+    __typename
+  }
+  appConfirmationTrackingPixelHtml
+  recruitingPrivacyPolicyUrl
+  activeFeatureFlags
+  timezone
+  candidateScheduleCancellationReasonRequirementStatus
+  showCookieBanner
+  __typename
+}

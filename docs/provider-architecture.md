@@ -391,3 +391,63 @@ it does not become a successful observation. Complete observations reach the exi
 preserving approved answers and document lineage while identifying changed
 requiredness or missing approval. They cannot reconcile an earlier indeterminate
 execution or grant application-changing authority.
+
+### Unverified Ashby GraphQL hydration boundary
+
+Ashby's public frontend uses POST `/api/non-user-graphql?op=<operation>` on the
+job origin. Exact operation-name plus printed-document hashes from saved V4
+inspection evidence match two query ASTs in the public frontend bundle:
+
+| Public operation | SHA-256 of operation name, `|`, and printed document | Static client role |
+| --- | --- | --- |
+| `ApiJobPosting` | `1e47d74f4e2d5c51dc83e6d610d6815a0cb4dc1df6d0f0fbe8647cf75a188c99` | Job details, application/survey forms, render identifiers, fields/values, requiredness, controls, and recaptcha action |
+| `ApiOrganizationFromHostedJobsPageName` | `58bd8614bf5154e4b05ff753a39b4d9abce2337885fba7aa1a6794aa62b55b18` | Organization identity, hosted-page configuration, branding, privacy policy and feature flags |
+
+These are recognized documents, **not verified read permissions**. Source evidence
+is the public manifest and SHA-384-checked application bundle from builds
+`1fc7e1618128a417811114d19b6bc93eb98d5624` and
+`bd8792f15866346a1fa5ab5fb8bb9bdb372bff27`. The ASTs, Apollo typename transformation,
+and bundled GraphQL printer's line wrapping reconstruct the saved hashes exactly.
+Public query-only fixtures contain no captured variables, headers or applicant data.
+The organization operation includes the verified public alias `organization`;
+fragments and aliases are not independently permission-bearing.
+
+The client mounts job and organization reads independently and consumes their data
+to render the application. This establishes intended dependencies, not the observed
+requests' exact concurrency or each operation's independent necessity. Saved request
+evidence preserves order, classification and hashes, not timestamps, raw bodies,
+headers, variables or responses. Its build-manifest identity hash also differs from
+both static builds examined; the matching query hashes identify the documents,
+without claiming the whole inspected frontend build was recovered.
+
+No GraphQL operation is currently allowed. Missing evidence includes the actual
+intercepted variable/endpoint-parameter/header contract, response status/content
+type/schema and employer/job consistency, and an authoritative basis for concluding
+that the resolvers do not create or modify application/form state. The job query's
+form render identifiers and field values make query syntax alone insufficient.
+Without responses, first-only/second-only hydration experiments and response
+validation cannot be grounded in verified employer behavior. Do not invent response
+fixtures or contact the endpoint to discover side effects.
+
+Request evidence can now record optional bounded verification metadata: syntactic
+operation type (not proof of semantics), exact known-document recognition,
+contract-match status, rejection condition, and whether a response was received.
+Recognition never sets permission or a trusted-contract match. Batches, persisted
+queries, malformed/oversized bodies, mutations, subscriptions, unknown documents,
+and unexpected destinations remain denied. Old evidence without this optional
+metadata remains readable. Raw request/response payloads and secrets remain excluded.
+The existing controller derives an employer-data-safety explanation from saved
+unverified-query diagnostics without rewriting inspection records, and retains its
+blocked recovery state; diagnostic improvements do not bump the inspection policy
+or make another identical live inspection appropriate.
+
+The safest next verification source is provider documentation/source or an existing
+sanitized network capture supplied with authorization that establishes the request
+and response contracts and resolver behavior. Any later allowance must bind the
+complete document (or trusted persisted identity), exact endpoint/method/content
+type, constrained variables and employer/job scope, safe headers, size/redirect
+limits, and validated response structure. It must be inspection-only, with separate
+positive and negative fixture evidence. Until then, manifest/navigation/readiness
+support and complete-form comparison remain available in controlled fixtures, but
+the live GraphQL hydration boundary remains unresolved. Successful future form
+compatibility still cannot reconcile historical execution or authorize writes.
