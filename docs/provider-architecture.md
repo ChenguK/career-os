@@ -722,3 +722,38 @@ contact the job page, verified assets and the two existing anonymous read contra
 It must not run automatically. It grants no answer entry, upload, draft, consent,
 submission or historical execution retry; a successful inspection still cannot
 clear the INDETERMINATE historical operation.
+
+### Application field-entry nullable visibility (V7)
+
+Saved V6 inspection `b052dbd4-aa5c-4870-b57c-d3234ae6c15b` reached schema
+validation for `ApiJobPosting` and rejected an explicitly null
+`$.data.jobPosting.applicationForm.sections[].fieldEntries[].isHidden` value
+under its Boolean type rule. The job response was 23,761 bytes. The organization
+read passed validation and employer identity comparison; job identity had not yet
+been checked. This evidence identifies one rejected condition, not a complete valid
+job response.
+
+Both integrity-verified saved Ashby bundles render field entries with
+`fieldEntries.filter(e => e.isHidden !== true)` and skip field-title lookup entries
+only for explicit true. The application-form contract therefore accepts a present
+Boolean or null at this exact field-entry visibility path. True means hidden;
+false and null remain eligible for rendering. The validated response is not
+rewritten or coerced. Missing properties and strings, numbers, objects and arrays
+remain invalid. Survey-field visibility, section visibility and every other Boolean
+contract retain their existing rules.
+
+The existing DOM-based extractor evaluates actual rendered controls and visibility;
+it does not discard null metadata. Controlled hydration preserves a required Boolean
+entry with null visibility through bootstrap, verified queries, readiness, extraction
+and comparison, including the existing four requiredness corrections and four
+missing approved answers. These fixtures reproduce the observed structural condition,
+not the entire unavailable live response.
+
+All remaining schema checks and subsequent job/employer identity checks still apply.
+The query documents, hashes, endpoint, origins, variables, credentials, redirects and
+size limits are unchanged. V6 structural diagnostics remain available for subsequent
+failures. V7 invalidates the earlier inspection scope so the applicant can explicitly
+request one new **Inspect Employer Form** test; no live inspection runs automatically.
+Further response failures may still surface. Successful hydration grants no execution
+authority and cannot resolve the historical INDETERMINATE operation. The existing
+compact controller, targeted review and recovery boundaries remain unchanged.

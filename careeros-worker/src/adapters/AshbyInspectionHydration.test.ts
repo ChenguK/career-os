@@ -46,7 +46,7 @@ function renderSyntheticForm(j:ReturnType<typeof jobHydrationResponse>){
  const style=document.createElement('style');style.textContent='.ashby-application-form-question-title[data-needed=yes]::after{content:"*"}';
  const root=document.createElement('div');root.id='form';root.setAttribute('role','tabpanel');
  const container=document.createElement('div');container.className='ashby-application-form-container';root.append(container);
- for(const section of j.data.jobPosting.applicationForm.sections)for(const e of section.fieldEntries){
+ for(const section of j.data.jobPosting.applicationForm.sections)for(const e of section.fieldEntries.filter(e=>e.isHidden!==true)){
   const owner=document.createElement('div');owner.className='ashby-application-form-field-entry';
   const label=document.createElement('label');label.htmlFor=e.field.path;label.textContent=e.field.title;
   const input=document.createElement('input');input.name=e.field.path;
@@ -65,7 +65,7 @@ async function inspect(options:Options={}){
  const html=`<link rel="preload" as="fetch" crossorigin href="${manifest}"><script>fetch('${manifest}').then(r=>r.json()).then(m=>{const s=document.createElement('script');s.type='module';s.crossOrigin='anonymous';s.integrity=m['index.html'].integrity;s.src='${base}'+m['index.html'].file;document.head.appendChild(s);});</script>`;
  const sent:{operation:string;headers:Record<string,string>}[]=[];let result:ProviderFormInspectionResult|undefined;
  const questions=[...ashbyTextIds.map((externalQuestionId,i)=>({externalQuestionId,questionText:`Question ${i}`,answerType:i===7?'NUMBER' as const:'TEXT' as const,required:i!==1&&i!==2})),...ashbyRequiredBooleanIds.map((externalQuestionId,i)=>({externalQuestionId,questionText:`Decision ${i}`,answerType:'BOOLEAN' as const,required:false}))].map((q,i)=>({...q,pageKey:'application',displayOrder:i,options:[],active:true,fingerprint:'a'.repeat(64)}));
- const contract:ProviderFormInspectionContract={inspectionId:id,applicationId:1,providerUploadOperationId:id,preparationApprovalId:2,preparationSessionId:3,snapshotId:4,scopeHash:'a'.repeat(64),provider:'ASHBY',identity:{normalizedFormUrl:job,externalRequisitionId:hydrationJob,externalFormKey:'ashby:fixture:'+hydrationJob},questions,documents:[{externalId:'_systemfield_resume',materialType:'RESUME',mime:'application/pdf',extension:'.pdf',required:true},{externalId:'cover_letter',materialType:'COVER_LETTER',mime:'application/pdf',extension:'.pdf',required:false}],restoredExternalIds:ashbyTextIds.filter((_,i)=>i!==1&&i!==2),inspectionPolicyVersion:'GUARDED_FORM_INSPECTION_V6',safetyContractVersion:'NON_APPLICATION_CHANGING_OBSERVATION_V1',maximumDurationMs:15000,readOnly:true,restoreAuthorized:false,uploadAuthorized:false,draftPersistenceAuthorized:false,submissionAuthorized:false};
+ const contract:ProviderFormInspectionContract={inspectionId:id,applicationId:1,providerUploadOperationId:id,preparationApprovalId:2,preparationSessionId:3,snapshotId:4,scopeHash:'a'.repeat(64),provider:'ASHBY',identity:{normalizedFormUrl:job,externalRequisitionId:hydrationJob,externalFormKey:'ashby:fixture:'+hydrationJob},questions,documents:[{externalId:'_systemfield_resume',materialType:'RESUME',mime:'application/pdf',extension:'.pdf',required:true},{externalId:'cover_letter',materialType:'COVER_LETTER',mime:'application/pdf',extension:'.pdf',required:false}],restoredExternalIds:ashbyTextIds.filter((_,i)=>i!==1&&i!==2),inspectionPolicyVersion:'GUARDED_FORM_INSPECTION_V7',safetyContractVersion:'NON_APPLICATION_CHANGING_OBSERVATION_V1',maximumDurationMs:15000,readOnly:true,restoreAuthorized:false,uploadAuthorized:false,draftPersistenceAuthorized:false,submissionAuthorized:false};
  const adapter=new AshbyAdapter({hydrationTimeoutMs:600});const changing=vi.spyOn(adapter,'prepareFields'),upload=vi.spyOn(adapter,'prepareSingleFile'),submit=vi.spyOn(adapter,'finalizeOnce');
  await runProviderFormInspection(1,id,token,{client:{claimProviderFormInspection:async()=>contract,completeProviderFormInspection:async(_a:unknown,_i:unknown,r:ProviderFormInspectionResult)=>{result=r;}},adapters:[adapter],launchBrowser:async()=>{const context=await browser.newContext({serviceWorkers:'block'});if(options.cookieAndTelemetry)await context.addCookies([{name:'fixture-session',value:'private-cookie',url:job}]);
   await context.route('**/*',route=>route.request().url()===base+'assets/index.js'?route.fulfill({contentType:'application/javascript',headers:{'access-control-allow-origin':'*'},body:bundle}):route.abort());
@@ -93,7 +93,7 @@ it('scrubs browser cookies and noncontract telemetry instead of transmitting the
 
 const responseScope={operation:'ApiJobPosting' as const,job:hydrationJob,slug:'fixture'};
 it('records structural paths, nullability and missing presence without retaining values or unknown keys',()=>{
- for(const [value,observed] of [[null,'NULL'],[undefined,'MISSING'],['private-answer','STRING']] as const){
+ for(const [value,observed] of [[42,'NUMBER'],[undefined,'MISSING'],['private-answer','STRING']] as const){
   const response=jobHydrationResponse();(response.data.jobPosting.applicationForm.sections[0].fieldEntries[0] as {isHidden:unknown}).isHidden=value;
   const result=inspectAshbyReadResponse(Buffer.from(JSON.stringify(response)),responseScope);
   expect(result.condition).toBe('RESPONSE_SCHEMA');expect(result.evidence).toMatchObject({stage:'SCHEMA',path:'$.data.jobPosting.applicationForm.sections[].fieldEntries[].isHidden',rule:'TYPE',expected:'BOOLEAN',observed,identity:'NOT_CHECKED'});
@@ -119,7 +119,7 @@ it('distinguishes parsing, unsupported variants, saved values, size, GraphQL err
 });
 it('preserves successful organization validation and precise job rejection for partial hydration',async()=>{
  // Synthetic structural failure, not a reconstruction of the unavailable live body.
- const response=jobHydrationResponse();(response.data.jobPosting.applicationForm.sections[0].fieldEntries[0] as {isHidden:unknown}).isHidden=null;
+ const response=jobHydrationResponse();(response.data.jobPosting.applicationForm.sections[0].fieldEntries[0] as {isRequired:unknown}).isRequired=null;
  const {result}=await inspect({responses:{ApiJobPosting:response}});
  const requests=result.diagnostics[0].inspectionEvidence!.requests;
  expect(requests.find(r=>r.operationHash===ashbyReadDocuments.ApiJobPosting)?.verification).toMatchObject({condition:'RESPONSE_SCHEMA',responseEvidence:{rule:'TYPE',observed:'NULL'}});
@@ -129,3 +129,32 @@ it('preserves successful organization validation and precise job rejection for p
 it.each(['ApiJobPosting','ApiOrganizationFromHostedJobsPageName'] as Op[])('waits for %s arriving last before complete extraction',async op=>{const {result}=await inspect({delays:{[op]:100},renderDelay:100});expect(result.observation?.questions).toHaveLength(12);expect(result.diagnostics[0].inspectionEvidence?.requests.filter(r=>r.route==='GRAPHQL').every(r=>r.verification?.condition==='RESPONSE_VALIDATED')).toBe(true);});
 it('does not accept valid responses followed by incomplete rendering',async()=>{const {result}=await inspect({incomplete:true});expect(result.observation).toBeNull();expect(result.diagnostics[0].inspectionEvidence?.readiness?.condition).not.toBe('READY');});
 it('does not accept additional unverified data requests',async()=>{const {result}=await inspect({extraRequest:true});expect(result.observation).toBeNull();expect(result.diagnostics[0].inspectionEvidence?.requests.some(r=>r.route==='GRAPHQL'&&!r.permitted)).toBe(true);});
+
+it.each([true,false,null])('accepts explicit application field visibility %s without coercion',value=>{
+ const response=jobHydrationResponse(),entry=response.data.jobPosting.applicationForm.sections[0].fieldEntries[0] as {isHidden:unknown};entry.isHidden=value;
+ expect(inspectAshbyReadResponse(Buffer.from(JSON.stringify(response)),responseScope)).toMatchObject({condition:'RESPONSE_VALIDATED',evidence:{identity:'MATCH'}});expect(entry.isHidden).toBe(value);
+});
+it.each([undefined,'false',0,1,{},[]])('rejects missing or invalid application field visibility %j',value=>{
+ const response=jobHydrationResponse();(response.data.jobPosting.applicationForm.sections[0].fieldEntries[0] as {isHidden:unknown}).isHidden=value;
+ expect(inspectAshbyReadResponse(Buffer.from(JSON.stringify(response)),responseScope)).toMatchObject({condition:'RESPONSE_SCHEMA',evidence:{path:'$.data.jobPosting.applicationForm.sections[].fieldEntries[].isHidden',rule:'TYPE'}});
+});
+it('keeps survey visibility and unrelated Boolean null contracts unchanged',()=>{
+ const response=jobHydrationResponse();const survey=structuredClone(response.data.jobPosting.applicationForm);(survey.sections[0].fieldEntries[0] as {isHidden:unknown}).isHidden=null;
+ (response.data.jobPosting.surveyForms as unknown[]).push(survey);
+ expect(inspectAshbyReadResponse(Buffer.from(JSON.stringify(response)),responseScope)).toMatchObject({condition:'RESPONSE_SCHEMA',evidence:{path:'$.data.jobPosting.surveyForms[].sections[].fieldEntries[].isHidden',observed:'NULL'}});
+ for(const key of ['isListed','isConfidential']){const r=jobHydrationResponse();(r.data.jobPosting as unknown as Record<string,unknown>)[key]=null;expect(validateAshbyReadResponse(Buffer.from(JSON.stringify(r)),responseScope)).toBe('RESPONSE_SCHEMA');}
+ const org=organizationHydrationResponse();(org.data.organization as {showCookieBanner:unknown}).showCookieBanner=null;
+ expect(validateAshbyReadResponse(Buffer.from(JSON.stringify(org)),{...responseScope,operation:'ApiOrganizationFromHostedJobsPageName'})).toBe('RESPONSE_SCHEMA');
+});
+it('still checks job identity after nullable visibility passes schema validation',()=>{
+ const response=jobHydrationResponse();(response.data.jobPosting.applicationForm.sections[0].fieldEntries[0] as {isHidden:unknown}).isHidden=null;response.data.jobPosting.id='wrong-job';
+ expect(inspectAshbyReadResponse(Buffer.from(JSON.stringify(response)),responseScope)).toMatchObject({condition:'RESPONSE_IDENTITY',evidence:{stage:'IDENTITY',identity:'MISMATCH'}});
+});
+it('extracts a visible required null-visibility field through complete hydration and comparison',async()=>{
+ const response=jobHydrationResponse();const entry=response.data.jobPosting.applicationForm.sections[0].fieldEntries[8];expect(entry.isRequired).toBe(true);(entry as {isHidden:unknown}).isHidden=null;
+ const {result}=await inspect({responses:{ApiJobPosting:response}});
+ expect(result.observation?.questions).toHaveLength(12);expect(result.observation?.materialRequirements).toHaveLength(2);
+ expect(result.observation?.questions.find(q=>q.externalQuestionId===entry.field.path)?.required).toBe(true);
+ expect(result.diagnostics.filter(d=>d.category==='REQUIREDNESS_CHANGED')).toHaveLength(4);expect(result.diagnostics.filter(d=>d.category==='MISSING_APPROVED_REQUIRED_ANSWER')).toHaveLength(4);
+ expect(result.diagnostics[0].inspectionEvidence?.discovery?.stage).toBe('COMPLETE');
+});

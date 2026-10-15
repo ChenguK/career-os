@@ -69,7 +69,9 @@ export function inspectAshbyReadResponse(body:Buffer,c:Pick<AshbyReadContract,'o
     const ep=sp+'.fieldEntries[]',entry=obj(value,ep);check(++fields<=232,ep,'ARRAY_BOUND','BOUNDED_ARRAY',value);
     allowed(entry,ep,['__typename','id','field','fieldValue','isRequired','descriptionHtml','isHidden']);str(entry.id,ep+'.id');
     check(!identities.has(entry.id as string),ep+'.id','UNIQUE_ID','UNIQUE_ID',entry.id);identities.add(entry.id as string);
-    bool(entry.isRequired,ep+'.isRequired');bool(entry.isHidden,ep+'.isHidden');
+    bool(entry.isRequired,ep+'.isRequired');
+    // Verified application renderer hides only explicit true; survey contracts stay unchanged.
+    if(p!=='$.data.jobPosting.applicationForm'||entry.isHidden!==null)bool(entry.isHidden,ep+'.isHidden');
     const field=obj(entry.field,ep+'.field');str(field.path,ep+'.field.path');
     check(['String','Email','File','Date','Number','Boolean','LongText','ValueSelect','MultiValueSelect','Phone','Score','SocialLink'].includes(String(field.type)),ep+'.field.type','VARIANT','KNOWN_VARIANT',field.type);str(field.title,ep+'.field.title');
     if(entry.fieldValue!==null){
