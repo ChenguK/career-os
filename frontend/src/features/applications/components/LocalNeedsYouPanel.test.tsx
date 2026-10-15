@@ -64,3 +64,5 @@ describe("LocalNeedsYouPanel",()=>{beforeEach(()=>{vi.clearAllMocks();vi.mocked(
  });
  it("retains the PDF material step after questions",async()=>{const user=userEvent.setup();vi.mocked(reconcileNeedsYouPacket).mockResolvedValue({...packet,items:[packet.items[2]],questionsComplete:true});render(<LocalNeedsYouPanel applicationId={2517} onClose={vi.fn()}/>);expect(await screen.findByRole("button",{name:"Open writing workspace"})).toBeVisible();await user.click(screen.getByText("Already have a finished PDF?"));expect(screen.getByLabelText("Cover letter PDF")).toHaveAttribute("accept","application/pdf,.pdf");});
 });
+
+vi.mock("../../questions/questionReviewApi",()=>({getQuestionReview:vi.fn().mockResolvedValue({applicationId:1,company:"Fixture",role:"Engineer",items:[],approved:0,skipped:0,unresolved:0,historicalUncertain:false})}));

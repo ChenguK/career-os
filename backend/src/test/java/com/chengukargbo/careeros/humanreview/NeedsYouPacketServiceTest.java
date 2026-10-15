@@ -66,6 +66,13 @@ class NeedsYouPacketServiceTest {
   var packet=service.submit(1L,new NeedsYouPacketService.Submit(List.of()));
   verifyNoInteractions(continuation);assertThat(packet.continuationAccepted()).isFalse();
  }
+ @Test void booleanSelectionsUseCanonicalValuesAndDoNotGenerateNarrativeAssistance(){
+  when(controls.current(1L,essential)).thenReturn(new ObservedControlContractService.Control(essential,"Synthetic decision?","BOOLEAN",true,2,List.of(new ObservedControlContractService.Option("true","Yes","Yes",0),new ObservedControlContractService.Option("false","No","No",1))));
+  var plan=mock(AtsPreparationPlanDtos.Response.class);var summary=mock(AtsPreparationPlanDtos.Summary.class);when(plan.summary()).thenReturn(summary);when(plans.get(1L)).thenReturn(plan);
+  service.current(1L);verify(assistance,never()).get(1L,11L);
+  for(String choice:List.of("true","false"))service.submit(1L,new NeedsYouPacketService.Submit(List.of(new NeedsYouPacketService.Answer(11L,essential,null,List.of(choice),false))));
+  var request=ArgumentCaptor.forClass(PreparationWorkflowDtos.SaveResponseRequest.class);verify(workflow,times(2)).save(eq(1L),request.capture());assertThat(request.getAllValues()).extracting(PreparationWorkflowDtos.SaveResponseRequest::answer).containsExactly("true","false");
+ }
  private HumanReviewService.TaskView task(Long id,String external,String kind){return new HumanReviewService.TaskView(id,1L,null,Category.REVIEW_GENERATED_WRITTEN_RESPONSE,"QUESTION",external,"PENDING",external,4L,kind);}
  private SourceReferenceService.Packet refs(Long task,String kind){return new SourceReferenceService.Packet(1L,task,"",false,List.of(new SourceReferenceService.Reference(kind,"Source","Fact","https://example.test",null,"b".repeat(64),null,null,null,null)));}
 }

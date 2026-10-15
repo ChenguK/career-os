@@ -14,7 +14,7 @@ import org.springframework.stereotype.Service;
   String value=question.getApprovedAnswer()!=null?question.getApprovedAnswer():question.getProposedAnswer();
   if(value==null||value.isBlank())return;
   String fingerprint;
-  try{fingerprint=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest((question.getAnswerType()+"|"+question.getStatus()+"|"+value+(question.getQuestionContext()==null?"":"|"+question.getObservedFingerprint())).getBytes(StandardCharsets.UTF_8)));}catch(Exception failure){throw new IllegalStateException(failure);}
+  try{fingerprint=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest((question.getAnswerType()+"|"+question.getStatus()+"|"+value+(question.getObservedFingerprint()==null?"":"|"+question.getObservedFingerprint())).getBytes(StandardCharsets.UTF_8)));}catch(Exception failure){throw new IllegalStateException(failure);}
   jdbc.update("insert into application_question_answer_history(application_question_id,application_id,question_text,answer_text,answer_type,answer_status,classification,provenance,fingerprint,question_context,observed_fingerprint) values(?,?,?,?,?,?,?,?,?,?,?) on conflict(application_question_id,fingerprint) do nothing",question.getId(),question.getApplication().getId(),question.getQuestionText(),value,question.getAnswerType().name(),question.getStatus().name(),question.getClassification().name(),"Saved application answer context; not independently verified skill duration and not reusable answer authority",fingerprint,new QuestionContextConverter().convertToDatabaseColumn(question.getQuestionContext()),question.getObservedFingerprint());
  }
 }

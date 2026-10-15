@@ -30,6 +30,8 @@ public class NeedsYouPacketService {
     private com.chengukargbo.careeros.batch.LocalAnswerBatchContinuationService continuation;
     private com.chengukargbo.careeros.writing.ApplicationCoverLetterSelectionService selections;
     private PreparationNextBoundaryService boundaries;
+    private QuestionReviewService questionReview;
+    @org.springframework.beans.factory.annotation.Autowired void setQuestionReview(QuestionReviewService value){questionReview=value;}
     @org.springframework.beans.factory.annotation.Autowired void setBoundaries(PreparationNextBoundaryService value){boundaries=value;}
     @org.springframework.beans.factory.annotation.Autowired void setSelections(com.chengukargbo.careeros.writing.ApplicationCoverLetterSelectionService value){selections=value;}
     @org.springframework.beans.factory.annotation.Autowired void setJobContexts(com.chengukargbo.careeros.generation.JobContextAcquisitionService value){jobContexts=value;}
@@ -84,19 +86,20 @@ public class NeedsYouPacketService {
             if(HumanReviewService.UPLOAD_AUTHORITY_CONTROL.equals(id))continue;
             if("HUMAN_COVER_LETTER_PDF".equals(id)||HumanReviewService.COVER_LETTER_WRITING_CONTROL.equals(id)){items.add(new Item(task.id(),"LOCAL_MATERIAL",id,task.explanation(),true,"PDF",false,List.of(),null,null));continue;}
             var request=requests.get(id);if(id.startsWith("survey:"))continue;if(request==null||id.startsWith("NARRATIVE:"))continue;var control=controls.current(applicationId,id);
-            QuestionAssistanceService.Packet help=assistance.get(applicationId,task.id());SourceReferenceService.Packet refs=sources.get(applicationId,task.id());
+            QuestionAssistanceService.Packet help="TEXT".equals(control.answerType())?assistance.get(applicationId,task.id()):null;SourceReferenceService.Packet refs=sources.get(applicationId,task.id());
             String normalized=request.question().toLowerCase(Locale.ROOT);boolean employerContext=normalized.contains("principle")||normalized.contains("value")||normalized.contains("essential")||normalized.contains("schedule")||normalized.contains("hours");
             if(employerContext&&refs.references().stream().noneMatch(ref->ref.kind().startsWith("COMPANY_")||ref.kind().startsWith("JOB_")))throw new BusinessValidationException("Authoritative employer or job support is unavailable for "+request.question());
-            items.add(new Item(task.id(),help.mode()==QuestionAssistanceService.Mode.HUMAN_ONLY_NO_AI_ASSISTANCE?"HUMAN_ONLY_NARRATIVE":"APPLICANT_QUESTION",id,request.question(),request.required(),control.answerType(),request.reusableAllowed(),control.options(),help,refs));
+            items.add(new Item(task.id(),help!=null&&help.mode()==QuestionAssistanceService.Mode.HUMAN_ONLY_NO_AI_ASSISTANCE?"HUMAN_ONLY_NARRATIVE":"APPLICANT_QUESTION",id,request.question(),request.required(),control.answerType(),request.reusableAllowed(),control.options(),help,refs));
         }
         items.sort(Comparator.comparing(item->item.kind().equals("LOCAL_MATERIAL")?Integer.MAX_VALUE:controls.current(applicationId,item.requirementId()).displayOrder()));
         var approval=approvals.status(applicationId);String state=approval.status()==PreparationApprovalDtos.Status.CURRENT?"READY_FOR_PROVIDER_PREPARATION":run.state().name();
         var progress=reviews.localProgress(applicationId,run.advanced()==null?null:run.advanced().sessionId());
         int unresolved=(int)items.stream().filter(item->!"LOCAL_MATERIAL".equals(item.kind())).count();
         int total=progress==null||progress.total()==0?unresolved:progress.total(),completed=progress==null?0:progress.completed();
+        var review=questionReview==null?null:questionReview.get(applicationId);if(review!=null&&!review.items().isEmpty()){total=review.items().size();completed=review.approved();}
         var selected=selections==null?null:selections.current(applicationId,"application/pdf",com.chengukargbo.careeros.materials.HumanCoverLetterService.MAXIMUM_BYTES);
         var plan=selections==null?null:plans.get(applicationId);
-        return new Packet(applicationId,run.company(),run.role(),state,List.copyOf(items),approval.approvalId(),errors,total,completed,run.humanRequests().isEmpty(),continuationMessage,jobContexts==null?null:acquireContext?jobContexts.ensure(applicationId):jobContexts.current(applicationId),errors.isEmpty()&&continuationMessage!=null&&continuationMessage.contains("CareerOS resumed your batch"),selected,plan==null?List.of():plan.summary().blockers(),boundaries==null?null:boundaries.project(applicationId));
+        return new Packet(applicationId,run.company(),run.role(),state,List.copyOf(items),approval.approvalId(),errors,total,completed,review!=null&&!review.items().isEmpty()?review.items().stream().noneMatch(i->i.required()&&!"APPROVED".equals(i.state())):run.humanRequests().isEmpty(),continuationMessage,jobContexts==null?null:acquireContext?jobContexts.ensure(applicationId):jobContexts.current(applicationId),errors.isEmpty()&&continuationMessage!=null&&continuationMessage.contains("CareerOS resumed your batch"),selected,plan==null?List.of():plan.summary().blockers(),boundaries==null?null:boundaries.project(applicationId));
     }
 
     private String value(ObservedControlContractService.Control control,Answer answer){String type=control.answerType();
@@ -104,6 +107,6 @@ public class NeedsYouPacketService {
         List<String> ids=Objects.requireNonNullElse(answer.externalOptionIds(),List.of());if(control.required()&&ids.isEmpty())throw new BusinessValidationException("Select an answer");
         if(("BOOLEAN".equals(type)||"SINGLE_SELECT".equals(type))&&ids.size()!=1)throw new BusinessValidationException("Select exactly one answer");
         var selected=ids.stream().map(id->control.options().stream().filter(option->option.externalOptionId().equals(id)).findFirst().orElseThrow(()->new BusinessValidationException("Selected option does not match the observation"))).toList();
-        try{if("MULTI_SELECT".equals(type))return json.writeValueAsString(selected.stream().map(option->Map.of("externalOptionId",option.externalOptionId(),"value",option.providerValue())).toList());var option=selected.getFirst();return json.writeValueAsString(Map.of("externalOptionId",option.externalOptionId(),"value",option.providerValue()));}catch(Exception failure){throw new BusinessValidationException("Selected answer could not be preserved");}
+        try{if("MULTI_SELECT".equals(type))return json.writeValueAsString(selected.stream().map(option->Map.of("externalOptionId",option.externalOptionId(),"value",option.providerValue())).toList());var option=selected.getFirst();if("BOOLEAN".equals(type)){if(!Set.of("true","false").contains(option.externalOptionId()))throw new BusinessValidationException("Boolean option identity is unsupported");return option.externalOptionId();}return json.writeValueAsString(Map.of("externalOptionId",option.externalOptionId(),"value",option.providerValue()));}catch(Exception failure){throw new BusinessValidationException("Selected answer could not be preserved");}
     }
 }

@@ -1170,3 +1170,23 @@ button[aria-label^="Delete"] { color: #b42318; }
 .controller-next-step pre, .controller-next-step li, .controller-next-step a { overflow-wrap: anywhere; }
 
 .controller-next-step button.primary-action { width: 100%; min-height: 2.75rem; margin: .75rem 0 0; }
+
+/* The same local question wizard is used inside the existing companion and review route. */
+.question-review-wizard { max-width: 42rem; margin: 0 auto; padding: .25rem; }
+.question-review-wizard h1 { font-size: 1.2rem; margin: .25rem 0; }
+.question-review-wizard h2 { font-size: 1rem; margin: .25rem 0 .5rem; }
+.question-review-wizard h3 { font-size: 1.05rem; line-height: 1.4; margin: .6rem 0; }
+.question-review-wizard p { margin: .5rem 0; }
+.question-review-wizard fieldset { min-width: 0; border: 0; padding: 0; margin: .5rem 0; }
+.question-review-wizard label { display: block; margin: .6rem 0; }
+.question-review-wizard input[type="radio"] { margin-right: .5rem; }
+.question-review-wizard textarea, .question-review-wizard select { max-width: 100%; width: 100%; }
+.review-navigation { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .75rem; }
+.question-review-wizard .review-safety, .review-position { font-size: .85rem; }
+.application-question-review { max-width: 46rem; margin: 1rem auto; padding: 1rem; }
+.human-review-controller .question-review-wizard { padding: 0; }
+.human-review-controller .question-review-wizard label { margin: .45rem 0; }
+.human-review-controller .question-review-wizard details { margin: .5rem 0; padding-top: .5rem; }
+.human-review-controller .review-navigation { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .3rem; }
+.human-review-controller .review-navigation button,
+.human-review-controller .review-navigation button.primary-action { width: auto; margin: 0; min-height: 2.5rem; padding: .4rem .5rem; font-size: .8rem; }

@@ -1,0 +1,52 @@
+import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {getQuestionReview,saveReviewAnswer,approveReviewAnswer,skipReviewQuestion,type ReviewItem,type ReviewPacket} from './questionReviewApi';
+
+const unresolved=(q:ReviewItem)=>!['APPROVED','SKIPPED'].includes(q.state);
+const key=(q:ReviewItem)=>q.externalId+'@'+q.fingerprint;
+export default function ApplicationQuestionWizard({applicationId,initial,onChanged,onExit,evidence,showEmployer=true}:{applicationId:number;initial?:ReviewPacket;showEmployer?:boolean;onChanged?:(packet:ReviewPacket)=>void;onExit?:()=>void;evidence?:(externalId:string)=>ReactNode}){
+ const [packet,setPacket]=useState<ReviewPacket|null>(initial??null),[index,setIndex]=useState<number|null>(()=>initial?(initial.items.findIndex(unresolved)<0?null:initial.items.findIndex(unresolved)):0);
+ const [drafts,setDrafts]=useState<Record<string,string>>({}),[error,setError]=useState(''),[busy,setBusy]=useState(false),[pending,setPending]=useState<number|null|undefined>(undefined);
+ const sending=useRef(false),heading=useRef<HTMLHeadingElement>(null);
+ const current=index===null?null:packet?.items[index]??null;
+ const value=current?drafts[key(current)]??current.answer??'':'';
+ const dirty=!!current&&value!==(current.answer??'');
+ useEffect(()=>{if(initial)return;let active=true;getQuestionReview(applicationId).then(p=>{if(active){setPacket(p);setIndex(p.items.findIndex(unresolved)<0?null:p.items.findIndex(unresolved));}}).catch(e=>{if(active)setError(e instanceof Error?e.message:'Question review could not load.');});return()=>{active=false;};},[applicationId,initial]);
+ useEffect(()=>{if(!dirty)return;const guard=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',guard);return()=>window.removeEventListener('beforeunload',guard);},[dirty]);
+ useEffect(()=>{heading.current?.focus();},[index]);
+ function accept(p:ReviewPacket){setPacket(p);onChanged?.(p);}
+ function move(next:number|null){if(busy)return;if(dirty){setPending(next);return;}setIndex(next);setError('');}
+ function advance(p:ReviewPacket,from:number){const next=p.items.findIndex((q,i)=>i>from&&unresolved(q));const earlier=p.items.findIndex(unresolved);setIndex(next>=0?next:earlier>=0?earlier:null);}
+ async function save(destination?:number|null){if(!packet||!current||sending.current)return;sending.current=true;setBusy(true);setError('');let persisted=false;
+  try{
+   if(current.state!=='APPROVED'||dirty){const saved=await saveReviewAnswer(applicationId,current,value);if(saved.observedFingerprint!==current.fingerprint||!['ANSWERED','APPROVED'].includes(saved.status))throw new Error('CareerOS could not confirm the saved question version.');persisted=true;
+    setPacket(p=>p?{...p,items:p.items.map(q=>q.externalId===current.externalId?{...q,questionId:saved.id,state:saved.status==='APPROVED'?'APPROVED':'DRAFT',answer:value}:q)}:p);
+    const approved=await approveReviewAnswer(applicationId,current,value);if(approved.status!=='APPROVED'||approved.observedFingerprint!==current.fingerprint)throw new Error('CareerOS could not confirm approval.');
+   }
+   const fresh=await getQuestionReview(applicationId);const confirmed=fresh.items.find(q=>q.externalId===current.externalId);if(!confirmed||confirmed.fingerprint!==current.fingerprint||confirmed.state!=='APPROVED')throw new Error('Approval could not be confirmed in the current review. Reload and retry.');accept(fresh);setPending(undefined);if(destination!==undefined)setIndex(destination);else advance(fresh,index??0);return true;
+  }catch(e){setError(`${persisted?'Answer saved. Approval still needs confirmation. ':''}${e instanceof Error?e.message:'The answer could not be saved. Please retry.'}`);return false;}finally{sending.current=false;setBusy(false);}
+ }
+ async function skip(){if(!packet||!current||sending.current)return;if(dirty){setError('Save your edited answer or discard it before skipping.');return;}sending.current=true;setBusy(true);setError('');try{const fresh=await skipReviewQuestion(applicationId,current);accept(fresh);advance(fresh,index??0);}catch(e){setError(e instanceof Error?e.message:'The skip could not be saved.');}finally{sending.current=false;setBusy(false);}}
+ function exit(){if(dirty){setPending(-1);return;}onExit?.();}
+ if(!packet)return <section aria-label="Question review">{error?<p role="alert">{error}</p>:<p role="status">Loading current questions…</p>}</section>;
+ const summary=<p role="status">{packet.approved} of {packet.items.length} approved{packet.skipped?` · ${packet.skipped} optional skipped`:''} · {packet.unresolved} need review</p>;
+ return <section className="question-review-wizard" aria-label="Application question review">
+  <header>{showEmployer&&<><h1>{packet.company}</h1><p>{packet.role}</p></>}<h2 ref={heading} tabIndex={-1}>Current Step: Application Questions</h2>{summary}</header>
+  {packet.historicalUncertain&&<p className="review-safety">Earlier employer outcome uncertain. Local review does not authorize execution.</p>}
+  {current?<article key={key(current)}>
+   <p className="review-position">Question {(index??0)+1} of {packet.items.length} · {current.context?.classification==='SURVEY'?'Employer survey':'Application'} · {current.required?'Required':'Optional'}</p>
+   <h3>{current.questionText}</h3>{current.context?.sectionLabel&&<p>{current.context.sectionLabel}</p>}
+   <p>{current.state==='APPROVED'?'Approved for this question version':current.state==='DRAFT'?'Draft saved; approval needed':current.state==='CHANGED'?'Question or answer changed; renewed approval needed':current.state==='SKIPPED'?'Optional question deliberately skipped':'Your answer is required only when marked required.'}</p>
+   <fieldset disabled={busy||current.state==='BLOCKED'||current.context?.classification==='UNKNOWN'}><legend className="visually-hidden">Your answer</legend>
+   {current.answerType==='BOOLEAN'?<fieldset><legend>Your answer</legend>{['true','false'].map(choice=><label key={choice}><input type="radio" name={key(current)} value={choice} checked={value===choice} onChange={()=>setDrafts(d=>({...d,[key(current)]:choice}))}/>{choice==='true'?'Yes':'No'}</label>)}</fieldset>:current.answerType==='SINGLE_SELECT'?<label>Your answer<select value={value} onChange={e=>setDrafts(d=>({...d,[key(current)]:e.target.value}))}><option value="">Choose an answer</option>{current.options.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select></label>:current.answerType==='MULTI_SELECT'?<label>Your answer<select multiple value={(()=>{try{return JSON.parse(value||'[]') as string[];}catch{return [];}})()} onChange={e=>setDrafts(d=>({...d,[key(current)]:JSON.stringify(Array.from(e.target.selectedOptions,o=>o.value))}))}>{current.options.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select></label>:<label>Your answer{current.answerType==='NUMBER'?<input type="number" step="any" value={value} onChange={e=>setDrafts(d=>({...d,[key(current)]:e.target.value}))}/>:<textarea value={value} onChange={e=>setDrafts(d=>({...d,[key(current)]:e.target.value}))}/>}</label>}
+   </fieldset>
+   {evidence&&<details><summary>Evidence and help</summary>{evidence(current.externalId)}</details>}
+   {current.answerType==='TEXT'&&<p>Follow the employer’s writing instructions. Supply your own response where human authorship is required.</p>}
+   {error&&<p role="alert">{error}</p>}
+   <div className="review-navigation"><button type="button" disabled={busy||index===0} onClick={()=>move((index??0)-1)}>Previous</button><button className="primary-action" type="button" disabled={busy||!value.trim()||value==='[]'||current.state==='BLOCKED'||current.context?.classification==='UNKNOWN'} onClick={()=>void save()}>{busy?'Saving…':'Save & Continue'}</button><button type="button" disabled={busy} onClick={()=>move((index??0)+1<packet.items.length?(index??0)+1:null)}>Next</button></div>
+   <p className="review-safety">Save &amp; Continue saves and approves your selected answer in CareerOS only.</p>
+   {!current.required&&current.state!=='APPROVED'&&<button type="button" disabled={busy||current.state==='BLOCKED'||current.context?.classification==='UNKNOWN'} onClick={()=>void skip()}>Skip optional question</button>}
+  </article>:<section aria-label="Question review summary"><h3>{packet.unresolved?'Question review paused':'Local question review complete'}</h3><p>Employer-side execution remains blocked pending separate recovery and authorization.</p>{packet.unresolved>0&&<button type="button" onClick={()=>setIndex(packet.items.findIndex(unresolved))}>Resume unresolved questions</button>}{packet.items.length>0&&<button type="button" onClick={()=>setIndex(0)}>Review saved answers</button>}</section>}
+  {onExit&&<button type="button" disabled={busy} onClick={exit}>Return to preparation</button>}
+  {pending!==undefined&&<section role="dialog" aria-label="Unsaved answer"><p>Save and approve this answer before leaving, or discard this edit?</p><button disabled={busy||!value.trim()} onClick={()=>void save(pending===-1?undefined:pending).then(success=>{if(success&&pending===-1)onExit?.();})}>Save &amp; approve</button><button disabled={busy} onClick={()=>{if(current)setDrafts(d=>({...d,[key(current)]:current.answer??''}));const next=pending;setPending(undefined);if(next===-1)onExit?.();else setIndex(next);}}>Discard edit</button><button disabled={busy} onClick={()=>setPending(undefined)}>Stay here</button></section>}
+ </section>;
+}

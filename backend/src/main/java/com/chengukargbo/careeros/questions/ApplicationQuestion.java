@@ -6,9 +6,12 @@ public class ApplicationQuestion { @Id @GeneratedValue(strategy=GenerationType.I
  @Convert(converter=QuestionContextConverter.class) @Column(name="question_context",columnDefinition="text") QuestionContext questionContext;
  String observedFingerprint;
  Boolean observedActive;
+ String reviewSkippedFingerprint;
+ void skipReview(){reviewSkippedFingerprint=observedFingerprint;}
+ public String getReviewSkippedFingerprint(){return reviewSkippedFingerprint;}
  public String getObservedFingerprint(){return observedFingerprint;}
  public QuestionContext getQuestionContext(){return questionContext;}
- void observationContext(QuestionContext context,String fingerprint){if(Boolean.FALSE.equals(observedActive))notes=null;observedActive=true;if(observedFingerprint!=null&&!Objects.equals(observedFingerprint,fingerprint)){revokeApprovedAnswer();}questionContext=context;observedFingerprint=fingerprint;}
+ void observationContext(QuestionContext context,String fingerprint){if(Boolean.FALSE.equals(observedActive))notes=null;observedActive=true;if(observedFingerprint!=null&&!Objects.equals(observedFingerprint,fingerprint)){revokeApprovedAnswer();reviewSkippedFingerprint=null;}questionContext=context;observedFingerprint=fingerprint;}
  void retireObserved(String fingerprint){observedFingerprint=fingerprint;observedActive=false;status=Status.BLOCKED;notes="This survey question is no longer active in the latest inspected form. Its previous answer is retained for history.";}
  public Boolean getObservedActive(){return observedActive;}
  String externalQuestionKey; String canonicalQuestionKey; String questionText; @Enumerated(EnumType.STRING) AnswerType answerType;
@@ -24,7 +27,7 @@ public class ApplicationQuestion { @Id @GeneratedValue(strategy=GenerationType.I
  private void reconcileOptions(List<ApplicationQuestionOption> observed){Map<String,ApplicationQuestionOption> incoming=new LinkedHashMap<>();for(var option:observed)if(incoming.put(option.getExternalOptionId(),option)!=null)throw new IllegalArgumentException("Observed option identity must be unique within one application question");options.removeIf(existing->!incoming.containsKey(existing.getExternalOptionId()));for(var candidate:incoming.values()){var existing=options.stream().filter(value->value.getExternalOptionId().equals(candidate.getExternalOptionId())).findFirst();if(existing.isPresent())existing.get().reconcile(candidate.getValue(),candidate.getLabel(),candidate.getDisplayOrder(),candidate.isActive());else options.add(candidate);}}
  void mappingRevoked(){canonicalQuestionKey=null;approvedAnswerLink=null;proposedAnswer=null;approvedAnswer=null;status=Status.NEEDS_REVIEW;reviewedAt=null;updatedAt=OffsetDateTime.now();}
  void suggest(ApprovedAnswer link,String value){approvedAnswerLink=link;proposedAnswer=value;status=Status.NEEDS_REVIEW;updatedAt=OffsetDateTime.now();}
- void answer(String value){proposedAnswer=value;approvedAnswer=null;status=Status.ANSWERED;answeredAt=OffsetDateTime.now();updatedAt=answeredAt;}
+ void answer(String value){reviewSkippedFingerprint=null;proposedAnswer=value;approvedAnswer=null;status=Status.ANSWERED;answeredAt=OffsetDateTime.now();updatedAt=answeredAt;}
  void approve(){if(proposedAnswer==null||proposedAnswer.isBlank())throw new IllegalStateException("Answer is required before approval");approvedAnswer=proposedAnswer;status=Status.APPROVED;reviewedAt=OffsetDateTime.now();updatedAt=reviewedAt;}
  void rejectSuggestion(){proposedAnswer=null;approvedAnswerLink=null;status=Status.UNANSWERED;updatedAt=OffsetDateTime.now();}
  void revokeApprovedAnswer(){proposedAnswer=null;approvedAnswer=null;approvedAnswerLink=null;status=Status.UNANSWERED;reviewedAt=null;updatedAt=OffsetDateTime.now();}

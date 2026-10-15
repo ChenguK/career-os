@@ -913,3 +913,50 @@ new inspection. New types, dynamic behavior or ambiguous identities may still st
 safely. The two GraphQL documents, variables, credential/redirect/response rules,
 unknown-POST blocking, discovery, readiness, selected documents and historical
 execution protections remain unchanged.
+
+### Reliable local question review and focused companion
+
+The existing question queue remains the answer/approval store. Its local review
+projection (`/api/applications/{id}/question-review`) reads the latest active observed
+scope, rather than using resolved human-task counts as answer approval. It includes
+required questions needing input, questions already reviewed in that scope, and
+supported surveys, preserving external identity and observation fingerprints. Profile
+fields already satisfied by trusted authority do not become duplicate review work.
+Applications without an observed scope retain their existing material workflow.
+Reading the projection does not create answers, approve work or reconcile execution.
+
+Save and approval remain distinct transactions. Each validates the current source
+identity and fingerprint; approval also checks the exact saved answer the applicant
+selected. Local writes serialize on the application row. Repeated saves of the same
+current draft and repeated approvals are idempotent. A failed approval leaves the
+persisted draft available. New observed versions request approval only for changed
+items, without rewriting historical answers. Optional skips use a nullable,
+version-scoped marker (Flyway V109); skipping is not an answer or approval and does
+not grant execution authority.
+
+Boolean decisions are stored as canonical `true` or `false`. The previous local
+packet serialized explicit Boolean selections as option objects, which persisted as
+approved answers but failed the plan's Boolean check and recreated the question task.
+Read projections now recognize an already approved legacy object only when its exact
+option identity/value matches the current Boolean contract. They do not infer from
+prose, rewrite the stored value, or approve an unapproved decision. Structured
+question packets no longer generate narrative writing assistance.
+
+One shared question wizard serves the existing companion content and application
+question route. Save & Continue explicitly saves then approves locally, verifies both
+responses, refreshes authoritative review state and advances. Progress counts current
+approved items, not optimistic clicks or recreated human tasks. Failure retains the
+selected value; partial success is labelled as a draft awaiting confirmed approval.
+Previous/Next protect unsaved edits, reopening resumes the first unresolved question,
+and completion displays a local summary. Question identities scope drafts even when
+labels repeat across forms. Optional skips remain distinct from approved answers.
+
+While review is active, the same 420 × 680 controller shows employer/role, Current
+Step, one question, progress, its appropriate control, navigation and a concise local
+safety notice. Materials, complete job text and unresolved-question lists stay outside
+this view. Evidence is disclosed on demand; Boolean controls never prefill from prose.
+The preparation action switches into the wizard within the current controller instead
+of opening an unfocused tab. Return to CareerOS retains its existing focus/fallback
+behavior. Local completion neither resumes execution nor authorizes submission;
+survey execution and historical INDETERMINATE protections remain in force. No new
+employer inspection, network permission or submission capability is introduced.
