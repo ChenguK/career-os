@@ -266,7 +266,7 @@ produce `REQUIREDNESS_UNDETERMINED`; they never silently become optional. Hidden
 and disabled conditional controls carry separate availability metadata. Missing
 or unavailable required controls block complete inspection.
 
-Inspection policy `GUARDED_FORM_INSPECTION_V2` classifies method, origin, bounded
+Inspection policy `GUARDED_FORM_INSPECTION_V3` classifies method, origin, bounded
 route class, request semantics, permission, and hydration relevance. It allows
 approved job navigation and public static GET/HEAD resources, plus exact-job
 public reads. Unknown data traffic, foreign job data, uploads, saves, drafts, and
@@ -277,8 +277,19 @@ syntax or persisted-operation names alone are not proof of read-only semantics.
 Known mutation attempts can be blocked informationally when a complete public
 form remains observable; unverified potentially required hydration blocks inspection.
 
-The worker waits for a loaded, visible, non-busy form with expected stable
-identities, then compares two bounded structural observations. Diagnostics schema
+The worker separates navigation (`DOMContentLoaded` at the authorized job) from
+provider-owned semantic readiness. It does not wait for page `load` or network
+idle. It requires an unambiguous visible application container, observable controls,
+expected required/restored question and selected-document identities, no loading
+markers, and exactly one visible submission control. The provider samples structural
+identities and control shape every 75 ms and requires 225 ms of stability within
+its hydration budget. A scoped, transient MutationObserver detects structural
+changes between samples, preventing a changing form from passing merely because
+two sampled shapes happen to match. The observer reads no applicant values and
+is disconnected on completion or failure. It then compares two bounded normalized
+observations.
+Missing historical optional unanswered controls are left to compatibility comparison,
+not required as a universal hydration predicate. Diagnostics schema
 2 retains schema 1 compatibility and adds phase, navigation/extraction outcome,
 HTTP status, policy version, and at most 24 classified requests. Operation hashes
 replace request documents. It stores no request body, URL query, secrets, answer
@@ -297,3 +308,34 @@ unresolved historical execution. The existing compact controller presents the
 specific next action; an unchanged blocked inspection does not offer repeat
 inspection as a default recovery path. A changed scope or inspection policy
 requires a new explicit inspection acknowledgment.
+
+### Semantic readiness evidence and partial forms
+
+Ashby resolves explicit legacy application roots first, then its identified production
+application panel containing Ashby question containers, then a native form fallback.
+Sibling primary and optional question containers belong to that one panel;
+anonymous autofill file internals are not document requirements. A generic unrelated form
+cannot shadow a valid provider application container. Readiness and extraction
+use consistent root precedence. Inspection stays in the main frame; a complete
+child-frame form does not establish main-frame readiness. The fresh isolated
+worker context does not inherit the applicant browser's profile or cookies.
+
+Readiness evidence names the unsatisfied condition: missing, ambiguous or hidden
+container; provider loading; absent controls; missing expected identities; missing
+submission control; or unstable structure. It includes bounded control/document
+counts, document ready state, child-frame count, samples, elapsed time, and hashes
+of missing identities. A count such as 14 is diagnostic, never a provider-wide
+threshold. Native choice groups with no choices fail extraction. Hidden/disabled
+controls remain represented by the existing availability contract; inspection
+never enters answers to reveal conditional controls. Only the currently observable
+conditional structure is verified; undisclosed branches have no inferred authority.
+
+Diagnostics retain the existing category and schema-2 contracts and add optional
+readiness and request-resource-type evidence; old schema-1/2 records remain readable.
+A rendered form that cannot be parsed is an extraction failure, distinct from a
+form that did not become structurally ready. Blocked external nonessential reads
+can coexist with a complete observation; unknown potentially relevant provider
+reads still stop safely. No GET, POST, cross-origin, API, or redirect permission
+was broadened by semantic readiness. Earlier generic hydration records do not
+identify which old conjunct failed, or establish the purpose of an unclassified
+blocked request. Current observations never reconcile historical execution.

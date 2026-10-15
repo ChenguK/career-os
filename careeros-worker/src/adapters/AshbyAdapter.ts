@@ -1,3 +1,5 @@
+import {createHash} from "node:crypto";
+import type {FormReadinessEvidence} from "./AtsAdapter.js";
 import {classifyAshbyInspectionRequest} from "./AshbyInspectionRequests.js";
 import type { Page } from "playwright";
 
@@ -31,7 +33,7 @@ export class AshbyFormOpeningError extends Error {
 }
 
 const LEGACY_APPLICATION_ROOT = '[data-testid="application-form"], form[data-ashby-application-form], form';
-const PRODUCTION_APPLICATION_ROOT = 'div#form[role="tabpanel"] .ashby-application-form-container';
+const PRODUCTION_APPLICATION_ROOT = 'div#form[role="tabpanel"]:has(.ashby-application-form-container)';
 const VALID_PRODUCTION_APPLICATION_ROOT = `${PRODUCTION_APPLICATION_ROOT}:has(#_systemfield_name):has(#_systemfield_email)`;
 const COLLECTION_FAILURE_MESSAGE = "The application form was opened, but CareerOS could not interpret one or more question layouts.";
 
@@ -52,7 +54,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
       equivalentDestination:(observedUrl,authorizedUrl)=>this.equivalentDestination(observedUrl,authorizedUrl),
       providerDataRequest:(value)=>{try{return ["jobs.ashbyhq.com","api.ashbyhq.com"].includes(new URL(value).hostname);}catch{return false;}},
       classifyRequest:classifyAshbyInspectionRequest,
-      awaitForm:(page,ids)=>this.awaitReadOnlyForm(page,ids),
+      awaitForm:(page,ids,report)=>this.awaitReadOnlyForm(page,ids,report),
       inspectIdentity:(page)=>this.inspectIdentity(page),
       collectObservation:(page)=>this.collectObservation(page),
       inspectEnvironment:async(page)=>{
@@ -103,18 +105,41 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
   private equivalentDestination(observed:string,authorized:string):boolean {
     try{return this.canonicalDestination(observed).toString()===this.canonicalDestination(authorized).toString();}catch{return false;}
   }
-  private async awaitReadOnlyForm(page:Page,expectedExternalIds:readonly string[]=[]):Promise<void> {
-    try {
-      await page.waitForLoadState('load',{timeout:this.hydrationTimeoutMs});
-      await page.waitForFunction(({legacy,production,ids})=>{
-        const root=document.querySelector<HTMLElement>(legacy)??document.querySelector<HTMLElement>(production);
-        if(!root||root.hidden||getComputedStyle(root).display==='none'||root.getAttribute('aria-busy')==='true'||root.querySelector('[aria-busy="true"], [data-loading="true"]'))return false;
-        if(!root.querySelector('input:not([type="hidden"]), textarea, select'))return false;
-        return ids.every(id=>Array.from(root.querySelectorAll('input,textarea,select')).some(control=>control.id===id||control.getAttribute('name')===id));
-      },{legacy:LEGACY_APPLICATION_ROOT,production:VALID_PRODUCTION_APPLICATION_ROOT,ids:[...expectedExternalIds]},{timeout:this.hydrationTimeoutMs});
-      // Two render frames, not a long sleep. The worker also checks structural stability.
-      await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
-    }catch{throw Object.assign(new Error('The employer form did not finish rendering.'),{safeCode:'INSPECTION_HYDRATION_INCOMPLETE'});}
+  private async awaitReadOnlyForm(page:Page,expectedExternalIds:readonly string[]=[],report?:(evidence:FormReadinessEvidence)=>void):Promise<void> {
+    const started=Date.now();let previous='',stableSince=0,sampleCount=0;
+    let last:FormReadinessEvidence|undefined;
+    try { while(Date.now()-started<this.hydrationTimeoutMs){
+      if(await this.inspectHumanChallenge(page)==='HUMAN_CHALLENGE_PRESENT')throw Object.assign(new Error('Provider human verification is required.'),{safeCode:'INSPECTION_PROVIDER_CHALLENGE'});
+      const sample=await page.evaluate(({production,ids})=>{
+        const providers=[...document.querySelectorAll<HTMLElement>(production)];
+        const explicit=[...document.querySelectorAll<HTMLElement>('[data-testid="application-form"],form[data-ashby-application-form]')];
+        const native=[...document.querySelectorAll<HTMLFormElement>('form')].filter(form=>form.querySelector('input:not([type="hidden"]),textarea,select'));
+        const candidates=explicit.length?explicit:providers.length?providers:native;
+        const root=candidates.length===1?candidates[0]:null;
+        const visible=(element:Element)=>{const style=getComputedStyle(element);return element.getClientRects().length>0&&!element.closest('[hidden],[aria-hidden="true"]')&&style.display!=='none'&&style.visibility!=='hidden';};
+        const controls=root?[...root.querySelectorAll<HTMLInputElement>('input:not([type="hidden"]):not([type="submit"]),textarea,select')].filter(control=>control.name!=='g-recaptcha-response'&&control.name!=='h-captcha-response'&&(control.type!=='file'||!!(control.name||control.id))):[];
+        const missing=ids.filter(id=>!controls.some(control=>control.id===id||control.name===id||control.closest('[data-field-id]')?.getAttribute('data-field-id')===id||control.closest('[data-field-path]')?.getAttribute('data-field-path')===id));
+        const submissions=root?[...root.querySelectorAll<HTMLButtonElement>('button,input[type="submit"]')].filter(control=>visible(control)&&/^(submit application)$/i.test((control.textContent||control.value||'').trim())):[];
+        const primary=root?.querySelector('.ashby-application-form-container:has(#_systemfield_name):has(#_systemfield_email)')??root;
+        const observedWindow=window as Window&{__careerOsReadinessObserver?:{root:Element;observer:MutationObserver;version:number}};
+        if(root&&observedWindow.__careerOsReadinessObserver?.root!==root){observedWindow.__careerOsReadinessObserver?.observer.disconnect();const state={root,observer:null as MutationObserver|null,version:(observedWindow.__careerOsReadinessObserver?.version??0)+1};state.observer=new MutationObserver(()=>{state.version++;});state.observer.observe(root,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['id','name','type','required','aria-required','aria-labelledby','aria-busy','aria-hidden','hidden','data-loading','data-state','data-field-id','data-question-id','data-field-path']});observedWindow.__careerOsReadinessObserver=state as {root:Element;observer:MutationObserver;version:number};}
+        const mutationVersion=observedWindow.__careerOsReadinessObserver?.version??0;
+        const condition=!root?(candidates.length>1?'CONTAINER_AMBIGUOUS':'CONTAINER_MISSING'):!visible(primary!)?'CONTAINER_HIDDEN':root.getAttribute('aria-busy')==='true'||root.querySelector('[aria-busy="true"],[data-loading="true"],[data-state="pending"]')?'PROVIDER_LOADING':!controls.length?'CONTROLS_MISSING':missing.length?'EXPECTED_CONTROLS_MISSING':submissions.length!==1?'SUBMISSION_CONTROL_MISSING':'READY';
+        return {condition,documentState:document.readyState.toUpperCase(),container:!explicit.length&&providers.length?'PROVIDER':root?'NATIVE':'NONE',controlCount:Math.min(2000,controls.length),documentCount:Math.min(32,controls.filter(control=>control.type==='file').length),submissionCount:Math.min(2000,submissions.length),childFrameCount:Math.min(2000,document.querySelectorAll('iframe').length),missing,
+          signature:mutationVersion+'|'+JSON.stringify(controls.map(control=>({id:control.id,name:control.name,type:control.type,required:control.required,aria:control.getAttribute('aria-required'),visible:visible(control.closest('.ashby-application-form-field-entry')??control),disabled:control.disabled,options:control instanceof HTMLSelectElement?[...control.options].map(option=>({id:option.id,value:option.value,label:option.label})):[]})).sort((a,b)=>(a.name||a.id).localeCompare(b.name||b.id)))};
+      },{production:PRODUCTION_APPLICATION_ROOT,ids:[...expectedExternalIds]});
+      sampleCount++;const {signature,missing,...facts}=sample;
+      last={...facts,condition:facts.condition as FormReadinessEvidence['condition'],documentState:facts.documentState as FormReadinessEvidence['documentState'],container:facts.container as FormReadinessEvidence['container'],missingExpectedCount:missing.length,missingIdentityHashes:missing.slice(0,32).map(id=>createHash('sha256').update(id).digest('hex')),sampleCount,elapsedMs:Math.min(45000,Date.now()-started)};
+      if(last.condition==='READY'){
+        if(signature!==previous){previous=signature;stableSince=Date.now();}
+        if(Date.now()-stableSince>=225){report?.(last);return;}
+        last.condition='STRUCTURE_UNSTABLE';
+      }else{previous='';stableSince=0;}
+      report?.(last);await page.waitForTimeout(75);
+    }
+    const category=last?.condition==='SUBMISSION_CONTROL_MISSING'?'SUBMISSION_CAPABILITY_UNAVAILABLE':'INSPECTION_HYDRATION_INCOMPLETE';
+    throw Object.assign(new Error('Employer form readiness could not be established.'),{safeCode:category});
+    }finally{await page.evaluate(()=>{const observedWindow=window as Window&{__careerOsReadinessObserver?:{observer:MutationObserver}};observedWindow.__careerOsReadinessObserver?.observer.disconnect();delete observedWindow.__careerOsReadinessObserver;}).catch(()=>undefined);}
   }
 
   async openApplicationForm(page: Page): Promise<void> {
@@ -198,8 +223,8 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
       const productionRoot = document.querySelector<HTMLElement>(productionRootSelector);
       const validProductionRoot = productionRoot?.querySelector("#_systemfield_name")
         && productionRoot.querySelector("#_systemfield_email") ? productionRoot : null;
-      const root = document.querySelector<HTMLElement>(legacyRootSelector)
-        ?? validProductionRoot;
+      const root = document.querySelector<HTMLElement>('[data-testid="application-form"],form[data-ashby-application-form]')
+        ?? validProductionRoot ?? document.querySelector<HTMLElement>(legacyRootSelector);
       if (!root) throw new Error("ASHBY_APPLICATION_ROOT_NOT_FOUND");
       const labelText = (node: Element | null) => {
         if (!node) return null;
@@ -452,6 +477,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
             throw new Error("ASHBY_UNSUPPORTED_LAYOUT");
           }
         }
+        if ((answerType==='SINGLE_SELECT'||answerType==='MULTI_SELECT')&&!isSearchableSelect(first)&&options.length===0)throw new Error('ASHBY_UNSUPPORTED_LAYOUT');
         return { control: first, question: { externalQuestionId, questionText,
           answerType, required: isRequired, ...(availability(first,container)!=="AVAILABLE"?{availability:availability(first,container)}:{}), pageKey: "application", displayOrder: 0,
           options } as RawQuestion };

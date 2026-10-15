@@ -23,7 +23,14 @@ export interface InspectionRequestEvidence {
  origin:'PROVIDER'|'ASSET'|'OTHER'|'UNEXPECTED';
  route:'APPLICATION_VIEW'|'GRAPHQL'|'PUBLIC_ASSET'|'PROVIDER_DATA'|'APPLICATION_ACTION'|'UNKNOWN';
  classification:'PUBLIC_PAGE_READ'|'PUBLIC_RESOURCE_READ'|'PUBLIC_DATA_READ'|'VERIFIED_READ_ONLY_HYDRATION'|'GRAPHQL_QUERY_UNVERIFIED'|'APPLICATION_MUTATION'|'UNKNOWN_POST'|'UNKNOWN_REQUEST';
+ resourceType?:'DOCUMENT'|'SCRIPT'|'STYLESHEET'|'IMAGE'|'FONT'|'MEDIA'|'XHR'|'FETCH'|'EVENTSOURCE'|'WEBSOCKET'|'MANIFEST'|'OTHER';
  permitted:boolean;hydration:'YES'|'NO'|'UNKNOWN';operationHash:string|null;
+}
+export interface FormReadinessEvidence {
+ condition:'CONTAINER_MISSING'|'CONTAINER_AMBIGUOUS'|'CONTAINER_HIDDEN'|'PROVIDER_LOADING'|'CONTROLS_MISSING'|'EXPECTED_CONTROLS_MISSING'|'SUBMISSION_CONTROL_MISSING'|'STRUCTURE_UNSTABLE'|'READY';
+ documentState:'LOADING'|'INTERACTIVE'|'COMPLETE';container:'PROVIDER'|'NATIVE'|'NONE';
+ controlCount:number;documentCount:number;submissionCount:number;childFrameCount:number;
+ missingExpectedCount:number;missingIdentityHashes:string[];sampleCount:number;elapsedMs:number;
 }
 export interface ReadOnlyObservationCapability {
   readonly safetyContractVersion: "NON_APPLICATION_CHANGING_OBSERVATION_V1";
@@ -31,7 +38,7 @@ export interface ReadOnlyObservationCapability {
   equivalentDestination(observedUrl:string,authorizedUrl:string):boolean;
   providerDataRequest(url:string):boolean;
   classifyRequest?(request:Request,authorizedUrl:string):InspectionRequestEvidence;
-  awaitForm(page:Page,expectedExternalIds?:readonly string[]):Promise<void>;
+  awaitForm(page:Page,expectedExternalIds?:readonly string[],report?:(evidence:FormReadinessEvidence)=>void):Promise<void>;
   inspectIdentity(page:Page):Promise<FormIdentity>;
   collectObservation(page:Page):Promise<FormObservation>;
   inspectEnvironment(page:Page):Promise<"AVAILABLE"|"SESSION_EXPIRED"|"PROVIDER_CHALLENGE_REQUIRED">;

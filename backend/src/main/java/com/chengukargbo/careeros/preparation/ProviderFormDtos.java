@@ -7,7 +7,7 @@ import jakarta.validation.constraints.*;
 
 public final class ProviderFormDtos {
  private ProviderFormDtos() {}
- public static final String INSPECTION_POLICY="GUARDED_FORM_INSPECTION_V2";
+ public static final String INSPECTION_POLICY="GUARDED_FORM_INSPECTION_V3";
  public static final String SAFETY_PROTOCOL="NON_APPLICATION_CHANGING_OBSERVATION_V1";
  public enum Category {
   REQUIRED_QUESTION_MISSING,QUESTION_IDENTITY_CHANGED,CONTROL_TYPE_CHANGED,QUESTION_MEANING_CHANGED,
@@ -30,8 +30,17 @@ public final class ProviderFormDtos {
  public enum RequestRoute { APPLICATION_VIEW,GRAPHQL,PUBLIC_ASSET,PROVIDER_DATA,APPLICATION_ACTION,UNKNOWN }
  public enum RequestClass { PUBLIC_PAGE_READ,PUBLIC_RESOURCE_READ,PUBLIC_DATA_READ,VERIFIED_READ_ONLY_HYDRATION,GRAPHQL_QUERY_UNVERIFIED,APPLICATION_MUTATION,UNKNOWN_POST,UNKNOWN_REQUEST }
  public enum Hydration { YES,NO,UNKNOWN }
- public record RequestEvidence(@NotNull RequestMethod method,@NotNull RequestOrigin origin,@NotNull RequestRoute route,@NotNull RequestClass classification,boolean permitted,@NotNull Hydration hydration,@Pattern(regexp="^[0-9a-f]{64}$") String operationHash) {}
- public record InspectionEvidence(@Pattern(regexp="GUARDED_FORM_INSPECTION_V2") String policyVersion,@NotNull InspectionPhase phase,@NotNull NavigationState navigationState,@NotNull ExtractionState extractionState,@Min(100) @Max(599) Integer responseStatus,@NotNull @Size(max=24) List<@Valid RequestEvidence> requests) {}
+ public enum ResourceType { DOCUMENT,SCRIPT,STYLESHEET,IMAGE,FONT,MEDIA,XHR,FETCH,EVENTSOURCE,WEBSOCKET,MANIFEST,OTHER }
+ public record RequestEvidence(@NotNull RequestMethod method,@NotNull RequestOrigin origin,@NotNull RequestRoute route,@NotNull RequestClass classification,boolean permitted,@NotNull Hydration hydration,@Pattern(regexp="^[0-9a-f]{64}$") String operationHash,ResourceType resourceType) {
+  public RequestEvidence(RequestMethod method,RequestOrigin origin,RequestRoute route,RequestClass classification,boolean permitted,Hydration hydration,String hash){this(method,origin,route,classification,permitted,hydration,hash,null);}
+ }
+ public enum ReadinessCondition {CONTAINER_MISSING,CONTAINER_AMBIGUOUS,CONTAINER_HIDDEN,PROVIDER_LOADING,CONTROLS_MISSING,EXPECTED_CONTROLS_MISSING,SUBMISSION_CONTROL_MISSING,STRUCTURE_UNSTABLE,READY}
+ public enum DocumentState {LOADING,INTERACTIVE,COMPLETE}
+ public enum ContainerKind {PROVIDER,NATIVE,NONE}
+ public record ReadinessEvidence(@NotNull ReadinessCondition condition,@NotNull DocumentState documentState,@NotNull ContainerKind container,@Min(0) @Max(2000) int controlCount,@Min(0) @Max(32) int documentCount,@Min(0) @Max(2000) int submissionCount,@Min(0) @Max(2000) int childFrameCount,@Min(0) @Max(232) int missingExpectedCount,@NotNull @Size(max=32) List<@Pattern(regexp="^[0-9a-f]{64}$") String> missingIdentityHashes,@Min(1) @Max(1000) int sampleCount,@Min(0) @Max(45000) int elapsedMs) {}
+ public record InspectionEvidence(@Pattern(regexp="GUARDED_FORM_INSPECTION_V[23]") String policyVersion,@NotNull InspectionPhase phase,@NotNull NavigationState navigationState,@NotNull ExtractionState extractionState,@Min(100) @Max(599) Integer responseStatus,@NotNull @Size(max=24) List<@Valid RequestEvidence> requests,@Valid ReadinessEvidence readiness) {
+  public InspectionEvidence(String version,InspectionPhase phase,NavigationState navigation,ExtractionState extraction,Integer response,List<RequestEvidence> requests){this(version,phase,navigation,extraction,response,requests,null);}
+ }
  public record Diagnostic(@Min(1) @Max(2) int schemaVersion,@NotNull Stage stage,@NotNull Category category,
   ObservationDiagnosticDtos.Category providerObservationCode,@NotNull ItemKind itemKind,@Pattern(regexp="^[0-9a-f]{64}$") String requirementIdentityHash,
   @NotNull Control expectedControlType,@NotNull Control observedControlType,
@@ -60,6 +69,19 @@ public final class ProviderFormDtos {
  public record View(UUID operationId,String scopeHash,UUID inspectionId,String inspectionState,Action action,
   String title,String message,boolean canInspect,boolean canAcknowledgeRecovery,boolean canReviewChanges,
   boolean historicalOutcomeResolved,OffsetDateTime inspectedAt) {}
+ static String applicantMessage(Diagnostic diagnostic){
+  var evidence=diagnostic.inspectionEvidence();
+  if(diagnostic.category()==Category.INSPECTION_REQUEST_BLOCKED&&evidence!=null&&evidence.requests().stream().noneMatch(request->!request.permitted()&&request.hydration()==Hydration.YES))return "CareerOS blocked an unverified browser request and could not verify the complete form. Your application is saved.";
+  if(diagnostic.category()==Category.INSPECTION_HYDRATION_INCOMPLETE&&evidence!=null&&evidence.readiness()!=null)return switch(evidence.readiness().condition()){
+   case CONTAINER_MISSING->"CareerOS reached the employer page, but the application form did not appear. Your application is saved.";
+   case CONTAINER_AMBIGUOUS->"CareerOS could not identify a unique application form on the employer page. Your application is saved.";
+   case CONTAINER_HIDDEN->"The employer application form is not currently visible. Your application is saved.";
+   case PROVIDER_LOADING,CONTROLS_MISSING->"The employer application form has not finished rendering its controls. Your application is saved.";
+   case STRUCTURE_UNSTABLE->"The employer form kept changing while CareerOS inspected it. Your application is saved.";
+   default->applicantMessage(diagnostic.category());
+  };
+  return applicantMessage(diagnostic.category());
+ }
  static String applicantMessage(Category category) {
   return switch(category) {
    case DOCUMENT_CONTROL_MISSING,DOCUMENT_FORMAT_UNSUPPORTED->"The employer's document requirement changed. Review your selected documents before continuing.";
@@ -67,8 +89,10 @@ public final class ProviderFormDtos {
    case REQUIRED_QUESTION_MISSING,QUESTION_IDENTITY_CHANGED,CONTROL_TYPE_CHANGED,QUESTION_MEANING_CHANGED,
     ANSWER_CHOICE_UNAVAILABLE,NEW_REQUIRED_QUESTION,REQUIRED_ATTESTATION_ADDED,OPTIONAL_QUESTION_MISSING->"The employer changed an application question. Review the updated question before continuing.";
    case INSPECTION_PROVIDER_CHALLENGE,PROVIDER_CHALLENGE_REQUIRED->"The employer requires human verification. Your application is saved.";
-   case INSPECTION_REQUEST_BLOCKED->"CareerOS blocked an unverified employer request while inspecting the form. Your application is saved; further investigation is needed.";
-   case INSPECTION_HYDRATION_INCOMPLETE,QUESTION_NOT_OBSERVABLE,REQUIREDNESS_UNDETERMINED->"CareerOS could not verify all employer requirements. Your application is saved.";
+   case INSPECTION_REQUEST_BLOCKED->"CareerOS could not finish inspecting the form because a required browser request was blocked. Your application is saved.";
+   case INSPECTION_EXTRACTION_FAILED,REQUIREDNESS_UNDETERMINED->"The employer's form loaded, but CareerOS could not reliably identify all its questions or controls. Your application is saved.";
+   case INSPECTION_HYDRATION_INCOMPLETE->"CareerOS could see part of the application form but could not verify all required controls. Your application is saved.";
+   case QUESTION_NOT_OBSERVABLE->"CareerOS could not verify all employer requirements. Your application is saved.";
    case FORM_DESTINATION_CHANGED->"The employer application destination changed. Review the application before continuing.";
    default->"CareerOS couldn't verify the employer's form. Your application is saved.";
   };

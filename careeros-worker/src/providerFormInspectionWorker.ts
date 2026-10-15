@@ -5,7 +5,7 @@ import type {FormIdentity,FormObservation,ObservedQuestionRecord} from "./domain
 import type {WorkerDependencies} from "./worker.js";
 import {compareProviderForm,boundedFormFailure,formDiagnostic,FormCompatibilityError,type FormDiagnostic,type ExpectedDocument,type InspectionEvidence} from "./FormCompatibilityDiagnostics.js";
 
-export const INSPECTION_POLICY_VERSION="GUARDED_FORM_INSPECTION_V2";
+export const INSPECTION_POLICY_VERSION="GUARDED_FORM_INSPECTION_V3";
 export interface ProviderFormInspectionContract {
  inspectionPolicyVersion:typeof INSPECTION_POLICY_VERSION;
  inspectionId:string;applicationId:number;providerUploadOperationId:string;preparationApprovalId:number;
@@ -40,7 +40,8 @@ export async function installReadOnlyRequestGuard(context:BrowserContext,capabil
  await context.route("**/*",async route=>{
   const request=route.request(),main=request.isNavigationRequest()&&request.frame()===request.frame().page().mainFrame();
   const classified=capability.classifyRequest?.(request,url)??{method:['GET','HEAD'].includes(request.method())?request.method() as 'GET'|'HEAD':'OTHER',origin:'OTHER',route:'UNKNOWN',classification:'UNKNOWN_REQUEST',permitted:readOnlyRequestAllowed(request),hydration:'UNKNOWN',operationHash:null} satisfies InspectionRequestEvidence;
-  const evidence={...classified};
+  const resource=request.resourceType().toUpperCase();
+  const evidence:InspectionRequestEvidence={...classified,resourceType:(['DOCUMENT','SCRIPT','STYLESHEET','IMAGE','FONT','MEDIA','XHR','FETCH','EVENTSOURCE','WEBSOCKET','MANIFEST'].includes(resource)?resource:'OTHER') as InspectionRequestEvidence['resourceType']};
   let sameOrigin=false;try{sameOrigin=new URL(request.url()).origin===new URL(url).origin;}catch{/* Invalid destinations fail closed. */}
   const verifiedPost=request.method()==='POST'&&sameOrigin&&evidence.classification==='VERIFIED_READ_ONLY_HYDRATION'&&evidence.origin==='PROVIDER'&&evidence.route==='GRAPHQL'&&evidence.hydration==='YES'&&evidence.permitted;
   let destinationSafe=false;try{const u=new URL(request.url());destinationSafe=u.protocol==='https:'&&!u.username&&!u.password&&(!u.port||u.port==='443')&&!/^(localhost$|127\.|10\.|169\.254\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|\[?::1\]?$)/i.test(u.hostname);}catch{/* No fallback for invalid URLs. */}
@@ -75,7 +76,7 @@ export async function runProviderFormInspection(app:number,inspectionId:string,c
   const inspect=async()=>{
    checkDeadline();browser=await (deps.launchBrowser??(()=>chromium.launch()))();if(stopped){await browser.close();checkDeadline();}checkDeadline();
    context=await browser.newContext({serviceWorkers:'block'});if(stopped){await context.close();checkDeadline();}checkDeadline();
-   await installReadOnlyRequestGuard(context,capability,contract.identity.normalizedFormUrl,(navigation,provider,request)=>{navigationBlocked||=navigation;criticalRequestBlocked||=provider&&request?.hydration!=='NO';},undefined,()=>false,request=>{if(evidence.requests.length<24)evidence.requests.push(request);});
+   await installReadOnlyRequestGuard(context,capability,contract.identity.normalizedFormUrl,(navigation,provider,request)=>{navigationBlocked||=navigation;criticalRequestBlocked||=provider&&request?.hydration!=='NO';},undefined,()=>false,request=>{if(evidence.requests.length<24)evidence.requests.push(request);else if(!request.permitted){const index=evidence.requests.findIndex(saved=>saved.permitted);if(index>=0)evidence.requests[index]=request;}});
    const page=await context.newPage();page.setDefaultNavigationTimeout(15000);checkDeadline();
    const response=await page.goto(capability.navigationUrl(contract.identity.normalizedFormUrl),{waitUntil:'domcontentloaded'});
    evidence.responseStatus=response?.status()??null;evidence.navigationState='LOADED';
@@ -84,8 +85,9 @@ export async function runProviderFormInspection(app:number,inspectionId:string,c
    if(response&&response.status()>=400)throw new FormCompatibilityError(formDiagnostic('PROVIDER_FORM_UNAVAILABLE'));
    evidence.phase='HYDRATION';const environment=await capability.inspectEnvironment(page);
    if(environment!=='AVAILABLE')throw new FormCompatibilityError(formDiagnostic(environment==='PROVIDER_CHALLENGE_REQUIRED'?'INSPECTION_PROVIDER_CHALLENGE':environment));
-   const ids=[...contract.questions.filter(q=>q.active).map(q=>q.externalQuestionId),...contract.documents.map(d=>d.externalId)];
-   await capability.awaitForm(page,ids);checkDeadline();
+   const ids=[...contract.questions.filter(q=>q.active&&(q.required||contract.restoredExternalIds.includes(q.externalQuestionId))).map(q=>q.externalQuestionId),...contract.documents.map(d=>d.externalId)];
+   await capability.awaitForm(page,ids,readiness=>{evidence.readiness=readiness;});checkDeadline();
+   const afterReadiness=await capability.inspectEnvironment(page);if(afterReadiness!=='AVAILABLE')throw new FormCompatibilityError(formDiagnostic(afterReadiness==='PROVIDER_CHALLENGE_REQUIRED'?'INSPECTION_PROVIDER_CHALLENGE':afterReadiness));
    if(criticalRequestBlocked)throw new FormCompatibilityError(formDiagnostic('INSPECTION_REQUEST_BLOCKED'));
    evidence.phase='EXTRACTION';const identity=await capability.inspectIdentity(page);
    if(identity.externalRequisitionId!==contract.identity.externalRequisitionId||identity.externalFormKey!==contract.identity.externalFormKey||!capability.equivalentDestination(page.url(),contract.identity.normalizedFormUrl))throw new FormCompatibilityError(formDiagnostic('FORM_DESTINATION_CHANGED'));
@@ -93,7 +95,7 @@ export async function runProviderFormInspection(app:number,inspectionId:string,c
    await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));checkDeadline();
    const stable=await capability.collectObservation(page);boundedObservation(stable);
    const structure=(value:FormObservation)=>JSON.stringify({questions:value.questions.map(q=>({...q,displayOrder:0})).sort((a,b)=>a.externalQuestionId.localeCompare(b.externalQuestionId)),documents:value.materialRequirements.map(m=>({...m,displayOrder:0})).sort((a,b)=>a.externalFieldId.localeCompare(b.externalFieldId))});
-   if(structure(observed)!==structure(stable))throw new FormCompatibilityError(formDiagnostic('INSPECTION_HYDRATION_INCOMPLETE'));
+   if(structure(observed)!==structure(stable)){if(evidence.readiness)evidence.readiness.condition='STRUCTURE_UNSTABLE';throw new FormCompatibilityError(formDiagnostic('INSPECTION_HYDRATION_INCOMPLETE'));}
    if(criticalRequestBlocked)throw new FormCompatibilityError(formDiagnostic('INSPECTION_REQUEST_BLOCKED'));
    evidence.extractionState='COMPLETE';
    const diagnostics=compareProviderForm(stable,contract.questions,contract.documents,contract.restoredExternalIds);
