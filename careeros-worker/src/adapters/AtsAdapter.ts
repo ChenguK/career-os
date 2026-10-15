@@ -1,4 +1,4 @@
-import type { Locator, Page, Request } from "playwright";
+import type { Locator, Page, Request, Route } from "playwright";
 import type {ObservationPhase} from '../ObservationFailure.js';
 import type {StructuralDiscoveryCandidate} from '../ProgressiveFormDiscovery.js';
 
@@ -21,8 +21,8 @@ export interface ObservationCapability {
 export interface InspectionRequestEvidence {
  method:'GET'|'HEAD'|'POST'|'PUT'|'PATCH'|'DELETE'|'OPTIONS'|'OTHER';
  origin:'PROVIDER'|'ASSET'|'OTHER'|'UNEXPECTED';
- route:'APPLICATION_VIEW'|'GRAPHQL'|'PUBLIC_ASSET'|'PROVIDER_DATA'|'APPLICATION_ACTION'|'UNKNOWN';
- classification:'PUBLIC_PAGE_READ'|'PUBLIC_RESOURCE_READ'|'PUBLIC_DATA_READ'|'VERIFIED_READ_ONLY_HYDRATION'|'GRAPHQL_QUERY_UNVERIFIED'|'APPLICATION_MUTATION'|'UNKNOWN_POST'|'UNKNOWN_REQUEST';
+ route:'APPLICATION_VIEW'|'GRAPHQL'|'PUBLIC_ASSET'|'PROVIDER_DATA'|'APPLICATION_ACTION'|'BOOTSTRAP_MANIFEST'|'UNKNOWN';
+ classification:'PUBLIC_PAGE_READ'|'PUBLIC_RESOURCE_READ'|'PUBLIC_DATA_READ'|'VERIFIED_READ_ONLY_HYDRATION'|'GRAPHQL_QUERY_UNVERIFIED'|'APPLICATION_MUTATION'|'UNKNOWN_POST'|'BOOTSTRAP_MANIFEST'|'UNKNOWN_REQUEST';
  resourceType?:'DOCUMENT'|'SCRIPT'|'STYLESHEET'|'IMAGE'|'FONT'|'MEDIA'|'XHR'|'FETCH'|'EVENTSOURCE'|'WEBSOCKET'|'MANIFEST'|'OTHER';
  permitted:boolean;hydration:'YES'|'NO'|'UNKNOWN';operationHash:string|null;
 }
@@ -32,8 +32,14 @@ export interface FormReadinessEvidence {
  controlCount:number;documentCount:number;submissionCount:number;childFrameCount:number;
  missingExpectedCount:number;missingIdentityHashes:string[];sampleCount:number;elapsedMs:number;
 }
+export interface ApplicationNavigationEvidence {state:'UNKNOWN'|'OVERVIEW'|'ALREADY_SELECTED'|'FORM_RENDERED'|'SELECTED'|'UNAVAILABLE'|'AMBIGUOUS'|'UNEXPECTED_DESTINATION'|'UNSAFE_CONTROL'|'TIMEOUT'|'MUTATION_BLOCKED';needed:boolean;attempted:boolean;}
+export interface BootstrapEvidence {state:'NOT_DISCOVERED'|'NOT_REQUIRED'|'DECLARED'|'COMPLETE'|'BLOCKED'|'UNAVAILABLE'|'INVALID_RESPONSE';condition:'NONE'|'INVALID_DECLARATION'|'REQUEST_CONTRACT'|'REDIRECT'|'HTTP_STATUS'|'CONTENT_TYPE'|'RESPONSE_BOUND'|'MANIFEST_SCHEMA'|'TIMEOUT'|'FETCH_FAILED';manifestIdentityHash:string|null;}
 export interface ReadOnlyObservationCapability {
   readonly safetyContractVersion: "NON_APPLICATION_CHANGING_OBSERVATION_V1";
+  inspectionSession?(authorizedUrl:string):ReadOnlyObservationCapability;
+  handleInspectionRequest?(route:Route):Promise<boolean>;
+  ensureApplicationView?(page:Page):Promise<void>;
+  inspectionProgress?():{applicationNavigation:ApplicationNavigationEvidence;bootstrap:BootstrapEvidence};
   navigationUrl(authorizedUrl:string):string;
   equivalentDestination(observedUrl:string,authorizedUrl:string):boolean;
   providerDataRequest(url:string):boolean;

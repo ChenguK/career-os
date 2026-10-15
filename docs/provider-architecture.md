@@ -266,7 +266,7 @@ produce `REQUIREDNESS_UNDETERMINED`; they never silently become optional. Hidden
 and disabled conditional controls carry separate availability metadata. Missing
 or unavailable required controls block complete inspection.
 
-Inspection policy `GUARDED_FORM_INSPECTION_V3` classifies method, origin, bounded
+Inspection policy `GUARDED_FORM_INSPECTION_V4` classifies method, origin, bounded
 route class, request semantics, permission, and hydration relevance. It allows
 approved job navigation and public static GET/HEAD resources, plus exact-job
 public reads. Unknown data traffic, foreign job data, uploads, saves, drafts, and
@@ -335,7 +335,59 @@ readiness and request-resource-type evidence; old schema-1/2 records remain read
 A rendered form that cannot be parsed is an extraction failure, distinct from a
 form that did not become structurally ready. Blocked external nonessential reads
 can coexist with a complete observation; unknown potentially relevant provider
-reads still stop safely. No GET, POST, cross-origin, API, or redirect permission
-was broadened by semantic readiness. Earlier generic hydration records do not
+reads still stop safely. Semantic readiness itself does not broaden network permissions. The V4 bootstrap
+exception below adds one document-bound public GET resource class. Earlier generic hydration records do not
 identify which old conjunct failed, or establish the purpose of an unclassified
 blocked request. Current observations never reconcile historical execution.
+
+### Ashby application navigation and verified bootstrap
+
+The inspection runner creates a fresh provider-owned capability session for each
+inspection. Ashby checks the rendered main-frame view independently of the URL:
+Overview can still be selected at an `/application` destination. A visible form
+needs no tab click. Otherwise, only the unique visible anchor with the provider's
+`job-application-form` ID, tab role, `aria-controls="form"`, unselected state,
+selected Overview counterpart, and same employer/job application destination can
+be selected once. Inline handlers, form-owned controls, alternate targets,
+ambiguous controls, foreign destinations, challenges, and unknown states stop
+inspection. Network mutation attempts during this transition remain blocked and
+invalidate the navigation. No Apply, Continue, Save, Upload, or Submit action is
+part of this capability. Semantic readiness still determines when extraction is safe.
+
+Ashby's public HTML can preload a build manifest as a fetch resource, then use its
+`index.html` entry and integrity metadata to load the application module. V3 rejected
+that manifest as unknown traffic, leaving the page without application scripts.
+V4 recognizes `BOOTSTRAP_MANIFEST` only when the authorized job document declares
+exactly one matching preload. The new allowance is GET only, resource type fetch
+or other, HTTPS origin `cdn.ashbyprd.com`, and path
+`/frontend_non_user/<40 lowercase hex build>/.vite/manifest.json`. Credentials,
+query parameters, fragments, undeclared manifests, different builds, and unexpected
+resource types are denied. This is an inspection-only exception; execution and
+other adapters do not inherit it. Existing static script/style permissions remain
+unchanged. Unknown GET, POST, GraphQL, draft, upload, and submission traffic gain
+no permission.
+
+The provider intercepts the main document before releasing its HTML to bind the
+manifest declaration without a preload race. Documents are bounded to 2 MiB.
+Manifest responses are fetched without following redirects and released only for
+HTTP 200, JSON content type, an unchanged response destination, and a bounded
+1 MiB schema. Manifest entries must use safe build-relative asset paths; imports
+must reference declared entries, and the application entry must include a valid
+SHA-256/384/512 integrity value. Redirects, URL/path substitutions, unknown parameters,
+invalid schemas, oversized bodies, and response failures stop bootstrap. The
+browser enforces the entry script's integrity metadata. Only equivalent job-page
+navigation redirects are permitted within the existing navigation count limit.
+
+Schema-2 evidence adds optional bounded application-navigation and bootstrap
+state, whether navigation was needed/attempted, a SHA-256 manifest identity hash,
+and an enumerated failure condition. V2/V3 evidence remains readable. Request
+classification, readiness counts/missing-identity hashes, and extraction outcomes
+retain existing lineage and sanitization. No raw HTML, manifest payload, request
+URL, cookies, tokens, applicant values, or document contents are persisted.
+Application-view failures and required-resource failures receive distinct applicant
+messages in the existing compact controller. A completed bootstrap with absent or
+incomplete form remains a failed inspection with navigation or readiness evidence;
+it does not become a successful observation. Complete observations reach the existing compatibility comparison,
+preserving approved answers and document lineage while identifying changed
+requiredness or missing approval. They cannot reconcile an earlier indeterminate
+execution or grant application-changing authority.

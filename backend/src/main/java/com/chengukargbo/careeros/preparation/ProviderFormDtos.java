@@ -7,7 +7,7 @@ import jakarta.validation.constraints.*;
 
 public final class ProviderFormDtos {
  private ProviderFormDtos() {}
- public static final String INSPECTION_POLICY="GUARDED_FORM_INSPECTION_V3";
+ public static final String INSPECTION_POLICY="GUARDED_FORM_INSPECTION_V4";
  public static final String SAFETY_PROTOCOL="NON_APPLICATION_CHANGING_OBSERVATION_V1";
  public enum Category {
   REQUIRED_QUESTION_MISSING,QUESTION_IDENTITY_CHANGED,CONTROL_TYPE_CHANGED,QUESTION_MEANING_CHANGED,
@@ -27,8 +27,8 @@ public final class ProviderFormDtos {
  public enum ExtractionState { NOT_STARTED,COMPLETE,INCOMPLETE,FAILED }
  public enum RequestMethod { GET,HEAD,POST,PUT,PATCH,DELETE,OPTIONS,OTHER }
  public enum RequestOrigin { PROVIDER,ASSET,OTHER,UNEXPECTED }
- public enum RequestRoute { APPLICATION_VIEW,GRAPHQL,PUBLIC_ASSET,PROVIDER_DATA,APPLICATION_ACTION,UNKNOWN }
- public enum RequestClass { PUBLIC_PAGE_READ,PUBLIC_RESOURCE_READ,PUBLIC_DATA_READ,VERIFIED_READ_ONLY_HYDRATION,GRAPHQL_QUERY_UNVERIFIED,APPLICATION_MUTATION,UNKNOWN_POST,UNKNOWN_REQUEST }
+ public enum RequestRoute { APPLICATION_VIEW,GRAPHQL,PUBLIC_ASSET,PROVIDER_DATA,APPLICATION_ACTION,BOOTSTRAP_MANIFEST,UNKNOWN }
+ public enum RequestClass { PUBLIC_PAGE_READ,PUBLIC_RESOURCE_READ,PUBLIC_DATA_READ,VERIFIED_READ_ONLY_HYDRATION,GRAPHQL_QUERY_UNVERIFIED,APPLICATION_MUTATION,UNKNOWN_POST,BOOTSTRAP_MANIFEST,UNKNOWN_REQUEST }
  public enum Hydration { YES,NO,UNKNOWN }
  public enum ResourceType { DOCUMENT,SCRIPT,STYLESHEET,IMAGE,FONT,MEDIA,XHR,FETCH,EVENTSOURCE,WEBSOCKET,MANIFEST,OTHER }
  public record RequestEvidence(@NotNull RequestMethod method,@NotNull RequestOrigin origin,@NotNull RequestRoute route,@NotNull RequestClass classification,boolean permitted,@NotNull Hydration hydration,@Pattern(regexp="^[0-9a-f]{64}$") String operationHash,ResourceType resourceType) {
@@ -38,8 +38,14 @@ public final class ProviderFormDtos {
  public enum DocumentState {LOADING,INTERACTIVE,COMPLETE}
  public enum ContainerKind {PROVIDER,NATIVE,NONE}
  public record ReadinessEvidence(@NotNull ReadinessCondition condition,@NotNull DocumentState documentState,@NotNull ContainerKind container,@Min(0) @Max(2000) int controlCount,@Min(0) @Max(32) int documentCount,@Min(0) @Max(2000) int submissionCount,@Min(0) @Max(2000) int childFrameCount,@Min(0) @Max(232) int missingExpectedCount,@NotNull @Size(max=32) List<@Pattern(regexp="^[0-9a-f]{64}$") String> missingIdentityHashes,@Min(1) @Max(1000) int sampleCount,@Min(0) @Max(45000) int elapsedMs) {}
- public record InspectionEvidence(@Pattern(regexp="GUARDED_FORM_INSPECTION_V[23]") String policyVersion,@NotNull InspectionPhase phase,@NotNull NavigationState navigationState,@NotNull ExtractionState extractionState,@Min(100) @Max(599) Integer responseStatus,@NotNull @Size(max=24) List<@Valid RequestEvidence> requests,@Valid ReadinessEvidence readiness) {
-  public InspectionEvidence(String version,InspectionPhase phase,NavigationState navigation,ExtractionState extraction,Integer response,List<RequestEvidence> requests){this(version,phase,navigation,extraction,response,requests,null);}
+ public enum ApplicationNavigationState {UNKNOWN,OVERVIEW,ALREADY_SELECTED,FORM_RENDERED,SELECTED,UNAVAILABLE,AMBIGUOUS,UNEXPECTED_DESTINATION,UNSAFE_CONTROL,TIMEOUT,MUTATION_BLOCKED}
+ public record ApplicationNavigationEvidence(@NotNull ApplicationNavigationState state,boolean needed,boolean attempted) {}
+ public enum BootstrapState {NOT_DISCOVERED,NOT_REQUIRED,DECLARED,COMPLETE,BLOCKED,UNAVAILABLE,INVALID_RESPONSE}
+ public enum BootstrapCondition {NONE,INVALID_DECLARATION,REQUEST_CONTRACT,REDIRECT,HTTP_STATUS,CONTENT_TYPE,RESPONSE_BOUND,MANIFEST_SCHEMA,TIMEOUT,FETCH_FAILED}
+ public record BootstrapEvidence(@NotNull BootstrapState state,@NotNull BootstrapCondition condition,@Pattern(regexp="^[0-9a-f]{64}$") String manifestIdentityHash) {}
+ public record InspectionEvidence(@Pattern(regexp="GUARDED_FORM_INSPECTION_V[234]") String policyVersion,@NotNull InspectionPhase phase,@NotNull NavigationState navigationState,@NotNull ExtractionState extractionState,@Min(100) @Max(599) Integer responseStatus,@NotNull @Size(max=24) List<@Valid RequestEvidence> requests,@Valid ReadinessEvidence readiness,@Valid ApplicationNavigationEvidence applicationNavigation,@Valid BootstrapEvidence bootstrap) {
+  public InspectionEvidence(String version,InspectionPhase phase,NavigationState navigation,ExtractionState extraction,Integer response,List<RequestEvidence> requests,ReadinessEvidence readiness){this(version,phase,navigation,extraction,response,requests,readiness,null,null);}
+  public InspectionEvidence(String version,InspectionPhase phase,NavigationState navigation,ExtractionState extraction,Integer response,List<RequestEvidence> requests){this(version,phase,navigation,extraction,response,requests,null,null,null);}
  }
  public record Diagnostic(@Min(1) @Max(2) int schemaVersion,@NotNull Stage stage,@NotNull Category category,
   ObservationDiagnosticDtos.Category providerObservationCode,@NotNull ItemKind itemKind,@Pattern(regexp="^[0-9a-f]{64}$") String requirementIdentityHash,
@@ -71,6 +77,8 @@ public final class ProviderFormDtos {
   boolean historicalOutcomeResolved,OffsetDateTime inspectedAt) {}
  static String applicantMessage(Diagnostic diagnostic){
   var evidence=diagnostic.inspectionEvidence();
+  if(evidence!=null&&evidence.bootstrap()!=null&&Set.of(BootstrapState.BLOCKED,BootstrapState.UNAVAILABLE,BootstrapState.INVALID_RESPONSE).contains(evidence.bootstrap().state()))return "CareerOS couldn't load a required employer application resource. Your saved application is unchanged.";
+  if(diagnostic.category()==Category.INSPECTION_NAVIGATION_BLOCKED)return "CareerOS reached the employer page but could not safely open the application section. Your application is saved.";
   if(diagnostic.category()==Category.INSPECTION_REQUEST_BLOCKED&&evidence!=null&&evidence.requests().stream().noneMatch(request->!request.permitted()&&request.hydration()==Hydration.YES))return "CareerOS blocked an unverified browser request and could not verify the complete form. Your application is saved.";
   if(diagnostic.category()==Category.INSPECTION_HYDRATION_INCOMPLETE&&evidence!=null&&evidence.readiness()!=null)return switch(evidence.readiness().condition()){
    case CONTAINER_MISSING->"CareerOS reached the employer page, but the application form did not appear. Your application is saved.";

@@ -1,3 +1,4 @@
+import {ashbyInspectionSession} from "./AshbyInspectionSession.js";
 import {createHash} from "node:crypto";
 import type {FormReadinessEvidence} from "./AtsAdapter.js";
 import {classifyAshbyInspectionRequest} from "./AshbyInspectionRequests.js";
@@ -50,6 +51,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
     observation: this,
     readOnlyObservation: {
       safetyContractVersion:"NON_APPLICATION_CHANGING_OBSERVATION_V1",
+      inspectionSession:(url)=>ashbyInspectionSession(this.capabilities.readOnlyObservation!,url),
       navigationUrl:(authorizedUrl)=>this.readOnlyNavigationUrl(authorizedUrl),
       equivalentDestination:(observedUrl,authorizedUrl)=>this.equivalentDestination(observedUrl,authorizedUrl),
       providerDataRequest:(value)=>{try{return ["jobs.ashbyhq.com","api.ashbyhq.com"].includes(new URL(value).hostname);}catch{return false;}},

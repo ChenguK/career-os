@@ -1,3 +1,4 @@
+import type {ApplicationNavigationEvidence,BootstrapEvidence} from "./adapters/AtsAdapter.js";
 import type {FormReadinessEvidence,InspectionRequestEvidence} from "./adapters/AtsAdapter.js";
 import type {AshbyFailureCode} from "./adapters/AshbyAdapter.js";
 import {createHash} from "node:crypto";
@@ -27,7 +28,7 @@ export interface FormDiagnostic {
  material:boolean;applicantInputRequired:boolean;readOnlyReinspectionSupported:boolean;
 }
 export interface InspectionEvidence {
- policyVersion:"GUARDED_FORM_INSPECTION_V2"|"GUARDED_FORM_INSPECTION_V3";readiness?:FormReadinessEvidence;phase:"NAVIGATION"|"HYDRATION"|"EXTRACTION";
+ policyVersion:"GUARDED_FORM_INSPECTION_V2"|"GUARDED_FORM_INSPECTION_V3"|"GUARDED_FORM_INSPECTION_V4";applicationNavigation?:ApplicationNavigationEvidence;bootstrap?:BootstrapEvidence;readiness?:FormReadinessEvidence;phase:"NAVIGATION"|"HYDRATION"|"EXTRACTION";
  navigationState:"NOT_STARTED"|"LOADED"|"BLOCKED"|"FAILED";
  extractionState:"NOT_STARTED"|"COMPLETE"|"INCOMPLETE"|"FAILED";responseStatus:number|null;
  requests:InspectionRequestEvidence[];
