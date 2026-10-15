@@ -6,7 +6,7 @@ import type {FormIdentity,FormObservation,ObservedQuestionRecord} from "./domain
 import type {WorkerDependencies} from "./worker.js";
 import {compareProviderForm,boundedFormFailure,formDiagnostic,FormCompatibilityError,type FormDiagnostic,type ExpectedDocument,type InspectionEvidence} from "./FormCompatibilityDiagnostics.js";
 
-export const INSPECTION_POLICY_VERSION="GUARDED_FORM_INSPECTION_V4";
+export const INSPECTION_POLICY_VERSION="GUARDED_FORM_INSPECTION_V5";
 export interface ProviderFormInspectionContract {
  inspectionPolicyVersion:typeof INSPECTION_POLICY_VERSION;
  inspectionId:string;applicationId:number;providerUploadOperationId:string;preparationApprovalId:number;
@@ -103,6 +103,7 @@ export async function runProviderFormInspection(app:number,inspectionId:string,c
    checkDeadline();
    const afterReadiness=await capability.inspectEnvironment(page);if(afterReadiness!=='AVAILABLE')throw new FormCompatibilityError(formDiagnostic(afterReadiness==='PROVIDER_CHALLENGE_REQUIRED'?'INSPECTION_PROVIDER_CHALLENGE':afterReadiness));
    if(criticalRequestBlocked||discoveryActionBlocked)throw new FormCompatibilityError(formDiagnostic('INSPECTION_REQUEST_BLOCKED'));
+   await capability.verifyInspectionRequests?.();checkDeadline();
    evidence.phase='EXTRACTION';const identity=await capability.inspectIdentity(page);
    if(identity.externalRequisitionId!==contract.identity.externalRequisitionId||identity.externalFormKey!==contract.identity.externalFormKey||!capability.equivalentDestination(page.url(),contract.identity.normalizedFormUrl))throw new FormCompatibilityError(formDiagnostic('FORM_DESTINATION_CHANGED'));
    const observed=await capability.collectObservation(page);boundedObservation(observed);
@@ -111,6 +112,7 @@ export async function runProviderFormInspection(app:number,inspectionId:string,c
    const structure=(value:FormObservation)=>JSON.stringify({questions:value.questions.map(q=>({...q,displayOrder:0})).sort((a,b)=>a.externalQuestionId.localeCompare(b.externalQuestionId)),documents:value.materialRequirements.map(m=>({...m,displayOrder:0})).sort((a,b)=>a.externalFieldId.localeCompare(b.externalFieldId))});
    if(structure(observed)!==structure(stable)){if(evidence.readiness)evidence.readiness.condition='STRUCTURE_UNSTABLE';throw new FormCompatibilityError(formDiagnostic('INSPECTION_HYDRATION_INCOMPLETE'));}
    if(criticalRequestBlocked||discoveryActionBlocked)throw new FormCompatibilityError(formDiagnostic('INSPECTION_REQUEST_BLOCKED'));
+   await capability.verifyInspectionRequests?.();checkDeadline();
    syncProgress();if(evidence.applicationNavigation?.state==='MUTATION_BLOCKED')throw new FormCompatibilityError(formDiagnostic('INSPECTION_NAVIGATION_BLOCKED'));if(['BLOCKED','UNAVAILABLE','INVALID_RESPONSE'].includes(evidence.bootstrap?.state??''))throw new FormCompatibilityError(formDiagnostic('INSPECTION_REQUEST_BLOCKED'));evidence.extractionState='COMPLETE';
    const diagnostics=compareProviderForm(stable,contract.questions,contract.documents,contract.restoredExternalIds);
    const submissionCapabilitySupported=await capability.submissionControlAvailable(page);

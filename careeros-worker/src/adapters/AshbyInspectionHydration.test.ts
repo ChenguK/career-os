@@ -1,0 +1,92 @@
+import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {beforeAll,afterAll,it,expect,vi} from 'vitest';
+import {chromium,type Browser,type Request,type APIResponse} from 'playwright';
+import {matchAshbyRead,validateAshbyReadResponse,ashbyReadHydration,ashbyReadDocuments} from './AshbyInspectionHydration.js';
+import {hydrationJob,hydrationUrl as job,jobHydrationResponse,organizationHydrationResponse} from '../fixtures/ashbyHydrationContract.js';
+import {ashbyTextIds,ashbyRequiredBooleanIds} from '../fixtures/ashbyCompleteInspection.js';
+import {AshbyAdapter} from './AshbyAdapter.js';
+import {runProviderFormInspection,type ProviderFormInspectionResult,type ProviderFormInspectionContract} from '../providerFormInspectionWorker.js';
+import type {WorkerDependencies} from '../worker.js';
+const queries={ApiJobPosting:readFileSync(new URL('../fixtures/ashbyPublicJobPosting.graphql',import.meta.url),'utf8'),ApiOrganizationFromHostedJobsPageName:readFileSync(new URL('../fixtures/ashbyPublicOrganization.graphql',import.meta.url),'utf8')};
+type Op=keyof typeof queries;
+function payload(operationName:Op){return {operationName,query:queries[operationName],variables:operationName==='ApiJobPosting'?{organizationHostedJobsPageName:'fixture',jobPostingId:hydrationJob}:{organizationHostedJobsPageName:'fixture'}};}
+function request(op:Op='ApiJobPosting',override:{url?:string;body?:unknown;method?:string;contentType?:string;resource?:string}={}){return {url:()=>override.url??`https://jobs.ashbyhq.com/api/non-user-graphql?op=${op}`,method:()=>override.method??'POST',resourceType:()=>override.resource??'fetch',headers:()=>({'content-type':override.contentType??'application/json'}),postData:()=>typeof override.body==='string'?override.body:JSON.stringify(override.body??payload(op))} as Request;}
+it.each(Object.keys(queries) as Op[])('matches only the exact public %s document and route-derived variables',op=>{const match=matchAshbyRead(request(op),job);expect(match.contract?.operation).toBe(op);expect(match.verification).toMatchObject({contractMatched:true,decision:'VERIFIED_INSPECTION_READ',condition:'VERIFIED_CONTRACT',responseReceived:false});expect(createHash('sha256').update(op+'|'+queries[op]).digest('hex')).toBe(ashbyReadDocuments[op]);});
+it.each([
+ {body:{...payload('ApiJobPosting'),query:'query ApiJobPosting { other }'}},
+ {body:{...payload('ApiJobPosting'),operationName:'Unknown'}},
+ {body:{...payload('ApiJobPosting'),query:'mutation Save { save }'}},
+ {body:{...payload('ApiJobPosting'),query:'subscription Updates { updates }'}},
+ {body:[payload('ApiJobPosting')]},{body:{extensions:{persistedQuery:{sha256Hash:'unknown'}}}},
+ {body:{...payload('ApiJobPosting'),variables:{organizationHostedJobsPageName:'other',jobPostingId:hydrationJob}}},
+ {body:{...payload('ApiJobPosting'),variables:{organizationHostedJobsPageName:'fixture',jobPostingId:'other'}}},
+ {body:{...payload('ApiJobPosting'),variables:{...payload('ApiJobPosting').variables,applicant:'secret'}}},
+ {url:'https://other.example/api/non-user-graphql?op=ApiJobPosting'},
+ {url:'https://api.ashbyhq.com/api/non-user-graphql?op=ApiJobPosting'},
+ {url:'https://jobs.ashbyhq.com/api/non-user-graphql?op=ApiJobPosting&session=x'},
+ {url:'https://jobs.ashbyhq.com/api/other?op=ApiJobPosting'},
+ {method:'GET'},{resource:'xhr'},{contentType:'text/plain'},{body:'bad'},{body:' '.repeat(65537)}
+])('rejects contract drift without retaining raw payloads %j',override=>{const result=matchAshbyRead(request('ApiJobPosting',override),job);expect(result.contract).toBeUndefined();expect(result.verification.contractMatched).toBe(false);expect(JSON.stringify(result.verification)).not.toMatch(/secret|session=x|applicant/);});
+it.each([undefined,null,'JobPosting'])('permits only verified organization context %s',searchContext=>{const p=payload('ApiOrganizationFromHostedJobsPageName');expect(matchAshbyRead(request('ApiOrganizationFromHostedJobsPageName',{body:{...p,variables:{...p.variables,searchContext}}}),job).contract).toBeDefined();});
+it('rejects unknown organization context or caller-supplied application/session identity',()=>{for(const variables of [{organizationHostedJobsPageName:'fixture',searchContext:'Candidate'},{organizationHostedJobsPageName:'fixture',applicationId:'x'},{organizationHostedJobsPageName:'fixture',sessionId:'x'}])expect(matchAshbyRead(request('ApiOrganizationFromHostedJobsPageName',{body:{...payload('ApiOrganizationFromHostedJobsPageName'),variables}}),job).contract).toBeUndefined();});
+it.each(['ApiJobPosting','ApiOrganizationFromHostedJobsPageName'] as Op[])('validates the documented synthetic %s response shape, not a claimed captured response',operation=>{const body=operation==='ApiJobPosting'?jobHydrationResponse():organizationHydrationResponse();expect(validateAshbyReadResponse(Buffer.from(JSON.stringify(body)),{operation,job:hydrationJob,slug:'fixture'})).toBe('RESPONSE_VALIDATED');});
+it.each([
+ null,{}, {data:null},{data:{jobPosting:null}},{errors:[{message:'private error'}],data:jobHydrationResponse().data},
+ {data:{...jobHydrationResponse().data,unexpected:{}}},
+ {data:{jobPosting:{...jobHydrationResponse().data.jobPosting,id:'other'}}},
+ {data:{jobPosting:{...jobHydrationResponse().data.jobPosting,applicationForm:null}}},
+ {data:{jobPosting:{...jobHydrationResponse().data.jobPosting,applicationId:'unexpected'}}},
+ {data:{jobPosting:{...jobHydrationResponse().data.jobPosting,surveyForms:[{}]}}}
+])('rejects errors, identity mismatches, partial and changed job response schemas',body=>expect(validateAshbyReadResponse(Buffer.from(JSON.stringify(body)),{operation:'ApiJobPosting',job:hydrationJob,slug:'fixture'})).not.toBe('RESPONSE_VALIDATED'));
+it('rejects malformed/oversized responses and mismatched organization identity',()=>{for(const body of [Buffer.from('bad'),Buffer.alloc(2097153),Buffer.from(JSON.stringify({data:{organization:{...organizationHydrationResponse().data.organization,hostedJobsPageSlug:'other'}}}))])expect(validateAshbyReadResponse(body,{operation:'ApiOrganizationFromHostedJobsPageName',job:hydrationJob,slug:'fixture'})).not.toBe('RESPONSE_VALIDATED');});
+it('rejects saved applicant files/values in what must be an anonymous initial form',()=>{for(const value of [{__typename:'File',id:'private',filename:'private'},{__typename:'JSONBox',value:'private-answer'}]){const response=jobHydrationResponse();(response.data.jobPosting.applicationForm.sections[0].fieldEntries[0] as {fieldValue:unknown}).fieldValue=value;expect(validateAshbyReadResponse(Buffer.from(JSON.stringify(response)),{operation:'ApiJobPosting',job:hydrationJob,slug:'fixture'})).toBe('RESPONSE_SCHEMA');}});
+let browser:Browser;beforeAll(async()=>{browser=await chromium.launch();});afterAll(async()=>{await browser.close();});
+function renderSyntheticForm(j:ReturnType<typeof jobHydrationResponse>){
+ const style=document.createElement('style');style.textContent='.ashby-application-form-question-title[data-needed=yes]::after{content:"*"}';
+ const root=document.createElement('div');root.id='form';root.setAttribute('role','tabpanel');
+ const container=document.createElement('div');container.className='ashby-application-form-container';root.append(container);
+ for(const section of j.data.jobPosting.applicationForm.sections)for(const e of section.fieldEntries){
+  const owner=document.createElement('div');owner.className='ashby-application-form-field-entry';
+  const label=document.createElement('label');label.htmlFor=e.field.path;label.textContent=e.field.title;
+  const input=document.createElement('input');input.name=e.field.path;
+  if(e.field.type==='Boolean'){input.type='checkbox';label.className='ashby-application-form-question-title';label.dataset.needed=e.isRequired?'yes':'no';for(const text of ['Yes','No']){const button=document.createElement('button');button.type='button';button.textContent=text;owner.append(button);}}
+  else{input.id=e.field.path;input.type=e.field.type==='File'?'file':e.field.type==='Number'?'number':'text';input.required=e.isRequired;if(input.type==='file')input.accept=e.field.path==='_systemfield_resume'?'.pdf,.docx':'.pdf';}
+  owner.prepend(label,input);container.append(owner);
+ }
+ const actions=document.createElement('div');actions.className='ashby-application-form-submit-button';const submit=document.createElement('button');submit.type='submit';submit.textContent='Submit Application';actions.append(submit);container.append(actions);document.body.replaceChildren(style,root);
+}
+interface Options {blocked?:Op[];response?:unknown;status?:number;contentType?:string;redirect?:string;authorization?:boolean;cookieAndTelemetry?:boolean;}
+async function inspect(options:Options={}){
+ const id='33333333-3333-4333-8333-333333333333',token='b'.repeat(64),base='https://cdn.ashbyprd.com/frontend_non_user/'+'a'.repeat(40)+'/',manifest=base+'.vite/manifest.json';
+ const starts=(Object.keys(queries) as Op[]).map(op=>`fetch('/api/non-user-graphql?op=${op}',{method:'POST',headers:{'content-type':'application/json'${options.authorization?',authorization:"secret"':''}${options.cookieAndTelemetry?',"x-untrusted-telemetry":"private-header"':''}},body:${JSON.stringify(JSON.stringify(payload(op)))}}).then(r=>r.json())`);
+ // Synthetic browser renderer: requires both contracts to test asynchronous completion; it is NOT Ashby's full application implementation.
+ const bundle=`document.body.innerHTML='<a id="job-overview" role="tab" aria-selected="false">Overview</a><a id="job-application-form" role="tab" aria-selected="true" aria-controls="form" href="${job}">Application</a>';Promise.all([${starts.join(',')}]).then(([j,o])=>{if(j.data.jobPosting.applicationForm&&o.data.organization)(${renderSyntheticForm.toString()})(j);}).catch(()=>{});`;
+ const html=`<link rel="preload" as="fetch" crossorigin href="${manifest}"><script>fetch('${manifest}').then(r=>r.json()).then(m=>{const s=document.createElement('script');s.type='module';s.crossOrigin='anonymous';s.integrity=m['index.html'].integrity;s.src='${base}'+m['index.html'].file;document.head.appendChild(s);});</script>`;
+ const sent:{operation:string;headers:Record<string,string>}[]=[];let result:ProviderFormInspectionResult|undefined;
+ const questions=[...ashbyTextIds.map((externalQuestionId,i)=>({externalQuestionId,questionText:`Question ${i}`,answerType:i===7?'NUMBER' as const:'TEXT' as const,required:i!==1&&i!==2})),...ashbyRequiredBooleanIds.map((externalQuestionId,i)=>({externalQuestionId,questionText:`Decision ${i}`,answerType:'BOOLEAN' as const,required:false}))].map((q,i)=>({...q,pageKey:'application',displayOrder:i,options:[],active:true,fingerprint:'a'.repeat(64)}));
+ const contract:ProviderFormInspectionContract={inspectionId:id,applicationId:1,providerUploadOperationId:id,preparationApprovalId:2,preparationSessionId:3,snapshotId:4,scopeHash:'a'.repeat(64),provider:'ASHBY',identity:{normalizedFormUrl:job,externalRequisitionId:hydrationJob,externalFormKey:'ashby:fixture:'+hydrationJob},questions,documents:[{externalId:'_systemfield_resume',materialType:'RESUME',mime:'application/pdf',extension:'.pdf',required:true},{externalId:'cover_letter',materialType:'COVER_LETTER',mime:'application/pdf',extension:'.pdf',required:false}],restoredExternalIds:ashbyTextIds.filter((_,i)=>i!==1&&i!==2),inspectionPolicyVersion:'GUARDED_FORM_INSPECTION_V5',safetyContractVersion:'NON_APPLICATION_CHANGING_OBSERVATION_V1',maximumDurationMs:15000,readOnly:true,restoreAuthorized:false,uploadAuthorized:false,draftPersistenceAuthorized:false,submissionAuthorized:false};
+ const adapter=new AshbyAdapter({hydrationTimeoutMs:600});const changing=vi.spyOn(adapter,'prepareFields'),upload=vi.spyOn(adapter,'prepareSingleFile'),submit=vi.spyOn(adapter,'finalizeOnce');
+ await runProviderFormInspection(1,id,token,{client:{claimProviderFormInspection:async()=>contract,completeProviderFormInspection:async(_a:unknown,_i:unknown,r:ProviderFormInspectionResult)=>{result=r;}},adapters:[adapter],launchBrowser:async()=>{const context=await browser.newContext({serviceWorkers:'block'});if(options.cookieAndTelemetry)await context.addCookies([{name:'fixture-session',value:'private-cookie',url:job}]);
+  await context.route('**/*',route=>route.request().url()===base+'assets/index.js'?route.fulfill({contentType:'application/javascript',headers:{'access-control-allow-origin':'*'},body:bundle}):route.abort());
+  const register=context.route.bind(context);vi.spyOn(context,'route').mockImplementation(async(pattern,handler,settings)=>register(pattern,async(route,req)=>{
+   vi.spyOn(route,'fetch').mockImplementation(async fetchOptions=>{expect(fetchOptions?.maxRedirects).toBe(0);const url=req.url();let responseBody:string,status=200,headers:Record<string,string>={'content-type':'text/html','access-control-allow-origin':'*'};
+    if(url===job)responseBody=html;
+    else if(url===manifest){responseBody=JSON.stringify({'index.html':{file:'assets/index.js',integrity:'sha256-'+createHash('sha256').update(bundle).digest('base64')}});headers['content-type']='application/json';}
+    else if(new URL(url).pathname==='/api/non-user-graphql'){
+     const op=new URL(url).searchParams.get('op') as Op;if(options.blocked?.includes(op))throw new Error('Fixture response unavailable');
+     const h=fetchOptions?.headers??{};expect(h.cookie).toBe('');expect(h.referer).toBe(job);expect(h.authorization).toBe('');expect(h['proxy-authorization']).toBe('');expect(h['x-untrusted-telemetry']).toBeUndefined();expect(fetchOptions?.maxRetries).toBe(0);sent.push({operation:op,headers:h});status=options.status??200;headers={'content-type':options.contentType??'application/json',...(options.redirect?{location:options.redirect}:{})};responseBody=JSON.stringify(options.response??(op==='ApiJobPosting'?jobHydrationResponse():organizationHydrationResponse()));
+    }else throw new Error('Unmocked request prohibited');
+    return {status:()=>status,headers:()=>headers,url:()=>url,body:async()=>Buffer.from(responseBody),dispose:async()=>{}} as unknown as APIResponse;
+   });await handler(route,req);
+  },settings));
+  return {newContext:async()=>context,close:async()=>{await context.close();}} as unknown as Browser;
+ }} as unknown as WorkerDependencies);
+ expect(changing).not.toHaveBeenCalled();expect(upload).not.toHaveBeenCalled();expect(submit).not.toHaveBeenCalled();return {result:result!,sent};
+}
+it('loads manifest/scripts and validated anonymous reads before adaptive readiness, complete extraction and required-answer comparison',async()=>{const {result,sent}=await inspect();expect(sent).toHaveLength(2);expect(result.observation?.questions).toHaveLength(12);expect(result.observation?.materialRequirements).toHaveLength(2);expect(result.diagnostics.filter(d=>d.category==='REQUIREDNESS_CHANGED')).toHaveLength(4);expect(result.diagnostics.filter(d=>d.category==='MISSING_APPROVED_REQUIRED_ANSWER')).toHaveLength(4);expect(result.diagnostics[0].inspectionEvidence?.discovery?.stage).toBe('COMPLETE');expect(result.diagnostics[0].inspectionEvidence?.requests.filter(r=>r.classification==='VERIFIED_READ_ONLY_HYDRATION').every(r=>r.verification?.condition==='RESPONSE_VALIDATED')).toBe(true);expect(JSON.stringify(result)).not.toContain('temporary-render');});
+it.each([['ApiJobPosting'],['ApiOrganizationFromHostedJobsPageName'],['ApiJobPosting','ApiOrganizationFromHostedJobsPageName']] as Op[][])('does not claim hydration when fixture dependencies are unavailable: %j',async(...ops)=>{const {result}=await inspect({blocked:ops});expect(result.observation).toBeNull();});
+it.each([{status:503},{status:302,redirect:'https://other.example'},{contentType:'text/html'},{response:{errors:[{message:'private-error'}]}},{response:{data:{jobPosting:{id:'other'}}}},{authorization:true}])('rejects response/credential failures before any successful observation: %j',async options=>{const {result}=await inspect(options);expect(result.observation).toBeNull();expect(JSON.stringify(result)).not.toContain('private-error');});
+it('does not expose hydration permissions outside the scoped inspection session',()=>{const base=new AshbyAdapter().capabilities.readOnlyObservation!;expect(base.classifyRequest!(request(),job).permitted).toBe(false);const session=ashbyReadHydration(job);for(let i=0;i<3;i++){const ordinary=base.classifyRequest!(request(),job);const result=session.classify(request(),ordinary);expect(result.permitted).toBe(i<2);}});
+
+it('scrubs browser cookies and noncontract telemetry instead of transmitting them',async()=>{const {result,sent}=await inspect({cookieAndTelemetry:true});expect(result.observation).not.toBeNull();expect(sent).toHaveLength(2);expect(JSON.stringify(sent)).not.toMatch(/private-cookie|private-header/);expect(JSON.stringify(result)).not.toMatch(/private-cookie|private-header/);});

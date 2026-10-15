@@ -30,7 +30,7 @@ export interface FormDiagnostic {
 }
 export interface InspectionEvidence {
  discovery?:DiscoveryEvidence;
- policyVersion:"GUARDED_FORM_INSPECTION_V2"|"GUARDED_FORM_INSPECTION_V3"|"GUARDED_FORM_INSPECTION_V4";applicationNavigation?:ApplicationNavigationEvidence;bootstrap?:BootstrapEvidence;readiness?:FormReadinessEvidence;phase:"NAVIGATION"|"HYDRATION"|"EXTRACTION";
+ policyVersion:"GUARDED_FORM_INSPECTION_V2"|"GUARDED_FORM_INSPECTION_V3"|"GUARDED_FORM_INSPECTION_V4"|"GUARDED_FORM_INSPECTION_V5";applicationNavigation?:ApplicationNavigationEvidence;bootstrap?:BootstrapEvidence;readiness?:FormReadinessEvidence;phase:"NAVIGATION"|"HYDRATION"|"EXTRACTION";
  navigationState:"NOT_STARTED"|"LOADED"|"BLOCKED"|"FAILED";
  extractionState:"NOT_STARTED"|"COMPLETE"|"INCOMPLETE"|"FAILED";responseStatus:number|null;
  requests:InspectionRequestEvidence[];

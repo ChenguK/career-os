@@ -1,3 +1,4 @@
+import {ashbyReadHydration} from './AshbyInspectionHydration.js';
 import {createHash} from 'node:crypto';
 import type {APIResponse,Page,Route} from 'playwright';
 import type {ReadOnlyObservationCapability,InspectionRequestEvidence,ApplicationNavigationEvidence,BootstrapEvidence} from './AtsAdapter.js';
@@ -31,20 +32,22 @@ function declarations(html:string):string[]{
  }return [...new Set(out)];
 }
 export function ashbyInspectionSession(base:ReadOnlyObservationCapability,authorizedUrl:string):ReadOnlyObservationCapability {
+ const hydration=ashbyReadHydration(authorizedUrl);
  let manifestUrl:string|null=null;
  const navigation:ApplicationNavigationEvidence={state:'UNKNOWN',needed:false,attempted:false};
  const bootstrap:BootstrapEvidence={state:'NOT_DISCOVERED',condition:'NONE',manifestIdentityHash:null};
  const bootstrapFailure=(state:BootstrapEvidence['state'],condition:BootstrapEvidence['condition'])=>{if(['BLOCKED','UNAVAILABLE','INVALID_RESPONSE'].includes(bootstrap.state))return;bootstrap.state=state;bootstrap.condition=condition;};
- const check=()=>{if(['BLOCKED','UNAVAILABLE','INVALID_RESPONSE'].includes(bootstrap.state))throw fail('INSPECTION_REQUEST_BLOCKED');};
+ const check=()=>{if(hydration.failed())throw fail('INSPECTION_REQUEST_BLOCKED');if(['BLOCKED','UNAVAILABLE','INVALID_RESPONSE'].includes(bootstrap.state))throw fail('INSPECTION_REQUEST_BLOCKED');};
  const classify=(request:Parameters<NonNullable<ReadOnlyObservationCapability['classifyRequest']>>[0],url:string):InspectionRequestEvidence=>{
   const ordinary=base.classifyRequest!(request,url);
   if(navigation.attempted&&ordinary.classification==='APPLICATION_MUTATION')navigation.state='MUTATION_BLOCKED';
-  if(!candidate(request.url()))return ordinary;
+  if(!candidate(request.url()))return hydration.classify(request,ordinary);
   const verified=!['BLOCKED','UNAVAILABLE','INVALID_RESPONSE'].includes(bootstrap.state)&&request.url()===manifestUrl&&safeManifest(request.url())&&request.method()==='GET'&&['fetch','other'].includes(request.resourceType());
   if(!verified){bootstrapFailure('BLOCKED','REQUEST_CONTRACT');return {...ordinary,classification:'BOOTSTRAP_MANIFEST',route:'BOOTSTRAP_MANIFEST',permitted:false,hydration:'YES'};}
   return {...ordinary,origin:'ASSET',classification:'BOOTSTRAP_MANIFEST',route:'BOOTSTRAP_MANIFEST',permitted:true,hydration:'YES',operationHash:bootstrap.manifestIdentityHash};
  };
  async function intercept(route:Route):Promise<boolean>{
+  if(await hydration.intercept(route))return true;
   const request=route.request();const main=request.isNavigationRequest()&&request.frame()===request.frame().page().mainFrame();
   if(!main&&request.url()!==manifestUrl)return false;
   let response:APIResponse|undefined;
@@ -100,5 +103,5 @@ export function ashbyInspectionSession(base:ReadOnlyObservationCapability,author
   navigation.state=bootstrap.state==='DECLARED'?'TIMEOUT':'UNAVAILABLE';
   if(bootstrap.state==='DECLARED')bootstrapFailure('UNAVAILABLE','TIMEOUT');check();throw fail('INSPECTION_NAVIGATION_BLOCKED');
  }
- return {...base,classifyRequest:classify,handleInspectionRequest:intercept,ensureApplicationView:ensureApplication,inspectionProgress:()=>({applicationNavigation:{...navigation},bootstrap:{...bootstrap}}),awaitForm:async(page,ids,report,maximumMs)=>{check();await base.awaitForm(page,ids,report,maximumMs);check();if(navigation.state==='MUTATION_BLOCKED')throw fail('INSPECTION_NAVIGATION_BLOCKED');}};
+ return {...base,verifyInspectionRequests:async()=>{await hydration.settled();check();},classifyRequest:classify,handleInspectionRequest:intercept,ensureApplicationView:ensureApplication,inspectionProgress:()=>({applicationNavigation:{...navigation},bootstrap:{...bootstrap}}),awaitForm:async(page,ids,report,maximumMs)=>{check();await base.awaitForm(page,ids,report,maximumMs);check();if(navigation.state==='MUTATION_BLOCKED')throw fail('INSPECTION_NAVIGATION_BLOCKED');}};
 }

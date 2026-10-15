@@ -151,7 +151,8 @@ A fresh context blocks service workers. Before application-changing execution
 starts, request interception admits public HTTPS GET/HEAD reads, blocks write
 verbs and application save/upload/submit/draft endpoints, and rejects navigation
 outside the approved job. Provider data requests that are blocked fail closed.
-Provider hydration requiring POST is currently unsupported by this strict path.
+POST hydration requires the inspection-only V5 contract described below; all other
+provider POST traffic remains unsupported by this strict path.
 
 Read-only describes intentional application actions, not zero network effects:
 public page reads may create analytics or session state. A form containing
@@ -266,13 +267,13 @@ produce `REQUIREDNESS_UNDETERMINED`; they never silently become optional. Hidden
 and disabled conditional controls carry separate availability metadata. Missing
 or unavailable required controls block complete inspection.
 
-Inspection policy `GUARDED_FORM_INSPECTION_V4` classifies method, origin, bounded
+Inspection policy `GUARDED_FORM_INSPECTION_V5` classifies method, origin, bounded
 route class, request semantics, permission, and hydration relevance. It allows
 approved job navigation and public static GET/HEAD resources, plus exact-job
 public reads. Unknown data traffic, foreign job data, uploads, saves, drafts, and
 submission remain blocked. The shared contract can opt into POST hydration only
 for positively verified provider semantics, exact origin/route/job binding and
-schema; the Ashby adapter currently grants no POST hydration exception. Query
+schema. Ashby grants only the two anonymous V5 read contracts below. Query
 syntax or persisted-operation names alone are not proof of read-only semantics.
 Known mutation attempts can be blocked informationally when a complete public
 form remains observable; unverified potentially required hydration blocks inspection.
@@ -420,19 +421,18 @@ headers, variables or responses. Its build-manifest identity hash also differs f
 both static builds examined; the matching query hashes identify the documents,
 without claiming the whole inspected frontend build was recovered.
 
-No GraphQL operation is currently allowed. Missing evidence includes the actual
+Under V4 no GraphQL operation was allowed. That review lacked the actual
 intercepted variable/endpoint-parameter/header contract, response status/content
 type/schema and employer/job consistency, and an authoritative basis for concluding
 that the resolvers do not create or modify application/form state. The job query's
 form render identifiers and field values make query syntax alone insufficient.
-Without responses, first-only/second-only hydration experiments and response
-validation cannot be grounded in verified employer behavior. Do not invent response
-fixtures or contact the endpoint to discover side effects.
+No live responses or concurrency measurements were captured. Synthetic fixtures must
+not be represented as captured employer responses or used to prove server semantics.
 
 Request evidence can now record optional bounded verification metadata: syntactic
 operation type (not proof of semantics), exact known-document recognition,
 contract-match status, rejection condition, and whether a response was received.
-Recognition never sets permission or a trusted-contract match. Batches, persisted
+Recognition alone never sets permission or a trusted-contract match. Batches, persisted
 queries, malformed/oversized bodies, mutations, subscriptions, unknown documents,
 and unexpected destinations remain denied. Old evidence without this optional
 metadata remains readable. Raw request/response payloads and secrets remain excluded.
@@ -441,15 +441,14 @@ unverified-query diagnostics without rewriting inspection records, and retains i
 blocked recovery state; diagnostic improvements do not bump the inspection policy
 or make another identical live inspection appropriate.
 
-The safest next verification source is provider documentation/source or an existing
+Further verification can use provider documentation/source or an existing
 sanitized network capture supplied with authorization that establishes the request
 and response contracts and resolver behavior. Any later allowance must bind the
 complete document (or trusted persisted identity), exact endpoint/method/content
 type, constrained variables and employer/job scope, safe headers, size/redirect
 limits, and validated response structure. It must be inspection-only, with separate
-positive and negative fixture evidence. Until then, manifest/navigation/readiness
-support and complete-form comparison remain available in controlled fixtures, but
-the live GraphQL hydration boundary remains unresolved. Successful future form
+positive and negative fixture evidence. The scoped V5 contract below makes a
+subsequent evidence decision without rewriting these historical records. Future form
 compatibility still cannot reconcile historical execution or authorize writes.
 
 ## Adaptive Page Discovery and inspection action policy
@@ -540,14 +539,126 @@ must be resolved to a core-discovered candidate and pass the same deterministic
 assessment and network guard. Employer text is never interpreted as authorization
 or an instruction to reveal credentials, supply answers, change policy or submit.
 
-The Ashby query findings above are unchanged. Both recognized query documents stay
-blocked, with missing variable/header contracts, response schemas, server-side
-side-effect evidence and individual hydration necessity still explicit. Local static
-query fixtures and saved diagnostics establish document identities only. Provider
-documentation/source, trusted implementation details or existing sanitized captures
-could add evidence; obtaining new external evidence or performing a live inspection
-requires the appropriate separate authorization and safety determination. The
-unresolved Ashby dependency does not prevent discovery on generic HTML or other
-registered provider capabilities. Inspection policy V4 and the existing blocked
-Ashby scope remain unchanged, so this architectural addition does not offer an
-identical live inspection as a remedy for the known GraphQL blocker.
+The V4 discovery engine did not authorize either recognized Ashby query. Its local
+query fixtures establish document identity, not authority by themselves. The V5
+read contracts below extend only the provider's scoped inspection session. The
+shared discovery assessment still cannot enable a rejected request or change
+historical recovery. Live inspection always requires a fresh applicant acknowledgment.
+
+## Ashby anonymous GraphQL inspection reads (V5)
+
+### Evidence decision and scope
+
+Both exact documents in the table above receive `VERIFIED_INSPECTION_READ` only
+under `ASHBY_PUBLIC_FORM_READ_V1`. This is a practical, risk-proportionate decision
+for anonymous public-job inspection, not a claim of zero server activity. Facts
+are reproducible from the two SHA-384-verified public builds: query roots, argument
+and fragment selections; route-derived variable construction; Apollo's fetch link
+and timestamp header; the job/organization query consumers; and separate answer,
+file, autofill, consent and submission mutations. The referenced source-map URL
+returned no usable JSON. No live GraphQL request or new employer-page inspection
+was used to make this decision.
+
+[The official custom-careers guide](https://developers.ashbyhq.com/docs/creating-a-custom-careers-page)
+separates retrieving form definitions from submitting applicant values/files and
+says candidate/application identifiers follow successful submission.
+[The submission reference](https://developers.ashbyhq.com/reference/applicationformsubmit)
+requires candidate-write permission. These corroborate the read/write separation;
+they do not document the internal GraphQL endpoint or prove identical server internals.
+
+The reasoning is scoped: a fresh isolated inspection sends only public route IDs,
+no applicant values, render/application/candidate/session IDs, credentials, cookies,
+consent or files. Exact query documents address job/form metadata or organization
+configuration. Known client writes require separate operations/arguments and remain
+blocked. Allocating a blank temporary render object, logging, caching or analytics
+is incidental viewing state; saving answers or creating/submitting an applicant
+application is not. Anonymous read responses containing saved files or nonempty
+field values are rejected rather than treated as ordinary initial-form data.
+The decision would need reconsideration if provider evidence contradicted this
+separation, the operation/variables/endpoint changed, or applicant state appeared.
+
+| Operation | Exact variables | Decision and remaining uncertainty |
+| --- | --- | --- |
+| `ApiJobPosting` | `organizationHostedJobsPageName: String!` equal to authorized route slug; `jobPostingId: String!` equal to authorized UUID | Verified anonymous inspection read; supplies job details and application/survey fields. Blank render allocation may occur. No server-source guarantee of zero persistence is claimed. |
+| `ApiOrganizationFromHostedJobsPageName` | Same required slug; optional `searchContext: OrganizationSearchContext` absent, null, or `JobPosting` | Verified anonymous inspection read; supplies organization/theme/legal configuration. Independent necessity for form rendering remains unproven. |
+
+The actual historical request bodies/headers, full inspected build, live response
+nullability/defaults and exact concurrency remain unavailable. Client hooks mount
+independently, so there is no client dependency requiring the job query to wait
+for organization data. The job fallback deliberately has `applicationForm: null`;
+complete form data comes from the job query. Organization consumers can use initial
+page configuration. Neither the fixture nor static source establishes that both
+network operations are universally required. Both are permitted because both
+narrow public reads satisfy the scoped evidence decision, not to force a test pass.
+
+### Request and response enforcement
+
+Only the fresh `READ_ONLY_OBSERVATION` session factory installs this allowance.
+Normal execution uses the unchanged base classifier. The guard still requires
+explicit applicant inspection authority, same provider origin and a positively
+verified read classification. The discovery engine never dispatches a replacement
+query or grants network permission independently.
+
+Require HTTPS `jobs.ashbyhq.com`, POST/fetch, path `/api/non-user-graphql`, exactly
+one `op` parameter matching the name, JSON content type, the exact name-plus-document
+SHA-256 identity above, and at most 64 KiB of JSON. The JSON object may contain only
+`operationName`, `query`, `variables`; only the listed variable combinations are
+accepted. The authorized job route must have a valid hosted slug and UUID. No
+batches, persisted-query extensions, extra variables, subscriptions or mutations
+are accepted. Each operation is bounded to two requests per inspection; later
+repeats fail closed. Any changed document requires review, even with the same name.
+
+Outbound headers and body are reconstructed from the matched contract. Headers
+are JSON content/accept, expected origin, sanitized job referer, a fresh verified
+client timestamp and explicitly empty cookie/authorization/proxy-authorization.
+Incoming authorization credentials cause denial. Other browser/telemetry headers
+are not forwarded. Cookies cannot carry applicant state to these requests, and
+response Set-Cookie headers are not forwarded in the fulfilled response. Playwright's
+shared request context may retain incidental rendering cookies; every permitted
+GraphQL request explicitly omits them. Fresh browser contexts do not inherit the
+applicant browser profile. See [Playwright cookie management](https://playwright.dev/docs/api/class-apirequestcontext#cookie-management). Requests have no retries or redirect following.
+
+Before release to the browser, require unchanged response destination, HTTP 200,
+JSON content type and a body no larger than 2 MiB. GraphQL errors, partial/null data,
+unexpected roots and unsupported structures fail closed. Job data must have the
+expected job UUID and `JobPostingDetails` shape, form sections/entries, known field
+types, requiredness, unique entry identities, render/action metadata, no form errors
+and bounded survey forms. Organization data requires a UUID-shaped organization ID,
+matching unique hosted-page slug, organization/theme shape and bounded feature flags.
+The slug is the trusted public employer binding; no previously unverified organization
+UUID is invented as a baseline. Saved file values and nonempty field values are
+outside this anonymous initial-form contract.
+
+The validator enforces a conservative minimum client-consumed response contract
+and selected-key allowlists. GraphQL selections and client property access establish
+field names and expected shapes; exact live nullability and defaults are not claimed
+as observed. Strict validators can therefore reject legitimate changed/defaulted
+responses. Such a failure requires contract review, not a generic permission bypass.
+Synthetic examples in `ashbyHydrationContract.ts` are derived contract examples,
+not captured responses or proof of real employer hydration.
+
+### Discovery, diagnostics and historical recovery
+
+The existing classified request evidence adds contract version, explicit decision,
+matched identity, response-received flag and enumerated rejection/validation reason.
+No query variables, credentials, response bodies, error text, applicant values or
+render identifiers are persisted. Response failures remain distinguishable from
+operation/variable/header mismatches, unavailable dependencies and incomplete forms.
+Both pending verified reads must settle before accepting an observation; waiting
+is bounded to those requests, not whole-page network idle. A late validation failure
+cannot coexist with an accepted complete observation.
+
+Validated data is released to the existing client, then Adaptive Page Discovery,
+semantic readiness, extraction and compatibility comparison run unchanged. Controlled
+fixtures verify manifest/scripts → anonymous reads → rendering → all 14 controls →
+four requiredness corrections/four missing approved answers. First-only, second-only
+and both-unavailable fixtures test failure handling in a synthetic renderer; they do
+not prove individual necessity in the real client. No writing or answers are regenerated.
+
+V5 changes the frozen inspection scope and requires a new applicant-triggered
+**Inspect Employer Form** action. No live acceptance occurred during implementation.
+That action may contact the public job page, verified assets and these two read
+contracts. It cannot intentionally enter answers, upload, save a draft, record consent,
+submit or retry historical execution. The compact controller and Return to CareerOS
+behavior remain unchanged. Changed requirements use existing targeted review, while
+the historical INDETERMINATE operation remains an independent execution block.

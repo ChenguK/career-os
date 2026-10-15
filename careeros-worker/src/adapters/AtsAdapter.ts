@@ -22,7 +22,8 @@ export interface ObservationCapability {
 export interface ProviderDataVerificationEvidence {
  operationType:'QUERY'|'MUTATION'|'SUBSCRIPTION'|'PERSISTED'|'BATCH'|'UNKNOWN';
  knownDocument:boolean;contractMatched:boolean;responseReceived:boolean;
- condition:'UNVERIFIED_SEMANTICS'|'UNVERIFIED_DOCUMENT'|'BATCH_UNSUPPORTED'|'PERSISTED_QUERY_UNVERIFIED'|'MALFORMED_BODY'|'BODY_LIMIT'|'NON_QUERY'|'DESTINATION_MISMATCH';
+ contractVersion?:'ASHBY_PUBLIC_FORM_READ_V1';decision?:'VERIFIED_INSPECTION_READ'|'INSUFFICIENT_EVIDENCE';
+ condition:'REQUEST_LIMIT'|'VERIFIED_CONTRACT'|'RESPONSE_VALIDATED'|'METHOD_OR_RESOURCE'|'CONTENT_TYPE'|'ENDPOINT_PARAMETERS'|'VARIABLE_MISMATCH'|'HEADER_MISMATCH'|'RESPONSE_BOUND'|'RESPONSE_SCHEMA'|'RESPONSE_IDENTITY'|'GRAPHQL_ERROR'|'RESPONSE_REDIRECT'|'RESPONSE_STATUS'|'RESPONSE_CONTENT_TYPE'|'RESPONSE_UNAVAILABLE'|'UNVERIFIED_SEMANTICS'|'UNVERIFIED_DOCUMENT'|'BATCH_UNSUPPORTED'|'PERSISTED_QUERY_UNVERIFIED'|'MALFORMED_BODY'|'BODY_LIMIT'|'NON_QUERY'|'DESTINATION_MISMATCH';
 }
 export interface InspectionRequestEvidence {
  method:'GET'|'HEAD'|'POST'|'PUT'|'PATCH'|'DELETE'|'OPTIONS'|'OTHER';
@@ -46,6 +47,7 @@ export interface ReadOnlyObservationCapability {
   readonly safetyContractVersion: "NON_APPLICATION_CHANGING_OBSERVATION_V1";
   inspectionSession?(authorizedUrl:string):ReadOnlyObservationCapability;
   handleInspectionRequest?(route:Route):Promise<boolean>;
+  verifyInspectionRequests?():Promise<void>;
   ensureApplicationView?(page:Page,maximumMs?:number):Promise<void>;
   discoveryFormSelector?:string;
   inspectionProgress?():{applicationNavigation:ApplicationNavigationEvidence;bootstrap:BootstrapEvidence};
