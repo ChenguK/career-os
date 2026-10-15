@@ -18,8 +18,8 @@ import {careerMaterialDownloadUrl} from "../../profile/api/careerMaterialsApi";
 type Draft = { text:string; selected:string[]; reuse:boolean };
 const emptyDraft=(item?:NeedsYouItem):Draft=>({text:item?.answerType==="TEXT"&&item?.assistance?.mode==="FULL_AI_ASSISTANCE"?item.assistance.suggestion??"":"",selected:[],reuse:false});
 
-export default function LocalNeedsYouPanel({applicationId,onClose,onResolved,onQuestionReviewChange}:{applicationId:number;onClose:()=>void;onResolved?:()=>void;onQuestionReviewChange?:(active:boolean)=>void}) {
-  const [review,setReview]=useState<ReviewPacket|null>(null),[reviewActive,setReviewActive]=useState<boolean|null>(null);
+export default function LocalNeedsYouPanel({applicationId,onClose,onResolved,onQuestionReviewChange,preparationReview=false}:{applicationId:number;onClose:()=>void;onResolved?:()=>void;onQuestionReviewChange?:(active:boolean)=>void;preparationReview?:boolean}) {
+  const [review,setReview]=useState<ReviewPacket|null>(null),[reviewActive,setReviewActive]=useState<boolean|null>(preparationReview?true:null);
   const [packet,setPacket]=useState<NeedsYouPacket|null>(null);
   const [drafts,setDrafts]=useState<Record<string,Draft>>({});
   const [file,setFile]=useState<File|null>(null);
@@ -52,7 +52,7 @@ export default function LocalNeedsYouPanel({applicationId,onClose,onResolved,onQ
   const current=questions[0]??packet.items.find(item=>item.kind==="LOCAL_MATERIAL");
   const completed=packet.completedQuestions??0,total=packet.totalQuestions??questions.length;
   const selected=packet.coverLetter;
-  if(["APPLICATION_EXECUTION","MATERIAL_UPLOAD_AUTHORITY","PROVIDER_UPLOAD_PROCESSING","PROVIDER_UPLOAD_RECOVERY"].includes(packet.nextBoundary?.kind??""))return <ApplicationExecutionReview applicationId={applicationId} onChanged={()=>load()}/>;
+  if(!preparationReview&&["APPLICATION_EXECUTION","MATERIAL_UPLOAD_AUTHORITY","PROVIDER_UPLOAD_PROCESSING","PROVIDER_UPLOAD_RECOVERY"].includes(packet.nextBoundary?.kind??""))return <ApplicationExecutionReview applicationId={applicationId} onChanged={()=>load()}/>;
   return <section role="dialog" aria-labelledby="needs-you-title" className="needs-you-packet">
     <header className="needs-you-summary"><h3 id="needs-you-title" className="visually-hidden">Application preparation</h3>
       {packet.nextBoundary?.kind==="MATERIAL_UPLOAD_AUTHORITY"&&<ProviderUploadDisclosure applicationId={applicationId}/>}

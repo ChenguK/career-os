@@ -960,3 +960,9 @@ of opening an unfocused tab. Return to CareerOS retains its existing focus/fallb
 behavior. Local completion neither resumes execution nor authorizes submission;
 survey execution and historical INDETERMINATE protections remain in force. No new
 employer inspection, network permission or submission capability is introduced.
+
+Recovery's **Review Application** navigation reloads the existing compact controller
+with its application ID and explicit `activity=preparation` selection. It drops stale
+recovery-task targeting and opens local question/material review, rather than merely
+refreshing the same recovery panel. This selection changes presentation only; all
+historical execution and authorization gates remain authoritative.

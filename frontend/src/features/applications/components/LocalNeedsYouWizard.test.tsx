@@ -13,3 +13,9 @@ it('uses the current controller wizard and a keyboard-operable review action wit
  expect(await screen.findByRole('heading',{name:'Synthetic Boolean question?'})).toBeVisible();expect(onActive).toHaveBeenCalledWith(true);expect(screen.queryByText('Résumé manager')).toBeNull();expect(screen.queryByText('Cover letter manager')).toBeNull();expect(screen.queryByText('Complete job description')).toBeNull();expect(screen.queryByText('Duplicate question listing')).toBeNull();
  await user.click(screen.getByRole('button',{name:'Return to preparation'}));expect(screen.getByRole('status')).toHaveTextContent('0 of 1 questions approved · 1 questions need review');const review=screen.getByRole('button',{name:'Review questions'});review.focus();await user.keyboard('{Enter}');expect(screen.getByRole('heading',{name:'Current Step: Application Questions'})).toBeVisible();expect(open).not.toHaveBeenCalled();
 });
+
+it('explicit preparation navigation opens question review despite a stale recovery boundary',async()=>{
+ const {reconcileNeedsYouPacket}=await import('../api/applicationsApi');vi.mocked(reconcileNeedsYouPacket).mockResolvedValueOnce({applicationId:9354,items:[],errors:[],nextBoundary:{kind:'PROVIDER_UPLOAD_RECOVERY'}} as never);
+ vi.mocked(getQuestionReview).mockResolvedValue({applicationId:9354,company:'Synthetic',role:'Engineer',items:[{externalId:'next',fingerprint:'b'.repeat(64),questionId:2,questionText:'Next Needs You activity?',answerType:'BOOLEAN',required:true,context:null,options:[],state:'UNANSWERED',answer:null,reason:'Review'}],approved:0,skipped:0,unresolved:1,historicalUncertain:true});
+ render(<LocalNeedsYouPanel applicationId={9354} preparationReview onClose={vi.fn()}/>);expect(await screen.findByRole('heading',{name:'Next Needs You activity?'})).toBeVisible();expect(screen.getByRole('heading',{name:'Current Step: Application Questions'})).toBeVisible();
+});

@@ -14,6 +14,7 @@ export default function HumanReviewControllerPage() {
   const batchId = Number(params.get("batchId"));
   const manualApplicationId = Number(params.get("applicationId"));
   const requestedTaskId = Number(params.get("taskId"));
+  const preparationReview = params.get("activity") === "preparation";
   const [batch,setBatch]=useState<ApplicationBatch|null>(null);
   const [accepted,setAccepted]=useState<number|null>(null),[manualTasks,setManualTasks]=useState<HumanReviewTask[]|null>(null),[error,setError]=useState("");
 
@@ -27,7 +28,7 @@ export default function HumanReviewControllerPage() {
     const uploadRunning=manualTasks.some(task=>task.externalControlId==="CAREEROS_PROVIDER_UPLOAD_AUTHORITY"&&task.state==="IN_PROGRESS");
     const providerTasks=manualTasks.filter(task=>["CAPTCHA","PROVIDER_INTERACTION","FINAL_REVIEW"].includes(task.taskKind??""));
     const currentTasks=uploadRunning&&providerTasks.length?providerTasks:selected.length?selected:manualTasks;
-    return <main className="human-review-controller"><NeedsYouWork key={manualApplicationId} applicationId={manualApplicationId} tasks={currentTasks} taskId={uploadRunning&&providerTasks.length?providerTasks[0].id:selected.length?requestedTaskId:undefined} forceLocal={currentTasks.length===0} onClose={()=>window.close()} onResolved={()=>undefined}/>{error&&<p role="alert">{error}</p>}</main>;
+    return <main className="human-review-controller"><NeedsYouWork key={manualApplicationId} applicationId={manualApplicationId} tasks={currentTasks} taskId={uploadRunning&&providerTasks.length?providerTasks[0].id:selected.length?requestedTaskId:undefined} forceLocal={preparationReview||currentTasks.length===0} preparationReview={preparationReview} onClose={()=>window.close()} onResolved={()=>undefined}/>{error&&<p role="alert">{error}</p>}</main>;
   }
   if(!Number.isSafeInteger(batchId)||batchId<=0)return <main className="human-review-controller"><p>No application step is available.</p><ReturnToCareerOS/></main>;
   if(accepted!==null)return <main className="human-review-controller"><AcceptedNeedsYou applicationId={accepted} onClose={()=>window.close()} onResolved={()=>setAccepted(null)}/></main>;
@@ -35,7 +36,7 @@ export default function HumanReviewControllerPage() {
 }
 
 function isLocalTask(task:HumanReviewTask){if(task.externalControlId==="CAREEROS_RESUME_SELECTION")return true;if(task.taskKind==="PROVIDER_INTERACTION")return false;return task.taskKind==="APPLICANT_QUESTION"||task.taskKind==="HUMAN_ONLY_NARRATIVE"||task.taskKind==="LOCAL_MATERIAL"||task.externalControlId!==null&&(task.compactStatus==="QUESTION"||task.externalControlId==="HUMAN_COVER_LETTER_PDF");}
-function NeedsYouWork({applicationId,tasks,taskId,forceLocal=false,onClose,onResolved,children}:{applicationId:number;tasks:HumanReviewTask[];taskId?:number;forceLocal?:boolean;onClose:()=>void;onResolved?:()=>void;children?:ReactNode}) {
+function NeedsYouWork({applicationId,tasks,taskId,forceLocal=false,preparationReview=false,onClose,onResolved,children}:{applicationId:number;tasks:HumanReviewTask[];taskId?:number;forceLocal?:boolean;preparationReview?:boolean;onClose:()=>void;onResolved?:()=>void;children?:ReactNode}) {
  const [packet,setPacket]=useState<NeedsYouPacket|null>(null),[resume,setResume]=useState<ResumePacket|null>(null),[metadataError,setMetadataError]=useState(false),[executionState,setExecutionState]=useState<string|null>(null),[executionMessage,setExecutionMessage]=useState<string|null>(null),[authorizedDocuments,setAuthorizedDocuments]=useState<ProviderUploadAssessment["documents"]|null>(null);
  useEffect(()=>{let active=true,inFlight=false;
   const load=async()=>{if(inFlight)return;inFlight=true;try{const results=await Promise.allSettled([getNeedsYouPacket(applicationId),apiRequest<ResumePacket>(`/api/applications/${applicationId}/resume-selection`),getApplicationExecutionOperation(applicationId),getProviderUploadOperation(applicationId)]);if(active){const [next,materials,executionResult,uploadResult]=results;if(next.status==="fulfilled")setPacket(next.value);if(materials.status==="fulfilled")setResume(materials.value);const execution=executionResult.status==="fulfilled"?executionResult.value:null,upload=uploadResult.status==="fulfilled"?uploadResult.value:null;const currentUpload=upload?.state==="RECONCILED_NO_APPLICATION_CHANGE"?null:upload;setExecutionState(execution?.state??currentUpload?.state??null);setExecutionMessage(execution?.message??currentUpload?.message??null);setAuthorizedDocuments(execution?.review.documents??currentUpload?.scope?.documents??null);setMetadataError(results.some(result=>result.status==="rejected"));}}catch{if(active)setMetadataError(true);}finally{inFlight=false;}};
@@ -55,7 +56,7 @@ function NeedsYouWork({applicationId,tasks,taskId,forceLocal=false,onClose,onRes
 
   </section>}
   <section className="controller-next-step" aria-labelledby="controller-next-step-heading"><h2 id="controller-next-step-heading" className={questionReview?"visually-hidden":undefined}>{questionReview?"Current application questions":"Next Step"}</h2>
-   <fieldset className="controller-step" aria-label="Current application step" disabled={!children&&(!packet||!questionReview&&(metadataError||!resume))}>{children??(forceLocal||tasks.some(isLocalTask)?<LocalNeedsYouPanel applicationId={applicationId} onClose={onClose} onResolved={onResolved} onQuestionReviewChange={setQuestionReview}/>:<HumanReviewPanel applicationId={applicationId} taskId={taskId} onClose={onClose} onResolved={onResolved}/>)}</fieldset>
+   <fieldset className="controller-step" aria-label="Current application step" disabled={!children&&(!packet||!questionReview&&(metadataError||!resume))}>{children??(forceLocal||tasks.some(isLocalTask)?<LocalNeedsYouPanel applicationId={applicationId} onClose={onClose} onResolved={onResolved} onQuestionReviewChange={setQuestionReview} preparationReview={preparationReview}/>:<HumanReviewPanel applicationId={applicationId} taskId={taskId} onClose={onClose} onResolved={onResolved}/>)}</fieldset>
   </section>
   <ReturnToCareerOS/>
  </div>;
