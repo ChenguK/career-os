@@ -662,3 +662,63 @@ contracts. It cannot intentionally enter answers, upload, save a draft, record c
 submit or retry historical execution. The compact controller and Return to CareerOS
 behavior remain unchanged. Changed requirements use existing targeted review, while
 the historical INDETERMINATE operation remains an independent execution block.
+
+### Response-contract diagnosis and bounded structural evidence (V6)
+
+The saved V5 inspection `360b45e6-8315-4440-a5a8-c010b96a8fd9`
+(2026-10-15 16:02:46–16:02:59 UTC) establishes partial hydration:
+`ApiOrganizationFromHostedJobsPageName` reached `RESPONSE_VALIDATED`, while
+`ApiJobPosting` reached `RESPONSE_SCHEMA` after its matched request received a
+response. Bootstrap completed and Application was already selected. Readiness
+reported `CONTAINER_MISSING`, zero controls and eight missing expected identities;
+no complete observation or compatibility comparison resulted.
+
+The historical validator used the same schema category for malformed JSON and
+compound structural checks. It did not retain the rejected path, expected/observed
+type, size or identity-check progress. Consequently, the saved evidence cannot
+establish whether parsing succeeded, which field failed, or whether the response
+was a legitimate variation or unsafe drift. The independently integrity-checked
+local client bundles and pinned documents establish selections and consumers,
+but cannot reconstruct that missing response. No nullable/optional variant is
+newly accepted, and no captured-live-response fixture is claimed.
+
+V6 retains the V5 acceptance contract, hashes, variables, bounds, credentials,
+redirect handling and inspection-only authority. It replaces compound boolean
+checks with individually instrumented checks. Optional `responseEvidence` on each
+operation's existing verification record uses `ASHBY_RESPONSE_DIAGNOSTICS_V1`:
+
+- Validation stage: body, JSON parsing, envelope, schema or identity.
+- Code-defined structural path, with `[]` instead of question IDs or array indices.
+- Rule and expected category; observed type, including missing and null.
+- Actual buffered response byte count and identity comparison: not checked, match
+  or mismatch. A schema failure does not claim that identity was verified.
+
+Existing response condition enums distinguish size, content type, GraphQL errors,
+redirects, status, unavailable responses, schema and identity. Schema evidence
+further distinguishes invalid JSON, nullability/presence/type failures, unexpected
+keys, unsupported variants, duplicate identities and nonempty initial values.
+Unknown property names, type-name values, applicant values, render IDs, raw HTML,
+responses, credentials and error messages are never copied into this evidence.
+Backend validation bounds paths to a fixed structural vocabulary and accepts old
+records without the optional evidence. Transport rejection before buffering retains
+its existing specific condition; it does not invent a body size or structural path.
+
+Successful and failed operations retain separate outcomes regardless of response
+order. A failed required read cannot produce a complete inspection. Existing
+PostgreSQL diagnostic storage/retrieval carries the optional structure without a
+new endpoint, table, GraphQL client or inspection framework. For offline diagnosis,
+read the latest application's `provider_form_inspections` row and its matching
+`provider_form_diagnostics.inspection_id`; inspect each request's operation hash,
+verification condition and optional `responseEvidence`. Reading these saved records
+does not contact the employer. Old rows are not rewritten or supplemented with
+inferred evidence.
+
+The compact 420 × 680 controller remains unchanged. Known response-contract
+failures and identity failures have distinct concise messages; historical uncertainty
+continues separately. V6 changes the inspection scope to offer one new applicant-
+initiated inspection for evidence collection. This is a diagnostic improvement,
+not a verified repair of the observed mismatch. **Inspect Employer Form** may
+contact the job page, verified assets and the two existing anonymous read contracts.
+It must not run automatically. It grants no answer entry, upload, draft, consent,
+submission or historical execution retry; a successful inspection still cannot
+clear the INDETERMINATE historical operation.

@@ -38,40 +38,71 @@ export function matchAshbyRead(request:Request,authorized:string):{contract?:Ash
 const jobFields=['__typename','id','title','departmentName','departmentExternalName','locationName','locationAddress','workplaceType','employmentType','descriptionHtml','isListed','isConfidential','teamNames','secondaryLocationNames','compensationTierSummary','compensationTiers','applicationDeadline','compensationTierGuideUrl','scrapeableCompensationSalarySummary','compensationPhilosophyHtml','applicationLimitCalloutHtml','shouldAskForTextingConsent','shouldAskForWhatsAppConsent','candidateTextingPrivacyPolicyUrl','candidateTextingTermsAndConditionsUrl','legalEntityNameForTextingConsent','automatedProcessingLegalNotice','applicationForm','surveyForms','recaptchaAction'];
 const orgFields=['__typename','organizationId','name','publicWebsite','customJobsPageUrl','hostedJobsPageSlug','allowJobPostIndexing','isDemoOrg','theme','appConfirmationTrackingPixelHtml','recruitingPrivacyPolicyUrl','activeFeatureFlags','timezone','candidateScheduleCancellationReasonRequirementStatus','showCookieBanner'];
 const themeFields=['__typename','colors','showJobFilters','showLocationAddress','showTeams','showAutofillApplicationsBox','logoWordmarkImageUrl','logoSquareImageUrl','applicationSubmittedSuccessMessage','jobBoardTopDescriptionHtml','jobBoardBottomDescriptionHtml','jobPostingBackUrl'];
-function safeForm(value:unknown):boolean {
- if(!object(value)||value.__typename!=='FormRender'||!keys(value,['__typename','id','formControls','errorMessages','formErrors','sections','sourceFormDefinitionId'])||!text(value.id)||!Array.isArray(value.sections)||value.sections.length>64||!Array.isArray(value.formControls)||value.formControls.length!==1||!Array.isArray(value.errorMessages)||value.errorMessages.length||!Array.isArray(value.formErrors)||value.formErrors.length)return false;
- if(value.sourceFormDefinitionId!==null&&!text(value.sourceFormDefinitionId))return false;
- if(!value.formControls.every(c=>object(c)&&keys(c,['__typename','identifier','title'])&&text(c.identifier)&&text(c.title)))return false;
- let fields=0;const identities=new Set<string>();
- for(const s of value.sections){
-  if(!object(s)||!keys(s,['__typename','title','descriptionHtml','fieldEntries','isHidden'])||s.isHidden!==null&&typeof s.isHidden!=='boolean'||!Array.isArray(s.fieldEntries))return false;
-  for(const entry of s.fieldEntries){
-   if(++fields>232||!object(entry)||!keys(entry,['__typename','id','field','fieldValue','isRequired','descriptionHtml','isHidden'])||!text(entry.id)||identities.has(entry.id)||typeof entry.isRequired!=='boolean'||typeof entry.isHidden!=='boolean'||!object(entry.field)||!text(entry.field.path)||!['String','Email','File','Date','Number','Boolean','LongText','ValueSelect','MultiValueSelect','Phone','Score','SocialLink'].includes(String(entry.field.type))||!text(entry.field.title))return false;
-   identities.add(entry.id);
-   // An anonymous initial form may contain empty/default JSON values, never saved files.
-   if(entry.fieldValue!==null&&(!object(entry.fieldValue)||entry.fieldValue.__typename!=='JSONBox'||!keys(entry.fieldValue,['__typename','value'])||!Object.hasOwn(entry.fieldValue,'value')||!(entry.fieldValue.value===null||entry.fieldValue.value===''||Array.isArray(entry.fieldValue.value)&&entry.fieldValue.value.length===0)))return false;
-  }
- }
- return fields>0;
+type ResponseEvidence=NonNullable<ProviderDataVerificationEvidence['responseEvidence']>;
+type Condition=ProviderDataVerificationEvidence['condition'];
+class ContractFailure extends Error {
+ constructor(readonly condition:Condition,readonly evidence:ResponseEvidence){super('Response contract rejected');}
 }
-export function validateAshbyReadResponse(body:Buffer,c:Pick<AshbyReadContract,'operation'|'job'|'slug'>):ProviderDataVerificationEvidence['condition']{
+/** Paths and expectations are code constants. Unknown keys and values never enter evidence. */
+export function inspectAshbyReadResponse(body:Buffer,c:Pick<AshbyReadContract,'operation'|'job'|'slug'>):{condition:Condition;evidence:ResponseEvidence}{
+ let stage:ResponseEvidence['stage']='BODY',identity:ResponseEvidence['identity']='NOT_CHECKED';
+ const kind=(v:unknown):ResponseEvidence['observed']=>v===undefined?'MISSING':v===null?'NULL':Array.isArray(v)?'ARRAY':typeof v==='object'?'OBJECT':typeof v==='string'?'STRING':typeof v==='boolean'?'BOOLEAN':'NUMBER';
+ const evidence=(path:string,rule:ResponseEvidence['rule'],expected:ResponseEvidence['expected'],value:unknown):ResponseEvidence=>({schemaVersion:'ASHBY_RESPONSE_DIAGNOSTICS_V1',stage,path,rule,expected,observed:kind(value),responseBytes:body.length,identity});
+ const check=(ok:unknown,path:string,rule:ResponseEvidence['rule'],expected:ResponseEvidence['expected'],value:unknown,condition:Condition='RESPONSE_SCHEMA')=>{if(!ok)throw new ContractFailure(condition,evidence(path,rule,expected,value));};
+ const obj=(v:unknown,p:string):Json=>{check(object(v),p,'TYPE','OBJECT',v);return v as Json;};
+ const allowed=(v:Json,p:string,list:readonly string[])=>check(keys(v,list),p,'ALLOWED_KEYS','KNOWN_FIELDS',v);
+ const str=(v:unknown,p:string)=>check(text(v),p,'BOUNDED_TEXT','NONEMPTY_STRING',v);
+ const bool=(v:unknown,p:string)=>check(typeof v==='boolean',p,'TYPE','BOOLEAN',v);
+ const arr=(v:unknown,p:string,max:number,min=0):unknown[]=>{check(Array.isArray(v),p,'TYPE','ARRAY',v);const a=v as unknown[];check(a.length>=min&&a.length<=max,p,'ARRAY_BOUND','BOUNDED_ARRAY',v);return a;};
+ const form=(value:unknown,p:string)=>{
+  const f=obj(value,p);allowed(f,p,['__typename','id','formControls','errorMessages','formErrors','sections','sourceFormDefinitionId']);
+  check(f.__typename==='FormRender',p+'.__typename','VARIANT','KNOWN_VARIANT',f.__typename);str(f.id,p+'.id');
+  const sections=arr(f.sections,p+'.sections',64),controls=arr(f.formControls,p+'.formControls',1,1);
+  arr(f.errorMessages,p+'.errorMessages',0);arr(f.formErrors,p+'.formErrors',0);
+  if(f.sourceFormDefinitionId!==null)str(f.sourceFormDefinitionId,p+'.sourceFormDefinitionId');
+  for(const value of controls){const cp=p+'.formControls[]',control=obj(value,cp);allowed(control,cp,['__typename','identifier','title']);str(control.identifier,cp+'.identifier');str(control.title,cp+'.title');}
+  let fields=0;const identities=new Set<string>();
+  for(const value of sections){
+   const sp=p+'.sections[]',section=obj(value,sp);allowed(section,sp,['__typename','title','descriptionHtml','fieldEntries','isHidden']);
+   if(section.isHidden!==null)bool(section.isHidden,sp+'.isHidden');
+   for(const value of arr(section.fieldEntries,sp+'.fieldEntries',232)){
+    const ep=sp+'.fieldEntries[]',entry=obj(value,ep);check(++fields<=232,ep,'ARRAY_BOUND','BOUNDED_ARRAY',value);
+    allowed(entry,ep,['__typename','id','field','fieldValue','isRequired','descriptionHtml','isHidden']);str(entry.id,ep+'.id');
+    check(!identities.has(entry.id as string),ep+'.id','UNIQUE_ID','UNIQUE_ID',entry.id);identities.add(entry.id as string);
+    bool(entry.isRequired,ep+'.isRequired');bool(entry.isHidden,ep+'.isHidden');
+    const field=obj(entry.field,ep+'.field');str(field.path,ep+'.field.path');
+    check(['String','Email','File','Date','Number','Boolean','LongText','ValueSelect','MultiValueSelect','Phone','Score','SocialLink'].includes(String(field.type)),ep+'.field.type','VARIANT','KNOWN_VARIANT',field.type);str(field.title,ep+'.field.title');
+    if(entry.fieldValue!==null){
+     const vp=ep+'.fieldValue',v=obj(entry.fieldValue,vp);check(v.__typename==='JSONBox',vp+'.__typename','VARIANT','KNOWN_VARIANT',v.__typename);allowed(v,vp,['__typename','value']);
+     check(Object.hasOwn(v,'value'),vp+'.value','PRESENCE','PRESENT',v.value);
+     check(v.value===null||v.value===''||Array.isArray(v.value)&&v.value.length===0,vp+'.value','EMPTY_INITIAL_VALUE','EMPTY_VALUE',v.value);
+    }
+   }
+  }
+  check(fields>0,p+'.sections[].fieldEntries','ARRAY_BOUND','NONEMPTY_ARRAY',[]);
+ };
  try{
-  if(body.length>2097152)return 'RESPONSE_BOUND';const envelope:unknown=JSON.parse(body.toString());
-  if(!object(envelope)||!keys(envelope,['data','errors']))return 'RESPONSE_SCHEMA';
-  if(envelope.errors!==undefined&&(!Array.isArray(envelope.errors)||envelope.errors.length>0))return 'GRAPHQL_ERROR';
-  if(!object(envelope.data))return 'RESPONSE_SCHEMA';
+  check(body.length<=2097152,'$','SIZE','BOUNDED_BODY',undefined,'RESPONSE_BOUND');stage='JSON_PARSE';let parsed:unknown;
+  try{parsed=JSON.parse(body.toString());}catch{throw new ContractFailure('RESPONSE_SCHEMA',evidence('$','JSON_PARSE','VALID_JSON',undefined));}
+  stage='ENVELOPE';const envelope=obj(parsed,'$');allowed(envelope,'$',['data','errors']);
+  check(envelope.errors===undefined||Array.isArray(envelope.errors)&&envelope.errors.length===0,'$.errors','GRAPHQL_ERRORS','ABSENT_OR_EMPTY_ARRAY',envelope.errors,'GRAPHQL_ERROR');
+  const data=obj(envelope.data,'$.data');stage='SCHEMA';
   if(c.operation==='ApiJobPosting'){
-   const j=envelope.data.jobPosting;
-   if(!keys(envelope.data,['jobPosting'])||!object(j)||!keys(j,jobFields)||j.__typename!=='JobPostingDetails'||!text(j.title)||typeof j.isListed!=='boolean'||typeof j.isConfidential!=='boolean'||!Array.isArray(j.surveyForms)||j.surveyForms.length>16||!safeForm(j.applicationForm)||!j.surveyForms.every(safeForm))return 'RESPONSE_SCHEMA';
-   if(j.id!==c.job)return 'RESPONSE_IDENTITY';
+   allowed(data,'$.data',['jobPosting']);const p='$.data.jobPosting',j=obj(data.jobPosting,p);allowed(j,p,jobFields);
+   check(j.__typename==='JobPostingDetails',p+'.__typename','VARIANT','KNOWN_VARIANT',j.__typename);str(j.title,p+'.title');bool(j.isListed,p+'.isListed');bool(j.isConfidential,p+'.isConfidential');
+   const surveys=arr(j.surveyForms,p+'.surveyForms',16);form(j.applicationForm,p+'.applicationForm');for(const survey of surveys)form(survey,p+'.surveyForms[]');
+   stage='IDENTITY';identity=j.id===c.job?'MATCH':'MISMATCH';check(identity==='MATCH',p+'.id','ROUTE_IDENTITY','MATCHING_IDENTITY',j.id,'RESPONSE_IDENTITY');
   }else{
-   const org=envelope.data.organization;
-   if(!keys(envelope.data,['organization'])||!object(org)||!keys(org,orgFields)||org.__typename!=='Organization'||!uuid(org.organizationId)||!text(org.name)||!Array.isArray(org.activeFeatureFlags)||org.activeFeatureFlags.length>500||!org.activeFeatureFlags.every(f=>text(f,256))||typeof org.showCookieBanner!=='boolean'||!object(org.theme)||!keys(org.theme,themeFields))return 'RESPONSE_SCHEMA';
-   if(org.hostedJobsPageSlug!==c.slug)return 'RESPONSE_IDENTITY';
+   allowed(data,'$.data',['organization']);const p='$.data.organization',org=obj(data.organization,p);allowed(org,p,orgFields);
+   check(org.__typename==='Organization',p+'.__typename','VARIANT','KNOWN_VARIANT',org.__typename);check(uuid(org.organizationId),p+'.organizationId','UUID','UUID',org.organizationId);str(org.name,p+'.name');
+   for(const flag of arr(org.activeFeatureFlags,p+'.activeFeatureFlags',500))check(text(flag,256),p+'.activeFeatureFlags[]','BOUNDED_TEXT','NONEMPTY_STRING',flag);
+   bool(org.showCookieBanner,p+'.showCookieBanner');allowed(obj(org.theme,p+'.theme'),p+'.theme',themeFields);
+   stage='IDENTITY';identity=org.hostedJobsPageSlug===c.slug?'MATCH':'MISMATCH';check(identity==='MATCH',p+'.hostedJobsPageSlug','ROUTE_IDENTITY','MATCHING_IDENTITY',org.hostedJobsPageSlug,'RESPONSE_IDENTITY');
   }
-  return 'RESPONSE_VALIDATED';
- }catch{return 'RESPONSE_SCHEMA';}
+  return {condition:'RESPONSE_VALIDATED',evidence:evidence('$','VALIDATED','VALID_RESPONSE',parsed)};
+ }catch(error){if(error instanceof ContractFailure)return {condition:error.condition,evidence:error.evidence};throw error;}
 }
+export function validateAshbyReadResponse(body:Buffer,c:Pick<AshbyReadContract,'operation'|'job'|'slug'>):Condition{return inspectAshbyReadResponse(body,c).condition;}
 export function ashbyReadHydration(authorized:string){
  const contracts=new WeakMap<Request,AshbyReadContract>();const active:AshbyReadContract[]=[];let failed=false;
  function classify(request:Request,ordinary:InspectionRequestEvidence):InspectionRequestEvidence{
@@ -93,7 +124,7 @@ export function ashbyReadHydration(authorized:string){
    if(response.status()!==200)return await reject('RESPONSE_STATUS');
    const responseHeaders=response.headers();if((responseHeaders['content-type']??'').split(';')[0]?.trim().toLowerCase()!=='application/json')return await reject('RESPONSE_CONTENT_TYPE');
    if(Number(responseHeaders['content-length']??0)>2097152)return await reject('RESPONSE_BOUND');
-   const body=await response.body(),condition=validateAshbyReadResponse(body,c);if(condition!=='RESPONSE_VALIDATED')return await reject(condition);
+   const body=await response.body(),validation=inspectAshbyReadResponse(body,c),condition=validation.condition;c.verification.responseEvidence=validation.evidence;if(condition!=='RESPONSE_VALIDATED')return await reject(condition);
    c.verification.condition=condition;
    await route.fulfill({status:200,headers:{'content-type':'application/json'},body});return true;
   }catch{return await reject('RESPONSE_UNAVAILABLE');}finally{await response?.dispose().catch(()=>undefined);}
