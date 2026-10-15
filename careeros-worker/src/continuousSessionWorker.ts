@@ -184,6 +184,6 @@ function terminalError(classification:string,message:string,cause?:unknown){retu
 function terminalDiagnostic(error:unknown):{classification:string;message:string}{if(error&&typeof error==="object"&&"terminalClassification" in error&&typeof error.terminalClassification==="string")return{classification:error.terminalClassification,message:error instanceof Error?error.message:"Supervised lifecycle failed"};if(error instanceof RecoveryStageFailure)return{classification:"RECOVERY_STAGE_FAILED",message:`Recovery failed at ${error.stage}`};return{classification:"UNHANDLED_WORKER_EXCEPTION",message:"Supervised worker ended after an unhandled error"};}
 
 export function assertApprovedSurface(observed:FormObservation,approvedQuestions:readonly ObservedQuestionRecord[],
-  approvedMaterials:readonly {externalId:string;materialType?:string|null}[],restoredExternalIds:readonly string[]=[]):void{
+  approvedMaterials:readonly {externalId:string;materialType?:string|null}[],restoredExternalIds?:readonly string[]):void{
   try{assertApprovedProviderSurface(observed,approvedQuestions,approvedMaterials,restoredExternalIds);}catch(error){throw error instanceof FormCompatibilityError?error:terminalError("APPROVED_PLAN_STALE","Approved provider surface changed",error);}
 }

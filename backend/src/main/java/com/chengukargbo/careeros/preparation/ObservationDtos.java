@@ -12,10 +12,12 @@ public final class ObservationDtos {
     public record OptionInput(
         String externalOptionId, String value, String label, int displayOrder
     ) {}
+    public enum Availability {AVAILABLE,HIDDEN,DISABLED}
     public record QuestionInput(
         String externalQuestionId, String questionText, AnswerType answerType,
-        boolean required, String pageKey, int displayOrder, List<OptionInput> options
+        boolean required, String pageKey, int displayOrder, List<OptionInput> options, Availability availability
     ) {
+        public QuestionInput(String id,String text,AnswerType type,boolean required,String page,int order,List<OptionInput> options){this(id,text,type,required,page,order,options,null);}
         public QuestionInput(String externalQuestionId, String questionText,
             AnswerType answerType, boolean required, int displayOrder,
             List<OptionInput> options) {
@@ -30,8 +32,10 @@ public final class ObservationDtos {
     ) {}
     public record MaterialRequirementInput(
         String externalFieldId, MaterialType materialType, String label,
-        boolean required, String acceptTypes, int displayOrder, String pageKey
-    ) {}
+        boolean required, String acceptTypes, int displayOrder, String pageKey, Availability availability
+    ) {
+        public MaterialRequirementInput(String id,MaterialType type,String label,boolean required,String accept,int order,String page){this(id,type,label,required,accept,order,page,null);}
+    }
     public record SnapshotInput(
         FormIdentityInput identity,
         List<QuestionInput> questions,

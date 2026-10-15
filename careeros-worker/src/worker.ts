@@ -280,7 +280,7 @@ export async function runApplication(applicationId: number,
       await enter("NAVIGATION_SETUP");
       let readOnlyBlocked=false;
       const contact=async()=>{if(!contactEvidence)contactEvidence=(async()=>{await enter("PROVIDER_CONTACT");await dependencies.client.markPreparationExecutionStage(applicationId,contract.executionAuthorizationId,attempt.attemptId,"PROVIDER_CONTACT_STARTED");providerContactStarted=true;})();await contactEvidence;};
-      if(readOnly)await installReadOnlyRequestGuard(context,readOnly,contract.normalizedFormUrl,(navigation,provider)=>{readOnlyBlocked||=navigation||provider;},contact,()=>providerMutationStarted);
+      if(readOnly)await installReadOnlyRequestGuard(context,readOnly,contract.normalizedFormUrl,(navigation,provider,evidence)=>{readOnlyBlocked||=navigation||provider&&evidence?.hydration!=="NO";},contact,()=>providerMutationStarted);
       else {
       await context.route("**/*", async route => {
         const request = route.request();
@@ -311,7 +311,7 @@ export async function runApplication(applicationId: number,
         throw new Error("Application form redirected outside the approved ATS");
       }
       await enter("FIELD_EXECUTION");
-      if(executionIdentity.uploadOperationId){const approved=await dependencies.client.getSnapshotQuestions(applicationId,contract.snapshotId);const observation=registry.capability(adapter,"observation");const currentIdentity=await observation.inspectIdentity(page);if(!(readOnly?readOnly.equivalentDestination(currentIdentity.normalizedFormUrl,contract.normalizedFormUrl):currentIdentity.normalizedFormUrl===contract.normalizedFormUrl))throw new FormCompatibilityError(formDiagnostic("FORM_DESTINATION_CHANGED"));if(readOnlyBlocked)throw new FormCompatibilityError(formDiagnostic("PROVIDER_FORM_UNAVAILABLE"));const observed=await observation.collectObservation(page);assertApprovedProviderSurface(observed,approved,contract.materials.filter(material=>material.required||executionIdentity.applicationExecutionId&&material.materialId!==null),contract.fields.map(field=>field.externalId));}
+      if(executionIdentity.uploadOperationId){const approved=await dependencies.client.getSnapshotQuestions(applicationId,contract.snapshotId);const observation=registry.capability(adapter,"observation");const currentIdentity=await observation.inspectIdentity(page);if(!(readOnly?readOnly.equivalentDestination(currentIdentity.normalizedFormUrl,contract.normalizedFormUrl):currentIdentity.normalizedFormUrl===contract.normalizedFormUrl))throw new FormCompatibilityError(formDiagnostic("FORM_DESTINATION_CHANGED"));if(readOnlyBlocked)throw new FormCompatibilityError(formDiagnostic("INSPECTION_REQUEST_BLOCKED"));const observed=await observation.collectObservation(page);assertApprovedProviderSurface(observed,approved,contract.materials.filter(material=>material.required||executionIdentity.applicationExecutionId&&material.materialId!==null),contract.fields.map(field=>field.externalId));}
       await dependencies.client.markPreparationExecutionStage(applicationId,
         contract.executionAuthorizationId,attempt.attemptId,"FIELD_INTERACTION_STARTED");
       fieldInteractionStarted=true;

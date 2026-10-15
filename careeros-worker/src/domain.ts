@@ -15,6 +15,7 @@ export interface ObservedOption {
 }
 
 export interface ObservedQuestion {
+  availability?: "AVAILABLE"|"HIDDEN"|"DISABLED";
   externalQuestionId: string;
   questionText: string;
   answerType: AnswerType;
@@ -30,6 +31,7 @@ export interface AuthorizedCapturedAnswer {externalId:string;canonicalKey:string
 export interface HumanApplicationAnswerCapture {captureId:number;applicationId:number;snapshotId:number;preparationApprovalId:number;humanReviewTaskId:number;supervisedBrowserSessionId:string|null;capturedAt:string;valueCount:number;values:CapturedApplicationAnswer[]}
 
 export interface ObservedMaterialRequirement {
+  availability?: "AVAILABLE"|"HIDDEN"|"DISABLED";
   externalFieldId: string;
   materialType: "RESUME" | "COVER_LETTER" | "OTHER";
   label: string;

@@ -186,8 +186,11 @@ not infer negative proof from absent upload authority.
 An explicit applicant recovery acknowledgment records the original scope, state,
 failure classification, proof lineage, and user decision, then closes that
 operation as `RECONCILED_NO_APPLICATION_CHANGE`. It neither extends expiry nor
-reuses permission. A fresh authorized compatible or changed inspection can then
-be adopted locally into a new preparation session/snapshot. Existing observation
+reuses permission. A fresh authorized changed inspection may also be adopted for
+local targeted review while the historical outcome remains unresolved. A compatible
+inspection requires resolved history before adoption. Neither path grants external
+execution or reclassifies the historical operation. Adoption creates a new
+preparation session and immutable snapshot. Existing observation
 reconciliation preserves unaffected canonical answers and selected writing;
 changed requirements enter Needs You. Fresh preparation approval and a new full
 application consent are required for later execution. Active inspections block
@@ -250,3 +253,47 @@ authority for later work.
 
 See [Application writing authority](application-writing-authority.md). Provider
 execution consent covers approved content; it does not grant writing authority.
+
+## Ashby requiredness and guarded observation
+
+Ashby observation associates labels with exact control IDs or names, accessible
+label references, wrapping labels, and bounded field owners. This includes its
+Boolean Yes/No widget whose label `for` matches the checkbox name. Native
+`required`, explicit ARIA/data requiredness, accessible Required indicators, and
+the associated provider title's computed CSS asterisk normalize to required.
+Hashed CSS class names alone are insufficient. Conflicting or unassociated signals
+produce `REQUIREDNESS_UNDETERMINED`; they never silently become optional. Hidden
+and disabled conditional controls carry separate availability metadata. Missing
+or unavailable required controls block complete inspection.
+
+Inspection policy `GUARDED_FORM_INSPECTION_V2` classifies method, origin, bounded
+route class, request semantics, permission, and hydration relevance. It allows
+approved job navigation and public static GET/HEAD resources, plus exact-job
+public reads. Unknown data traffic, foreign job data, uploads, saves, drafts, and
+submission remain blocked. The shared contract can opt into POST hydration only
+for positively verified provider semantics, exact origin/route/job binding and
+schema; the Ashby adapter currently grants no POST hydration exception. Query
+syntax or persisted-operation names alone are not proof of read-only semantics.
+Known mutation attempts can be blocked informationally when a complete public
+form remains observable; unverified potentially required hydration blocks inspection.
+
+The worker waits for a loaded, visible, non-busy form with expected stable
+identities, then compares two bounded structural observations. Diagnostics schema
+2 retains schema 1 compatibility and adds phase, navigation/extraction outcome,
+HTTP status, policy version, and at most 24 classified requests. Operation hashes
+replace request documents. It stores no request body, URL query, secrets, answer
+values, document bytes, or raw HTML. Request blocking, hydration incompleteness,
+provider challenge, extraction failure, navigation blocking, timeout, unavailable
+form, and unknown failure remain distinct. An old generic unavailable diagnostic
+cannot retrospectively prove which of those failures occurred.
+
+Both worker and Core compare known optional-to-required changes and missing frozen
+approved answers. Compatible exact answers and selected documents are retained;
+changed meaning/type/choices and invalid typed answers need targeted applicant
+review. Boolean prose cannot silently become false. Local review uses the adopted
+snapshot lineage without modifying old approvals or automatically generating
+answers. Fresh preparation approval and full-app consent still cannot bypass
+unresolved historical execution. The existing compact controller presents the
+specific next action; an unchanged blocked inspection does not offer repeat
+inspection as a default recovery path. A changed scope or inspection policy
+requires a new explicit inspection acknowledgment.

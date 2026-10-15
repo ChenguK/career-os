@@ -204,7 +204,7 @@ public class FormObservationService {
                 question.answerType(), question.required(),
                 required(question.pageKey(), "Question page key is required", 200),
                 question.displayOrder(),
-                normalizeOptions(question.options()), true
+                normalizeOptions(question.options()), question.availability()==null||question.availability()==ObservationDtos.Availability.AVAILABLE
             ));
         }
         result.sort(Comparator.comparingInt(QuestionSpec::displayOrder)

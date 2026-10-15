@@ -1,7 +1,7 @@
 import type { ApprovedFieldPlanItem,FormObservation,ObservedQuestionRecord } from "./domain.js";
 import {compareProviderForm,FormCompatibilityError,formDiagnostic,acceptsFormat,structuralHash,formatCode,observedFormatCodes} from "./FormCompatibilityDiagnostics.js";
 
-export function assertApprovedProviderSurface(observed:FormObservation,questions:readonly ObservedQuestionRecord[],materials:readonly {externalId:string;materialType?:string|null;required?:boolean}[],restoredExternalIds:readonly string[]=[]):void{
+export function assertApprovedProviderSurface(observed:FormObservation,questions:readonly ObservedQuestionRecord[],materials:readonly {externalId:string;materialType?:string|null;required?:boolean}[],restoredExternalIds?:readonly string[]):void{
  const mismatch=compareProviderForm(observed,questions,materials,restoredExternalIds).find(d=>d.material||d.applicantInputRequired);
  if(mismatch)throw new FormCompatibilityError(mismatch);
 }

@@ -1,11 +1,13 @@
 import {chromium,type Browser,type BrowserContext,type Request} from "playwright";
 import {AtsAdapterRegistry} from "./adapters/AtsAdapterRegistry.js";
-import type {ReadOnlyObservationCapability} from "./adapters/AtsAdapter.js";
+import type {ReadOnlyObservationCapability,InspectionRequestEvidence} from "./adapters/AtsAdapter.js";
 import type {FormIdentity,FormObservation,ObservedQuestionRecord} from "./domain.js";
 import type {WorkerDependencies} from "./worker.js";
-import {compareProviderForm,boundedFormFailure,formDiagnostic,FormCompatibilityError,type FormDiagnostic,type ExpectedDocument} from "./FormCompatibilityDiagnostics.js";
+import {compareProviderForm,boundedFormFailure,formDiagnostic,FormCompatibilityError,type FormDiagnostic,type ExpectedDocument,type InspectionEvidence} from "./FormCompatibilityDiagnostics.js";
 
+export const INSPECTION_POLICY_VERSION="GUARDED_FORM_INSPECTION_V2";
 export interface ProviderFormInspectionContract {
+ inspectionPolicyVersion:typeof INSPECTION_POLICY_VERSION;
  inspectionId:string;applicationId:number;providerUploadOperationId:string;preparationApprovalId:number;
  preparationSessionId:number;snapshotId:number;scopeHash:string;provider:string;identity:FormIdentity;
  questions:ObservedQuestionRecord[];documents:ExpectedDocument[];restoredExternalIds:string[];
@@ -17,7 +19,7 @@ export interface ProviderFormInspectionResult {
  submissionCapabilitySupported:boolean;applicationChangingActionAttempted:false;
 }
 export function validateInspectionContract(app:number,id:string,c:ProviderFormInspectionContract):void {
- if(c.applicationId!==app||c.inspectionId!==id||!/^[0-9a-f]{64}$/.test(c.scopeHash)||c.safetyContractVersion!=="NON_APPLICATION_CHANGING_OBSERVATION_V1"
+ if(c.inspectionPolicyVersion!==INSPECTION_POLICY_VERSION||c.applicationId!==app||c.inspectionId!==id||!/^[0-9a-f]{64}$/.test(c.scopeHash)||c.safetyContractVersion!=="NON_APPLICATION_CHANGING_OBSERVATION_V1"
   ||c.readOnly!==true||c.restoreAuthorized!==false||c.uploadAuthorized!==false||c.draftPersistenceAuthorized!==false||c.submissionAuthorized!==false
   ||c.maximumDurationMs<1000||c.maximumDurationMs>45000||new URL(c.identity.normalizedFormUrl).protocol!=="https:"||c.questions.length>200||c.documents.length>32)
   throw new Error("Form inspection contract exceeds read-only authority");
@@ -33,17 +35,24 @@ export function readOnlyRequestAllowed(request:Pick<Request,"url"|"method"|"reso
  }catch{return false;}
 }
 
-export async function installReadOnlyRequestGuard(context:BrowserContext,capability:ReadOnlyObservationCapability,url:string,onBlocked:(navigation:boolean,providerRequest:boolean)=>void,beforeContact?:()=>Promise<void>,mutationAuthorized:()=>boolean=()=>false):Promise<void> {
+export async function installReadOnlyRequestGuard(context:BrowserContext,capability:ReadOnlyObservationCapability,url:string,onBlocked:(navigation:boolean,providerRequest:boolean,evidence?:InspectionRequestEvidence)=>void,beforeContact?:()=>Promise<void>,mutationAuthorized:()=>boolean=()=>false,onRequest?:(evidence:InspectionRequestEvidence)=>void):Promise<void> {
  let navigationCount=0;
  await context.route("**/*",async route=>{
   const request=route.request(),main=request.isNavigationRequest()&&request.frame()===request.frame().page().mainFrame();
-  if(main&&(!capability.equivalentDestination(request.url(),url)||++navigationCount>2)){onBlocked(true,true);await route.abort("blockedbyclient");return;}
-  if(!mutationAuthorized()&&!readOnlyRequestAllowed(request)){let provider=false;try{const requested=new URL(request.url()),authorized=new URL(url);provider=requested.hostname===authorized.hostname||capability.providerDataRequest(request.url());}catch{/* Unparseable requests are rejected. */}onBlocked(main,provider);await route.abort("blockedbyclient");return;}
+  const classified=capability.classifyRequest?.(request,url)??{method:['GET','HEAD'].includes(request.method())?request.method() as 'GET'|'HEAD':'OTHER',origin:'OTHER',route:'UNKNOWN',classification:'UNKNOWN_REQUEST',permitted:readOnlyRequestAllowed(request),hydration:'UNKNOWN',operationHash:null} satisfies InspectionRequestEvidence;
+  const evidence={...classified};
+  let sameOrigin=false;try{sameOrigin=new URL(request.url()).origin===new URL(url).origin;}catch{/* Invalid destinations fail closed. */}
+  const verifiedPost=request.method()==='POST'&&sameOrigin&&evidence.classification==='VERIFIED_READ_ONLY_HYDRATION'&&evidence.origin==='PROVIDER'&&evidence.route==='GRAPHQL'&&evidence.hydration==='YES'&&evidence.permitted;
+  let destinationSafe=false;try{const u=new URL(request.url());destinationSafe=u.protocol==='https:'&&!u.username&&!u.password&&(!u.port||u.port==='443')&&!/^(localhost$|127\.|10\.|169\.254\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|\[?::1\]?$)/i.test(u.hostname);}catch{/* No fallback for invalid URLs. */}
+  const navigationSafe=!main||capability.equivalentDestination(request.url(),url)&&++navigationCount<=2;
+  evidence.permitted=navigationSafe&&destinationSafe&&(mutationAuthorized()||evidence.permitted&&(readOnlyRequestAllowed(request)||verifiedPost));
+  onRequest?.(evidence);
+  if(!evidence.permitted){onBlocked(main,capability.providerDataRequest(request.url())||sameOrigin,evidence);await route.abort('blockedbyclient');return;}
   if(main&&beforeContact)await beforeContact();
-  // Preserve earlier fixture/guard handlers instead of bypassing them with continue().
   await route.fallback();
  });
 }
+
 function boundedObservation(observation:FormObservation):void {
  const ids=[...observation.questions.map(q=>q.externalQuestionId),...observation.materialRequirements.map(m=>m.externalFieldId)];
  if(observation.questions.length>200||observation.materialRequirements.length>32||ids.length!==new Set(ids).size||JSON.stringify(observation).length>262144)
@@ -52,38 +61,59 @@ function boundedObservation(observation:FormObservation):void {
 export async function runProviderFormInspection(app:number,inspectionId:string,claimToken:string,deps:WorkerDependencies):Promise<void> {
  const contract=await deps.client.claimProviderFormInspection(app,inspectionId,claimToken);validateInspectionContract(app,inspectionId,contract);
  const registry=new AtsAdapterRegistry(deps.createAdapters?.()??deps.adapters??[]);
- let navigationBlocked=false,providerRequestBlocked=false;
- let stopped=false;const deadline=Date.now()+contract.maximumDurationMs;const checkDeadline=()=>{if(stopped||Date.now()>deadline)throw new FormCompatibilityError(formDiagnostic("INSPECTION_TIMEOUT"));};
- let browser:Browser|undefined,context:BrowserContext|undefined,timer:ReturnType<typeof setTimeout>|undefined;
+ let browser:Browser|undefined,context:BrowserContext|undefined,timer:ReturnType<typeof setTimeout>|undefined,stopped=false;
+ let navigationBlocked=false,criticalRequestBlocked=false;
+ const evidence:InspectionEvidence={policyVersion:INSPECTION_POLICY_VERSION,phase:'NAVIGATION',navigationState:'NOT_STARTED',extractionState:'NOT_STARTED',responseStatus:null,requests:[]};
+ const deadline=Date.now()+contract.maximumDurationMs;
+ const checkDeadline=()=>{if(stopped||Date.now()>deadline)throw new FormCompatibilityError(formDiagnostic('INSPECTION_TIMEOUT'));};
  let result:ProviderFormInspectionResult={claimToken,observation:null,diagnostics:[],submissionCapabilitySupported:false,applicationChangingActionAttempted:false};
- try{
+ try {
   const adapter=registry.resolve(new URL(contract.identity.normalizedFormUrl));
-  if(adapter.provider!==contract.provider)throw new FormCompatibilityError(formDiagnostic("FORM_DESTINATION_CHANGED"));
-  const capability=registry.capability(adapter,"readOnlyObservation");
-  if(capability.safetyContractVersion!==contract.safetyContractVersion)throw new Error("Inspection safety contract is unsupported");
+  if(adapter.provider!==contract.provider)throw new FormCompatibilityError(formDiagnostic('FORM_DESTINATION_CHANGED'));
+  const capability=registry.capability(adapter,'readOnlyObservation');
+  if(capability.safetyContractVersion!==contract.safetyContractVersion)throw new Error('Unsupported inspection contract');
   const inspect=async()=>{
-   checkDeadline();browser=await (deps.launchBrowser??(()=>chromium.launch()))();if(stopped){await browser.close();checkDeadline();}checkDeadline();context=await browser.newContext({serviceWorkers:"block"});if(stopped){await context.close();checkDeadline();}checkDeadline();
-   await installReadOnlyRequestGuard(context,capability,contract.identity.normalizedFormUrl,(navigation,provider)=>{navigationBlocked||=navigation;providerRequestBlocked||=provider;});
-   const page=await context.newPage();checkDeadline();page.setDefaultNavigationTimeout(15000);
-   const response=await page.goto(capability.navigationUrl(contract.identity.normalizedFormUrl),{waitUntil:"domcontentloaded"});
-   if(navigationBlocked||!capability.equivalentDestination(page.url(),contract.identity.normalizedFormUrl))throw new FormCompatibilityError(formDiagnostic("FORM_DESTINATION_CHANGED"));
-   if(response&&[401,403].includes(response.status()))throw new FormCompatibilityError(formDiagnostic("SESSION_EXPIRED"));
-   if(response&&response.status()>=400)throw new FormCompatibilityError(formDiagnostic("PROVIDER_FORM_UNAVAILABLE"));
-   const environment=await capability.inspectEnvironment(page);
-   if(environment!=="AVAILABLE")throw new FormCompatibilityError(formDiagnostic(environment));
-   await capability.awaitForm(page);checkDeadline();
-   const identity=await capability.inspectIdentity(page);
-   if(navigationBlocked||identity.externalRequisitionId!==contract.identity.externalRequisitionId||identity.externalFormKey!==contract.identity.externalFormKey||!capability.equivalentDestination(page.url(),contract.identity.normalizedFormUrl))throw new FormCompatibilityError(formDiagnostic("FORM_DESTINATION_CHANGED"));
+   checkDeadline();browser=await (deps.launchBrowser??(()=>chromium.launch()))();if(stopped){await browser.close();checkDeadline();}checkDeadline();
+   context=await browser.newContext({serviceWorkers:'block'});if(stopped){await context.close();checkDeadline();}checkDeadline();
+   await installReadOnlyRequestGuard(context,capability,contract.identity.normalizedFormUrl,(navigation,provider,request)=>{navigationBlocked||=navigation;criticalRequestBlocked||=provider&&request?.hydration!=='NO';},undefined,()=>false,request=>{if(evidence.requests.length<24)evidence.requests.push(request);});
+   const page=await context.newPage();page.setDefaultNavigationTimeout(15000);checkDeadline();
+   const response=await page.goto(capability.navigationUrl(contract.identity.normalizedFormUrl),{waitUntil:'domcontentloaded'});
+   evidence.responseStatus=response?.status()??null;evidence.navigationState='LOADED';
+   if(navigationBlocked||!capability.equivalentDestination(page.url(),contract.identity.normalizedFormUrl))throw new FormCompatibilityError(formDiagnostic('INSPECTION_NAVIGATION_BLOCKED'));
+   if(response&&[401,403].includes(response.status()))throw new FormCompatibilityError(formDiagnostic('SESSION_EXPIRED'));
+   if(response&&response.status()>=400)throw new FormCompatibilityError(formDiagnostic('PROVIDER_FORM_UNAVAILABLE'));
+   evidence.phase='HYDRATION';const environment=await capability.inspectEnvironment(page);
+   if(environment!=='AVAILABLE')throw new FormCompatibilityError(formDiagnostic(environment==='PROVIDER_CHALLENGE_REQUIRED'?'INSPECTION_PROVIDER_CHALLENGE':environment));
+   const ids=[...contract.questions.filter(q=>q.active).map(q=>q.externalQuestionId),...contract.documents.map(d=>d.externalId)];
+   await capability.awaitForm(page,ids);checkDeadline();
+   if(criticalRequestBlocked)throw new FormCompatibilityError(formDiagnostic('INSPECTION_REQUEST_BLOCKED'));
+   evidence.phase='EXTRACTION';const identity=await capability.inspectIdentity(page);
+   if(identity.externalRequisitionId!==contract.identity.externalRequisitionId||identity.externalFormKey!==contract.identity.externalFormKey||!capability.equivalentDestination(page.url(),contract.identity.normalizedFormUrl))throw new FormCompatibilityError(formDiagnostic('FORM_DESTINATION_CHANGED'));
    const observed=await capability.collectObservation(page);boundedObservation(observed);
-   if(providerRequestBlocked)throw new FormCompatibilityError(formDiagnostic("PROVIDER_FORM_UNAVAILABLE"));
-   const diagnostics=compareProviderForm(observed,contract.questions,contract.documents,contract.restoredExternalIds);
+   await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));checkDeadline();
+   const stable=await capability.collectObservation(page);boundedObservation(stable);
+   const structure=(value:FormObservation)=>JSON.stringify({questions:value.questions.map(q=>({...q,displayOrder:0})).sort((a,b)=>a.externalQuestionId.localeCompare(b.externalQuestionId)),documents:value.materialRequirements.map(m=>({...m,displayOrder:0})).sort((a,b)=>a.externalFieldId.localeCompare(b.externalFieldId))});
+   if(structure(observed)!==structure(stable))throw new FormCompatibilityError(formDiagnostic('INSPECTION_HYDRATION_INCOMPLETE'));
+   if(criticalRequestBlocked)throw new FormCompatibilityError(formDiagnostic('INSPECTION_REQUEST_BLOCKED'));
+   evidence.extractionState='COMPLETE';
+   const diagnostics=compareProviderForm(stable,contract.questions,contract.documents,contract.restoredExternalIds);
    const submissionCapabilitySupported=await capability.submissionControlAvailable(page);
-   if(!submissionCapabilitySupported)diagnostics.push(formDiagnostic("SUBMISSION_CAPABILITY_UNAVAILABLE"));
-   if(navigationBlocked||!capability.equivalentDestination(page.url(),contract.identity.normalizedFormUrl))throw new FormCompatibilityError(formDiagnostic("FORM_DESTINATION_CHANGED"));
-   result={...result,observation:{...observed,identity:contract.identity},diagnostics:diagnostics.slice(0,64),submissionCapabilitySupported};
+   if(!submissionCapabilitySupported)diagnostics.push(formDiagnostic('SUBMISSION_CAPABILITY_UNAVAILABLE'));
+   if(navigationBlocked||!capability.equivalentDestination(page.url(),contract.identity.normalizedFormUrl))throw new FormCompatibilityError(formDiagnostic('INSPECTION_NAVIGATION_BLOCKED'));
+   const blocked=evidence.requests.some(r=>!r.permitted);
+   diagnostics.unshift({...formDiagnostic(blocked?'INSPECTION_REQUEST_BLOCKED':'INSPECTION_COMPLETED'),schemaVersion:2,material:false,applicantInputRequired:false,inspectionEvidence:evidence});
+   result={...result,observation:{...stable,identity:contract.identity},diagnostics:diagnostics.slice(0,64),submissionCapabilitySupported};
   };
-  await Promise.race([inspect(),new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new FormCompatibilityError(formDiagnostic("INSPECTION_TIMEOUT"))),contract.maximumDurationMs);})]);
- }catch(error){result={...result,observation:null,diagnostics:[navigationBlocked?formDiagnostic("FORM_DESTINATION_CHANGED"):providerRequestBlocked?formDiagnostic("PROVIDER_FORM_UNAVAILABLE"):boundedFormFailure(error)],submissionCapabilitySupported:false};}
- finally{stopped=true;if(timer)clearTimeout(timer);await context?.close().catch(()=>undefined);await browser?.close().catch(()=>undefined);}
+  await Promise.race([inspect(),new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new FormCompatibilityError(formDiagnostic('INSPECTION_TIMEOUT'))),contract.maximumDurationMs);})]);
+ }catch(error){
+  if(navigationBlocked)evidence.navigationState='BLOCKED';else if(evidence.navigationState==='NOT_STARTED')evidence.navigationState='FAILED';
+  evidence.extractionState=evidence.phase==='EXTRACTION'?'FAILED':'INCOMPLETE';
+  let diagnostic=boundedFormFailure(error);
+  if(navigationBlocked)diagnostic=formDiagnostic('INSPECTION_NAVIGATION_BLOCKED');
+  else if(criticalRequestBlocked)diagnostic=formDiagnostic('INSPECTION_REQUEST_BLOCKED');
+  else if(diagnostic.category==='UNKNOWN_FORM_INCOMPATIBILITY')diagnostic=formDiagnostic(evidence.phase==='EXTRACTION'?'INSPECTION_EXTRACTION_FAILED':'INSPECTION_UNKNOWN_FAILURE');
+  else if(diagnostic.providerObservationCode&&diagnostic.category!=='REQUIREDNESS_UNDETERMINED')diagnostic={...diagnostic,category:evidence.phase==='EXTRACTION'?'INSPECTION_EXTRACTION_FAILED':'INSPECTION_HYDRATION_INCOMPLETE'};
+  result={...result,observation:null,diagnostics:[{...diagnostic,schemaVersion:2,inspectionEvidence:evidence}],submissionCapabilitySupported:false};
+ }finally{stopped=true;if(timer)clearTimeout(timer);await context?.close().catch(()=>undefined);await browser?.close().catch(()=>undefined);}
  await deps.client.completeProviderFormInspection(app,inspectionId,result);
 }

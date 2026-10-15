@@ -74,3 +74,11 @@ provenance remain intact. A changed question or writing requirement follows its
 existing writing-authority and targeted-review rules. Fresh preparation approval
 and one new full-workflow applicant authorization are required before later
 execution; recovery never broadens the old permission.
+
+Corrected provider requiredness can create a new local preparation snapshot without
+rewriting approved applicant work. Compatible exact answers retain their authority;
+changed questions and invalid typed values require applicant review. This does not
+permit inferred Boolean decisions, regenerated writing, document replacement, or
+external execution while a previous operation remains uncertain. Historical
+approvals remain immutable; the refreshed scope requires fresh preparation review
+and the existing single full-application consent before any eligible execution.

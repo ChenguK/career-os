@@ -1,3 +1,4 @@
+import {classifyAshbyInspectionRequest} from "./AshbyInspectionRequests.js";
 import type { Page } from "playwright";
 
 import type { ApprovedFieldPlanItem, FieldPreparationResult, FormIdentity, FormObservation, ObservedQuestion, ObservedQuestionRecord, CapturedApplicationAnswer, AuthorizedCapturedAnswer } from "../domain.js";
@@ -13,7 +14,7 @@ export type AshbyFailureCode = "ASHBY_FORM_ENTRY_NOT_FOUND" | "ASHBY_FORM_NOT_OP
   "ASHBY_APPLICATION_ROOT_NOT_FOUND" | "ASHBY_STABLE_FIELD_ID_MISSING" |
   "ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING" |
   "ASHBY_SEARCHABLE_SELECT_IDENTITY_AMBIGUOUS" |
-  "ASHBY_UNSUPPORTED_LAYOUT" | "ASHBY_OBSERVATION_PERSIST_FAILED";
+  "ASHBY_REQUIREDNESS_UNDETERMINED" | "ASHBY_UNSUPPORTED_LAYOUT" | "ASHBY_OBSERVATION_PERSIST_FAILED";
 
 export class AshbyFormOpeningError extends Error {
   readonly code: AshbyFailureCode;
@@ -50,7 +51,8 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
       navigationUrl:(authorizedUrl)=>this.readOnlyNavigationUrl(authorizedUrl),
       equivalentDestination:(observedUrl,authorizedUrl)=>this.equivalentDestination(observedUrl,authorizedUrl),
       providerDataRequest:(value)=>{try{return ["jobs.ashbyhq.com","api.ashbyhq.com"].includes(new URL(value).hostname);}catch{return false;}},
-      awaitForm:(page)=>this.awaitReadOnlyForm(page),
+      classifyRequest:classifyAshbyInspectionRequest,
+      awaitForm:(page,ids)=>this.awaitReadOnlyForm(page,ids),
       inspectIdentity:(page)=>this.inspectIdentity(page),
       collectObservation:(page)=>this.collectObservation(page),
       inspectEnvironment:async(page)=>{
@@ -101,12 +103,18 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
   private equivalentDestination(observed:string,authorized:string):boolean {
     try{return this.canonicalDestination(observed).toString()===this.canonicalDestination(authorized).toString();}catch{return false;}
   }
-  private async awaitReadOnlyForm(page:Page):Promise<void> {
-    // Direct view navigation replaces the interactive legacy Apply opener.
-    try{await Promise.any([
-      page.locator(LEGACY_APPLICATION_ROOT).first().waitFor({state:"visible",timeout:this.hydrationTimeoutMs}),
-      page.locator(VALID_PRODUCTION_APPLICATION_ROOT).first().waitFor({state:"visible",timeout:this.hydrationTimeoutMs}),
-    ]);}catch{throw new AshbyFormOpeningError("ASHBY_FORM_NOT_OPENED");}
+  private async awaitReadOnlyForm(page:Page,expectedExternalIds:readonly string[]=[]):Promise<void> {
+    try {
+      await page.waitForLoadState('load',{timeout:this.hydrationTimeoutMs});
+      await page.waitForFunction(({legacy,production,ids})=>{
+        const root=document.querySelector<HTMLElement>(legacy)??document.querySelector<HTMLElement>(production);
+        if(!root||root.hidden||getComputedStyle(root).display==='none'||root.getAttribute('aria-busy')==='true'||root.querySelector('[aria-busy="true"], [data-loading="true"]'))return false;
+        if(!root.querySelector('input:not([type="hidden"]), textarea, select'))return false;
+        return ids.every(id=>Array.from(root.querySelectorAll('input,textarea,select')).some(control=>control.id===id||control.getAttribute('name')===id));
+      },{legacy:LEGACY_APPLICATION_ROOT,production:VALID_PRODUCTION_APPLICATION_ROOT,ids:[...expectedExternalIds]},{timeout:this.hydrationTimeoutMs});
+      // Two render frames, not a long sleep. The worker also checks structural stability.
+      await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    }catch{throw Object.assign(new Error('The employer form did not finish rendering.'),{safeCode:'INSPECTION_HYDRATION_INCOMPLETE'});}
   }
 
   async openApplicationForm(page: Page): Promise<void> {
@@ -183,8 +191,8 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
     try {
       result = await page.evaluate(({ legacyRootSelector, productionRootSelector }) => {
       type RawOption = { externalOptionId: string; value: string; label: string; displayOrder: number };
-      type RawQuestion = { externalQuestionId: string; questionText: string; answerType: string; required: boolean; pageKey: string; displayOrder: number; options: RawOption[] };
-      type RawMaterial = { externalFieldId: string; materialType: "RESUME" | "COVER_LETTER" | "OTHER"; label: string; required: boolean; acceptTypes: string | null; displayOrder: number; pageKey: string };
+      type RawQuestion = { externalQuestionId: string; questionText: string; answerType: string; required: boolean; availability?: "AVAILABLE" | "HIDDEN" | "DISABLED"; pageKey: string; displayOrder: number; options: RawOption[] };
+      type RawMaterial = { externalFieldId: string; materialType: "RESUME" | "COVER_LETTER" | "OTHER"; label: string; required: boolean; availability?: "AVAILABLE" | "HIDDEN" | "DISABLED"; acceptTypes: string | null; displayOrder: number; pageKey: string };
       // Root priority is explicit and independent of document order. All
       // inspection remains scoped to this one resolved root.
       const productionRoot = document.querySelector<HTMLElement>(productionRootSelector);
@@ -197,6 +205,8 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
         if (!node) return null;
         const structural = node.cloneNode(true) as Element;
         structural.querySelectorAll("input, textarea, select, button, [contenteditable]").forEach(control => control.remove());
+        structural.querySelectorAll('[data-required-indicator], [aria-label="Required"], [title="Required"]').forEach(marker=>marker.remove());
+        structural.querySelectorAll('span,abbr').forEach(marker=>{if(marker.textContent?.trim().toLowerCase()==='required')marker.remove();});
         return structural.textContent?.trim() || null;
       };
       const labelFor = (control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement) => {
@@ -212,10 +222,66 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
         const wrappingLabel = labelText(control.closest("label"));
         return control.getAttribute("aria-label")?.trim() || wrappingLabel || null;
       };
-      const required = (control: HTMLElement, container?: HTMLElement | null) =>
-        control.hasAttribute("required") || control.getAttribute("aria-required") === "true"
-          || container?.dataset.required === "true"
-          || container?.getAttribute("aria-required") === "true";
+      const associatedLabels = (control: HTMLElement, container?: HTMLElement | null) => {
+        const labels = new Set<HTMLElement>();
+        const identities = [control.id, control.getAttribute("name")].filter(Boolean) as string[];
+        for (const id of identities) root.querySelectorAll<HTMLElement>(`label[for="${CSS.escape(id)}"]`).forEach(label => labels.add(label));
+        for (const id of (control.getAttribute("aria-labelledby") ?? "").split(/\s+/).filter(Boolean)) {
+          const label = root.querySelector<HTMLElement>(`#${CSS.escape(id)}`); if (label) labels.add(label);
+        }
+        const wrapping = control.closest<HTMLElement>("label"); if (wrapping) labels.add(wrapping);
+        const owner = container ?? control.closest<HTMLElement>(".ashby-application-form-field-entry, [data-field-id], [data-question-id], fieldset");
+        if (owner && owner !== root) {
+          const candidates = owner.querySelectorAll<HTMLElement>(":scope > legend, :scope > [data-testid='field-label'], :scope > label.ashby-application-form-question-title, :scope > label:not([for])");
+          for (const label of candidates) {
+            const target = label.getAttribute("for");
+            if (!target || identities.includes(target)) labels.add(label);
+          }
+        }
+        const nearest = control.closest<HTMLElement>('.ashby-application-form-field-entry, fieldset');
+        if (nearest && nearest !== owner && owner?.contains(nearest)) {
+          const peers = [...nearest.querySelectorAll<HTMLInputElement>('input:not([type="hidden"]), textarea, select')];
+          if (peers.length === 1 && peers[0] === control) nearest.querySelectorAll<HTMLElement>(':scope > label:not([for]), :scope > legend').forEach(label=>labels.add(label));
+        }
+        return [...labels];
+      };
+      const required = (control: HTMLElement, container?: HTMLElement | null) => {
+        const signals: boolean[] = [];
+        if (control.hasAttribute("required")) signals.push(true);
+        const owner = container ?? control.closest<HTMLElement>(".ashby-application-form-field-entry, [data-field-id], [data-question-id], fieldset");
+        for (const node of [control, owner]) if (node && node !== root) {
+          const aria = node.getAttribute("aria-required"), data = node.getAttribute("data-required");
+          for (const value of [aria, data]) if (value !== null) {
+            if (!['true','false'].includes(value)) throw new Error("ASHBY_REQUIREDNESS_UNDETERMINED");
+            signals.push(value === 'true');
+          }
+        }
+        const labels = associatedLabels(control, owner);
+        for (const label of labels) {
+          for (const value of [label.getAttribute('aria-required'),label.getAttribute('data-required')]) if(value!==null){if(!['true','false'].includes(value))throw new Error('ASHBY_REQUIREDNESS_UNDETERMINED');signals.push(value==='true');}
+          const providerTitle = label.classList.contains('ashby-application-form-question-title')
+            || owner?.classList.contains('ashby-application-form-field-entry') && label.getAttribute('for') !== null;
+          if (providerTitle) {
+            const marker = ['::before','::after'].map(pseudo => getComputedStyle(label,pseudo).content.replace(/^["']|["']$/g,''));
+            if (marker.includes('*')) signals.push(true);
+            else if (!signals.includes(true) && /\brequired\b|_required_/i.test(label.className)) throw new Error('ASHBY_REQUIREDNESS_UNDETERMINED');
+          }
+          for (const marker of label.querySelectorAll<HTMLElement>('[data-required-indicator], [aria-label], [title], span, abbr')) {
+            const meaning = (marker.getAttribute('aria-label') ?? marker.getAttribute('title') ?? marker.textContent ?? '').trim().toLowerCase();
+            if (meaning === 'required' || marker.getAttribute('data-required-indicator') === 'true') signals.push(true);
+          }
+        }
+        if (signals.includes(true) && signals.includes(false)) throw new Error('ASHBY_REQUIREDNESS_UNDETERMINED');
+        // Absence of an indicator is optional only in an identified, associated question.
+        if (!signals.length && !labels.length && !control.hasAttribute("aria-label")) throw new Error('ASHBY_REQUIREDNESS_UNDETERMINED');
+        return signals.includes(true);
+      };
+      const availability = (control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, container?: HTMLElement | null) => {
+        const owner = control.closest<HTMLElement>('.ashby-application-form-field-entry') ?? container ?? control.closest<HTMLElement>('label') ?? control;
+        if (control.disabled || owner.getAttribute('aria-disabled') === 'true') return 'DISABLED' as const;
+        if (owner.hidden || owner.closest('[hidden], [aria-hidden="true"]') || getComputedStyle(owner).display === 'none' || getComputedStyle(owner).visibility === 'hidden') return 'HIDDEN' as const;
+        return 'AVAILABLE' as const;
+      };
       const files = Array.from(root.querySelectorAll<HTMLInputElement>('input[type="file"]'));
       const materialRequirements = files.map((file, displayOrder): RawMaterial | null => {
         const externalFieldId = file.name || file.id;
@@ -228,13 +294,13 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
             : /(^|\b)cover[\s_-]*letter(\b|$)/i.test(`${externalFieldId} ${label}`) ? "COVER_LETTER" : "OTHER",
           label,
           required: required(file, file.closest<HTMLElement>('[data-required], [aria-required="true"]')),
-          acceptTypes: file.getAttribute("accept"), displayOrder, pageKey: "application",
+          acceptTypes: file.getAttribute("accept"), ...(availability(file,file.closest<HTMLElement>(".ashby-application-form-field-entry"))!=="AVAILABLE"?{availability:availability(file,file.closest<HTMLElement>(".ashby-application-form-field-entry"))}:{}), displayOrder, pageKey: "application",
         };
       }).filter((material): material is RawMaterial => material !== null);
 
       const controls = Array.from(root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
         'input:not([type="hidden"]):not([type="submit"]):not([type="file"]), textarea, select',
-      )).filter(control => !control.disabled && control.name !== "g-recaptcha-response"
+      )).filter(control => control.name !== "g-recaptcha-response"
         && !control.closest('[data-recaptcha], .g-recaptcha'));
       const yesNoWidgets = Array.from(root.querySelectorAll<HTMLElement>(
         ".ashby-application-form-field-entry",
@@ -247,7 +313,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
         if (buttons.length !== 2 || buttons[0]?.textContent?.trim() !== "Yes"
           || buttons[1]?.textContent?.trim() !== "No") return null;
         const questionLabel = entry.querySelector<HTMLLabelElement>(":scope > label");
-        const questionText = questionLabel?.textContent?.trim();
+        const questionText = labelText(questionLabel ?? null);
         if (!questionText) throw new Error("ASHBY_UNSUPPORTED_LAYOUT");
         return { entry, checkbox, questionText, buttons };
       }).filter((widget): widget is NonNullable<typeof widget> => widget !== null);
@@ -387,7 +453,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
           }
         }
         return { control: first, question: { externalQuestionId, questionText,
-          answerType, required: isRequired, pageKey: "application", displayOrder: 0,
+          answerType, required: isRequired, ...(availability(first,container)!=="AVAILABLE"?{availability:availability(first,container)}:{}), pageKey: "application", displayOrder: 0,
           options } as RawQuestion };
       });
       yesNoWidgets.forEach(widget => orderedQuestions.push({
@@ -397,6 +463,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
           questionText: widget.questionText,
           answerType: "BOOLEAN",
           required: required(widget.checkbox, widget.entry),
+          ...(availability(widget.checkbox,widget.entry)!=="AVAILABLE"?{availability:availability(widget.checkbox,widget.entry)}:{}),
           pageKey: "application",
           displayOrder: 0,
           options: [
@@ -421,7 +488,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
       const code = (["ASHBY_APPLICATION_ROOT_NOT_FOUND", "ASHBY_STABLE_FIELD_ID_MISSING",
         "ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING",
         "ASHBY_SEARCHABLE_SELECT_IDENTITY_AMBIGUOUS",
-        "ASHBY_UNSUPPORTED_LAYOUT"] as AshbyFailureCode[]).find(value => message.includes(value));
+        "ASHBY_REQUIREDNESS_UNDETERMINED", "ASHBY_UNSUPPORTED_LAYOUT"] as AshbyFailureCode[]).find(value => message.includes(value));
       const resolvedCode = code ?? "ASHBY_UNSUPPORTED_LAYOUT";
       throw new AshbyFormOpeningError(resolvedCode,
         resolvedCode === "ASHBY_APPLICATION_ROOT_NOT_FOUND"

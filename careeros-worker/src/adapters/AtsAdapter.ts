@@ -1,4 +1,4 @@
-import type { Locator, Page } from "playwright";
+import type { Locator, Page, Request } from "playwright";
 import type {ObservationPhase} from '../ObservationFailure.js';
 import type {StructuralDiscoveryCandidate} from '../ProgressiveFormDiscovery.js';
 
@@ -18,12 +18,20 @@ export interface ObservationCapability {
   collectObservation(page: Page, progress?:(phase:ObservationPhase,controlCount?:number)=>Promise<void>): Promise<FormObservation>;
 }
 /** Explicit opt-in. No form-entry clicks, values, file operations, draft saves or finalization. */
+export interface InspectionRequestEvidence {
+ method:'GET'|'HEAD'|'POST'|'PUT'|'PATCH'|'DELETE'|'OPTIONS'|'OTHER';
+ origin:'PROVIDER'|'ASSET'|'OTHER'|'UNEXPECTED';
+ route:'APPLICATION_VIEW'|'GRAPHQL'|'PUBLIC_ASSET'|'PROVIDER_DATA'|'APPLICATION_ACTION'|'UNKNOWN';
+ classification:'PUBLIC_PAGE_READ'|'PUBLIC_RESOURCE_READ'|'PUBLIC_DATA_READ'|'VERIFIED_READ_ONLY_HYDRATION'|'GRAPHQL_QUERY_UNVERIFIED'|'APPLICATION_MUTATION'|'UNKNOWN_POST'|'UNKNOWN_REQUEST';
+ permitted:boolean;hydration:'YES'|'NO'|'UNKNOWN';operationHash:string|null;
+}
 export interface ReadOnlyObservationCapability {
   readonly safetyContractVersion: "NON_APPLICATION_CHANGING_OBSERVATION_V1";
   navigationUrl(authorizedUrl:string):string;
   equivalentDestination(observedUrl:string,authorizedUrl:string):boolean;
   providerDataRequest(url:string):boolean;
-  awaitForm(page:Page):Promise<void>;
+  classifyRequest?(request:Request,authorizedUrl:string):InspectionRequestEvidence;
+  awaitForm(page:Page,expectedExternalIds?:readonly string[]):Promise<void>;
   inspectIdentity(page:Page):Promise<FormIdentity>;
   collectObservation(page:Page):Promise<FormObservation>;
   inspectEnvironment(page:Page):Promise<"AVAILABLE"|"SESSION_EXPIRED"|"PROVIDER_CHALLENGE_REQUIRED">;
