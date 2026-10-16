@@ -1,0 +1,32 @@
+import {useEffect,useRef,useState} from 'react';
+import {getApplicationContinuation,deferApplicationContinuation,type ContinuationDecision} from '../api/applicationContinuationApi';
+import ApplicationExecutionReview from './ApplicationExecutionReview';
+import ProviderFormRecovery from './ProviderFormRecovery';
+import HumanReviewPanel from './HumanReviewPanel';
+
+/** Presentation of the backend's local continuation decision; never grants authority on navigation. */
+export default function ApplicationContinuationPanel({applicationId,initial,onQuestions,onMaterials,onClose}:{applicationId:number;initial:ContinuationDecision;onQuestions:()=>void;onMaterials:()=>void;onClose:()=>void}){
+ const [decision,setDecision]=useState(initial),[activity,setActivity]=useState<'summary'|'application'|'recovery'|'provider'>('summary'),[error,setError]=useState(''),[busy,setBusy]=useState(false);const sending=useRef(false);
+ async function refresh(){const next=await getApplicationContinuation(applicationId);setDecision(next);return next;}
+ useEffect(()=>{let active=true;const load=()=>getApplicationContinuation(applicationId).then(next=>{if(active)setDecision(next);}).catch(()=>{if(active)setError('CareerOS could not confirm the next activity. Your saved work is unchanged.');});void load();const timer=window.setInterval(()=>void load(),3000);return()=>{active=false;window.clearInterval(timer);};},[applicationId]);
+ const currentActivity=activity==='recovery'&&!decision.recoveryAvailable||activity==='application'&&!['FINAL_REVIEW_NEEDED','READY_FOR_AUTHORIZATION','EXECUTING'].includes(decision.state)||activity==='provider'&&decision.state!=='PROVIDER_ACTIVITY'?'summary':activity;
+ async function act(){if(sending.current)return;sending.current=true;setBusy(true);setError('');try{const current=await refresh();if(current.action==='REVIEW_QUESTIONS')onQuestions();else if(current.action==='REVIEW_APPLICATION'){if(current.state==='PREPARATION_INCOMPLETE')onMaterials();else setActivity('application');}else if(current.action==='RESOLVE_PREVIOUS_ATTEMPT'&&current.recoveryAvailable)setActivity('recovery');else if(current.action==='RETURN_TO_APPLICATION')setActivity('provider');}catch(e){setError(e instanceof Error?e.message:'The next activity could not be loaded.');}finally{sending.current=false;setBusy(false);}}
+ async function defer(){if(sending.current)return;sending.current=true;setBusy(true);setError('');try{const result=await deferApplicationContinuation(applicationId);if(!result.saved)throw new Error('CareerOS could not confirm saving for later.');onClose();}catch(e){setError(e instanceof Error?e.message:'Saving for later failed. Your approved work is preserved.');}finally{sending.current=false;setBusy(false);}}
+ return <section aria-label="Application continuation" className="application-continuation">
+  <h2>Current Step: {decision.currentStep}</h2>
+  {currentActivity==='summary'?<>
+   <section aria-label="Preparation summary"><p>{decision.approvedQuestions} of {decision.totalQuestions} questions approved{decision.skippedQuestions?` · ${decision.skippedQuestions} optional skipped`:''}</p>{['RESUME','COVER_LETTER'].map(type=>{const material=decision.materials.find(m=>m.type===type);return <p key={type}>{type==='RESUME'?'Résumé':'Cover letter'} {material?.ready?'selected':'needs review'}</p>;})}</section>
+   <p role="status">{decision.message}</p>
+   {decision.details.length>0&&<details><summary>Why this step is required</summary>{decision.details.map(detail=><p key={detail}>{detail}</p>)}</details>}
+   {decision.action&&<button className="primary-action" type="button" disabled={busy||!!error} onClick={()=>void act()}>{busy?'Opening…':decision.actionLabel}</button>}
+   <details><summary>Edit preparation</summary>{decision.totalQuestions>0&&<button type="button" disabled={busy} onClick={onQuestions}>Edit approved answers</button>}<button type="button" disabled={busy} onClick={onMaterials}>Edit application materials</button></details>
+  </>:<>
+   {currentActivity==='application'&&<ApplicationExecutionReview unified applicationId={applicationId} onChanged={async()=>{await refresh();}}/>}
+   {currentActivity==='recovery'&&decision.recoveryAvailable&&decision.recoveryOperationId&&<ProviderFormRecovery applicationId={applicationId} operationId={decision.recoveryOperationId} onChanged={async()=>{await refresh();}}/>}
+   {currentActivity==='provider'&&<HumanReviewPanel applicationId={applicationId} onClose={onClose}/>}
+   <button type="button" onClick={()=>setActivity('summary')}>Return to Application</button>
+  </>}
+  {error&&<><p role="alert">{error}</p><button type="button" disabled={busy} onClick={()=>void refresh().then(()=>setError('')).catch(()=>setError('CareerOS could not confirm the next activity. Please retry.'))}>Retry loading next step</button></>}
+  <button type="button" disabled={busy} onClick={()=>void defer()}>Save for Later</button>
+ </section>;
+}

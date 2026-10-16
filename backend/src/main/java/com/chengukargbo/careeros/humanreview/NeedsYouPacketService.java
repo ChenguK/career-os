@@ -14,7 +14,7 @@ public class NeedsYouPacketService {
     public record Packet(Long applicationId,String company,String role,String state,List<Item> items,
         Long preparationApprovalId,List<String> errors,int totalQuestions,int completedQuestions,boolean questionsComplete,String continuationMessage,
         com.chengukargbo.careeros.generation.JobContextAcquisitionService.Result jobContext,boolean continuationAccepted,
-        com.chengukargbo.careeros.writing.ApplicationCoverLetterSelectionService.Selection coverLetter,List<String> remainingPreparationBlockers,PreparationNextBoundaryService.Boundary nextBoundary) {}
+        com.chengukargbo.careeros.writing.ApplicationCoverLetterSelectionService.Selection coverLetter,List<String> remainingPreparationBlockers,PreparationNextBoundaryService.Boundary nextBoundary,ApplicationContinuationService.Decision continuation) {}
     public record Answer(Long taskId,String requirementId,String text,List<String> externalOptionIds,boolean reuse) {}
     public record Submit(List<Answer> answers) {}
 
@@ -30,6 +30,8 @@ public class NeedsYouPacketService {
     private com.chengukargbo.careeros.batch.LocalAnswerBatchContinuationService continuation;
     private com.chengukargbo.careeros.writing.ApplicationCoverLetterSelectionService selections;
     private PreparationNextBoundaryService boundaries;
+    private ApplicationContinuationService applicationContinuation;
+    @org.springframework.beans.factory.annotation.Autowired void setApplicationContinuation(ApplicationContinuationService value){applicationContinuation=value;}
     private QuestionReviewService questionReview;
     @org.springframework.beans.factory.annotation.Autowired void setQuestionReview(QuestionReviewService value){questionReview=value;}
     @org.springframework.beans.factory.annotation.Autowired void setBoundaries(PreparationNextBoundaryService value){boundaries=value;}
@@ -99,7 +101,7 @@ public class NeedsYouPacketService {
         var review=questionReview==null?null:questionReview.get(applicationId);if(review!=null&&!review.items().isEmpty()){total=review.items().size();completed=review.approved();}
         var selected=selections==null?null:selections.current(applicationId,"application/pdf",com.chengukargbo.careeros.materials.HumanCoverLetterService.MAXIMUM_BYTES);
         var plan=selections==null?null:plans.get(applicationId);
-        return new Packet(applicationId,run.company(),run.role(),state,List.copyOf(items),approval.approvalId(),errors,total,completed,review!=null&&!review.items().isEmpty()?review.items().stream().noneMatch(i->i.required()&&!"APPROVED".equals(i.state())):run.humanRequests().isEmpty(),continuationMessage,jobContexts==null?null:acquireContext?jobContexts.ensure(applicationId):jobContexts.current(applicationId),errors.isEmpty()&&continuationMessage!=null&&continuationMessage.contains("CareerOS resumed your batch"),selected,plan==null?List.of():plan.summary().blockers(),boundaries==null?null:boundaries.project(applicationId));
+        return new Packet(applicationId,run.company(),run.role(),state,List.copyOf(items),approval.approvalId(),errors,total,completed,review!=null&&!review.items().isEmpty()?review.items().stream().noneMatch(i->i.required()&&!"APPROVED".equals(i.state())):run.humanRequests().isEmpty(),continuationMessage,jobContexts==null?null:acquireContext?jobContexts.ensure(applicationId):jobContexts.current(applicationId),errors.isEmpty()&&continuationMessage!=null&&continuationMessage.contains("CareerOS resumed your batch"),selected,plan==null?List.of():plan.summary().blockers(),boundaries==null?null:boundaries.project(applicationId),applicationContinuation==null?null:applicationContinuation.get(applicationId));
     }
 
     private String value(ObservedControlContractService.Control control,Answer answer){String type=control.answerType();

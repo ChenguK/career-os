@@ -1,0 +1,71 @@
+package com.chengukargbo.careeros.preparation;
+
+import java.time.OffsetDateTime;
+import java.util.*;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.bind.annotation.*;
+import com.chengukargbo.careeros.humanreview.HumanReviewService;
+import com.chengukargbo.careeros.common.exception.BusinessValidationException;
+
+/** One read-only applicant continuation decision. It cannot create execution permission. */
+@Service
+@Transactional(readOnly=true)
+public class ApplicationContinuationService {
+ public enum State {PREPARATION_INCOMPLETE,FINAL_REVIEW_NEEDED,HISTORICAL_RECOVERY_REQUIRED,READY_FOR_AUTHORIZATION,EXECUTING,OUTCOME_INDETERMINATE,SUBMITTED_VERIFIED,PROVIDER_ACTIVITY,BLOCKED}
+ public enum Action {REVIEW_QUESTIONS,REVIEW_APPLICATION,RESOLVE_PREVIOUS_ATTEMPT,RETURN_TO_APPLICATION}
+ public record Material(Long id,String type,String filename,boolean ready) {}
+ public record Decision(State state,String currentStep,String message,boolean preparationComplete,int approvedQuestions,int totalQuestions,int skippedQuestions,int unresolvedRequiredQuestions,List<Material> materials,Action action,String actionLabel,UUID recoveryOperationId,boolean recoveryAvailable,List<String> details) {}
+ public record Saved(boolean saved) {}
+ private final JdbcTemplate jdbc;private final QuestionReviewService questions;private final AtsPreparationPlanService plans;
+ private final PreparationNextBoundaryService boundaries;private final ProviderFormInspectionService recovery;
+ private final ApplicationExecutionOperationService executions;private final HumanReviewService tasks;
+ public ApplicationContinuationService(JdbcTemplate jdbc,QuestionReviewService q,AtsPreparationPlanService p,PreparationNextBoundaryService b,ProviderFormInspectionService r,ApplicationExecutionOperationService e,HumanReviewService t){this.jdbc=jdbc;questions=q;plans=p;boundaries=b;recovery=r;executions=e;tasks=t;}
+ public Decision get(Long app){
+  var review=questions.get(app);AtsPreparationPlanDtos.Response plan;
+  try{plan=plans.get(app);}catch(BusinessValidationException unavailable){return new Decision(State.PREPARATION_INCOMPLETE,"Application preparation","The application requirements still need local preparation.",false,review.approved(),review.items().size(),review.skipped(),review.unresolved(),List.of(),Action.REVIEW_APPLICATION,"Review Application",null,false,List.of());}
+  var materials=plan.items().stream().filter(i->i.kind()==AtsPreparationPlanDtos.ItemKind.UPLOAD).map(i->new Material(i.artifactId(),i.inputType().replace("UPLOAD_",""),i.artifactName(),i.status()==AtsPreparationPlanDtos.ItemStatus.READY)).toList();
+  int unresolved=(int)review.items().stream().filter(i->i.required()&&!i.state().equals("APPROVED")).count();
+  boolean complete=unresolved==0&&plan.items().stream().filter(AtsPreparationPlanDtos.Item::required).allMatch(i->i.status()==AtsPreparationPlanDtos.ItemStatus.READY||i.kind()==AtsPreparationPlanDtos.ItemKind.QUESTION&&review.items().stream().anyMatch(q->q.externalId().equals(i.externalId())&&q.state().equals("APPROVED")));
+  var context=new Context(review,materials,complete,unresolved);
+  var operation=executions.latest(app);
+  if(operation!=null&&operation.state().equals("CONFIRMED")&&Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from submission_authorizations a join submission_attempt_results r on r.authorization_id=a.id join submission_provider_verifications v on v.submission_result_id=r.id where a.application_execution_operation_id=? and v.outcome='ACCEPTED')",Boolean.class,operation.id())))return decide(context,State.SUBMITTED_VERIFIED,"Application submitted","The employer confirmed receipt of your application.",null,null,null,false,List.of());
+  var boundary=boundaries.project(app);
+  if(Set.of("REMOVED","TERMINAL").contains(boundary.kind()))return decide(context,State.BLOCKED,"Application inactive","This application is no longer active for preparation or employer execution.",null,null,null,false,List.of());
+  if(operation!=null&&Set.of("AUTHORIZED","PREPARING","FORM_INSPECTED","RESTORING_ANSWERS","UPLOADING_DOCUMENTS","UPLOADS_VERIFIED","FINAL_FORM_VALIDATED","SUBMISSION_INITIATED").contains(operation.state())&&operation.expiresAt().isAfter(OffsetDateTime.now())){
+   if(Set.of("CAPTCHA","PROVIDER_INTERACTION","FINAL_REVIEW","HUMAN_FINALIZATION").contains(boundary.kind()))return decide(context,State.PROVIDER_ACTIVITY,"Employer application","Your supervised employer application needs your attention.",Action.RETURN_TO_APPLICATION,"Return to Application",null,false,List.of());
+   return decide(context,State.EXECUTING,"Application in progress","CareerOS is carrying out your existing authorization. Submission is not yet confirmed.",null,null,null,false,List.of());
+  }
+  if(boundary.kind().equals("PROVIDER_UPLOAD_PROCESSING"))return decide(context,State.EXECUTING,"Employer action in progress","CareerOS is carrying out the previously authorized employer action. Do not repeat it.",null,null,null,false,List.of());
+  if(!complete)return decide(context,State.PREPARATION_INCOMPLETE,"Application preparation",unresolved>0?unresolved+" required questions need review.":"Review the remaining required application materials.",unresolved>0?Action.REVIEW_QUESTIONS:Action.REVIEW_APPLICATION,unresolved>0?"Review Questions":"Review Application",null,false,List.of());
+  var historical=jdbc.queryForList("select id,state from provider_upload_operations where application_id=? and state not in ('CONFIRMED','RECONCILED_NO_APPLICATION_CHANGE') order by created_at,id",app);
+  var details=new ArrayList<String>();
+  if(plan.items().stream().anyMatch(i->i.externalId().startsWith("survey:")&&i.status()==AtsPreparationPlanDtos.ItemStatus.UNSUPPORTED))details.add("Survey answers are approved locally. Employer-side survey execution is not yet supported.");
+  if(!historical.isEmpty()){
+   UUID id=(UUID)historical.getFirst().get("id");var supported=recovery.view(app,id);boolean available=supported.canAcknowledgeRecovery();
+   if(!available)details.add("Saved evidence does not establish that the previous employer interaction stopped before application-changing actions. A current form inspection cannot establish that earlier outcome.");
+   if(!available)details.add("No safe recovery action is currently supported for this attempt. Further investigation of its historical execution evidence is required.");
+   return decide(context,State.HISTORICAL_RECOVERY_REQUIRED,"Previous attempt requires reconciliation",available?"Preparation is complete. A verified recovery is available for the previous employer attempt.":"Preparation is complete. CareerOS cannot safely continue until the previous employer attempt is reconciled. No safe recovery action is currently available.",available?Action.RESOLVE_PREVIOUS_ATTEMPT:null,available?"Resolve Previous Attempt":null,id,available,details);
+  }
+  if(operation!=null&&Set.of("INDETERMINATE","FAILED").contains(operation.state()))return decide(context,State.OUTCOME_INDETERMINATE,"Previous outcome needs verification","The employer outcome is not verified. CareerOS will not repeat the application.",null,null,null,false,details);
+  if(boundary.kind().equals("APPLIED"))return decide(context,State.BLOCKED,"Application recorded as submitted","CareerOS records this application as submitted. Additional employer verification is not available in the current execution ledger.",null,null,null,false,details);
+  if(!details.isEmpty())return decide(context,State.BLOCKED,"Execution unavailable","Local preparation is complete, but the employer workflow is not yet supported for this application.",null,null,null,false,details);
+  ApplicationExecutionOperationService.Review authorization;
+  try{authorization=executions.review(app);}catch(BusinessValidationException unavailable){return decide(context,State.BLOCKED,"Execution readiness unavailable","Local preparation is complete, but CareerOS cannot yet verify a supported final authorization.",null,null,null,false,List.of("The current preparation approval and execution capabilities require further review."));}
+  if(authorization.canAuthorize())return decide(context,State.READY_FOR_AUTHORIZATION,"Final application review","Review the exact approved application before authorizing one submission attempt.",Action.REVIEW_APPLICATION,"Review Application",null,false,details);
+  return decide(context,State.FINAL_REVIEW_NEEDED,"Application review required","Local preparation is complete. Review the remaining execution-readiness requirements.",Action.REVIEW_APPLICATION,"Review Application",null,false,authorization.blockers());
+ }
+ @Transactional public Saved saveForLater(Long app){for(var task:tasks.writingTasks(app))if(!task.state().equals("RESOLVED"))tasks.saveForLater(app,task.id());return new Saved(true);}
+ private record Context(QuestionReviewService.Packet review,List<Material> materials,boolean complete,int unresolved){}
+ private Decision decide(Context c,State state,String step,String message,Action action,String label,UUID operation,boolean available,List<String> details){return new Decision(state,step,message,c.complete(),c.review().approved(),c.review().items().size(),c.review().skipped(),c.unresolved(),c.materials(),action,label,operation,available,List.copyOf(details));}
+}
+
+@RestController
+@RequestMapping("/api/applications/{applicationId}/continuation")
+class ApplicationContinuationController {
+ private final ApplicationContinuationService service;
+ ApplicationContinuationController(ApplicationContinuationService service){this.service=service;}
+ @GetMapping ApplicationContinuationService.Decision get(@PathVariable Long applicationId){return service.get(applicationId);}
+ @PostMapping("/save-for-later") ApplicationContinuationService.Saved save(@PathVariable Long applicationId){return service.saveForLater(applicationId);}
+}

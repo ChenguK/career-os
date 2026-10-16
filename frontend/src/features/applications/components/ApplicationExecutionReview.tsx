@@ -4,7 +4,7 @@ import ProviderUploadDisclosure from "./ProviderUploadDisclosure";
 
 import ProviderFormRecovery from "./ProviderFormRecovery";
 
-export default function ApplicationExecutionReview({applicationId,onClose,onChanged,children}:{applicationId:number;onClose?:()=>void;onChanged?:()=>Promise<void>;children?:ReactNode}){
+export default function ApplicationExecutionReview({applicationId,onClose,onChanged,children,unified=false}:{applicationId:number;onClose?:()=>void;onChanged?:()=>Promise<void>;children?:ReactNode;unified?:boolean}){
  const [review,setReview]=useState<Review|null>(null),[operation,setOperation]=useState<ApplicationExecutionOperation|null>(null),[legacy,setLegacy]=useState(false),[error,setError]=useState(""),[busy,setBusy]=useState(false);
  const [uploadOperation,setUploadOperation]=useState<ProviderUploadOperation|null>(null);
  const sending=useRef(false),loading=useRef(false);
@@ -15,7 +15,7 @@ export default function ApplicationExecutionReview({applicationId,onClose,onChan
  async function check(){setBusy(true);try{const current=operation?await reconcileApplicationExecution(applicationId,operation.id):await getApplicationExecutionOperation(applicationId);setOperation(current);setReview(await getApplicationExecutionReview(applicationId));setError("");await onChanged?.();}catch(reason){setError(reason instanceof Error?reason.message:"CareerOS could not confirm the previous outcome. Do not submit again.");}finally{setBusy(false);}}
  async function resume(){if(!operation?.canResume||sending.current)return;sending.current=true;setBusy(true);try{setOperation(await resumeApplicationExecution(applicationId,operation.id));await onChanged?.();}catch(reason){setError(reason instanceof Error?reason.message:"The previous execution could not safely resume.");}finally{sending.current=false;setBusy(false);}}
  async function revoke(){if(!operation)return;setBusy(true);try{setOperation(await revokeApplicationExecution(applicationId,operation.id));await onChanged?.();}catch(reason){setError(reason instanceof Error?reason.message:"CareerOS could not confirm revocation. Check status.");}finally{setBusy(false);}}
- if(legacy)return <ProviderUploadDisclosure applicationId={applicationId} onClose={onClose} onChanged={onChanged}>{children}</ProviderUploadDisclosure>;
+ if(legacy&&!unified)return <ProviderUploadDisclosure applicationId={applicationId} onClose={onClose} onChanged={onChanged}>{children}</ProviderUploadDisclosure>;
  if(operation&&uploadOperation&&["FAILED","INDETERMINATE","RECONCILED_NO_APPLICATION_CHANGE"].includes(uploadOperation.state)&&!operation.canResume)return <ProviderFormRecovery applicationId={applicationId} operationId={uploadOperation.id} onChanged={onChanged}>{children}</ProviderFormRecovery>;
  const disclosed=operation?.review??review;
  return <section aria-label="Application execution review">
@@ -25,7 +25,7 @@ export default function ApplicationExecutionReview({applicationId,onClose,onChan
  <details><summary>Review approved application details</summary><p>Official application destination: {disclosed.destinationUrl}</p><ul>{disclosed.documents.map(d=><li key={d.materialId}>{d.materialType==="RESUME"?"Résumé":"Cover letter"}: {d.filename} · {d.verified?"Ready":"Needs review"}</li>)}</ul><p>Approved required answers: {disclosed.answers.filter(a=>a.required).length}.</p>{disclosed.answers.map(a=><div key={a.externalId}><strong>{a.label}{a.required?" (required)":""}</strong><p>{displayAnswer(a.approvedValue)}</p></div>)}</details>
  </>}
  {operation&&["INDETERMINATE","FAILED","CHANGES_REQUIRED","REVOKED"].includes(operation.state)&&<p role="alert">{operation.state==="CHANGES_REQUIRED"?"Review the changed information before fresh authorization.":"Check the previous outcome before another execution. Do not submit again."}</p>}{error&&<p role="alert">{error}</p>}{children}
- <div className="needs-you-actions">{operation?.state==="CONFIRMED"?<p>Your submission is verified. Return to CareerOS to view it.</p>:operation?.state==="CHANGES_REQUIRED"?<p>Return to CareerOS to review the changes.</p>:<button type="button" className="primary-action" disabled={busy||working||(!operation&&!canSubmit&&!error)} onClick={()=>void (operation?.canResume?resume():operation||error?check():submit())}>{busy||working?"Processing…":operation?.canResume?"Resume Safely":operation||error?"Check Status":"Submit Application"}</button>}</div>
+ <div className="needs-you-actions">{operation?.state==="CONFIRMED"?<p>Your submission is verified. Return to CareerOS to view it.</p>:operation?.state==="CHANGES_REQUIRED"?<p>Return to CareerOS to review the changes.</p>:<button type="button" className="primary-action" disabled={busy||working||(!operation&&!canSubmit&&!error)} onClick={()=>void (operation?.canResume?resume():operation||error?check():submit())}>{busy||working?"Processing…":operation?.canResume?"Resume Safely":operation||error?"Check Status":"Authorize & Submit"}</button>}</div>
  {operation?.canRevoke&&<details><summary>Execution options</summary><p>Closing the controller does not revoke permission. Cancellation stops future actions before submission begins; it cannot undo a submission.</p><button type="button" disabled={busy} onClick={()=>void revoke()}>Cancel future execution</button></details>}
  </section>;
 }

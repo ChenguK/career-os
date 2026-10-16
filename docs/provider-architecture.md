@@ -966,3 +966,45 @@ with its application ID and explicit `activity=preparation` selection. It drops 
 recovery-task targeting and opens local question/material review, rather than merely
 refreshing the same recovery panel. This selection changes presentation only; all
 historical execution and authorization gates remain authoritative.
+
+### Authoritative applicant continuation
+
+`ApplicationContinuationService` projects one read-only next activity from the existing
+question-review scope, required material plan, next-boundary projection, execution
+ledger, provider verification and recovery contracts. The same decision is included
+in Needs You packets and available through `/api/applications/{id}/continuation`.
+It distinguishes incomplete local preparation, final review, supported recovery,
+authorization readiness, authorized processing, uncertain outcomes, verified submission
+and unsupported states. Required local approval and material readiness do not establish
+historical nonexecution or employer execution support. Optional unfilled questions do
+not become required. Survey approval remains local while survey execution is unsupported.
+
+Historical reconciliation takes precedence over new authorization after local work is
+complete. Only the existing `canAcknowledgeRecovery` evidence check enables Resolve
+Previous Attempt. An adopted inspection is evidence of current form structure, not
+proof of an earlier outcome. When the historical attempt lacks sufficient safety proof,
+the controller reports that no safe recovery action is currently supported, preserves
+the original INDETERMINATE state and offers no repeat inspection, upload or submission
+as a remedy. Other unsupported capabilities remain visible in optional details.
+
+The existing companion renders the decision as Current Step with a compact question
+count and selected-material summary. Completed work no longer falls through to the
+legacy Save & Continue/material-upload packet. The final question's confirmed approval
+refreshes the authoritative packet and opens the actual continuation activity in the
+same controller. Editing completed questions or materials remains explicit; completing
+that review returns to the current decision, not a preparation/recovery loop.
+Navigation refreshes the decision before opening an activity and cannot grant authority.
+
+Final authorization continues through the existing full application execution contract:
+exact employer/job/destination, approved answer scope, exact document identities,
+restoration, uploads, validation and one final submission attempt. Its explicit action
+is labelled Authorize & Submit. The unified review does not substitute legacy upload-only
+permission. Existing material-change stops, scope hashes, idempotency, supervised
+presence/hand-back and provider verification remain authoritative. Submission is called
+verified only when the confirmed execution has accepted provider verification evidence.
+
+Save for Later is a direct button. Its local endpoint uses the existing owned-task
+save-for-later transition, confirms persistence before exit, and does not alter answers,
+material selections, execution authority, history or application submission status.
+Closing while previously authorized execution is processing does not revoke permission.
+No new employer-side capability or recovery proof is introduced by this projection.

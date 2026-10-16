@@ -20,6 +20,7 @@ import com.chengukargbo.careeros.questions.*;
 class QuestionReviewPostgresTest {
  @Autowired JdbcTemplate jdbc;
  @Autowired QuestionReviewService review;
+ @Autowired ApplicationContinuationService applicationContinuation;
  @Autowired AtsPreparationPlanService plans;
  @Autowired QuestionQueueService queue;
  @Autowired jakarta.persistence.EntityManager entities;
@@ -77,6 +78,12 @@ class QuestionReviewPostgresTest {
   review.save(app,write(fresh.items().get(1),"true"));assertThat(review.get(app).approved()).isEqualTo(1);review.approve(app,write(fresh.items().get(1),"true"));assertThat(review.get(app).approved()).isEqualTo(2);assertThat(jdbc.queryForObject("select count(distinct observed_fingerprint) from application_question_answer_history where application_id=? and answer_status='APPROVED' and application_question_id in(select id from application_questions where application_id=? and external_question_key='two')",Long.class,app,app)).isEqualTo(2);
  }
  @Test void blockedQuestionCannotBeOverwrittenOrApprovedThroughReview(){var item=review.get(app).items().get(0);var saved=review.save(app,write(item,"true"));queue.block(saved.id(),true);assertThatThrownBy(()->review.save(app,write(item,"false"))).hasMessageContaining("blocked");assertThatThrownBy(()->review.approve(app,write(item,"true"))).hasMessageContaining("blocked");assertThat(queue.all(app).get(0).proposedAnswer()).isEqualTo("true");}
+ @Test void continuationAndSaveForLaterPreserveApprovedLocalWork(){
+  for(var item:review.get(app).items()){review.save(app,write(item,"true"));review.approve(app,write(item,"true"));}
+  jdbc.update("insert into application_human_review_tasks(application_id,category,compact_status,explanation,state,external_control_id,created_at,updated_at) values(?,'REVIEW_GENERATED_WRITTEN_RESPONSE','QUESTION','Synthetic deferred activity','IN_PROGRESS','fixture-defer',now(),now())",app);
+  var before=queue.all(app).stream().map(q->q.approvedAnswer()+q.observedFingerprint()).toList();var decision=applicationContinuation.get(app);assertThat(decision.preparationComplete()).isTrue();assertThat(decision.approvedQuestions()).isEqualTo(2);
+  assertThat(applicationContinuation.saveForLater(app).saved()).isTrue();entities.flush();entities.clear();assertThat(queue.all(app).stream().map(q->q.approvedAnswer()+q.observedFingerprint()).toList()).isEqualTo(before);assertThat(jdbc.queryForObject("select state from application_human_review_tasks where application_id=? and external_control_id='fixture-defer'",String.class,app)).isEqualTo("PENDING");assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Long.class,app)).isZero();assertThat(jdbc.queryForObject("select count(*) from application_execution_operations where application_id=?",Long.class,app)).isZero();
+ }
  @Test void controlledBrowserPersistsApprovesAndAdvances()throws Exception{
   var mvc=MockMvcBuilders.standaloneSetup(new QuestionReviewController(review)).build();
   record Call(String method,String uri,byte[] body,CompletableFuture<org.springframework.mock.web.MockHttpServletResponse> response){}

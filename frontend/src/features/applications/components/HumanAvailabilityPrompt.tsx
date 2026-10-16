@@ -39,6 +39,6 @@ export default function HumanAvailabilityPrompt({ kind, company, role, onDecisio
     <p>Action needed: {kind === "QUESTION" ? "Answer required application questions" : kind === "REVIEW" ? "Review the prepared application" : kind === "CAPTCHA" ? "Complete the provider challenge" : "Complete the manual application step"}.</p>
     <p>{Math.max(0, seconds)} seconds</p>
     <button className="primary-action" onClick={() => decide("YES")}>Yes</button>
-    <details><summary>Not available now?</summary><button onClick={() => decide("SAVE_FOR_LATER")}>Save for Later</button></details>
+    <p>Not available now?</p><button onClick={() => decide("SAVE_FOR_LATER")}>Save for Later</button>
   </section>;
 }
