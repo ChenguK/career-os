@@ -162,3 +162,6 @@ describe("CareerOsClient", () => {
     expect(request).toHaveBeenCalledTimes(2);expect(request.mock.calls[0]).toEqual(request.mock.calls[1]);
   });
 });
+
+it('accepts an empty successful 200 response from existing void endpoints',async()=>{const request=vi.fn().mockResolvedValue(new Response(null,{status:200}));await expect(new CareerOsClient('http://local',request).markPreparationProviderStarted(1,2,3)).resolves.toBeUndefined();expect(request).toHaveBeenCalledOnce();});
+it('still rejects malformed nonempty JSON instead of hiding an invalid contract',async()=>{const request=vi.fn().mockResolvedValue(new Response('{broken',{status:200}));await expect(new CareerOsClient('http://local',request).getSupervisedBrowserSession('fixture')).rejects.toThrow();});

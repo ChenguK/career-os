@@ -337,7 +337,9 @@ export class CareerOsClient {
       } catch { /* Keep the safe status-only message. */ }
       throw new BackendRequestError(response.status,message,reason);
     }
-    return response.status === 204 ? undefined : response.json();
+    if(response.status===204)return undefined;
+    const body=await response.text();
+    return body.trim()?JSON.parse(body):undefined;
   }
 }
 

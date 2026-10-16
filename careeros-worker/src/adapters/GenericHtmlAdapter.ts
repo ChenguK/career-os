@@ -91,6 +91,8 @@ export class GenericHtmlAdapter implements AtsAdapter {
       if (count !== 1) { results.push(fieldResult(field.id, "FAILED",
         count === 0 ? "Approved field identity was not found" : "Approved field identity was ambiguous")); blocked = true; continue; }
       try {
+        if(!await locator.isVisible()||!await locator.isEnabled())throw new Error("Control unavailable");
+        const structure=await nativeStructure(locator);
         if (await locator.evaluate(element => element instanceof HTMLSelectElement)) {
           const option = await approvedNativeOption(locator, field.externalId, field.textValue);
           await locator.selectOption({ value: option.value });
@@ -100,8 +102,14 @@ export class GenericHtmlAdapter implements AtsAdapter {
           if (field.booleanValue) await locator.check(); else await locator.uncheck();
         }
         else await locator.fill(field.answerType === "NUMBER" ? String(field.numberValue) : field.textValue ?? "");
+        const verified=await locator.evaluate((element,expected)=>{
+          if(element instanceof HTMLInputElement&&(element.type==='checkbox'||element.type==='radio'))return element.checked===(element.type==='radio'?true:expected.booleanValue===true);
+          if(element instanceof HTMLSelectElement){let value=expected.textValue;try{const parsed=JSON.parse(value??'');if(parsed&&typeof parsed==='object')value=parsed.value;}catch{/* Plain approved value. */}return element.value===(value??'')&&element.selectedOptions.length===1;}
+          return (element as HTMLInputElement).value===(expected.answerType==='NUMBER'?String(expected.numberValue):expected.textValue??'');
+        },field);
+        if(!verified||structure!==await nativeStructure(locator))throw new Error('Readback or conditional structure changed');
         results.push(fieldResult(field.id, "PREPARED", null, new Date().toISOString()));
-      } catch { results.push(fieldResult(field.id, "FAILED", "The approved field could not be prepared")); }
+      } catch { blocked=true;results.push(fieldResult(field.id, "FAILED", "The approved field could not be verified. Review the current form before continuing.")); }
     }
     return results;
   }
@@ -186,3 +194,6 @@ function indeterminateDiagnostic(candidateCount: number): ResumeUploadDiagnostic
     errorState: false, successState: false, additionalActionPresent: false }, timedOut: false,
   observationDurationMs: 0, pendingRequestCount: 0 };
 }
+
+/** Cheap structural comparison within this field's form; no full provider rediscovery or answer capture. */
+async function nativeStructure(control:Locator):Promise<string>{return control.evaluate(element=>JSON.stringify(Array.from((element.closest('form')??element.parentElement!).querySelectorAll('input:not([type=hidden]),textarea,select')).filter(e=>e.getClientRects().length>0).map(e=>({id:e.id,name:e.getAttribute('name'),type:e.getAttribute('type'),required:e.hasAttribute('required'),options:e instanceof HTMLSelectElement?Array.from(e.options).map(o=>[o.id,o.value]):[]}))));}

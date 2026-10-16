@@ -111,3 +111,9 @@ A reviewed no-change outcome still requires current form compatibility and fresh
 single authorization. The final review names the employer/job, selected documents and
 approved application/survey answer counts; supplemental exact answers remain reviewable.
 The original technical audit is retained behind independent reviewer access.
+
+The controlled synthetic browser journey exercises this existing consent boundary with
+persisted approved answers and selected document bytes, retained applicant review and one
+verified test submission. Browser readback and upload acknowledgment validate execution;
+they do not create or broaden writing authority. Synthetic provider receipts and scripted
+applicant commands do not establish live provider support or resolve historical uncertainty.

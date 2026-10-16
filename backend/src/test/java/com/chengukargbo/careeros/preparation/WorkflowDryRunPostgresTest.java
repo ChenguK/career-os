@@ -40,20 +40,21 @@ class WorkflowDryRunPostgresTest extends ProviderUploadOperationPostgresTest {
    public boolean supports(String type){return type.equals("SINGLE_SELECT");}public boolean explicitOptionalSkipSupported(){return false;}
   };}
  }
- void approvedQuestions(){
+ void approvedQuestions(){approvedQuestions(false);}
+ void approvedQuestions(boolean browser){
   Long company=jdbc.queryForObject("insert into companies(name) values(?) returning id",Long.class,"Synthetic 176 "+UUID.randomUUID());jdbc.update("update job_opportunities set company_id=? where id=(select job_opportunity_id from applications where id=?)",company,app);entities.clear();
   var snapshotEntity=snapshots.findById(snapshot).orElseThrow();
   var all=new ArrayList<Item>();all.addAll(plan.items().stream().filter(i->i.kind()==ItemKind.UPLOAD).toList());
   for(int index=0;index<10;index++){
-   boolean survey=index>=7;String path=survey?"selection-"+index:"answer-"+index;
+   boolean survey=index>=7;String path=survey?"selection-"+index:(browser?"id:":"")+"answer-"+index;
    var context=new QuestionContext(survey?QuestionContext.FormClassification.SURVEY:QuestionContext.FormClassification.APPLICATION,"ASHBY","isolated-workflow-176",survey?"survey-"+index:"main","section","Synthetic",path,path,"SYNTHETIC_176_V1","VERIFIED");
-   var q=new ObservedQuestion(snapshotEntity,context.canonicalIdentity(),"Synthetic question "+index,survey?QuestionEnums.AnswerType.SINGLE_SELECT:QuestionEnums.AnswerType.TEXT,!survey,true,index,Integer.toHexString(index+1).repeat(64));q.context(context);
-   if(survey){q.add(new ObservedOption(q,"one","1","Synthetic choice",0,true));q.add(new ObservedOption(q,"two","2","Other choice",1,true));}
+   var q=new ObservedQuestion(snapshotEntity,context.canonicalIdentity(),"Synthetic question "+index,survey?QuestionEnums.AnswerType.SINGLE_SELECT:browser&&index==2?QuestionEnums.AnswerType.BOOLEAN:QuestionEnums.AnswerType.TEXT,!survey,true,index,Integer.toHexString(index+1).repeat(64));q.context(context);
+   if(survey){q.add(new ObservedOption(q,"one","1","Synthetic choice",0,true));q.add(new ObservedOption(q,"two","2",browser?"Synthetic choice":"Other choice",1,true));}
    entities.persist(q);entities.flush();var owned=surveyQueue.reconcileObserved(app,q,null,survey?QuestionEnums.Classification.SENSITIVE:QuestionEnums.Classification.CONTEXTUAL,false);
-   String answer=survey?"1":"Synthetic approved "+index;
+   String answer=survey?"1":browser&&index==2?"true":"Synthetic approved "+index;
    surveyQueue.answer(owned.id(),answer,q.getQuestionFingerprint());surveyQueue.approve(owned.id(),q.getQuestionFingerprint());
    if(survey){var current=source.forApplication(app).stream().filter(v->v.externalId().equals(q.getExternalQuestionId())).findFirst().orElseThrow();var projected=selectionPlanning.question(q,current);assertThat(projected.selectionBinding()).as("Applicant-reviewed survey value must produce an exact executable binding").isNotNull();all.add(projected);}
-   else all.add(new Item(ItemKind.QUESTION,q.getExternalQuestionId(),q.getQuestionText(),true,"TEXT","synthetic_"+index,QuestionMappingEnums.MappingState.CONFIRMED,"APPLICATION_APPROVED_ANSWER",ItemStatus.READY,false,answer,null,null,null,index));
+   else all.add(new Item(ItemKind.QUESTION,q.getExternalQuestionId(),q.getQuestionText(),true,q.getAnswerType().name(),"synthetic_"+index,QuestionMappingEnums.MappingState.CONFIRMED,"APPLICATION_APPROVED_ANSWER",ItemStatus.READY,false,answer,null,null,null,index));
   }
   // Match the real HTTP boundary: approvals bind database-normalized answer versions.
   entities.flush();entities.clear();
@@ -85,7 +86,7 @@ class WorkflowDryRunPostgresTest extends ProviderUploadOperationPostgresTest {
    assertThat(contract.expectedForms()).hasSize(4);
    submissions.beginInteraction(app,contract.authorizationId(),new SubmissionDtos.InteractionRequest(session));
    var result=submissions.record(app,contract.authorizationId(),new SubmissionDtos.ResultRequest("SUBMISSION_INTERACTION_COMPLETED_PENDING_VERIFICATION",true,"Controlled local receipt only"));
-   submissions.verify(app,result.resultId(),new SubmissionDtos.VerificationRequest("7".repeat(64),"ACCEPTED","8".repeat(64),true,OffsetDateTime.now()));applicationExecutions.reconcile(app,operation.id());
+   submissions.verify(app,result.resultId(),new SubmissionDtos.VerificationRequest(UUID.randomUUID().toString().replace("-","").repeat(2),"ACCEPTED","8".repeat(64),true,OffsetDateTime.now()));applicationExecutions.reconcile(app,operation.id());
    assertThat(decisions.get(app).state()).isEqualTo(ApplicationContinuationService.State.SUBMITTED_VERIFIED);
    assertThat(jdbc.queryForObject("select count(*) from application_execution_operations where application_id=?",Integer.class,app)).isEqualTo(1);
    assertThat(jdbc.queryForObject("select count(*) from material_upload_authorizations where application_id=?",Integer.class,app)).isEqualTo(2);
@@ -93,4 +94,44 @@ class WorkflowDryRunPostgresTest extends ProviderUploadOperationPostgresTest {
    assertThat(process.waitFor(90,java.util.concurrent.TimeUnit.SECONDS)).isTrue();assertThat(process.exitValue()).isZero();
   }finally{process.destroyForcibly();if(!TestTransaction.isActive())TestTransaction.start();}
  }
+ @Autowired tools.jackson.databind.ObjectMapper browserJson;
+ @Test void completeBrowserJourneyThroughExistingContracts()throws Exception{
+  approvedQuestions(true);TestTransaction.flagForCommit();TestTransaction.end();
+  var directory=Path.of(System.getProperty("user.dir")).toAbsolutePath();if(directory.endsWith("backend"))directory=directory.getParent();
+  var process=new ProcessBuilder(System.getenv().getOrDefault("CAREEROS_WORKER_NODE","node"),directory.resolve("scripts/browser-application-journey.mjs").toString(),Integer.toString(port),app.toString()).directory(directory.toFile()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+  try(var output=new BufferedReader(new InputStreamReader(process.getInputStream()));var input=new PrintWriter(process.getOutputStream(),true)){
+   String line=java.util.concurrent.CompletableFuture.supplyAsync(()->{try{return output.readLine();}catch(IOException e){throw new java.io.UncheckedIOException(e);}}).get(60,java.util.concurrent.TimeUnit.SECONDS);assertThat(line).isEqualTo("AUTHORIZED");
+   TestTransaction.start();entities.clear();var operation=applicationExecutions.latest(app);assertThat(operation.state()).isEqualTo("AUTHORIZED");applicationExecutions.stage(app,operation.id(),"PREPARING");
+   var upload=operations.latest(app);jdbc.update("update provider_upload_operations set state='DISPATCHED' where id=?",upload.id());claim(upload);
+   var dispatch=jdbc.queryForMap("select execution_authorization_id,approved_field_plan_id from provider_upload_operations where id=?",upload.id());Long authority=((Number)dispatch.get("execution_authorization_id")).longValue();
+   executions.begin(app,authority,new PreparationExecutionDtos.BeginRequest(session,approval,approvals.status(app).approvedPlanHash()));
+   var identity=new LinkedHashMap<String,Object>();identity.put("applicationId",app);identity.put("sessionId",session);identity.put("snapshotId",snapshot);identity.put("preparationApprovalId",approval);identity.put("approvalVersion",jdbc.queryForObject("select version_number from preparation_approvals where id=?",Integer.class,approval));identity.put("executionAuthorizationId",authority);identity.put("approvedFieldPlanId",dispatch.get("approved_field_plan_id"));identity.put("planHash",approvals.status(app).approvedPlanHash());identity.put("snapshotFingerprint",plan.snapshotFingerprint());identity.put("expiresAt",operation.expiresAt());identity.put("applicationExecutionId",operation.id());identity.put("uploadOperationId",upload.id());identity.put("fields",fields.get(app,session).fields());identity.put("expectedExecutableFieldCount",10);identity.put("uploadAuthorized",false);identity.put("submissionMode","PREPARE_ONLY");
+   identity.put("materials",jdbc.queryForList("select id as \"materialId\",material_type as \"materialType\",content_sha256 as sha256,case when id=? then '_systemfield_resume' else 'cover' end as \"externalId\" from career_materials where id in (?,?) order by id",resume,resume,cover));
+   TestTransaction.flagForCommit();TestTransaction.end();input.println(browserJson.writeValueAsString(identity));
+   assertThat(process.waitFor(120,java.util.concurrent.TimeUnit.SECONDS)).isTrue();String transcript=output.lines().collect(java.util.stream.Collectors.joining("\n"));assertThat(process.exitValue()).as(transcript).isZero();assertThat(transcript).contains("VERIFIED_BROWSER_JOURNEY");
+   assertThat(applicationExecutions.latest(app).state()).isEqualTo("CONFIRMED");
+   assertThat(jdbc.queryForObject("select count(*) from submission_attempt_results where application_id=?",Integer.class,app)).isEqualTo(1);
+   assertThat(jdbc.queryForObject("select count(*) from material_upload_provider_verifications where application_id=? and outcome='PROVIDER_ACCEPTED'",Integer.class,app)).isEqualTo(2);
+   assertThat(jdbc.queryForObject("select count(*) from guarded_field_execution_events e join preparation_execution_attempts a on a.id=e.attempt_id where a.application_id=? and e.state='VERIFIED'",Integer.class,app)).isEqualTo(3);
+   assertThat(jdbc.queryForObject("select count(*) from supervised_browser_sessions where application_id=?",Integer.class,app)).isEqualTo(1);
+  }finally{process.destroyForcibly();if(!TestTransaction.isActive())TestTransaction.start();}
+ }
+
+ @Autowired com.chengukargbo.careeros.humanreview.SupervisedBrowserSessionService supervised;
+ @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
+ @Test void concurrentHeartbeatCannotLoseHandBackCommand()throws Exception{
+  var lifecycle=supervised.create(app,session);supervised.state(lifecycle.sessionId(),"WAITING_FOR_HUMAN");
+  Long taskId=jdbc.queryForObject("insert into application_human_review_tasks(application_id,category,compact_status,explanation,state,preparation_session_id,created_at,updated_at) values(?,'FINAL_APPLICATION_REVIEW','REVIEW','Synthetic review','IN_PROGRESS',?,now(),now()) returning id",Long.class,app,session);
+  TestTransaction.flagForCommit();TestTransaction.end();
+  var entered=new java.util.concurrent.CountDownLatch(1);var release=new java.util.concurrent.CountDownLatch(1);
+  try(var pool=java.util.concurrent.Executors.newFixedThreadPool(2)){
+   var heartbeat=pool.submit(()->new org.springframework.transaction.support.TransactionTemplate(transactionManager).execute(status->{supervised.heartbeat(lifecycle.sessionId());entered.countDown();try{if(!release.await(5,java.util.concurrent.TimeUnit.SECONDS))throw new IllegalStateException("Fixture timeout");}catch(InterruptedException e){throw new RuntimeException(e);}return null;}));
+   try{assertThat(entered.await(5,java.util.concurrent.TimeUnit.SECONDS)).isTrue();var command=pool.submit(()->supervised.command(lifecycle.sessionId(),"HAND_BACK",app,taskId));
+    try{assertThatThrownBy(()->command.get(200,java.util.concurrent.TimeUnit.MILLISECONDS)).isInstanceOf(java.util.concurrent.TimeoutException.class);}finally{release.countDown();}
+    heartbeat.get(5,java.util.concurrent.TimeUnit.SECONDS);assertThat(command.get(5,java.util.concurrent.TimeUnit.SECONDS).command()).isEqualTo("HAND_BACK");
+    supervised.heartbeat(lifecycle.sessionId());supervised.acknowledge(lifecycle.sessionId(),0);assertThat(supervised.get(lifecycle.sessionId()).command()).isEqualTo("HAND_BACK");supervised.acknowledge(lifecycle.sessionId(),1);assertThat(supervised.get(lifecycle.sessionId()).command()).isEqualTo("NONE");
+   }finally{release.countDown();}
+  }finally{if(!TestTransaction.isActive())TestTransaction.start();}
+ }
+
 }

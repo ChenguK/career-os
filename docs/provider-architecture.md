@@ -1270,8 +1270,22 @@ the employer, role, application/survey answer counts and exact selected filename
 Authorize & Submit. Detailed approved values remain available for review.
 
 Disposable PostgreSQL/browser fixtures exercise persisted review, evidence intake, consent
-and verified outcome reporting. Synthetic adapter tests exercise combined application and
-survey restoration, exact readback, both uploads and correlated main/survey receipts.
+and verified outcome reporting. The controlled browser journey uses saved approvals and
+selected material bytes through the existing execution APIs, field plan, upload authority,
+journal and retained supervised session. It verifies native field readback, exact survey
+option identities, ordinary file selection and a separate Choose File/Upload interaction.
+Filename visibility is checked before completion; a correlated upload acknowledgment and
+visible completed state are required afterward. Review retains the same page and session.
+A detached control causes another observation/review pass without repeating either upload.
+Existing explicit final authorization gates one submission, followed by visible confirmation
+correlated to the application and all expected main/survey forms. Employer responses and
+applicant review commands are synthetic; the browser cannot contact a live employer.
+
+Native field preparation fails closed on changed values or conditional control structure.
+Successful empty HTTP responses are accepted without attempting JSON parsing. Updates to
+an existing supervised session serialize on its row so concurrent heartbeats cannot erase
+newer applicant commands; command-version acknowledgment remains required. These changes
+use the existing schema and protocols, without a separate browser recovery subsystem.
 Such fixtures certify local integration only; they neither establish a live provider contract
 nor reconcile any historical employer interaction. Unregistered live survey capabilities,
 uncertain mutations and incomplete receipts continue to fail closed without replay.
