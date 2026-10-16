@@ -40,8 +40,9 @@ class ProviderUploadOperationPostgresTest {
  Long app,job,target,session,snapshot,resume,cover,approval;List<String> keys=new ArrayList<>();boolean committed;
  AtsPreparationPlanDtos.Response plan;
  @BeforeEach void fixture()throws Exception{
+  committed=false;keys.clear(); // Subclasses may use a per-class lifecycle; each fixture owns only its own cleanup.
   doNothing().when(continuation).requireScopedRuntime();doNothing().when(continuation).launchScoped(anyLong(),any(),any());
-  Long company=jdbc.queryForObject("select min(id) from companies",Long.class);
+  Long company=jdbc.queryForObject("insert into companies(name) values(?) returning id",Long.class,"Scoped fixture "+UUID.randomUUID());
   job=jdbc.queryForObject("insert into job_opportunities(company_id,position_title,remote_type,salary_currency,priority,application_url,normalized_application_url,created_at,updated_at) values(?,'Scoped upload fixture','REMOTE','USD',3,'https://jobs.ashbyhq.com/upload-fixture/requisition','https://jobs.ashbyhq.com/upload-fixture/requisition',now(),now()) returning id",Long.class,company);
   app=jdbc.queryForObject("insert into applications(job_opportunity_id,status,cover_letter_needed,created_at,updated_at) values(?,'SAVED',true,now(),now()) returning id",Long.class,job);
   Long profile=jdbc.queryForObject("select id from applicant_profiles where profile_key='PRIMARY'",Long.class);

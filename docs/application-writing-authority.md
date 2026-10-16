@@ -101,3 +101,13 @@ unchanged. Unsupported or stale mappings fail closed. Historical reconciliation 
 explicit scoped applicant authorization remain separate requirements. See
 [canonical selections and automatic local recovery](provider-architecture.md#canonical-selections-and-automatic-local-recovery)
 for ownership, repair bounds, transactional verification and operational escalation.
+
+Recovery information is not authorization. The applicant supplies a record or description,
+not a technical reconciliation decision. Applicant intake always records an unresolved claim;
+only separately authorized independent review can establish a historical outcome. Review
+availability is disclosed truthfully and defaults to unavailable. Evidence storage cannot
+open execution, authenticate a record, overwrite historical events or revive old consent.
+A reviewed no-change outcome still requires current form compatibility and fresh explicit
+single authorization. The final review names the employer/job, selected documents and
+approved application/survey answer counts; supplemental exact answers remain reviewable.
+The original technical audit is retained behind independent reviewer access.

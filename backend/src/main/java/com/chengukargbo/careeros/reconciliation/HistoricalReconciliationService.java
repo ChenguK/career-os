@@ -19,6 +19,30 @@ import static com.chengukargbo.careeros.reconciliation.HistoricalEvidencePolicy.
 @Transactional
 public class HistoricalReconciliationService {
  public record Intake(String source,Outcome proposedOutcome,String description,String sourceReference,OffsetDateTime evidenceDate) {}
+ public record ApplicantIntake(String source,String description,String sourceReference,OffsetDateTime evidenceDate) {}
+ public record ApplicantEvidence(UUID id,String source,String description,boolean attachment,OffsetDateTime createdAt) {}
+ public record ApplicantView(String reviewStatus,String reviewMessage,String inquiry,List<ApplicantEvidence> evidence,boolean currentFormReviewAvailable) {}
+ @Transactional(readOnly=true) public ApplicantView applicantView(Long app,UUID operation){
+  var audit=view(app,operation);var entries=audit.events();
+  boolean complete=!entries.isEmpty()&&"DECISION".equals(entries.getLast().kind());
+  boolean available=reviewerToken.length()>=32&&!reviewerId.isBlank();
+  String status=complete?"COMPLETE":available?"PENDING":"UNAVAILABLE";
+  String reviewed=switch(audit.outcome()){
+   case "CONFIRMED_SUBMITTED"->"Independent review confirms an application was submitted. Do not submit again.";
+   case "EXISTING_DRAFT_OR_ATTACHMENTS"->"A draft or attachments already exist. CareerOS cannot safely resume them. Ask the employer how to continue without creating a duplicate.";
+   case "VERIFIED_NO_APPLICATION_CHANGING_EFFECT"->"Review is complete. Check the current form requirements and review any changes before giving new permission to continue.";
+   default->"Review could not establish what happened. Obtain clearer employer confirmation before continuing.";
+  };
+  String message=complete?reviewed:available?"Independent review is pending. Your information has not been independently verified. Continuing remains blocked.":"Independent review is unavailable until CareerOS configures an authorized reviewer. Keep your confirmation and contact CareerOS support to arrange review. Continuing remains blocked.";
+  return new ApplicantView(status,message,audit.inquiry(),entries.stream().filter(e->"EVIDENCE".equals(e.kind())).map(e->new ApplicantEvidence(e.id(),e.source(),e.description(),e.attachment(),e.createdAt())).toList(),"VERIFIED_NO_APPLICATION_CHANGING_EFFECT".equals(audit.outcome()));
+ }
+ public ApplicantView applicantIntake(Long app,UUID operation,ApplicantIntake request,MultipartFile file)throws IOException{
+  if(request==null||request.source()==null||request.source().isBlank())throw invalid("Choose an evidence type and provide a file or description.");
+  String description=request.description();
+  if((description==null||description.isBlank())&&file!=null&&!file.isEmpty())description="Evidence file provided for independent review.";
+  intake(app,operation,new Intake(request.source(),Outcome.UNRESOLVED,description,request.sourceReference(),request.evidenceDate()),file);
+  return applicantView(app,operation);
+ }
  public record Review(List<UUID> evidenceIds,Outcome proposedOutcome,Verification verification,String rationale,UUID expectedLatestId,java.time.LocalDate submissionDate) {}
  public record Event(UUID id,String kind,String source,Outcome proposedOutcome,String confirmedOutcome,String description,String sourceReference,OffsetDateTime evidenceDate,String sha256,long bytes,boolean attachment,String actor,UUID supersedesId,String assessment,OffsetDateTime createdAt) {}
  public record View(UUID operationId,String originalState,String originalScope,String provider,String destination,List<Map<String,Object>> timeline,List<Event> events,String outcome,String nextStep,String inquiry,boolean executionPermitted) {}

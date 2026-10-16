@@ -37,5 +37,15 @@ class HistoricalReconciliationPostgresTest {
  @Test void supersedingEvidenceInvalidatesEarlierNoChange()throws Exception{add(Outcome.VERIFIED_NO_APPLICATION_CHANGING_EFFECT);var decision=review(Outcome.VERIFIED_NO_APPLICATION_CHANGING_EFFECT,trusted());var event=service.intake(app,op,new HistoricalReconciliationService.Intake("APPLICANT_OBSERVATION",Outcome.UNRESOLVED,"New unresolved observation",null,null),null);assertThat(event.supersedesId()).isEqualTo(decision.id());assertThat(service.view(app,op).outcome()).isEqualTo("UNRESOLVED");assertThat(service.view(app,op).events()).hasSize(3);}
  @Test void immutableAtDatabaseBoundary()throws Exception{var evidence=add(Outcome.UNRESOLVED);assertThatThrownBy(()->jdbc.update("update historical_reconciliation_events set description='changed' where id=?",evidence.id())).hasMessageContaining("append-only");}
  @Test void invalidFileAndCrossOperationAccessRejected()throws Exception{assertThatThrownBy(()->service.intake(app,op,intake(Outcome.UNRESOLVED),new MockMultipartFile("file","x.html","text/html","<script>bad</script>".getBytes()))).isInstanceOf(RuntimeException.class);assertThatThrownBy(()->service.view(app+1,op)).isInstanceOf(RuntimeException.class);}
+ @Test void applicantEvidenceIsAlwaysUnresolvedAndSeparateFromAudit()throws Exception{
+  var result=service.applicantIntake(app,op,new HistoricalReconciliationService.ApplicantIntake("EMPLOYER_EMAIL","Employer confirmation",null,null),null);
+  assertThat(result.reviewStatus()).isEqualTo("PENDING");assertThat(result.evidence()).hasSize(1);
+  var audit=service.view(app,op);assertThat(audit.events().getFirst().proposedOutcome()).isEqualTo(Outcome.UNRESOLVED);assertThat(audit.events().getFirst().confirmedOutcome()).isNull();assertThat(audit.executionPermitted()).isFalse();assertOriginal();
+ }
+ @Test void fileOnlyIntakeAndDisabledReviewRemainConservative()throws Exception{
+  var disabled=new HistoricalReconciliationService(jdbc,json,System.getProperty("java.io.tmpdir")+"/careeros-reconciliation-tests","","",lifecycle);
+  var result=disabled.applicantIntake(app,op,new HistoricalReconciliationService.ApplicantIntake("RECEIPT","",null,null),new MockMultipartFile("file","receipt.pdf","application/pdf","%PDF-fixture".getBytes()));
+  assertThat(result.reviewStatus()).isEqualTo("UNAVAILABLE");assertThat(result.reviewMessage()).contains("authorized reviewer");assertThat(result.evidence().getFirst().attachment()).isTrue();assertThat(service.view(app,op).outcome()).isEqualTo("UNRESOLVED");assertOriginal();
+ }
  void assertOriginal(){assertThat(jdbc.queryForObject("select state from provider_upload_operations where id=?",String.class,op)).isEqualTo("INDETERMINATE");assertThat(jdbc.queryForObject("select count(*) from preparation_execution_authorizations where application_id=?",Integer.class,app)).isZero();assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Integer.class,app)).isZero();}
 }

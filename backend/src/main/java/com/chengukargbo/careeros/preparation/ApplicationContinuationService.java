@@ -13,7 +13,7 @@ import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 @Service
 @Transactional(readOnly=true)
 public class ApplicationContinuationService {
- public enum State {PREPARATION_INCOMPLETE,FINAL_REVIEW_NEEDED,HISTORICAL_RECOVERY_REQUIRED,READY_FOR_AUTHORIZATION,EXECUTING,OUTCOME_INDETERMINATE,SUBMITTED_VERIFIED,PROVIDER_ACTIVITY,BLOCKED}
+ public enum State {PREPARATION_INCOMPLETE,FINAL_REVIEW_NEEDED,HISTORICAL_RECOVERY_REQUIRED,EXISTING_DRAFT_REQUIRES_SUPPORT,CURRENT_FORM_REVIEW_REQUIRED,READY_FOR_AUTHORIZATION,EXECUTING,OUTCOME_INDETERMINATE,SUBMITTED_VERIFIED,PROVIDER_ACTIVITY,BLOCKED}
  public enum Action {REVIEW_QUESTIONS,REVIEW_APPLICATION,RESOLVE_PREVIOUS_ATTEMPT,RETURN_TO_APPLICATION}
  public record Material(Long id,String type,String filename,boolean ready) {}
  public record Decision(State state,String currentStep,String message,boolean preparationComplete,int approvedQuestions,int totalQuestions,int skippedQuestions,int unresolvedRequiredQuestions,List<Material> materials,Action action,String actionLabel,UUID recoveryOperationId,boolean recoveryAvailable,List<String> details) {}
@@ -45,6 +45,10 @@ public class ApplicationContinuationService {
   if(plan.items().stream().anyMatch(i->i.externalId().startsWith("survey:")&&i.status()==AtsPreparationPlanDtos.ItemStatus.UNSUPPORTED))details.add("Survey answers are approved locally. Employer-side survey execution is not yet supported.");
   if(!historical.isEmpty()){
    UUID id=(UUID)historical.getFirst().get("id");
+   var decisions=jdbc.queryForList("select confirmed_outcome from historical_reconciliation_events where operation_id=? order by created_at desc,id desc limit 1",id);
+   String historicalOutcome=decisions.isEmpty()?"UNRESOLVED":Objects.toString(decisions.getFirst().get("confirmed_outcome"),"UNRESOLVED");
+   if(historicalOutcome.equals("EXISTING_DRAFT_OR_ATTACHMENTS"))return decide(context,State.EXISTING_DRAFT_REQUIRES_SUPPORT,"Employer assistance needed","Reviewed evidence indicates an existing draft or attachments. CareerOS has no verified way to resume it safely. Ask the employer how to continue without replacing or duplicating it.",Action.RESOLVE_PREVIOUS_ATTEMPT,"Review Recovery Evidence",id,true,List.of());
+   if(historicalOutcome.equals("VERIFIED_NO_APPLICATION_CHANGING_EFFECT"))return decide(context,State.CURRENT_FORM_REVIEW_REQUIRED,"Review the current form","Independent review is complete. A current form inspection and compatibility review are required before fresh authorization.",Action.RESOLVE_PREVIOUS_ATTEMPT,"Review Current Requirements",id,true,List.of());
    details.add("Saved evidence does not establish the earlier external outcome. A current form inspection cannot establish that earlier outcome.");
    details.add("Add existing employer confirmation or application-status evidence for independent review. If none exists, ask the employer whether an application, draft or attachments exist. No execution is authorized by evidence review.");
    return decide(context,State.HISTORICAL_RECOVERY_REQUIRED,"Resolve Previous Attempt",(complete?"Preparation is complete. ":"")+"The earlier employer outcome remains uncertain. Review recovery evidence before any new execution.",Action.RESOLVE_PREVIOUS_ATTEMPT,"Review Recovery Evidence",id,true,details);
@@ -71,7 +75,7 @@ class ApplicationContinuationController {
  ApplicationContinuationController(ApplicationContinuationService service,LocalWorkflowRecoveryService localRecovery){this.service=service;this.localRecovery=localRecovery;}
  @GetMapping ApplicationContinuationService.Decision get(@PathVariable Long applicationId,java.security.Principal principal){
   var recovery=localRecovery.check(principal,applicationId);var decision=service.get(applicationId);
-  if(!recovery.escalationRequired()||decision.state()==ApplicationContinuationService.State.HISTORICAL_RECOVERY_REQUIRED||decision.state()==ApplicationContinuationService.State.SUBMITTED_VERIFIED)return decision;
+  if(!recovery.escalationRequired()||decision.recoveryAvailable()||decision.state()==ApplicationContinuationService.State.SUBMITTED_VERIFIED)return decision;
   return new ApplicationContinuationService.Decision(ApplicationContinuationService.State.BLOCKED,"Application needs attention","CareerOS could not safely prepare the next step. Your approved work is saved. Save for Later and return to CareerOS. Further verification is required before CareerOS can continue.",decision.preparationComplete(),decision.approvedQuestions(),decision.totalQuestions(),decision.skippedQuestions(),decision.unresolvedRequiredQuestions(),decision.materials(),null,null,null,false,decision.details());
  }
  @PostMapping("/save-for-later") ApplicationContinuationService.Saved save(@PathVariable Long applicationId){return service.saveForLater(applicationId);}

@@ -1244,3 +1244,34 @@ PostgreSQL local repair/concurrency/rollback/crash scenarios, and the actual 420
 companion against an isolated backend. The browser fixture supplies test-only trusted
 identity and synthetic shell metadata; question review, persistence, recovery and next-step
 contracts are real. External requests and employer execution remain prohibited.
+
+### Applicant recovery and controlled workflow verification
+
+The canonical continuation projection separates unresolved history, reviewed existing drafts,
+current-form review after independently verified no-change evidence, final authorization,
+execution and verified outcomes. These are projections of existing evidence and execution
+records, not a second workflow engine. Existing drafts have no automatic resume capability.
+No-change review still requires current inspection, compatibility, approvals and fresh consent.
+
+The applicant recovery endpoint (`historical-reconciliation/{operation}/applicant`) returns
+only a review summary, saved applicant information and a copyable employer inquiry. Its
+intake accepts evidence type, file or description and optional reference/date. CareerOS records
+all such intake as unresolved pending independent review; a file is never authenticated by
+uploading it. Review is unavailable unless a separate authorized reviewer is configured.
+The original audit GET requires `X-Reconciliation-Reviewer`; complete append-only events,
+original scope, hashes and execution timeline remain available there. Applicant downloads
+continue to verify stored evidence integrity. Neither projection nor intake issues authority.
+
+Default recovery exposes the information and employer-inquiry paths directly. Technical
+audit history and outcome classification are absent from applicant presentation. Supplemental
+saved information may use a disclosure; workflow actions, Save for Later and Return to
+CareerOS remain directly accessible in the existing compact controller. Final consent shows
+the employer, role, application/survey answer counts and exact selected filenames before
+Authorize & Submit. Detailed approved values remain available for review.
+
+Disposable PostgreSQL/browser fixtures exercise persisted review, evidence intake, consent
+and verified outcome reporting. Synthetic adapter tests exercise combined application and
+survey restoration, exact readback, both uploads and correlated main/survey receipts.
+Such fixtures certify local integration only; they neither establish a live provider contract
+nor reconcile any historical employer interaction. Unregistered live survey capabilities,
+uncertain mutations and incomplete receipts continue to fail closed without replay.
