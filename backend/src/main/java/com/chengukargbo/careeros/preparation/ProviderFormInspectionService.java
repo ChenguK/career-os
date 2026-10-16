@@ -46,6 +46,8 @@ public class ProviderFormInspectionService {
   resolved=resolved||independentNoChange;
   if(last!=null&&state.equals("ADOPTED"))return result(candidate,last,Action.PREPARATION_REVIEW,"Review application","The refreshed form is available in Needs You. Review it before new authorization.",false,false,false,resolved);
   if(last==null||!current)return result(candidate,last,canInspect?Action.INSPECT_EMPLOYER_FORM:Action.BLOCKED,"Inspect the employer form",!current&&last!=null?"The inspection rules or saved application scope changed. Inspect the current employer form before continuing.":"No new local evidence explains the stopped form check. Your approved answers and documents remain saved.",canInspect,false,false,resolved);
+  boolean reviewEnded=last!=null&&"BLOCKED".equals(state)&&Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from application_human_review_tasks t join supervised_browser_sessions s on s.id=t.supervised_browser_session_id where t.application_id=? and t.external_control_id=? and s.ended_at is not null and s.terminal_classification in ('INSPECTION_REVIEW_CHANGED','EXPLICIT_CANCELLATION'))",Boolean.class,app,"CAREEROS_READ_ONLY_INSPECTION:"+inspection));
+  if(canInspect&&reviewEnded)return result(candidate,last,Action.INSPECT_EMPLOYER_FORM,"Inspect employer form again","The read-only review ended or the employer page changed. Inspect it again before continuing. Your saved answers and documents are unchanged; this does not resolve the earlier employer outcome.",true,false,false,resolved);
   if(Set.of("COMPATIBLE","CHANGES_REQUIRED").contains(state)&&(resolved||state.equals("CHANGES_REQUIRED"))&&fresh(last))return result(candidate,last,Action.REVIEW_CHANGES,state.equals("CHANGES_REQUIRED")?"Requirements need review":"Review application",state.equals("CHANGES_REQUIRED")?last.get("safe_message").toString()+" Review affected questions locally. The earlier outcome still requires separate reconciliation before execution.":"The current form is compatible. Review the refreshed local application before a fresh full-workflow authorization.",false,false,true,resolved);
   String message=(state.equals("COMPATIBLE")?"CareerOS successfully inspected the employer’s current application form.":savedInspectionMessage(last))+(!resolved?" The earlier external outcome remains uncertain; this inspection cannot clear it. Further investigation is required before another execution.":" Your application is saved; no execution permission was renewed.");
   return new View(operationId,candidate.scopeHash(),inspection,state,Action.BLOCKED,"Further review required",message,false,false,false,resolved,timestamp(last,"completed_at"));
@@ -75,6 +77,13 @@ public class ProviderFormInspectionService {
   TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization(){public void afterCommit(){boolean dispatched=Boolean.TRUE.equals(dispatchTransactions.execute(tx->{boolean changed=jdbc.update("update provider_form_inspections set state='DISPATCHED' where id=? and state='AUTHORIZED'",id)==1;if(changed)event(id,"DISPATCHED");return changed;}));if(dispatched)try{launcher.launch(app,id,token);}catch(RuntimeException failure){dispatchTransactions.executeWithoutResult(tx->workerExited(app,id));}}});
   return view(app,operationId);
  }
+ @org.springframework.beans.factory.annotation.Autowired private com.chengukargbo.careeros.humanreview.SupervisedBrowserSessionService browsers;
+ public com.chengukargbo.careeros.humanreview.SupervisedBrowserSessionService.InspectionReview retainReview(Long app,UUID id,Claim request){
+  applications.lockForMaterialSelectionById(app).orElseThrow(()->error("Application not found."));var row=inspection(app,id,true);token(row,request.claimToken());
+  if(!"RUNNING".equals(row.get("state"))||!timestamp(row,"expires_at").isAfter(OffsetDateTime.now()))throw error("Inspection is not available for retained review.");
+  return browsers.createInspection(app,((Number)row.get("preparation_session_id")).longValue(),id.toString());
+ }
+ @Transactional(readOnly=true) public boolean reviewAlive(Long app,UUID id){return Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from application_human_review_tasks t join supervised_browser_sessions s on s.id=t.supervised_browser_session_id join provider_form_inspections i on i.application_id=t.application_id where i.id=? and i.application_id=? and i.state='RUNNING' and t.external_control_id=? and t.state='IN_PROGRESS' and s.ended_at is null and s.last_seen_at>now()-interval '2 minutes')",Boolean.class,id,app,"CAREEROS_READ_ONLY_INSPECTION:"+id));}
  public Contract claim(Long app,UUID id,Claim request) {
   applications.lockForMaterialSelectionById(app).orElseThrow(()->error("Application not found."));
   var row=inspection(app,id,true);token(row,request.claimToken());
@@ -108,6 +117,7 @@ public class ProviderFormInspectionService {
   jdbc.update("update provider_form_inspections set state=?,completed_at=now(),observation_json=?,result_hash=?,safe_message=? where id=?",state,result.observation()==null?null:safety.write(result.observation()),resultHash,message,id);event(id,state);return view(app,operationId);
  }
  public void workerExited(Long app,UUID id) {
+  for(var row:jdbc.queryForList("select s.opaque_id from supervised_browser_sessions s join application_human_review_tasks t on t.supervised_browser_session_id=s.id where s.application_id=? and t.external_control_id=? and s.ended_at is null",app,"CAREEROS_READ_ONLY_INSPECTION:"+id))browsers.terminal(row.get("opaque_id").toString(),"FAILED","INSPECTION_WORKER_EXITED","Read-only inspection browser closed unexpectedly");
   if(jdbc.update("update provider_form_inspections set state='FAILED',completed_at=now(),safe_message=? where application_id=? and id=? and state in ('AUTHORIZED','DISPATCHED','RUNNING')","CareerOS couldn't complete the employer form inspection. Your application is saved; no execution permission was renewed.",app,id)>0)event(id,"FAILED");
  }
 

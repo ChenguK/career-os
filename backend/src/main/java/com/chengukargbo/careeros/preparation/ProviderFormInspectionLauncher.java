@@ -16,7 +16,7 @@ public class ProviderFormInspectionLauncher {
   @Value("${careeros.worker.directory:../careeros-worker}") String directory,OwnedSupervisedWorkerRegistry workers,
   @Lazy ProviderFormInspectionService inspections){this.node=node;this.directory=Path.of(directory).toAbsolutePath().normalize();this.workers=workers;this.inspections=inspections;}
  public void requireRuntime() {
-  try{if(!Files.readString(directory.resolve("dist/index.js")).contains("CAREEROS_FORM_INSPECTION_OPERATION_ID")||!Files.readString(directory.resolve("dist/providerFormInspectionWorker.js")).contains("NON_APPLICATION_CHANGING_OBSERVATION_V1"))throw error("The bounded form-inspection worker build is unavailable.");
+  try{if(!Files.readString(directory.resolve("dist/index.js")).contains("CAREEROS_FORM_INSPECTION_OPERATION_ID")||!Files.readString(directory.resolve("dist/providerFormInspectionWorker.js")).contains("NON_APPLICATION_CHANGING_OBSERVATION_V1")||!Files.readString(directory.resolve("dist/providerFormInspectionWorker.js")).contains("retainProviderInspectionReview"))throw error("The bounded form-inspection worker build is unavailable.");
    var process=new ProcessBuilder(node,"--version").redirectErrorStream(true).start();
    if(!process.waitFor(3,TimeUnit.SECONDS)){process.destroyForcibly();throw error("The inspection runtime check timed out.");}
    var version=new String(process.getInputStream().readNBytes(100),java.nio.charset.StandardCharsets.UTF_8).trim();
@@ -30,7 +30,7 @@ public class ProviderFormInspectionLauncher {
    // Only typed results reach Core. Raw worker output is neither persisted nor returned to applicants.
    builder.redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD);
    var process=builder.start();workers.register(app,process);
-   Thread.ofVirtual().start(()->{try{if(!process.waitFor(75,TimeUnit.SECONDS)){process.descendants().forEach(ProcessHandle::destroy);process.destroy();if(!process.waitFor(2,TimeUnit.SECONDS))process.destroyForcibly();}}catch(InterruptedException interrupted){Thread.currentThread().interrupt();process.destroyForcibly();}finally{inspections.workerExited(app,inspection);}});
+   Thread.ofVirtual().start(()->{try{while(!process.waitFor(75,TimeUnit.SECONDS)){if(inspections.reviewAlive(app,inspection))continue;process.descendants().forEach(ProcessHandle::destroy);process.destroy();if(!process.waitFor(2,TimeUnit.SECONDS))process.destroyForcibly();break;}}catch(InterruptedException interrupted){Thread.currentThread().interrupt();process.destroyForcibly();}finally{inspections.workerExited(app,inspection);}});
   }catch(java.io.IOException failure){throw error("The read-only form inspection could not start.");}
  }
 }

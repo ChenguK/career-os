@@ -1133,8 +1133,26 @@ Controlled fixtures exercise the observed native file inputs and visible Upload 
 chooser through the existing upload observer, including automatic transfer, filename before
 acknowledgment, rejection and timeout. Real headed-browser fixtures exercise same-session
 review, revalidation and cancellation through the existing continuous session. The production
-read-only inspection worker still closes its context; it does not expose a retained applicant
-handoff through the controller. No separate handoff subsystem is introduced.
+read-only inspection entry point now retains its existing browser through the supervised
+session and command channel. A claim-token-bound endpoint links the inspection to an existing
+session/task record before browser contact, serializing ownership on the application row.
+The compact controller directly exposes view, return, save-for-later and close actions;
+inspection tasks remain visible independently of historical execution eligibility. No separate
+handoff subsystem, execution permission or database migration is introduced.
+
+Initial discovery and return-time verification remain bounded. Applicant review is untimed
+while the existing command heartbeat maintains ownership. The read-only request guard stays
+installed throughout; retained contexts also deny WebSocket connections. During review the
+worker only handles focus/return/cancel commands and heartbeats. Return rechecks destination,
+requisition, form identity, complete structure and a private in-browser state digest. Input and
+change events also invalidate review, including edits subsequently reverted. Changed state is
+never captured as approved answers or adopted into preparation; it requires reinspection.
+Cancellation, failure and normal completion close the same browser and settle its linked task.
+A recorded changed/cancelled review exposes the existing explicit read-only inspection action
+again; it never retries automatically or renews employer-changing authority. Other unchanged
+blocked inspections retain their existing no-automatic-repeat policy.
+Worker exit cleans up its owned session. Other tasks cannot control the inspection session,
+and a pending command cannot be replaced by another non-cancel command.
 
 The shared field executor preflights all guarded selections, checks current full authorization
 and provider identity/surface before each operation, uses exact option identity and performs
@@ -1153,7 +1171,11 @@ inspection manifest binds those entries to sourceFormDefinitionId, section conte
 path. Section position alone is not execution identity. The saved submit call supplies the
 main render/action/definition identifiers and `surveyIdentifiers` containing each survey's
 render/action/definition identifiers. Its success union selects only `_`; successful survey
-results do not include independently correlatable form IDs. Client-side `every(success)` does
+results do not include independently correlatable form IDs. Both saved entry bundles were
+rechecked against their own integrity manifests. The saved live observations have three
+optional radio questions in one survey source form: question/context and ordered option
+values/labels agree across observations, while rendered option IDs change. That structural
+evidence does not certify stable live group mapping or aggregate receipt correlation. Client-side `every(success)` does
 not establish that the provider returned every expected form or prove a positional identity
 contract. An exact live option widget mapping and optional-skip participation contract are also
 not established for the saved Turquoise Health form.
@@ -1161,8 +1183,8 @@ not established for the saved Turquoise Health form.
 `AshbyGuardedSelections` therefore remains an UNVERIFIED, unregistered candidate, with no
 configuration flag to enable it. Controlled native-select fixtures require form, section,
 field-entry/path and exact option attributes; these fixture attributes are not claimed to
-exist on the live employer form. Radio/searchable widgets, missing form/section correlation,
-conditional behavior and optional-skip execution remain unsupported for Ashby. Fixture success
+exist on the live employer form. Live radio/searchable widgets, missing form/section correlation,
+conditional behavior and aggregate optional-skip participation remain unsupported for Ashby. Fixture success
 is not live-provider certification. The three locally approved optional SINGLE_SELECT questions
 in saved snapshot 10469 are structural context only; no answers or employer controls changed.
 

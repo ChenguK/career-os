@@ -1,3 +1,4 @@
+import ReadOnlyInspectionControls from '../components/ReadOnlyInspectionControls';
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { getApplicationBatch, setBatchHumanAvailability, type ApplicationBatch } from "../api/applicationBatchesApi";
@@ -27,7 +28,8 @@ export default function HumanReviewControllerPage() {
     const selected=Number.isSafeInteger(requestedTaskId)&&requestedTaskId>0?manualTasks.filter(task=>task.id===requestedTaskId):manualTasks;
     const uploadRunning=manualTasks.some(task=>task.externalControlId==="CAREEROS_PROVIDER_UPLOAD_AUTHORITY"&&task.state==="IN_PROGRESS");
     const providerTasks=manualTasks.filter(task=>["CAPTCHA","PROVIDER_INTERACTION","FINAL_REVIEW"].includes(task.taskKind??""));
-    const currentTasks=uploadRunning&&providerTasks.length?providerTasks:selected.length?selected:manualTasks;
+    const inspectionTask=manualTasks.find(task=>task.externalControlId?.startsWith("CAREEROS_READ_ONLY_INSPECTION:"));
+    const currentTasks=inspectionTask?[inspectionTask]:uploadRunning&&providerTasks.length?providerTasks:selected.length?selected:manualTasks;
     return <main className="human-review-controller"><NeedsYouWork key={manualApplicationId} applicationId={manualApplicationId} tasks={currentTasks} taskId={uploadRunning&&providerTasks.length?providerTasks[0].id:selected.length?requestedTaskId:undefined} forceLocal={preparationReview||currentTasks.length===0} preparationReview={preparationReview} onClose={()=>window.close()} onResolved={()=>undefined}/>{error&&<p role="alert">{error}</p>}</main>;
   }
   if(!Number.isSafeInteger(batchId)||batchId<=0)return <main className="human-review-controller"><p>No application step is available.</p><ReturnToCareerOS/></main>;
@@ -43,20 +45,21 @@ function NeedsYouWork({applicationId,tasks,taskId,forceLocal=false,preparationRe
   void load();const timer=window.setInterval(()=>void load(),2000);return()=>{active=false;window.clearInterval(timer);};
  },[applicationId]);
  const [questionReview,setQuestionReview]=useState(false);
+ const inspectionTask=tasks.find(task=>task.externalControlId?.startsWith("CAREEROS_READ_ONLY_INSPECTION:"));
  const selectedResume=resume?.choices.find(choice=>choice.id===resume.selectedMaterialId);
  const cover=packet?.coverLetter;
  const submitted=packet?.nextBoundary?.kind==="APPLIED";
  const processing=executionState!==null&&["AUTHORIZED","DISPATCHED","RUNNING","PREPARING","FORM_INSPECTED","RESTORING_ANSWERS","UPLOADING_DOCUMENTS","UPLOAD_ATTEMPTED","UPLOADS_VERIFIED","FINAL_FORM_VALIDATED","SUBMISSION_INITIATED"].includes(executionState);
- const status=submitted?"Submitted":processing?"In progress":packet?.nextBoundary?.actionableUserWork||tasks.length?"Needs attention":"Checking";
+ const status=inspectionTask?"Read-only review":submitted?"Submitted":processing?"In progress":packet?.nextBoundary?.actionableUserWork||tasks.length?"Needs attention":"Checking";
  return <div className="application-controller">
   <header className="controller-heading"><div><h1>{packet?.company??"Application"}</h1><p>{packet?.role??"Checking application details…"}</p></div><span className="controller-status">{status}</span></header>
-  {!questionReview&&<p className="controller-explanation" role="status">{metadataError?"CareerOS couldn't confirm the current application state. Check its status before continuing.":executionMessage??(submitted?"CareerOS has recorded this application as submitted.":packet?.items.length?"Your application needs your input before CareerOS can continue.":"Review your application materials and the next step.")}</p>}
+  {!questionReview&&<p className="controller-explanation" role="status">{inspectionTask?"Review the employer form without changing your application.":metadataError?"CareerOS couldn't confirm the current application state. Check its status before continuing.":executionMessage??(submitted?"CareerOS has recorded this application as submitted.":packet?.items.length?"Your application needs your input before CareerOS can continue.":"Review your application materials and the next step.")}</p>}
   {!questionReview&&<section className="controller-materials" aria-labelledby="controller-materials-heading"><h2 id="controller-materials-heading">Application Materials</h2>
    <dl><div><dt>Résumé</dt><dd>{authorizedDocuments?.find(d=>d.materialType==="RESUME")?.filename??selectedResume?.filename??(resume?"No résumé selected":"Checking selected résumé…")}</dd></div><div><dt>Cover letter</dt><dd>{authorizedDocuments?.find(d=>d.materialType==="COVER_LETTER")?.filename??(cover?.selected?cover.deliveryFilename??cover.originalFilename??"Selected document":packet?"No cover letter selected":"Checking selected cover letter…")}</dd></div></dl>
 
   </section>}
   <section className="controller-next-step" aria-labelledby="controller-next-step-heading"><h2 id="controller-next-step-heading" className={questionReview?"visually-hidden":undefined}>{questionReview?"Current application activity":"Next Step"}</h2>
-   <fieldset className="controller-step" aria-label="Current application step" disabled={!children&&(!packet||!questionReview&&(metadataError||!resume))}>{children??(forceLocal||packet?.continuation&&packet.continuation.state!=="PROVIDER_ACTIVITY"||tasks.some(isLocalTask)?<LocalNeedsYouPanel applicationId={applicationId} onClose={onClose} onResolved={onResolved} onQuestionReviewChange={setQuestionReview} preparationReview={preparationReview}/>:<HumanReviewPanel applicationId={applicationId} taskId={taskId} onClose={onClose} onResolved={onResolved}/>)}</fieldset>
+   <fieldset className="controller-step" aria-label="Current application step" disabled={!inspectionTask&&!children&&(!packet||!questionReview&&(metadataError||!resume))}>{children??(inspectionTask?<ReadOnlyInspectionControls applicationId={applicationId} task={inspectionTask} onClose={onClose}/>:forceLocal||packet?.continuation&&packet.continuation.state!=="PROVIDER_ACTIVITY"||tasks.some(isLocalTask)?<LocalNeedsYouPanel applicationId={applicationId} onClose={onClose} onResolved={onResolved} onQuestionReviewChange={setQuestionReview} preparationReview={preparationReview}/>:<HumanReviewPanel applicationId={applicationId} taskId={taskId} onClose={onClose} onResolved={onResolved}/>)}</fieldset>
   </section>
   <ReturnToCareerOS/>
  </div>;

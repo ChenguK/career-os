@@ -134,4 +134,48 @@ class WorkflowDryRunPostgresTest extends ProviderUploadOperationPostgresTest {
   }finally{if(!TestTransaction.isActive())TestTransaction.start();}
  }
 
+ @Test void retainedInspectionOwnsExistingSessionWithoutRenewingExecution(){
+  var stopped=stoppedForm(false,true);var inspection=inspectFixture(stopped);String original=jdbc.queryForObject("select md5(to_jsonb(o)::text) from provider_upload_operations o where id=?",String.class,stopped.operation().id());
+  assertThatThrownBy(()->formInspections.retainReview(app,inspection.id(),new ProviderFormDtos.Claim("d".repeat(64)))).hasMessageContaining("ownership");
+  var retained=formInspections.retainReview(app,inspection.id(),new ProviderFormDtos.Claim(inspection.token()));
+  assertThat(supervised.get(retained.sessionId()).state()).isEqualTo("INITIALIZED");
+  assertThatThrownBy(()->formInspections.retainReview(app,inspection.id(),new ProviderFormDtos.Claim(inspection.token()))).hasMessageContaining("owns");
+  assertThatThrownBy(()->supervised.create(app,session)).hasMessageContaining("already owns");
+  supervised.state(retained.sessionId(),"WAITING_FOR_HUMAN");
+  Long other=jdbc.queryForObject("insert into application_human_review_tasks(application_id,category,compact_status,explanation,state,preparation_session_id,created_at,updated_at) values(?,'REVIEW_REQUIRED_FIELDS','REVIEW','Other fixture','IN_PROGRESS',?,now(),now()) returning id",Long.class,app,session);
+  assertThatThrownBy(()->supervised.command(retained.sessionId(),"HAND_BACK",app,other)).hasMessageContaining("inspection task");
+  var focus=supervised.command(retained.sessionId(),"FOCUS",app,retained.taskId());supervised.heartbeat(retained.sessionId());
+  assertThatThrownBy(()->supervised.command(retained.sessionId(),"HAND_BACK",app,retained.taskId())).hasMessageContaining("pending");
+  supervised.acknowledge(retained.sessionId(),focus.commandVersion());assertThat(supervised.command(retained.sessionId(),"HAND_BACK",app,retained.taskId()).command()).isEqualTo("HAND_BACK");
+  entities.flush();jdbc.update("update application_human_review_tasks set state='RESOLVED',resolved_at=now(),updated_at=now() where id=?",retained.taskId());entities.clear();
+  assertThatThrownBy(()->supervised.create(app,session)).hasMessageContaining("already owns");
+  supervised.terminal(retained.sessionId(),"CANCELLED","EXPLICIT_CANCELLATION","Inspection cancelled");entities.flush();
+  assertThat(jdbc.queryForObject("select state from application_human_review_tasks where id=?",String.class,retained.taskId())).isEqualTo("RESOLVED");
+  assertThat(jdbc.queryForObject("select md5(to_jsonb(o)::text) from provider_upload_operations o where id=?",String.class,stopped.operation().id())).isEqualTo(original);
+  assertThat(jdbc.queryForObject("select count(*) from application_execution_operations where application_id=?",Long.class,app)).isZero();assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Long.class,app)).isZero();
+ }
+ @Test void inspectionWorkerExitClosesOwnedBrowserAndTask(){var stopped=stoppedForm(false,true);var inspection=inspectFixture(stopped);var retained=formInspections.retainReview(app,inspection.id(),new ProviderFormDtos.Claim(inspection.token()));formInspections.workerExited(app,inspection.id());entities.flush();assertThat(supervised.get(retained.sessionId()).state()).isEqualTo("FAILED");assertThat(jdbc.queryForObject("select state from application_human_review_tasks where id=?",String.class,retained.taskId())).isEqualTo("RESOLVED");assertThat(operations.latest(app).state()).isEqualTo("INDETERMINATE");}
+
+ @Test void retainedInspectionHttpControllerReturn()throws Exception{retainedInspectionHttp("return");}
+ @Test void retainedInspectionHttpControllerCancellation()throws Exception{retainedInspectionHttp("cancel");}
+ private void retainedInspectionHttp(String mode)throws Exception{
+  jdbc.update("update job_opportunities set application_url='https://jobs.ashbyhq.com/synthetic-inspection/requisition',normalized_application_url='https://jobs.ashbyhq.com/synthetic-inspection/requisition' where id=?",job);jdbc.update("update application_form_targets set normalized_form_url='https://jobs.ashbyhq.com/synthetic-inspection/requisition',external_form_key='ashby:synthetic-inspection:requisition',external_requisition_id='requisition' where id=?",target);entities.clear();var stopped=stoppedForm(false,true);var view=formInspections.view(app,stopped.operation().id());formInspections.authorize(app,stopped.operation().id(),new ProviderFormDtos.Consent(UUID.randomUUID(),view.scopeHash(),true));
+  UUID id=jdbc.queryForObject("select id from provider_form_inspections where application_id=?",UUID.class,app);String token="c".repeat(64);jdbc.update("update provider_form_inspections set state='DISPATCHED',claim_token_hash=? where id=?",ProviderFormSafetyService.hash(token),id);
+  String original=jdbc.queryForObject("select md5(to_jsonb(o)::text) from provider_upload_operations o where id=?",String.class,stopped.operation().id());TestTransaction.flagForCommit();TestTransaction.end();
+  var directory=Path.of(System.getProperty("user.dir")).toAbsolutePath();if(directory.endsWith("backend"))directory=directory.getParent();
+  var process=new ProcessBuilder(System.getenv().getOrDefault("CAREEROS_WORKER_NODE","node"),directory.resolve("scripts/retained-inspection-e2e.mjs").toString(),Integer.toString(port),app.toString(),id.toString(),token,mode).directory(directory.toFile()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+  try{assertThat(process.waitFor(90,java.util.concurrent.TimeUnit.SECONDS)).isTrue();String output=new String(process.getInputStream().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);assertThat(process.exitValue()).as(output).isZero();assertThat(output).contains("VERIFIED_RETAINED_INSPECTION:"+mode);
+   assertThat(jdbc.queryForObject("select md5(to_jsonb(o)::text) from provider_upload_operations o where id=?",String.class,stopped.operation().id())).isEqualTo(original);
+   assertThat(jdbc.queryForObject("select count(*) from supervised_browser_sessions where application_id=?",Long.class,app)).isEqualTo(1);assertThat(jdbc.queryForObject("select count(*) from application_execution_operations where application_id=?",Long.class,app)).isZero();assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Long.class,app)).isZero();
+  }finally{process.descendants().forEach(ProcessHandle::destroy);process.destroyForcibly();if(!TestTransaction.isActive())TestTransaction.start();}
+ }
+
+ @org.junit.jupiter.params.ParameterizedTest @org.junit.jupiter.params.provider.ValueSource(strings={"INSPECTION_REVIEW_CHANGED","EXPLICIT_CANCELLATION"}) void retainedReviewRequiresFreshInspection(String reason){
+  var stopped=stoppedForm(false,true);var inspection=inspectFixture(stopped);var retained=formInspections.retainReview(app,inspection.id(),new ProviderFormDtos.Claim(inspection.token()));supervised.terminal(retained.sessionId(),reason.equals("EXPLICIT_CANCELLATION")?"CANCELLED":"FAILED",reason,"Read-only review ended");entities.flush();
+  var diagnostic=new ProviderFormDtos.Diagnostic(1,ProviderFormDtos.Stage.FORM_INSPECTION,ProviderFormDtos.Category.INSPECTION_HYDRATION_INCOMPLETE,null,ProviderFormDtos.ItemKind.FORM,null,ProviderFormDtos.Control.UNKNOWN,ProviderFormDtos.Control.UNKNOWN,null,null,null,null,null,null,true,true,true,null,List.of());
+  var view=formInspections.complete(app,inspection.id(),new ProviderFormDtos.Result(inspection.token(),null,List.of(diagnostic),false,false));assertThat(view.action()).isEqualTo(ProviderFormDtos.Action.INSPECT_EMPLOYER_FORM);assertThat(view.canInspect()).isTrue();assertThat(view.historicalOutcomeResolved()).isFalse();
+  assertThat(jdbc.queryForObject("select count(*) from provider_form_inspections where application_id=?",Long.class,app)).isEqualTo(1);formInspections.authorize(app,stopped.operation().id(),new ProviderFormDtos.Consent(UUID.randomUUID(),view.scopeHash(),true));assertThat(jdbc.queryForObject("select count(*) from provider_form_inspections where application_id=?",Long.class,app)).isEqualTo(2);
+  assertThat(operations.latest(app).state()).isEqualTo("INDETERMINATE");assertThat(jdbc.queryForObject("select count(*) from application_execution_operations where application_id=?",Long.class,app)).isZero();
+ }
+
 }

@@ -16,7 +16,7 @@ export async function startWorker(
     const app=Number(environment.CAREEROS_APPLICATION_ID),id=environment.CAREEROS_FORM_INSPECTION_OPERATION_ID,token=environment.CAREEROS_FORM_INSPECTION_CLAIM_TOKEN;
     if(!Number.isSafeInteger(app)||app<=0||!/^[0-9a-f-]{36}$/.test(id)||!token?.match(/^[0-9a-f]{64}$/))throw new Error("Read-only inspection identity is invalid");
     const url=environment.CAREEROS_API_URL??"http://127.0.0.1:8080";
-    await runProviderFormInspection(app,id,token,dependencies??defaultDependencies(url));return "completed";
+    await runProviderFormInspection(app,id,token,dependencies??defaultDependencies(url),{retainForReview:true});return "completed";
   }
   if(environment.CAREEROS_APPLICATION_EXECUTION_OPERATION_ID&&(!environment.CAREEROS_PROVIDER_UPLOAD_OPERATION_ID||environment.CAREEROS_SUPERVISED_CONTINUATION!=="true"||environment.CAREEROS_SUBMISSION_AUTHORIZATION_ID||environment.CAREEROS_BATCH_ID||environment.CAREEROS_OBSERVATION_SESSION_ID))throw new Error("Full application authority cannot be combined with another execution mode");
   if(environment.CAREEROS_PROVIDER_UPLOAD_OPERATION_ID&&(environment.CAREEROS_SUPERVISED_CONTINUATION!=="true"||environment.CAREEROS_SUBMISSION_AUTHORIZATION_ID||environment.CAREEROS_BATCH_ID||environment.CAREEROS_OBSERVATION_SESSION_ID))throw new Error("Scoped upload cannot be combined with another execution mode");
