@@ -17,7 +17,9 @@ public final class FieldPreparationDtos {
         List<PlanItemResponse> fields) {}
     public record PlanItemResponse(Long id, String externalId, String canonicalKey, AnswerType answerType,
         String textValue, Boolean booleanValue, BigDecimal numberValue,
-        ValueSource source, Long sourceRecordId, OffsetDateTime sourceVerifiedAt) {}
+        ValueSource source, Long sourceRecordId, OffsetDateTime sourceVerifiedAt,SelectionExecutionBinding selectionBinding) {
+        public PlanItemResponse(Long id,String externalId,String canonicalKey,AnswerType answerType,String textValue,Boolean booleanValue,BigDecimal numberValue,ValueSource source,Long sourceRecordId,OffsetDateTime sourceVerifiedAt){this(id,externalId,canonicalKey,answerType,textValue,booleanValue,numberValue,source,sourceRecordId,sourceVerifiedAt,null);}
+    }
     public record ResultsRequest(@NotNull List<@Valid ResultInput> results) {}
     public record ResultInput(@NotNull Long planItemId, @NotNull Outcome outcome,
         @Size(max=1000) String safeMessage, OffsetDateTime preparedAt) {}

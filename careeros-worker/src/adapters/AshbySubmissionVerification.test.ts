@@ -21,13 +21,21 @@ describe("Ashby deterministic public submission verification",()=>{
     await page.goto("https://jobs.ashbyhq.com/fixture/job");return page;
   }
 
-  it("accepts only FormSubmitSuccess for the application and every survey",async()=>{
+  it("does not accept uncorrelated survey successes or an incomplete result list",async()=>{
     const page=await fixture(success(2));const result=await new AshbyAdapter({submissionTimeoutMs:300})
       .finalizeOnce(page,"ashby:public-applicant-submit");
-    expect(result).toMatchObject({interactionAttempted:true,outcome:"ACCEPTED",confirmationStatePresent:true});
-    expect(result.providerSubmissionReferenceHash).toMatch(/^[0-9a-f]{64}$/);await page.close();
+    expect(result).toMatchObject({interactionAttempted:true,outcome:"INDETERMINATE",confirmationStatePresent:false});
+    expect(result.providerSubmissionReferenceHash).toBeNull();await page.close();
   });
 
+  it("refuses an expected survey before clicking while identity correlation is unverified",async()=>{
+    const page=await fixture(success(0));const result=await new AshbyAdapter().finalizeOnce(page,"ashby:public-applicant-submit",[{formId:"synthetic-main",classification:"APPLICATION",disposition:"ANSWER",required:true},{formId:"synthetic-survey",classification:"SURVEY",disposition:"ANSWER",required:false}]);
+    expect(result.interactionAttempted).toBe(false);expect(result.outcome).toBe("INDETERMINATE");expect(await page.evaluate(()=>Reflect.get(window,"submitRequests"))).toBe(0);await page.close();
+  });
+  it("does not accept an empty result list for unexpectedly requested surveys",async()=>{
+    const html=readyForm().replace('surveyIdentifiers:[]','surveyIdentifiers:[{formRenderId:"synthetic-survey",actionIdentifier:"synthetic-action",sourceFormDefinitionId:"synthetic-definition"}]');
+    const page=await fixture(success(0),html);const result=await new AshbyAdapter({submissionTimeoutMs:300}).finalizeOnce(page,"ashby:public-applicant-submit");expect(result.outcome).toBe("INDETERMINATE");expect(result.confirmationStatePresent).toBe(false);await page.close();
+  });
   it.each([
     ["GraphQL error",{errors:[{message:"PRIVATE_SENTINEL applicant@example.test"}],data:null}],
     ["provider application validation",success(0,{__typename:"FormRender",id:"private-id"})],
@@ -36,7 +44,7 @@ describe("Ashby deterministic public submission verification",()=>{
   ])("classifies %s as rejected without leaking provider content",async(_label,response)=>{
     const page=await fixture(response);const result=await new AshbyAdapter({submissionTimeoutMs:300})
       .finalizeOnce(page,"ashby:public-applicant-submit");
-    expect(result.outcome).toBe("REJECTED");expect(JSON.stringify(result)).not.toContain("PRIVATE_SENTINEL").not.toContain("private-id");
+    expect(result.outcome).toBe(_label==="provider survey validation"?"INDETERMINATE":"REJECTED");expect(JSON.stringify(result)).not.toContain("PRIVATE_SENTINEL").not.toContain("private-id");
     await page.close();
   });
 
@@ -122,4 +130,4 @@ function readyForm(buttons=`<button type="button">Submit Application</button>`,e
   <div class="ashby-application-form-submit-button">${buttons}</div>
   <script>window.submitRequests=0;document.querySelector('.ashby-application-form-submit-button')?.addEventListener('click',()=>{
     window.submitRequests++;void fetch('/api/non-user-graphql?op=${ASHBY_SUBMISSION_OPERATION}',{method:'POST',headers:{'content-type':'application/json'},
-      body:JSON.stringify({operationName:'${ASHBY_SUBMISSION_OPERATION}',variables:{sanitized:true}})});});</script></form>`;}
+      body:JSON.stringify({operationName:'${ASHBY_SUBMISSION_OPERATION}',variables:{surveyIdentifiers:[]}})});});</script></form>`;}

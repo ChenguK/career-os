@@ -87,5 +87,6 @@ Historical recovery evidence is separate from writing authority and selected app
 materials. Saving an email, status screenshot, evidence description or no-evidence report
 neither changes approved answers nor grants employer permission. See [historical evidence
 reconciliation](provider-architecture.md#evidence-backed-historical-reconciliation) for
-independent review and immutable resolution policy. Survey answer execution remains
-unavailable; reconciliation cannot supply that missing capability.
+independent review and immutable resolution policy. Live Ashby survey execution remains
+unavailable; reconciliation cannot supply that missing verified capability. Guarded
+selection bindings do not infer or generate demographic, legal or consent answers.

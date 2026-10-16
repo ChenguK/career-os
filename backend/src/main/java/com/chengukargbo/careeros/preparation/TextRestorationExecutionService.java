@@ -17,13 +17,17 @@ public class TextRestorationExecutionService {
         TextRestorationAuthorizationRepository repository,ApplicationPreparationSessionRepository sessions,TextRestorationResultRepository results,
         TextRestorationProgressEventRepository progress){
         this.authorizations=authorizations;this.repository=repository;this.sessions=sessions;this.results=results;this.progress=progress;}
+    @org.springframework.beans.factory.annotation.Autowired private GuardedSelectionPlanningService selectionPlanning;
+    @org.springframework.beans.factory.annotation.Autowired private org.springframework.jdbc.core.JdbcTemplate selectionJdbc;
+    @org.springframework.beans.factory.annotation.Autowired private ApplicationExecutionOperationService selectionExecutions;
+    private void selectionCurrent(TextRestorationAuthorization value){if(value.getItems().stream().noneMatch(i->value.selectionBinding(i.getExternalId())!=null))return;selectionPlanning.requireCurrent(value.selectionApproval());var roots=selectionJdbc.queryForList("select id from application_execution_operations where application_id=? and preparation_approval_id=? and expires_at>now() and state in ('PREPARING','FORM_INSPECTED','RESTORING_ANSWERS')",value.getApplicationId(),value.getPreparationApprovalId());if(roots.size()!=1)throw error("Selections require a current full applicant authorization");selectionExecutions.requireCurrent(value.getApplicationId(),(java.util.UUID)roots.getFirst().get("id"));}
     @Transactional(readOnly=true)
     public RestorationExecutionContract contract(Long applicationId,Long authorizationId,Long sessionId){
-        var value=authorizations.requireCurrent(authorizationId);identity(value,applicationId,sessionId);return contract(value,"CURRENT");}
+        var value=authorizations.requireCurrent(authorizationId);selectionCurrent(value);identity(value,applicationId,sessionId);return contract(value,"CURRENT");}
     public RestorationExecutionContract begin(Long applicationId,Long authorizationId,BeginRestorationRequest request){
         sessions.findForExecution(request.sessionId(),applicationId).orElseThrow(()->error("Preparation session not found"));
         var value=repository.findForUpdate(authorizationId).orElseThrow(()->error("Text restoration authorization not found"));
-        current(value);identity(value,applicationId,request.sessionId());
+        current(value);selectionCurrent(value);identity(value,applicationId,request.sessionId());
         value.consume();repository.saveAndFlush(value);return contract(value,"CONSUMED");}
     public List<RestorationResultRequest> record(Long applicationId,Long authorizationId,RecordRestorationResultsRequest request){
         var value=repository.findById(authorizationId).orElseThrow(()->error("Text restoration authorization not found"));
@@ -62,6 +66,6 @@ public class TextRestorationExecutionService {
     private static RestorationExecutionContract contract(TextRestorationAuthorization value,String status){return new RestorationExecutionContract(
         value.getId(),value.getApplicationId(),value.getSessionId(),value.getNormalizedFormUrl(),value.getExpectedFieldCount(),status,
         value.isRefillAuthorized(),value.isUploadAuthorized(),value.isContextualAnswerAuthorized(),value.isSubmissionAuthorized(),
-        value.getItems().stream().map(i->new RestorationExecutionItem(i.getExternalId(),i.getCanonicalKey(),i.getInputType(),i.getApprovedValue(),i.getValueFormat())).toList());}
+        value.getItems().stream().map(i->new RestorationExecutionItem(i.getExternalId(),i.getCanonicalKey(),i.getInputType(),i.getApprovedValue(),i.getValueFormat(),value.selectionBinding(i.getExternalId()))).toList());}
     private static BusinessValidationException error(String message){return new BusinessValidationException(message);}
 }

@@ -88,6 +88,7 @@ export class CareerOsClient {
     return this.call(`/api/applications/${applicationId}/preparation/execution-authorizations/${authorizationId}/attempts/${attemptId}/provider-start`,{method:"POST"}) as Promise<PreparationExecutionAttempt>;
   }
 
+  recordGuardedFieldProgress(applicationId:number,authorizationId:number,attemptId:number,event:{planItemId:number;phase:string;state:string;failureCategory:string|null;interactionBegan:boolean}){return this.call(`/api/applications/${applicationId}/preparation/execution-authorizations/${authorizationId}/attempts/${attemptId}/field-progress`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(event)});}
   markPreparationExecutionStage(applicationId:number,authorizationId:number,attemptId:number,
     stage:PreparationExecutionStage):Promise<PreparationExecutionAttempt>{
     return this.call(`/api/applications/${applicationId}/preparation/execution-authorizations/${authorizationId}/attempts/${attemptId}/stages/${stage}`,{method:"POST"}) as Promise<PreparationExecutionAttempt>;

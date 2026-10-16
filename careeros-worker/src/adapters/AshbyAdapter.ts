@@ -822,13 +822,14 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
     return "DISABLED" as const;
   }
 
-  async finalizeOnce(page:Page,identity:string){
+  async finalizeOnce(page:Page,identity:string,expectedForms?:readonly import('../SubmissionParticipation.js').ExpectedSubmissionForm[]){
+    if(expectedForms?.some(f=>f.classification==='SURVEY'))return {interactionAttempted:false,outcome:'INDETERMINATE' as const,confirmationStatePresent:false,providerSubmissionReferenceHash:null,safeMessage:'Ashby survey submission participation is not verified; submission was not attempted'};
     const state=await this.inspectSubmissionControl(page,identity);
     if(state!=="READY")return {interactionAttempted:false,outcome:"INDETERMINATE" as const,
       confirmationStatePresent:false,providerSubmissionReferenceHash:null,safeMessage:"Approved submission control was not safe"};
     const control=page.locator(VALID_PRODUCTION_APPLICATION_ROOT).or(page.locator(LEGACY_APPLICATION_ROOT)).first()
       .locator('.ashby-application-form-submit-button button');
-    return observeAshbySubmission(page,()=>control.click(),this.submissionTimeoutMs);
+    return observeAshbySubmission(page,()=>control.click(),this.submissionTimeoutMs,expectedForms);
   }
 
   async prepareResumeUpload(page:Page,externalId:string,payload:{name:string;mimeType:string;buffer:Buffer}){

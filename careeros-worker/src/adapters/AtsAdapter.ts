@@ -9,7 +9,7 @@ import type { ApprovedFieldPlanItem, FieldPreparationResult, FormIdentity, FormO
 
 export type AtsCapability = "READ_ONLY_OBSERVATION" | "OBSERVATION" | "FIELD_PREPARATION" | "SINGLE_FILE_UPLOAD" |
   "PROVIDER_VERIFICATION" | "MATERIAL_RETENTION_VERIFICATION" | "REQUIRED_STATE_VERIFICATION" |
-  "HUMAN_CHALLENGE" | "DRAFT_PERSISTENCE" | "SUBMISSION"|"HUMAN_ANSWER_CAPTURE"|"STRUCTURAL_DISCOVERY";
+  "HUMAN_CHALLENGE" | "DRAFT_PERSISTENCE" | "SUBMISSION"|"HUMAN_ANSWER_CAPTURE"|"STRUCTURAL_DISCOVERY"|"GUARDED_SELECTION_RESTORATION";
 export type ProviderExecutionMode="AUTONOMOUS"|"SUPERVISED_SUBMISSION"|"HUMAN_FINALIZATION"|"MANUAL";
 
 export interface ObservationCapability {
@@ -134,17 +134,18 @@ export interface FinalizationEvidence {providerActionIdentity:string;classificat
   visible:boolean;enabled:boolean;nativeFormValid:boolean|null;invalidRequiredControls:FinalizationInvalidControl[];
   blockerCount:number;challengePresent:boolean;pendingProviderState:boolean;observedAt:string}
 export type SubmissionVerificationOutcome = "ACCEPTED"|"REJECTED"|"PROCESSING_TIMEOUT"|"INDETERMINATE";
-export interface SubmissionAttempt { interactionAttempted:boolean;outcome:SubmissionVerificationOutcome;
+export interface SubmissionAttempt { formResults?:readonly import('../SubmissionParticipation.js').CorrelatedFormResult[];identityCorrelationVerified?:boolean;interactionAttempted:boolean;outcome:SubmissionVerificationOutcome;
   confirmationStatePresent:boolean;providerSubmissionReferenceHash:string|null;safeMessage:string; }
 export interface SubmissionCapability {
   readonly submissionSupported: true;
   openApplicationForm(page:Page):Promise<void>;
   inspectFinalizationEvidence(page:Page,providerActionIdentity:string):Promise<FinalizationEvidence>;
   inspectSubmissionControl(page:Page,providerActionIdentity:string):Promise<SubmissionControlState>;
-  finalizeOnce(page:Page,providerActionIdentity:string):Promise<SubmissionAttempt>;
+  finalizeOnce(page:Page,providerActionIdentity:string,expectedForms?:readonly import('../SubmissionParticipation.js').ExpectedSubmissionForm[]):Promise<SubmissionAttempt>;
 }
 
 export interface AtsCapabilities {
+  guardedSelections?:import('../GuardedFieldExecution.js').GuardedSelectionCapability;
   observation?: ObservationCapability;
   readOnlyObservation?: ReadOnlyObservationCapability;
   customValidationObservation?: CustomValidationObservationCapability;
@@ -194,6 +195,7 @@ export function declaredCapabilities(adapter: AtsAdapter): ReadonlySet<AtsCapabi
   const c = adapter.capabilities;
   return new Set<AtsCapability>([
     ...(c?.observation ? ["OBSERVATION" as const] : []),
+    ...(c?.guardedSelections?.verification==='VERIFIED' ? ["GUARDED_SELECTION_RESTORATION" as const] : []),
     ...(c?.fieldPreparation ? ["FIELD_PREPARATION" as const] : []),
     ...(c?.singleFileUpload ? ["SINGLE_FILE_UPLOAD" as const] : []),
     ...(c?.providerVerification ? ["PROVIDER_VERIFICATION" as const] : []),

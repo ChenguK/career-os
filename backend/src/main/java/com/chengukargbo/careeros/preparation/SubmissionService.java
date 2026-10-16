@@ -31,6 +31,7 @@ public class SubmissionService {
     private final PreparationManualReviewCompletionRepository reviewCompletions;
     private GeneratedCoverLetterService coverLetters;
     @Autowired private org.springframework.jdbc.core.JdbcTemplate executionJdbc;
+    @Autowired private GuardedSelectionPlanningService selectionPlanning;
     private ApplicationExecutionOperationService applicationExecutions;
     @Autowired void applicationExecutions(@org.springframework.context.annotation.Lazy ApplicationExecutionOperationService value){applicationExecutions=value;}
     private ApplicationBatchService batches;private HumanReviewService humanReview;
@@ -83,7 +84,7 @@ public class SubmissionService {
         return new ExecutionContract(a.getId(),a.getApplicationId(),a.getSessionId(),a.getSnapshotId(),a.getSnapshotFingerprint(),
             a.getApprovalId(),a.getExecutionId(),a.getPlanId(),a.getApprovedPlanHash(),a.getFormTargetId(),a.getFormNormalizedUrl(),
             a.getProvider(),a.getCapability(),a.getProviderActionIdentity(),a.getMaximumSubmissionInteractions(),a.isSubmissionAuthorized(),
-            a.isFieldPreparationAuthorized(),a.isMaterialUploadAuthorized(),a.isContextualAnswerAuthorized(),a.getExpiresAt(),materials,optional);
+            a.isFieldPreparationAuthorized(),a.isMaterialUploadAuthorized(),a.isContextualAnswerAuthorized(),a.getExpiresAt(),materials,optional,expectedForms(v));
     }
 
     public void beginInteraction(Long applicationId,Long authorizationId,InteractionRequest request) {
@@ -169,6 +170,7 @@ public class SubmissionService {
         if(!latestApproval.getId().equals(approval.getId())||revocations.existsByApprovalId(approval.getId())
             ||!approval.getSession().getId().equals(session.getId())||!approval.getPlanHash().equals(execution.getRequestedPlanHash()))
             throw ineligible("APPROVAL_LINEAGE_MISMATCH","Current preparation approval lineage does not match");
+        if(selectionPlanning!=null)selectionPlanning.requireCurrent(approval);
         FormObservationSnapshot snapshot=approval.getSnapshot();FormObservationSnapshot latestSnapshot=snapshots.findFirstByFormTargetApplicationIdOrderBySequenceNumberDesc(applicationId).orElseThrow();
         if(!latestSnapshot.getId().equals(snapshot.getId())||!approval.getSnapshotFingerprint().equals(snapshot.getSnapshotFingerprint())
             ||!snapshot.getFormTarget().getId().equals(session.getFormTarget().getId()))throw ineligible("SNAPSHOT_LINEAGE_MISMATCH","Current observation snapshot does not match");
@@ -241,5 +243,10 @@ public class SubmissionService {
     private static String clean(String value){if(value==null)return null;String safe=value.replaceAll("[\\r\\n]+"," ").trim();return safe.length()>500?safe.substring(0,500):safe;}
     private static Ineligible ineligible(String code,String message){return new Ineligible(code,message);}private static BusinessValidationException error(String message){return new BusinessValidationException(message);}
     private record Validated(Application application,ApplicationPreparationSession session,FormObservationSnapshot snapshot,PreparationApproval approval,PreparationExecutionAuthorization execution,ApprovedFieldPlan plan,int planned,int prepared,long unresolved,int requiredMaterials,int acceptedMaterials,AutomationDtos.Response permission,SubmissionProviderPolicy.Descriptor provider){}
-    private static final class Ineligible extends BusinessValidationException{private final String code;private Ineligible(String code,String message){super(message);this.code=code;}}
+    private static final class Ineligible extends BusinessValidationException{private final String code;private Ineligible(String code,String message){super(message);this.code=code;}}    private java.util.List<SubmissionDtos.ExpectedForm> expectedForms(Validated v){
+        var grouped=new java.util.TreeMap<String,java.util.List<ObservedQuestion>>();
+        for(var question:v.approval().getSnapshot().getQuestions())if(question.isActive()&&question.getContext()!=null){var context=question.getContext();grouped.computeIfAbsent(context.classification().name()+"|"+context.sourceFormId(),key->new java.util.ArrayList<>()).add(question);}
+        return grouped.values().stream().map(questions->{var context=questions.getFirst().getContext();boolean skipped=context.survey()&&questions.stream().allMatch(q->v.approval().getItems().stream().anyMatch(item->item.getExternalId().equals(q.getExternalQuestionId())&&item.getSelectionBinding()!=null&&"SKIP".equals(item.getSelectionBinding().disposition())));return new SubmissionDtos.ExpectedForm(context.sourceFormId(),context.classification().name(),skipped?"SKIP":"ANSWER",questions.stream().anyMatch(ObservedQuestion::isRequired));}).toList();
+    }
+
 }

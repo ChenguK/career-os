@@ -1,3 +1,4 @@
+import {executeApprovedFields} from './GuardedFieldExecution.js';
 import {mismatchCategories,boundedFormFailure,formDiagnostic,FormCompatibilityError} from "./FormCompatibilityDiagnostics.js";
 import {installReadOnlyRequestGuard} from "./providerFormInspectionWorker.js";
 import type { AtsAdapter } from "./adapters/AtsAdapter.js";
@@ -268,6 +269,7 @@ export async function runApplication(applicationId: number,
       adapter=registry.resolve(new URL(contract.normalizedFormUrl));
       await enter("CAPABILITY_RESOLUTION");
       const fieldPreparation=registry.capability(adapter,"fieldPreparation");
+      if(contract.fields.some(f=>f.selectionBinding||f.externalId.startsWith('survey:'))&&(!executionIdentity.applicationExecutionId||adapter.capabilities?.guardedSelections?.verification!=='VERIFIED'))throw new Error('Verified selection capability and full applicant authorization required before browser launch');
       const readOnly=executionIdentity.uploadOperationId?adapter.capabilities?.readOnlyObservation:undefined;
       if(readOnly)await dependencies.client.declareProviderExecutionSafety(applicationId,executionIdentity.uploadOperationId!,attempt.attemptId);
       await enter("BROWSER_LAUNCH");
@@ -318,7 +320,13 @@ export async function runApplication(applicationId: number,
       await dependencies.client.markPreparationExecutionStage(applicationId,
         contract.executionAuthorizationId,attempt.attemptId,"PROVIDER_MUTATION_STARTED");
       providerMutationStarted=true;
-      results = await fieldPreparation.prepareFields(page, contract.fields);
+      const selectionFields=contract.fields.filter(f=>f.selectionBinding||f.externalId.startsWith('survey:'));
+      results = await executeApprovedFields(page,adapter,contract.fields,selectionFields.length?await dependencies.client.getSnapshotQuestions(applicationId,contract.snapshotId):[],selectionFields.length?{
+        applicationExecutionId:executionIdentity.applicationExecutionId??'',approvalId:contract.preparationApprovalId,approvalVersion:contract.approvalVersion,
+        formFingerprint:contract.snapshotFingerprint,answerVersions:new Map(selectionFields.map(f=>[f.externalId,f.selectionBinding?.answerVersion??''])),expiresAt:contract.expiresAt,explicitlyAuthorized:!!executionIdentity.applicationExecutionId,historicalBlocker:false,
+        requireCurrent:async()=>{if(!executionIdentity.applicationExecutionId)throw new Error('Full applicant authorization required');await dependencies.client.applicationExecutionStage(applicationId,executionIdentity.applicationExecutionId,'RESTORING_ANSWERS');const observation=registry.capability(adapter!,'observation');const identity=await observation.inspectIdentity(page);if(!(readOnly?readOnly.equivalentDestination(identity.normalizedFormUrl,contract.normalizedFormUrl):identity.normalizedFormUrl===contract.normalizedFormUrl))throw new Error('Selection destination changed');assertApprovedProviderSurface(await observation.collectObservation(page),await dependencies.client.getSnapshotQuestions(applicationId,contract.snapshotId),contract.materials,contract.fields.map(f=>f.externalId));},
+        progress:async event=>{const field=selectionFields.find(f=>f.externalId===event.externalId);if(!field)throw new Error('Selection field identity unavailable');await dependencies.client.recordGuardedFieldProgress(applicationId,contract.executionAuthorizationId,attempt.attemptId,{planItemId:field.id,phase:event.phase,state:event.state,failureCategory:event.failureCategory,interactionBegan:event.interactionBegan});}
+      }:undefined,fieldPreparation);
       await dependencies.client.recordFieldResults(applicationId, contract.sessionId, results);
     } catch (error) {
       const failure=classifyPreparationFailure({browserStarted,providerContactStarted,

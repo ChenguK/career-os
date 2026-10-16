@@ -53,6 +53,10 @@ class PreparationApprovalItem {
     @Column(name="material_artifact_scope",length=30) private String materialArtifactScope;
     @Column(name="material_generation_version") private Integer materialGenerationVersion;
     @Column(name="display_order",nullable=false) private int displayOrder;
+    @OneToOne(mappedBy="item",cascade=CascadeType.ALL,fetch=FetchType.LAZY) private ApprovedSelectionBinding selectionBinding;
+    void bindSelection(SelectionExecutionBinding binding){binding.validate();selectionBinding=new ApprovedSelectionBinding(this,binding);}
+    public SelectionExecutionBinding getSelectionBinding(){return selectionBinding==null?null:selectionBinding.binding();}
+    ApprovedSelectionBinding selectionEntity(){return selectionBinding;}
     protected PreparationApprovalItem(){}
     PreparationApprovalItem(PreparationApproval approval,PreparationApprovalService.FrozenItem item,int order){this.approval=approval;itemKind=item.itemKind();externalId=item.externalId();required=item.required();inputType=item.inputType();mappingState=item.mappingState();canonicalKey=item.canonicalKey();authoritySource=item.authoritySource();readinessState=item.readinessState();blocking=item.blocking();approvedValue=item.approvedValue();materialId=item.materialId();materialType=item.materialType();materialStorageKey=item.materialStorageKey();materialFileSize=item.materialFileSize();materialUpdatedAt=item.materialUpdatedAt();materialSha256=item.materialSha256();materialOriginalFilename=item.materialOriginalFilename();materialArtifactScope=item.materialArtifactScope();materialGenerationVersion=item.materialGenerationVersion();displayOrder=order;}
     public Long getId(){return id;} public String getItemKind(){return itemKind;} public String getExternalId(){return externalId;} public boolean isRequired(){return required;} public String getInputType(){return inputType;} public String getMappingState(){return mappingState;} public String getCanonicalKey(){return canonicalKey;} public String getAuthoritySource(){return authoritySource;} public String getReadinessState(){return readinessState;} public boolean isBlocking(){return blocking;} public String getApprovedValue(){return approvedValue;} public Long getMaterialId(){return materialId;} public String getMaterialType(){return materialType;} public String getMaterialStorageKey(){return materialStorageKey;} public Long getMaterialFileSize(){return materialFileSize;} public OffsetDateTime getMaterialUpdatedAt(){return materialUpdatedAt;}public String getMaterialSha256(){return materialSha256;}public String getMaterialOriginalFilename(){return materialOriginalFilename;}public String getMaterialArtifactScope(){return materialArtifactScope;}public Integer getMaterialGenerationVersion(){return materialGenerationVersion;}
@@ -68,4 +72,14 @@ class PreparationApprovalRevocation {
     protected PreparationApprovalRevocation(){}
     PreparationApprovalRevocation(PreparationApproval approval){this.approval=approval;source="USER";revokedAt=createdAt=OffsetDateTime.now();}
     public OffsetDateTime getRevokedAt(){return revokedAt;}
+}
+
+@Entity @Immutable @Table(name="approved_selection_bindings")
+class ApprovedSelectionBinding {
+ @Id @Column(name="approval_item_id") private Long id;
+ @MapsId @OneToOne @JoinColumn(name="approval_item_id") private PreparationApprovalItem item;
+ @Column(name="binding_json",nullable=false,columnDefinition="TEXT") private String value;
+ protected ApprovedSelectionBinding(){}
+ ApprovedSelectionBinding(PreparationApprovalItem item,SelectionExecutionBinding binding){this.item=item;value=SelectionExecutionBinding.json(binding);}
+ SelectionExecutionBinding binding(){return SelectionExecutionBinding.read(value);}
 }

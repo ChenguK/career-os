@@ -1,3 +1,5 @@
+import {enforceSubmissionParticipation} from './SubmissionParticipation.js';
+import {executeApprovedFields} from './GuardedFieldExecution.js';
 import {chromium,type Page} from "playwright";
 import {stdout} from "node:process";
 import type {WorkerDependencies} from "./worker.js";
@@ -77,19 +79,29 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
   const restoredBaseline=new Map<string,string>();
   const uploadAuthorizationIds:number[]=[];
   const uploadedDocuments:{externalId:string;filename:string;bytes:number;mime:string}[]=[];
+  const captureCurrentAnswers=async(page:Page,current:readonly ObservedQuestionRecord[],baseline:ReadonlyMap<string,string>)=>{
+    const bindings=restorationContract.items.filter(i=>i.selectionBinding);const ids=new Set(bindings.map(i=>i.externalId));
+    const values=await registry.capability(adapter,"humanAnswerCapture").captureApplicationAnswers(page,current.filter(q=>!ids.has(q.externalQuestionId)),baseline);
+    for(const item of bindings){const b=item.selectionBinding!,cap=adapter.capabilities?.guardedSelections,q=current.find(q=>q.externalQuestionId===item.externalId);if(!cap||cap.verification!=="VERIFIED"||cap.contractVersion!==b.contractVersion||!q)throw new Error("Final selection readback capability unavailable");await cap.preflight(page,b,q);const selected=await cap.readSelection(page,b,q);if(b.disposition==='SKIP'?selected!==null:selected?.externalOptionId!==b.selectedOptionId||selected?.value!==b.selectedValue)throw new Error("Final selection differs from approved scope");values.push({externalFieldId:item.externalId,questionFingerprint:q.fingerprint,canonicalKey:item.canonicalKey,controlType:q.answerType,valueJson:JSON.stringify(selected),provenance:"CAREEROS_UNCHANGED"});}
+    return values;
+  };
   const executionStage=async(stage:string)=>{if(id.applicationExecutionId)await deps.client.applicationExecutionStage(applicationId,id.applicationExecutionId,stage);};
   const outcome=await runContinuousSupervisedApplicationSession({normalizedFormUrl:restorationContract.normalizedFormUrl,adapters,
     launchHeadedBrowser:deps.launchBrowser??(()=>chromium.launch({headless:false})),
     requiredExternalIds:[...questions.filter(question=>question.active&&question.required).map(question=>question.externalQuestionId),...id.materials.map(item=>item.externalId)],optionalExternalIds:[...new Set([...id.optionalExternalIds,...questions.filter(question=>question.active&&!question.required).map(question=>question.externalQuestionId)])],
     executeTextRestoration:async(page:Page)=>{await executionStage("RESTORING_ANSWERS");if(id.recovery&&!recoveryBoundaryRecorded){await deps.client.heartbeatRecoveryDispatch(id.recovery.dispatchId,id.recovery.workerId);await deps.client.beginRecoveryProviderInteraction(id.recovery.dispatchId,id.recovery.workerId);recoveryBoundaryRecorded=true;}const begun=await deps.client.beginTextRestoration(applicationId,id.sessionId,restoration.id);
       if(begun.status!=="CONSUMED")throw new Error("Text restoration authorization was not consumed");
-      const raw=begun.items.filter(item=>item.valueFormat==="RAW_TEXT");const captured=begun.items.filter((item):item is typeof item & {valueFormat:"JSON"}=>item.valueFormat==="JSON");
-      const results=await field.prepareFields(page,raw.map((item,index)=>({id:index+1,externalId:item.externalId,
+      const raw=begun.items.filter(item=>item.valueFormat==="RAW_TEXT"||item.selectionBinding);const captured=begun.items.filter((item):item is typeof item & {valueFormat:"JSON"}=>item.valueFormat==="JSON"&&!item.selectionBinding);
+      const results=await executeApprovedFields(page,adapter,raw.map((item,index)=>({id:index+1,externalId:item.externalId,
         canonicalKey:item.canonicalKey,answerType:item.inputType as "TEXT"|"NUMBER"|"BOOLEAN"|"SINGLE_SELECT",
         textValue:item.inputType==="TEXT"||item.inputType==="SINGLE_SELECT"?item.approvedValue:null,
         booleanValue:item.inputType==="BOOLEAN"?item.approvedValue==="true":null,
         numberValue:item.inputType==="NUMBER"?Number(item.approvedValue):null,
-        source:"PREPARATION_APPROVAL",sourceRecordId:id.preparationApprovalId,sourceVerifiedAt:new Date().toISOString()})));
+        source:"PREPARATION_APPROVAL",sourceRecordId:id.preparationApprovalId,sourceVerifiedAt:new Date().toISOString(),selectionBinding:item.selectionBinding})),questions,raw.some(i=>i.selectionBinding||i.externalId.startsWith('survey:'))?{
+        applicationExecutionId:id.applicationExecutionId??'',approvalId:id.preparationApprovalId,approvalVersion:restoration.approvalVersion??0,formFingerprint:restoration.snapshotFingerprint??'',answerVersions:new Map(raw.filter(i=>i.selectionBinding).map(i=>[i.externalId,i.selectionBinding!.answerVersion])),expiresAt:restoration.expiresAt??'',explicitlyAuthorized:!!id.applicationExecutionId,historicalBlocker:false,
+        requireCurrent:async()=>{if(!id.applicationExecutionId)throw new Error('Full applicant authorization required');await executionStage('RESTORING_ANSWERS');const identity=await observation.inspectIdentity(page);if(!sameDestination(identity.normalizedFormUrl))throw new Error('Selection destination changed');assertApprovedSurface(await observation.collectObservation(page),questions,id.materials,restorationContract.items.map(i=>i.externalId));},
+        progress:event=>deps.client.recordTextRestorationProgress(applicationId,id.sessionId,restoration.id,{...event,failureCategory:event.failureCategory?(event.interactionBegan?"READBACK_MISMATCH":"STALE_PROVIDER_STRUCTURE"):null}).then(()=>undefined)
+      }:undefined,field);
       if(results.some(result=>result.outcome!=="PREPARED"))throw new Error("Authorized text restoration failed");
       if(captured.length)await registry.capability(adapter,"humanAnswerCapture").restoreApplicationAnswers(page,captured,questions,event=>deps.client.recordTextRestorationProgress(applicationId,id.sessionId,restoration.id,event));begun.items.forEach(item=>restoredBaseline.set(item.externalId,item.valueFormat==="JSON"?item.approvedValue:JSON.stringify(item.approvedValue)));
       const resultById=new Map(raw.map((item,index)=>[item.externalId,results[index]]));
@@ -140,7 +152,7 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
     onHumanChallengeReady:async()=>{await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"WAITING_FOR_HUMAN");const task=await challengeTask;if(!task)throw new Error("Human challenge return channel is unavailable");await deps.client.markHumanInterventionReturnChannelReady(applicationId,task.id);},
     onFinalReviewReady:async()=>{if(!finalReviewTask){finalReviewTask=await deps.client.queueRetainedBrowserFinalReview(applicationId,id.sessionId,supervised.sessionId,id.recovery?.dispatchId);if(id.recovery)await deps.client.markRecoveryWaitingForHuman(id.recovery.dispatchId,id.recovery.workerId);}await deps.client.markHumanInterventionReturnChannelReady(applicationId,finalReviewTask.id);if(id.uploadOperationId&&!id.applicationExecutionId)await deps.client.providerUploadOperation(applicationId,id.uploadOperationId,"handoff");},
     waitForContinue:async()=>waitForCareerOsCommand(deps,supervised.sessionId,()=>providerPage),
-    onHumanHandBack:async page=>{try{await assertApprovedSurface(await observation.collectObservation(page),questions,id.materials,restorationContract.items.map(item=>item.externalId));const identity=await observation.inspectIdentity(page);if(!identity.externalFormKey)throw new Error("Provider form identity is unavailable for answer capture");const values=await registry.capability(adapter,"humanAnswerCapture").captureApplicationAnswers(page,questions,restoredBaseline);await deps.client.captureHumanApplicationAnswers(applicationId,{preparationSessionId:id.sessionId,snapshotId:id.snapshotId,preparationApprovalId:id.preparationApprovalId,supervisedBrowserSessionId:supervised.sessionId,provider:adapter.provider,formExternalKey:identity.externalFormKey,capturedAt:new Date().toISOString(),values});}catch(error){console.error(`CareerOS application-answer persistence failed: ${error instanceof Error?error.message:"unknown persistence error"}`);throw error;}},
+    onHumanHandBack:async page=>{try{await assertApprovedSurface(await observation.collectObservation(page),questions,id.materials,restorationContract.items.map(item=>item.externalId));const identity=await observation.inspectIdentity(page);if(!identity.externalFormKey)throw new Error("Provider form identity is unavailable for answer capture");const values=await captureCurrentAnswers(page,questions,restoredBaseline);await deps.client.captureHumanApplicationAnswers(applicationId,{preparationSessionId:id.sessionId,snapshotId:id.snapshotId,preparationApprovalId:id.preparationApprovalId,supervisedBrowserSessionId:supervised.sessionId,provider:adapter.provider,formExternalKey:identity.externalFormKey,capturedAt:new Date().toISOString(),values});}catch(error){console.error(`CareerOS application-answer persistence failed: ${error instanceof Error?error.message:"unknown persistence error"}`);throw error;}},
     onSuccessfulCompletion:id.recovery?async()=>{await deps.client.completeRecoveryDispatch(id.recovery!.dispatchId,id.recovery!.workerId);}:undefined,
     inspectFinalizationReadiness:undefined,
     holdForFinalReview:!submission&&!reconstructionOnly&&!id.applicationExecutionId,onReadyForFinalization:submission||id.applicationExecutionId?async page=>{
@@ -152,13 +164,13 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
         for(const document of uploadedDocuments)if(!await retention.verifyPreparedFileIdentity(page,document.externalId,document))throw terminalError("APPROVED_PLAN_STALE","A final document attachment differs from the approved file");
         const identity=await observation.inspectIdentity(page);if(!identity.externalFormKey||!sameDestination(identity.normalizedFormUrl))throw new FormCompatibilityError(formDiagnostic("FORM_DESTINATION_CHANGED","FINAL_FORM_VALIDATION"));
         const finalQuestions=finalObservation.questions.map(question=>({...question,active:true,fingerprint:questions.find(old=>old.externalQuestionId===question.externalQuestionId)?.fingerprint??createHash("sha256").update(JSON.stringify(question)).digest("hex")}));
-        const values=await registry.capability(adapter,"humanAnswerCapture").captureApplicationAnswers(page,finalQuestions,new Map());
+        const values=await captureCurrentAnswers(page,finalQuestions,new Map());
         finalContract=await deps.client.applicationExecutionFinalContract(applicationId,id.applicationExecutionId,{destinationUrl:restorationContract.normalizedFormUrl,formExternalKey:identity.externalFormKey,answers:values.map(v=>({externalId:v.externalFieldId,valueJson:v.valueJson}))});
       }
       if(!finalContract)throw new Error("Final submission permission is unavailable");
       const capability=registry.capability(adapter,"submission");const state=await capability.inspectSubmissionControl(page,finalContract.providerActionIdentity);
       if(state!=="READY"){await deps.client.recordSubmissionResult(finalContract,{status:"SUBMISSION_REFUSED_BEFORE_INTERACTION",interactionAttempted:false,safeMessage:`Submission control was ${state.toLowerCase()}`});throw new Error("Exact provider submission control was not ready");}
-      await deps.client.beginSubmissionInteraction(finalContract);const attempt=await capability.finalizeOnce(page,finalContract.providerActionIdentity);
+      await deps.client.beginSubmissionInteraction(finalContract);const attempt=enforceSubmissionParticipation(await capability.finalizeOnce(page,finalContract.providerActionIdentity,finalContract.expectedForms),finalContract.expectedForms);
       const result=await deps.client.recordSubmissionResult(finalContract,{status:attempt.interactionAttempted?"SUBMISSION_INTERACTION_COMPLETED_PENDING_VERIFICATION":"SUBMISSION_REFUSED_BEFORE_INTERACTION",interactionAttempted:attempt.interactionAttempted,safeMessage:attempt.safeMessage});
       if(attempt.interactionAttempted)await deps.client.recordSubmissionVerification(applicationId,result.resultId,{verificationKey:createHash("sha256").update(`${finalContract.authorizationId}:${result.resultId}:${attempt.outcome}`).digest("hex"),outcome:attempt.outcome,providerSubmissionReferenceHash:attempt.providerSubmissionReferenceHash,confirmationStatePresent:attempt.confirmationStatePresent,observedAt:new Date().toISOString()});
 

@@ -12,7 +12,7 @@ public final class ManualReviewContinuationDtos {
         @AssertTrue(message="Explicit restoration acknowledgement is required") boolean acknowledged,
         UUID recoveryDispatchId){public AuthorizeTextRestorationRequest(Long sessionId,Long preparationApprovalId,Long approvedFieldPlanId,boolean acknowledged){this(sessionId,preparationApprovalId,approvedFieldPlanId,acknowledged,null);}}
     public record RestorationItem(String externalId,String canonicalKey,String inputType,String valueFormat){}
-    public record RestorationExecutionItem(String externalId,String canonicalKey,String inputType,String approvedValue,String valueFormat){}
+    public record RestorationExecutionItem(String externalId,String canonicalKey,String inputType,String approvedValue,String valueFormat,SelectionExecutionBinding selectionBinding){public RestorationExecutionItem(String externalId,String canonicalKey,String inputType,String approvedValue,String valueFormat){this(externalId,canonicalKey,inputType,approvedValue,valueFormat,null);}}
     public record RestorationExecutionContract(Long authorizationId,Long applicationId,Long sessionId,
         String normalizedFormUrl,int expectedFieldCount,String status,boolean refillAuthorized,
         boolean uploadAuthorized,boolean contextualAnswerAuthorized,boolean submissionAuthorized,

@@ -897,10 +897,10 @@ or employer human-authorship boundary is relaxed.
 The existing compact 420 × 680 controller points to this review route and retains
 its current entry points and Return to CareerOS behavior. Unsupported surveys receive
 a concise applicant explanation; raw diagnostics remain outside the ordinary view.
-The source identities are retained for future execution mapping, but survey execution
-is unavailable: preparation plans mark locally approved survey items unsupported,
-executable membership excludes survey IDs, and preparation approval rejects survey
-snapshots. Local question approval grants no employer-side execution authority.
+V9 retained source identities without an execution capability. The guarded selection
+architecture described below now extends the existing field plan; live Ashby survey
+execution remains unsupported until its exact contracts are verified. Local question
+approval grants no employer-side execution authority.
 No speculative survey payload, consent action, draft save or submission is added.
 Historical INDETERMINATE execution still requires separate reconciliation.
 
@@ -1083,3 +1083,78 @@ Later remains directly visible. The existing 420 × 680 controller and Return to
 focus behavior remain shared; recovery content scrolls within that controller, with labelled
 native controls, keyboard focus on the new activity, and no full job description or document
 manager in its completed preparation summary.
+
+### Guarded selection execution and survey participation
+
+The existing approved-field plan now carries optional `GUARDED_SELECTION_V1` bindings.
+These preserve APPLICATION/SURVEY classification, provider/job, canonical identity,
+source form and section identity, provider field identity, requiredness, availability,
+conditional state, exact selected option/value, normalized option-set hash, current
+question/form fingerprints, local approved-answer version and provider contract version.
+The answer version hashes question identity, review/update timestamp, observed fingerprint,
+approved value and explicit-skip fingerprint. No reusable-answer inference is introduced.
+
+New immutable binding tables reference approval items and plan items without backfilling or
+rewriting historical rows. Binding data enters the existing preparation hash only when
+present, preserving legacy hashes. Membership requires a complete binding whose selected
+value matches the frozen approval. Current planning, restoration begin and submission
+validation recheck versions and capability support. Full applicant authorization still binds
+the entire preparation hash; local question approval and a technical field plan are not
+employer execution permission. Survey execution requires the existing full application root,
+not a standalone preparation or legacy restoration shortcut. No second worker or submission
+engine is introduced.
+
+Providers must opt into `GuardedSelectionProviderContract` on the backend and an explicit
+verified `guardedSelections` adapter capability on the worker. No live provider selection
+contract is registered at present. The capability declares supported types and explicit skip
+semantics. Synthetic contracts exercise SINGLE_SELECT; unknown types, conditional fields,
+hidden/inactive controls, missing or ambiguous identities and unsupported skips fail closed.
+Optional unanswered questions are not approved skips. An approved skip binds to the current
+question fingerprint, requires independently verified provider skip semantics, and verifies
+that no employer value exists; it never clears an existing selection.
+
+The shared field executor preflights all guarded selections, checks current full authorization
+and provider identity/surface before each operation, uses exact option identity and performs
+readback. Application fields, guarded selections, document transfers and final validation stay
+in the same ordered execution plan. Mutation intent is persisted before selecting. Bounded
+checkpoints contain plan-item identity, phase/state and failure category, never answer values.
+A database uniqueness constraint rejects replay of a begun initial selection. Restoration uses
+its existing single-use authority and progress ledger. A failed readback or interrupted session
+remains uncertain and stops later work. Successful survey readback never substitutes for file
+upload acceptance or final document identity checks.
+
+The saved Ashby entry bundle was rechecked offline against the saved manifest's integrity:
+`sha384-iyVSo2xCxWP4IvQL0B9BLV/8aSbSqZW1o6zIM4jAyJoKTpWhiWDsT+ylc+jVV8FP`.
+Its shared renderer emits `data-field-entry-id` and `data-field-path`. The current verified
+inspection manifest binds those entries to sourceFormDefinitionId, section context and field
+path. Section position alone is not execution identity. The saved submit call supplies the
+main render/action/definition identifiers and `surveyIdentifiers` containing each survey's
+render/action/definition identifiers. Its success union selects only `_`; successful survey
+results do not include independently correlatable form IDs. Client-side `every(success)` does
+not establish that the provider returned every expected form or prove a positional identity
+contract. An exact live option widget mapping and optional-skip participation contract are also
+not established for the saved Turquoise Health form.
+
+`AshbyGuardedSelections` therefore remains an UNVERIFIED, unregistered candidate, with no
+configuration flag to enable it. Controlled native-select fixtures require form, section,
+field-entry/path and exact option attributes; these fixture attributes are not claimed to
+exist on the live employer form. Radio/searchable widgets, missing form/section correlation,
+conditional behavior and optional-skip execution remain unsupported for Ashby. Fixture success
+is not live-provider certification. The three locally approved optional SINGLE_SELECT questions
+in saved snapshot 10469 are structural context only; no answers or employer controls changed.
+
+Submission contracts carry expected form participation derived from the approved snapshot.
+The provider-neutral correlation policy requires one main form and every expected survey,
+including explicitly skipped optional forms under a verified skip contract, matched by exact
+verified form identity. It distinguishes fully verified, partial, rejected and unknown results.
+Adapters may report acceptance only for fully verified participation; positional/count-only
+success cannot certify identities. Ashby currently accepts application-only success only with
+an explicitly empty surveyIdentifiers request and empty survey result list. Any expected,
+requested or returned surveys remain INDETERMINATE without verified identity correlation;
+missing results and mixed accepted/validation results are not recorded as full success.
+This verifier observes the existing submission interaction and is never a historical-status
+query. GraphQL inspection permissions are unchanged.
+
+Live survey execution remains blocked by these contract gaps, the separate historical
+reconciliation requirement and the need for current explicit applicant authorization. No
+employer contact is needed to exercise controlled fixtures or inspect saved client evidence.

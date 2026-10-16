@@ -74,6 +74,7 @@ public class ApprovedFieldPlanService {
         else throw new BusinessValidationException("Approved field type is not executable");
         plan.add(item.getExternalId(),item.getCanonicalKey(),type,text,bool,number,ValueSource.PREPARATION_APPROVAL,
             approval.getId(),approval.getApprovedAt());
+        if(item.selectionEntity()!=null)plan.getItems().getLast().bindSelection(item.selectionEntity());
     }
 
     @Transactional(readOnly=true)
@@ -117,6 +118,6 @@ public class ApprovedFieldPlanService {
     }
 
     private ApplicationPreparationSession session(Long app,Long id){return sessions.findByIdAndApplicationId(id,app).orElseThrow(()->new BusinessValidationException("Preparation session not found for application"));}
-    private PlanResponse response(ApprovedFieldPlan p){return new PlanResponse(p.getId(),p.getSession().getId(),p.getGeneratedAt(),p.getItems().stream().map(i->new PlanItemResponse(i.getId(),i.getExternalId(),i.getCanonicalKey(),i.getAnswerType(),i.getTextValue(),i.getBooleanValue(),i.getNumberValue(),i.getValueSource(),i.getSourceRecordId(),i.getSourceVerifiedAt())).toList());}
+    private PlanResponse response(ApprovedFieldPlan p){return new PlanResponse(p.getId(),p.getSession().getId(),p.getGeneratedAt(),p.getItems().stream().map(i->new PlanItemResponse(i.getId(),i.getExternalId(),i.getCanonicalKey(),i.getAnswerType(),i.getTextValue(),i.getBooleanValue(),i.getNumberValue(),i.getValueSource(),i.getSourceRecordId(),i.getSourceVerifiedAt(),i.getSelectionBinding())).toList());}
     private String normalize(String s){return s==null||s.isBlank()?null:s.trim();}
 }

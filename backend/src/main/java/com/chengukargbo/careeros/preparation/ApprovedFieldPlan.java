@@ -61,6 +61,9 @@ class ApprovedFieldPlanItem {
     @Column(name = "source_record_id") private Long sourceRecordId;
     @Column(name = "source_verified_at", nullable = false) private OffsetDateTime sourceVerifiedAt;
     @Column(name = "display_order", nullable = false) private int displayOrder;
+    @OneToOne(fetch=FetchType.LAZY) @JoinTable(name="approved_field_selection_bindings",joinColumns=@JoinColumn(name="plan_item_id"),inverseJoinColumns=@JoinColumn(name="approval_item_id")) private ApprovedSelectionBinding selectionBinding;
+    void bindSelection(ApprovedSelectionBinding binding){selectionBinding=binding;}
+    public SelectionExecutionBinding getSelectionBinding(){return selectionBinding==null?null:selectionBinding.binding();}
     protected ApprovedFieldPlanItem() {}
     ApprovedFieldPlanItem(ApprovedFieldPlan plan, String externalId, String key, AnswerType type,
         String text, Boolean bool, BigDecimal number, ApprovedFieldPlan.ValueSource source,

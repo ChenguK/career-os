@@ -50,6 +50,8 @@ public class TextRestorationAuthorization {
     void consume(){if(consumedAt!=null)throw new IllegalStateException("Restoration authorization is already consumed");consumedAt=OffsetDateTime.now();}
     void bindRecoveryOperation(Long value){if(humanInterventionRecoveryOperationId!=null&&!humanInterventionRecoveryOperationId.equals(value))throw new IllegalStateException("Recovery ownership is immutable");humanInterventionRecoveryOperationId=value;}
     void bindRecoveryDispatch(Long value){if(humanInterventionRecoveryDispatchAttemptId!=null&&!humanInterventionRecoveryDispatchAttemptId.equals(value))throw new IllegalStateException("Recovery dispatch ownership is immutable");humanInterventionRecoveryDispatchAttemptId=value;}
+    PreparationApproval selectionApproval(){return preparationApproval;}
+    public SelectionExecutionBinding selectionBinding(String externalId){return preparationApproval.getItems().stream().filter(i->i.getExternalId().equals(externalId)).map(PreparationApprovalItem::getSelectionBinding).filter(java.util.Objects::nonNull).findFirst().orElse(null);}
     public Long getId(){return id;} public Long getApplicationId(){return application.getId();}
     public Long getSessionId(){return session.getId();} public Long getSnapshotId(){return snapshot.getId();}
     public String getSnapshotFingerprint(){return snapshotFingerprint;} public Long getPreparationApprovalId(){return preparationApproval.getId();}

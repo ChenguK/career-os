@@ -98,6 +98,7 @@ export interface ProviderDiscoveryAuthority {
 
 export type FieldValueSource = "APPLICANT_PROFILE" | "APPROVED_ANSWER" | "PREPARATION_APPROVAL";
 export interface ApprovedFieldPlanItem {
+  selectionBinding?:import('./GuardedFieldExecution.js').SelectionBinding|null;
   id: number; externalId: string; canonicalKey: string | null; answerType: "TEXT" | "BOOLEAN" | "NUMBER" | "SINGLE_SELECT";
   textValue: string | null; booleanValue: boolean | null; numberValue: number | null;
   source: FieldValueSource; sourceRecordId: number; sourceVerifiedAt: string;
@@ -170,8 +171,8 @@ export interface ResumeUploadExecutionContract {
 export interface TextRestorationExecutionContract {authorizationId:number;applicationId:number;sessionId:number;
   normalizedFormUrl:string;expectedFieldCount:number;status:"CURRENT"|"CONSUMED";refillAuthorized:true;
   uploadAuthorized:false;contextualAnswerAuthorized:false;submissionAuthorized:false;
-  items:{externalId:string;canonicalKey:string|null;inputType:AnswerType;approvedValue:string;valueFormat:"RAW_TEXT"|"JSON"}[]}
-export interface TextRestorationAuthorizationResponse {id:number;applicationId:number;sessionId:number;snapshotId:number;
+  items:{externalId:string;canonicalKey:string|null;inputType:AnswerType;approvedValue:string;valueFormat:"RAW_TEXT"|"JSON";selectionBinding?:import('./GuardedFieldExecution.js').SelectionBinding|null}[]}
+export interface TextRestorationAuthorizationResponse {approvalVersion?:number;snapshotFingerprint?:string;expiresAt?:string;id:number;applicationId:number;sessionId:number;snapshotId:number;
   approvedFieldPlanId:number;expectedFieldCount:number;status:"CURRENT";refillAuthorized:true;uploadAuthorized:false;
   contextualAnswerAuthorized:false;submissionAuthorized:false;items:{externalId:string;canonicalKey:string|null;inputType:string;valueFormat:"RAW_TEXT"|"JSON"}[]}
 export interface ResumeUploadResult {
@@ -238,6 +239,7 @@ export interface UploadProviderVerificationRequest {
 }
 
 export interface SubmissionExecutionContract {
+  expectedForms?:readonly import('./SubmissionParticipation.js').ExpectedSubmissionForm[];
   authorizationId:number;applicationId:number;sessionId:number;snapshotId:number;
   snapshotFingerprint:string;preparationApprovalId:number;executionAuthorizationId:number;
   approvedFieldPlanId:number;planHash:string;formTargetId:number;normalizedFormUrl:string;

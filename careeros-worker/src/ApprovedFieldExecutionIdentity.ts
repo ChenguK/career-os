@@ -32,6 +32,7 @@ export function hasApprovedFieldValue(field: ApprovedFieldPlanItem): boolean {
   if (field.answerType === "NUMBER")
     return field.numberValue !== null && Number.isFinite(field.numberValue);
   if (field.answerType === "SINGLE_SELECT") {
+    if(field.selectionBinding?.disposition==='SKIP')return !field.selectionBinding.required&&field.textValue==='null';
     if (field.textValue === null) return false;
     try {
       const selection=JSON.parse(field.textValue) as {externalOptionId?:unknown;value?:unknown};

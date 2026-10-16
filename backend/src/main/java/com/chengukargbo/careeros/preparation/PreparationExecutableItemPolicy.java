@@ -1,6 +1,7 @@
 package com.chengukargbo.careeros.preparation;
 
 import java.util.Set;
+import java.util.Objects;
 
 /** Provider-neutral executable membership for immutable preparation approval items. */
 final class PreparationExecutableItemPolicy {
@@ -22,6 +23,7 @@ final class PreparationExecutableItemPolicy {
         return isApprovedReadyQuestion(item)
             && item.getExternalId() != null
             && !item.getExternalId().isBlank()
-            && !item.getExternalId().startsWith("survey:");
+            && (item.getSelectionBinding()!=null?validBinding(item):!item.getExternalId().startsWith("survey:"));
     }
+    private static boolean validBinding(PreparationApprovalItem item){try{var binding=item.getSelectionBinding();if(binding==null||!"APPLICATION_APPROVED_SELECTION".equals(item.getAuthoritySource()))return false;binding.validate();var node=new tools.jackson.databind.ObjectMapper().readTree(item.getApprovedValue());boolean value="SKIP".equals(binding.disposition())?node.isNull():node.isObject()&&Objects.equals(node.path("externalOptionId").asString(),binding.selectedOptionId())&&Objects.equals(node.path("value").asString(),binding.selectedValue());return value&&binding.canonicalId().equals(item.getExternalId())&&binding.inputType().equals(item.getInputType())&&binding.required()==item.isRequired();}catch(RuntimeException invalid){return false;}}
 }

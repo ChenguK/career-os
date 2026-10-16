@@ -228,4 +228,16 @@ class ProviderUploadOperationPostgresTest {
   assertThat(operations.latest(app).state()).isEqualTo("INDETERMINATE");assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Long.class,app)).isZero();
  }
 
+ @Test void syntheticSelectionApprovalPersistsBindingAndVersionsInTheExistingFieldPlan(){
+  var context=new com.chengukargbo.careeros.questions.QuestionContext(com.chengukargbo.careeros.questions.QuestionContext.FormClassification.SURVEY,"SYNTHETIC","fixture/job","synthetic-form","stable-section","Synthetic","provider-path","provider-path","SYNTHETIC_V1","VERIFIED");
+  var binding=new SelectionExecutionBinding("GUARDED_SELECTION_V1",context.canonicalIdentity(),context,"b".repeat(64),"a".repeat(64),"c".repeat(64),"SYNTHETIC_SINGLE_SELECT_V1","ANSWER",false,"SINGLE_SELECT","d".repeat(64),"one","1");
+  var changed=new ArrayList<>(plan.items());changed.add(new Item(ItemKind.QUESTION,context.canonicalIdentity(),"Synthetic optional survey",false,"SINGLE_SELECT","selection:fixture",MappingState.UNCONFIRMED,"APPLICATION_APPROVED_SELECTION",ItemStatus.READY,false,"{\"externalOptionId\":\"one\",\"value\":\"1\"}",null,null,"Synthetic contract fixture",3,binding));
+  plan=new Response(app,snapshot,plan.snapshotFingerprint(),changed,plan.summary());when(plans.get(app)).thenReturn(plan);
+  String hash=approvals.currentPlanHash(app);approval=approvals.approve(app,new PreparationApprovalDtos.ApproveRequest(hash,true)).approvalId();entities.flush();entities.clear();
+  assertThat(jdbc.queryForObject("select count(*) from approved_selection_bindings b join preparation_approval_items i on i.id=b.approval_item_id where i.approval_id=?",Integer.class,approval)).isEqualTo(1);
+  var root=fullAuthorize();var contract=executions.authorize(app,new PreparationExecutionDtos.ResumeRequest(session,approval,hash));
+  var field=contract.fields().stream().filter(f->f.externalId().equals(context.canonicalIdentity())).findFirst().orElseThrow();assertThat(field.selectionBinding()).isEqualTo(binding);
+  assertThat(root.review().answers()).hasSize(2);assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Integer.class,app)).isZero();
+ }
+
 }
