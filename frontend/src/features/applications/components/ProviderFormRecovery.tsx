@@ -22,6 +22,6 @@ export default function ProviderFormRecovery({applicationId,operationId,onChange
   {view?.action==="REVIEW_RECOVERY"&&<p>Acknowledgment closes only the verified earlier attempt locally. Its original permission remains closed. Fresh form review and a new approval are required before execution.</p>}
   {error&&<p role="alert">{error}</p>}{children}
   {view?.action==="PREPARATION_REVIEW"?<div className="needs-you-actions"><a className="primary-action review-preparation-link" href={`/human-review-controller?applicationId=${applicationId}&activity=preparation`}>Review Application</a></div>:view?.action==="INSPECTING"?<p role="status">Inspecting employer form…</p>:primary&&<div className="needs-you-actions"><button className="primary-action" type="button" disabled={busy} onClick={()=>void act()}>{busy?"Processing…":primary}</button></div>}
-  <details><summary>Recovery options</summary><p>Saved status checks use CareerOS evidence only.</p><button type="button" disabled={busy||view?.action==="INSPECTING"} onClick={()=>void checkLocal()}>Check Saved Status</button>{localMessage&&<p role="status">{localMessage}</p>}</details>
+  <section aria-label="Recovery actions"><p>Saved status checks use CareerOS evidence only.</p><button type="button" disabled={busy||view?.action==="INSPECTING"} onClick={()=>void checkLocal()}>Check Saved Status</button>{localMessage&&<p role="status">{localMessage}</p>}</section>
  </section>;
 }

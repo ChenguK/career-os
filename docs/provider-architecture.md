@@ -1008,3 +1008,78 @@ save-for-later transition, confirms persistence before exit, and does not alter 
 material selections, execution authority, history or application submission status.
 Closing while previously authorized execution is processing does not revoke permission.
 No new employer-side capability or recovery proof is introduced by this projection.
+
+### Evidence-backed historical reconciliation
+
+Historical reconciliation is a provider-neutral local domain, separate from preparation,
+answer approval and execution authorization. `historical_reconciliation_events` retains
+application/operation ownership, evidence provenance, SHA-256, immutable file references,
+independent assessments, linked evidence IDs and superseding decisions. Database triggers
+reject updates and deletes. Original operation outcomes, events and permissions are unchanged.
+
+Applicants can provide structured descriptions and optional PDF/PNG/JPEG attachments
+(maximum 5 MB), or record that no evidence is available. Attachments use the existing
+atomic local-storage abstraction in a separate reconciliation directory. Duplicate bytes
+within an operation reuse the evidence record. Downloads verify hashes, require matching
+application/operation/evidence ownership, force attachment disposition and disable caching.
+Evidence is never sent to employers, included in ordinary diagnostics, selected as application
+materials, or processed by an LLM. References and descriptions are private applicant data.
+The existing deployment is a local single-applicant application; this is not multi-user
+identity isolation. A hosted deployment requires authenticated ownership before exposing
+these APIs. Local storage should remain in the applicant's protected account and backups.
+Evidence is retained indefinitely while uncertainty remains: no automatic purge or silent
+expiry occurs. A later retention workflow must preserve audit hashes/references and record
+an authorized disposal; destructive evidence management is not implemented here.
+
+All applicant intake remains UNRESOLVED / REVIEW_REQUIRED, including apparent employer
+receipts and screenshots. It does not authenticate the source. Independent review uses a
+separate fail-closed credential (`careeros.reconciliation.reviewer-token`, at least 32
+characters, plus `careeros.reconciliation.reviewer-id`), configured outside applicant UI.
+Both are empty by default. The local review endpoint accepts the credential only in
+`X-Reconciliation-Reviewer`; do not place it in URLs, browser applicant bundles or logs.
+The reviewer must be independent of the applicant. Deployment operators are responsible
+for assigning that role; this application does not provide an external verification service
+or reviewer staffing. Without it, evidence remains pending and the applicant should obtain
+an identifiable employer response. No provider status query or GraphQL permission is added.
+
+Deterministic review requires employer, requisition, applicant and historical event
+correlation, authenticated source, evidence date and a documented verification method.
+Every evidence item must be reviewed against the latest audit event; stale decisions and
+conflicting outcome claims remain unresolved. No-change additionally requires affirmative
+coverage of answers, drafts, attachments and submission over the historical risk boundary.
+Missing receipts, blank forms, empty controls and recollection never meet that requirement.
+The four distinct outcomes are CONFIRMED_SUBMITTED, EXISTING_DRAFT_OR_ATTACHMENTS,
+VERIFIED_NO_APPLICATION_CHANGING_EFFECT and UNRESOLVED. Reviewed submission updates the
+application-facing continuation projection and records Applied with a submitted lock for a
+Saved/Preparing application, using an independently verified submission date and SYSTEM
+history linked to the decision. Later lifecycle states are preserved. It permanently blocks
+duplicate authorization. It does not rewrite the historical operation or assert that an
+applicant-supplied report is provider verification. Existing drafts/attachments remain blocked
+pending a separately supported resume mechanism. Conflicts remain blocked pending further
+investigation; this version has no evidence-rejection adjudication tool.
+
+No-change is not execution permission. A subsequent adopted inspection and renewed approval
+of that inspected snapshot are required before the historical blocker can be excluded from
+new-operation readiness. Any later evidence invalidates that clearance until re-reviewed.
+Expired permissions and consumed grants cannot be replayed; current scope, compatibility,
+provider capabilities and fresh explicit applicant authorization still apply. Survey execution
+remains unsupported. No historical safety declaration is reconstructed retroactively.
+
+### Global workflow action and blocking-state rules
+
+Never hide an action inside a disclosure whose label repeats the action or action group.
+Use `WorkflowActions` for directly visible primary/secondary controls; keep one primary
+workflow action and visible editing, save, cancellation or navigation actions. Disclosures
+are for supplementary explanations, evidence and advanced diagnostic information. The
+source-level workflow-action regression test rejects known redundant disclosure labels
+across screens. New labels must follow the same rule, not evade the test vocabulary.
+
+Every blocking state must state the reason, required evidence/capability, next supported
+action, and explicit limitations when no safe action exists. Completed preparation is a
+summary, not the next task when historical reconciliation blocks execution. Recovery opens
+local evidence review, never inspection or authorization. No-evidence reporting preserves
+uncertainty and offers a copyable employer inquiry that CareerOS does not send. Save for
+Later remains directly visible. The existing 420 × 680 controller and Return to CareerOS
+focus behavior remain shared; recovery content scrolls within that controller, with labelled
+native controls, keyboard focus on the new activity, and no full job description or document
+manager in its completed preparation summary.

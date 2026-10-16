@@ -153,6 +153,7 @@ public class SubmissionService {
         if(application.getStatus()!=ApplicationStatus.SAVED||application.getApplicationDate()!=null)throw ineligible("APPLICATION_NOT_SAVED","Application must remain unsubmitted and SAVED");
         if(lockGuard.state(applicationId)!=ApplicationLockState.NOT_SUBMITTED)throw ineligible("APPLICATION_LOCKED","Submission lock must be NOT_SUBMITTED");
         var permission=automation.get(applicationId);
+        if(executionJdbc!=null&&Boolean.TRUE.equals(executionJdbc.queryForObject("select "+com.chengukargbo.careeros.reconciliation.HistoricalReconciliationService.submissionBlock(),Boolean.class,applicationId)))throw ineligible("HISTORICAL_SUBMISSION_CONFIRMED","Independently reviewed historical evidence confirms submission. Duplicate submission is blocked.");
         ApplicationPreparationSession session=sessions.findFirstByApplicationIdOrderByCreatedAtDescIdDesc(applicationId)
             .orElseThrow(()->ineligible("SESSION_MISSING","Preparation session not found"));
         if(session.getState()!=PreparationEnums.SessionState.READY_FOR_REVIEW)throw ineligible("SESSION_NOT_READY","Preparation session is not ready for review");

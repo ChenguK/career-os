@@ -82,3 +82,10 @@ permit inferred Boolean decisions, regenerated writing, document replacement, or
 external execution while a previous operation remains uncertain. Historical
 approvals remain immutable; the refreshed scope requires fresh preparation review
 and the existing single full-application consent before any eligible execution.
+
+Historical recovery evidence is separate from writing authority and selected application
+materials. Saving an email, status screenshot, evidence description or no-evidence report
+neither changes approved answers nor grants employer permission. See [historical evidence
+reconciliation](provider-architecture.md#evidence-backed-historical-reconciliation) for
+independent review and immutable resolution policy. Survey answer execution remains
+unavailable; reconciliation cannot supply that missing capability.

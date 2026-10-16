@@ -214,4 +214,18 @@ class ProviderUploadOperationPostgresTest {
   entities.clear();var survey=surveyQueue.all(app).stream().filter(q->q.context()!=null&&q.context().survey()).findFirst().orElseThrow();assertThat(survey.approvedAnswer()).isNull();assertThat(survey.proposedAnswer()).isNull();assertThat(survey.required()).isFalse();assertThat(survey.context().sectionLabel()).isEqualTo("Synthetic survey section");assertThat(surveyQueue.all(app).stream().filter(q->q.context()!=null&&q.context().survey())).hasSize(1);
   surveyQueue.answer(survey.id(),"Applicant authored",survey.observedFingerprint());surveyQueue.approve(survey.id(),survey.observedFingerprint());assertThat(surveyQueue.all(app).stream().filter(q->q.id().equals(survey.id())).findFirst().orElseThrow().approvedAnswer()).isEqualTo("Applicant authored");assertThat(jdbc.queryForObject("select count(*) from application_question_answer_history where application_question_id=? and observed_fingerprint=? and answer_status='APPROVED'",Long.class,survey.id(),survey.observedFingerprint())).isEqualTo(1);assertThat(operations.latest(app).state()).isEqualTo("INDETERMINATE");assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Long.class,app)).isZero();
  }
+ @Test void independentlyReviewedNoChangeRequiresNewInspectionAndApprovalWithoutRewritingHistory(){
+  var stopped=stoppedForm(false,true);UUID decision=UUID.randomUUID();
+  jdbc.update("insert into historical_reconciliation_events(id,application_id,operation_id,event_kind,source,proposed_outcome,confirmed_outcome,description,content_sha256,actor,assessment_json,created_at) values(?,?,?,'DECISION','INDEPENDENT_REVIEW','VERIFIED_NO_APPLICATION_CHANGING_EFFECT','VERIFIED_NO_APPLICATION_CHANGING_EFFECT','Synthetic independently verified fixture',repeat('d',64),'FIXTURE_REVIEWER','{}',clock_timestamp()-interval '1 second')",decision,app,stopped.operation().id());
+  var original=jdbc.queryForMap("select state,scope_hash,updated_at,safe_message from provider_upload_operations where id=?",stopped.operation().id());
+  operations.reconcile(app,stopped.operation().id());assertThat(jdbc.queryForMap("select state,scope_hash,updated_at,safe_message from provider_upload_operations where id=?",stopped.operation().id())).isEqualTo(original);
+  assertThat(formInspections.view(app,stopped.operation().id()).action()).isEqualTo(ProviderFormDtos.Action.INSPECT_EMPLOYER_FORM);
+  var inspection=inspectFixture(stopped);var current=formInspections.complete(app,inspection.id(),new ProviderFormDtos.Result(inspection.token(),currentForm(inspection.contract(),"Name",".pdf"),List.of(),true,false));
+  assertThat(current.canReviewChanges()).isTrue();assertThat(current.historicalOutcomeResolved()).isTrue();
+  jdbc.update("update application_preparation_sessions set state='FAILED' where id=?",session);entities.clear();
+  formInspections.reviewChanges(app,stopped.operation().id(),new ProviderFormDtos.Acknowledge(inspection.id(),current.scopeHash(),true));
+  assertThat(jdbc.queryForObject("select "+com.chengukargbo.careeros.reconciliation.HistoricalReconciliationService.unresolved("o")+" from provider_upload_operations o where id=?",Boolean.class,stopped.operation().id())).isTrue();
+  assertThat(operations.latest(app).state()).isEqualTo("INDETERMINATE");assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Long.class,app)).isZero();
+ }
+
 }

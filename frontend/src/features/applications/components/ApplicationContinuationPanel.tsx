@@ -1,7 +1,8 @@
 import {useEffect,useRef,useState} from 'react';
 import {getApplicationContinuation,deferApplicationContinuation,type ContinuationDecision} from '../api/applicationContinuationApi';
 import ApplicationExecutionReview from './ApplicationExecutionReview';
-import ProviderFormRecovery from './ProviderFormRecovery';
+import HistoricalRecoveryEvidence from './HistoricalRecoveryEvidence';
+import WorkflowActions from '../../../shared/components/WorkflowActions';
 import HumanReviewPanel from './HumanReviewPanel';
 
 /** Presentation of the backend's local continuation decision; never grants authority on navigation. */
@@ -19,10 +20,10 @@ export default function ApplicationContinuationPanel({applicationId,initial,onQu
    <p role="status">{decision.message}</p>
    {decision.details.length>0&&<details><summary>Why this step is required</summary>{decision.details.map(detail=><p key={detail}>{detail}</p>)}</details>}
    {decision.action&&<button className="primary-action" type="button" disabled={busy||!!error} onClick={()=>void act()}>{busy?'Opening…':decision.actionLabel}</button>}
-   <details><summary>Edit preparation</summary>{decision.totalQuestions>0&&<button type="button" disabled={busy} onClick={onQuestions}>Edit approved answers</button>}<button type="button" disabled={busy} onClick={onMaterials}>Edit application materials</button></details>
+   <WorkflowActions label="Edit preparation">{decision.totalQuestions>0&&<button type="button" disabled={busy} onClick={onQuestions}>Edit Answers</button>}<button type="button" disabled={busy} onClick={onMaterials}>Edit Materials</button></WorkflowActions>
   </>:<>
    {currentActivity==='application'&&<ApplicationExecutionReview unified applicationId={applicationId} onChanged={async()=>{await refresh();}}/>}
-   {currentActivity==='recovery'&&decision.recoveryAvailable&&decision.recoveryOperationId&&<ProviderFormRecovery applicationId={applicationId} operationId={decision.recoveryOperationId} onChanged={async()=>{await refresh();}}/>}
+   {currentActivity==='recovery'&&decision.recoveryAvailable&&decision.recoveryOperationId&&<HistoricalRecoveryEvidence applicationId={applicationId} operationId={decision.recoveryOperationId}/>}
    {currentActivity==='provider'&&<HumanReviewPanel applicationId={applicationId} onClose={onClose}/>}
    <button type="button" onClick={()=>setActivity('summary')}>Return to Application</button>
   </>}

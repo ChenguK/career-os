@@ -1,0 +1,8 @@
+import {apiRequest} from '../../../shared/api/apiClient';
+export type HistoricalOutcome='CONFIRMED_SUBMITTED'|'EXISTING_DRAFT_OR_ATTACHMENTS'|'VERIFIED_NO_APPLICATION_CHANGING_EFFECT'|'UNRESOLVED';
+export interface RecoveryEvidence {id:string;kind:string;source:string;proposedOutcome:HistoricalOutcome;confirmedOutcome:HistoricalOutcome|null;description:string;sourceReference:string|null;evidenceDate:string|null;sha256:string;bytes:number;attachment:boolean;actor:string;supersedesId:string|null;assessment:string;createdAt:string;}
+export interface HistoricalRecovery {operationId:string;originalState:string;originalScope:string;provider:string;destination:string;timeline:{event_type:string;occurred_at:string;execution_stage:string|null;sanitized_error_code:string|null;safe_failure_classification:string|null}[];events:RecoveryEvidence[];outcome:HistoricalOutcome;nextStep:string;inquiry:string;executionPermitted:boolean;}
+const path=(app:number,op:string)=>`/api/applications/${app}/historical-reconciliation/${op}`;
+export const getHistoricalRecovery=(app:number,op:string)=>apiRequest<HistoricalRecovery>(path(app,op),{cache:'no-store'});
+export function addHistoricalEvidence(app:number,op:string,evidence:{source:string;proposedOutcome:HistoricalOutcome;description:string;sourceReference?:string;evidenceDate?:string},file?:File){const body=new FormData();body.append('evidence',new Blob([JSON.stringify(evidence)],{type:'application/json'}));if(file)body.append('file',file);return apiRequest<RecoveryEvidence>(path(app,op),{method:'POST',body});}
+export const evidenceDownload=(app:number,op:string,id:string)=>`${path(app,op)}/evidence/${id}/download`;
