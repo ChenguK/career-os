@@ -240,4 +240,19 @@ class ProviderUploadOperationPostgresTest {
   assertThat(root.review().answers()).hasSize(2);assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Integer.class,app)).isZero();
  }
 
+ @Test void newlyDiscoveredCorrelatedHistoryStopsAnExistingUploadGrantBeforeClaim(){
+  var current=authorize();jdbc.update("update provider_upload_operations set state='DISPATCHED' where id=?",current.id());
+  Long otherJob=jdbc.queryForObject("insert into job_opportunities(company_id,position_title,remote_type,salary_currency,priority,application_url,normalized_application_url,created_at,updated_at) select company_id,'Correlated history fixture','REMOTE','USD',3,application_url,normalized_application_url,now(),now() from job_opportunities where id=? returning id",Long.class,job);
+  Long otherApp=jdbc.queryForObject("insert into applications(job_opportunity_id,status,cover_letter_needed,created_at,updated_at) values(?,'SAVED',false,now(),now()) returning id",Long.class,otherJob);
+  Long otherTarget=jdbc.queryForObject("insert into application_form_targets(application_id,normalized_form_url,external_form_key,identity_source,last_confirmed_at,created_at,updated_at) values(?,'https://jobs.ashbyhq.com/upload-fixture/requisition','ashby:upload-fixture:requisition','ADAPTER',now(),now(),now()) returning id",Long.class,otherApp);
+  Long otherSession=jdbc.queryForObject("insert into application_preparation_sessions(application_id,form_target_id,state,started_at,last_progress_at,created_at,updated_at) values(?,?,'FAILED',now(),now(),now(),now()) returning id",Long.class,otherApp,otherTarget);
+  Long otherSnapshot=jdbc.queryForObject("insert into form_observation_snapshots(form_target_id,preparation_session_id,sequence_number,snapshot_fingerprint,observed_at,created_at) values(?,?,1,repeat('a',64),now(),now()) returning id",Long.class,otherTarget,otherSession);
+  Long otherApproval=jdbc.queryForObject("insert into preparation_approvals(application_id,session_id,snapshot_id,snapshot_fingerprint,schema_version,plan_hash,version_number,approval_source,approved_at,created_at) values(?,?,?,repeat('a',64),'1',repeat('b',64),1,'USER',now(),now()) returning id",Long.class,otherApp,otherSession,otherSnapshot);
+  UUID historical=UUID.randomUUID();jdbc.update("insert into provider_upload_operations(id,application_id,preparation_approval_id,scope_hash,scope_json,state,expires_at,safe_message) values(?,?,?,repeat('e',64),'{}','INDETERMINATE',now()-interval '1 day','Unknown historical outcome')",historical,otherApp,otherApproval);
+  assertThatThrownBy(()->claim(current)).hasMessageContaining("Historical employer activity");
+  assertThat(jdbc.queryForObject("select worker_acknowledged_at is null from provider_upload_operations where id=?",Boolean.class,current.id())).isTrue();
+  assertThat(jdbc.queryForObject("select state from provider_upload_operations where id=?",String.class,historical)).isEqualTo("INDETERMINATE");
+  assertThat(jdbc.queryForObject("select count(*) from material_upload_authorizations where application_id=?",Integer.class,app)).isZero();
+ }
+
 }

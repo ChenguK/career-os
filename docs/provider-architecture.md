@@ -1158,3 +1158,89 @@ query. GraphQL inspection permissions are unchanged.
 Live survey execution remains blocked by these contract gaps, the separate historical
 reconciliation requirement and the need for current explicit applicant authorization. No
 employer contact is needed to exercise controlled fixtures or inspect saved client evidence.
+
+### Canonical selections and automatic local recovery
+
+Applicant SINGLE_SELECT review persists the exact option value. The execution boundary
+resolves that value to exactly one active option in the current verified question. It
+freezes the resulting option ID and value in `SelectionExecutionBinding`; it does not
+rewrite the saved answer. The reviewed option-set digest must match the observation,
+including IDs, values and labels (order is immaterial). Missing/duplicate values, changed
+IDs or sets, stale approval/fingerprint, cross-form identity and unsupported controls
+remain non-executable. A legacy structured answer is accepted only as an exact ID/value
+pair validated against the same option set. Bindings and explicit skips still require a
+verified adapter contract and normal applicant authorization. This repair does not
+certify live Ashby survey execution.
+
+`LocalWorkflowRecoveryService` is a local consistency layer around existing preparation,
+task and continuation services, not an employer retry engine. The companion's existing
+continuation contract invokes a consistency check. Merely opening a page, having paused
+work, lacking applicant input, or encountering an unsupported provider does not create a
+repair. A positive allowlisted invariant failure is required:
+
+| Recovery class | Supported behavior |
+| --- | --- |
+| A | Refresh a stale stored continuation projection, rebuild an inert approved-plan preview, or recalculate a pending local material task's derived presentation. |
+| B | Rebind one pending local upload-review task to its exact current approved session, with intact canonical references, no execution lineage attached to the task chain, and no active execution. |
+| C | Stop on unknown schemas/structures, ambiguous task chains or ownership, changed approvals/documents, active or expired execution permissions, and unrecognized failures. No attempt replacement is implemented. |
+
+Historical uncertainty, confirmed submission, existing drafts, uncertain uploads and
+unsupported survey behavior remain independent execution blocks. An unrelated Class A/B
+repair may succeed without clearing any of them. Original operations, grants,
+reconciliation assessments and applicant decisions are preserved. No grant issuer,
+provider client or launcher is available to the recovery service. Rebuilt previews are
+not `approved_field_plans`, execution contracts or delegated permissions.
+
+A failure fingerprint binds tenant, applicant, application, relevant task/session,
+classification, failed invariant, canonical state digest and strategy version. A durable
+unique claim is committed before repair. One claim per fingerprint is allowed; reloads,
+duplicate deliveries and process restarts do not replenish its budget. A three-claim
+per-hour ceiling also covers correlated applications for the same tenant/applicant and
+requisition. There is no escalation to increasingly invasive repairs. An abandoned claim
+older than two minutes is recorded as interrupted and requires developer investigation.
+
+Activation reacquires the application lock, verifies principal/ownership and canonical
+versions, locks relevant canonical rows, stages the replacement view, applies only the
+allowlisted local task transition, and verifies preserved applicant work and documents.
+Projection activation and the verified outcome commit together. Failure rolls back the
+local transition and projection while the durable claim receives a bounded failure
+classification. Previous task references and projection versions are retained in the
+transition audit. No answer values or document contents enter diagnostics. Successful
+repairs return to the freshly calculated authoritative continuation; they do not add a
+window, reset wizard, Start Fresh action, or applicant-visible technical recovery state.
+An unresolved local failure offers the existing Save for Later and Return to CareerOS
+controls. Historical reconciliation remains the primary applicant blocker when relevant.
+
+**Ownership deployment prerequisite.** This feature does not introduce authentication
+into the existing desktop application. Automatic writes require a trusted server
+`Principal`, an administrator-provisioned `local_workflow_principals` membership, and an
+exact `local_workflow_owners` tenant/applicant/application binding. Request-body ownership
+claims and browser headers are not trusted identity sources. An unauthenticated or
+unregistered caller receives ordinary canonical continuation without automatic writes.
+No legacy applications, PRIMARY profile ownership or historical operations are backfilled.
+Application 9354 is not registered or repaired as part of development. Deployments must
+provision ownership from their authenticated application-creation path before enabling
+this facility; arbitrary applicant self-registration is intentionally unavailable.
+
+`HistoricalExecutionInheritanceService` additionally correlates registered applications
+using tenant/applicant ownership, employer identity and the stable job, normalized
+requisition URL or verified external form key. Relevant historical activity on another
+application blocks upload/full-execution/submission readiness and current execution.
+Changing local task, attempt or application IDs cannot clear that block. Matching employer/requisition history with unknown ownership also blocks execution; it
+is not assumed to belong to a different applicant. Known distinct tenant/applicant
+ownership remains isolated. Absent verified requisition identity, local recovery cannot
+invent clearance; existing same-application historical protections remain authoritative.
+
+Operational monitoring uses `local_workflow_recovery_attempts` plus bounded application
+logs. Inspect classification, invariant, strategy/version, before/after digests, local
+transition references, outcome, verification, duration and escalation flag. Investigate
+interrupted claims, frequency limits or repeated validation failures before any manual
+intervention. Do not delete claims to replenish retry budgets, alter canonical answers to
+satisfy a projection, renew permissions through repair, or treat a synthetic success as
+historical employer evidence. No support contact is displayed unless separately configured.
+
+Controlled verification includes review-save-approve-database-reload selection tests,
+PostgreSQL local repair/concurrency/rollback/crash scenarios, and the actual 420 × 680
+companion against an isolated backend. The browser fixture supplies test-only trusted
+identity and synthetic shell metadata; question review, persistence, recovery and next-step
+contracts are real. External requests and employer execution remain prohibited.

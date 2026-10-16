@@ -32,6 +32,7 @@ public class SubmissionService {
     private GeneratedCoverLetterService coverLetters;
     @Autowired private org.springframework.jdbc.core.JdbcTemplate executionJdbc;
     @Autowired private GuardedSelectionPlanningService selectionPlanning;
+    @Autowired private HistoricalExecutionInheritanceService inheritedHistory;
     private ApplicationExecutionOperationService applicationExecutions;
     @Autowired void applicationExecutions(@org.springframework.context.annotation.Lazy ApplicationExecutionOperationService value){applicationExecutions=value;}
     private ApplicationBatchService batches;private HumanReviewService humanReview;
@@ -145,6 +146,7 @@ public class SubmissionService {
 
     private Validated validate(Long applicationId,AuthorizeRequest request) {return validate(applicationId,request,null);}
     private Validated validate(Long applicationId,AuthorizeRequest request,UUID root) {
+        if(inheritedHistory!=null&&inheritedHistory.blocked(applicationId))throw new Ineligible("HISTORICAL_REQUISITION_BLOCK","Historical employer activity for this applicant and requisition blocks submission.");
         if(root!=null)applicationExecutions.requireSubmission(applicationId,root);
         if(executionJdbc!=null){
             if(root==null&&Boolean.TRUE.equals(executionJdbc.queryForObject("select exists(select 1 from application_execution_operations where application_id=? and state not in ('CONFIRMED','FAILED','CHANGES_REQUIRED','REVOKED','RECONCILED_NO_APPLICATION_CHANGE'))",Boolean.class,applicationId)))throw ineligible("APPLICATION_EXECUTION_OWNS_SUBMISSION","The active full application operation owns submission; another workflow cannot submit concurrently.");

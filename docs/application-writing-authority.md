@@ -90,3 +90,14 @@ reconciliation](provider-architecture.md#evidence-backed-historical-reconciliati
 independent review and immutable resolution policy. Live Ashby survey execution remains
 unavailable; reconciliation cannot supply that missing verified capability. Guarded
 selection bindings do not infer or generate demographic, legal or consent answers.
+
+Automatic local workflow recovery preserves canonical applicant decisions and writing.
+It may refresh an inert projection or repair an allowlisted local task reference, but
+cannot regenerate documents, rewrite saved selections, reapprove changed answers, transfer
+sensitive/legal decisions across question identities, or create employer permission.
+SINGLE_SELECT execution resolves the applicant's saved option value against the exact
+reviewed/current option set and freezes an ID/value binding; the saved answer stays
+unchanged. Unsupported or stale mappings fail closed. Historical reconciliation and
+explicit scoped applicant authorization remain separate requirements. See
+[canonical selections and automatic local recovery](provider-architecture.md#canonical-selections-and-automatic-local-recovery)
+for ownership, repair bounds, transactional verification and operational escalation.

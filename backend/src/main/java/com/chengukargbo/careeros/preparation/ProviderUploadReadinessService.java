@@ -31,6 +31,7 @@ public class ProviderUploadReadinessService {
     private ObservedMaterialRequirementRepository requirements;
     private SupervisedPreparationContinuationService continuation;
     private com.chengukargbo.careeros.automation.ApplicationAutomationService automation;
+    @org.springframework.beans.factory.annotation.Autowired private HistoricalExecutionInheritanceService inheritedHistory;
     private org.springframework.jdbc.core.JdbcTemplate jdbc;
     @org.springframework.beans.factory.annotation.Autowired void jdbc(org.springframework.jdbc.core.JdbcTemplate value){jdbc=value;}
     @org.springframework.beans.factory.annotation.Autowired void executionReadiness(AtsPreparationPlanService plans,MaterialUploadProviderPolicyRegistry policies,
@@ -51,6 +52,7 @@ public class ProviderUploadReadinessService {
         String employer=application.getJobOpportunity().getCompany()==null?null:application.getJobOpportunity().getCompany().getName();
         var approval=approvals.findFirstByApplicationIdOrderByVersionNumberDescIdDesc(applicationId).orElse(null);
         var documents=new ArrayList<Document>();var blockers=new ArrayList<Blocker>();
+        if(inheritedHistory!=null&&inheritedHistory.blocked(applicationId))blockers.add(new Blocker("HISTORICAL_REQUISITION_BLOCK","Historical employer activity for this applicant and requisition must be reconciled before upload."));
         if(jdbc!=null&&Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from provider_form_inspections where application_id=? and state in ('AUTHORIZED','DISPATCHED','RUNNING'))",Boolean.class,applicationId)))blockers.add(new Blocker("FORM_INSPECTION_ACTIVE","Wait for the read-only employer inspection to finish before authorizing execution."));
         if(employer==null||employer.isBlank())blockers.add(new Blocker("EMPLOYER_UNVERIFIED","The destination employer needs to be identified before documents can be sent outside CareerOS."));
         List<SourceTask> sourceTasks=jdbc==null?List.of():jdbc.queryForList("select id,batch_id from application_human_review_tasks where application_id=? and state<>'RESOLVED' and external_control_id='CAREEROS_PROVIDER_UPLOAD_AUTHORITY' order by id",applicationId).stream().map(t->new SourceTask(((Number)t.get("id")).longValue(),t.get("batch_id")==null?null:((Number)t.get("batch_id")).longValue())).toList();

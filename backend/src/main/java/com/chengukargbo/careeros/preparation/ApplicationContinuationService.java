@@ -67,7 +67,12 @@ public class ApplicationContinuationService {
 @RequestMapping("/api/applications/{applicationId}/continuation")
 class ApplicationContinuationController {
  private final ApplicationContinuationService service;
- ApplicationContinuationController(ApplicationContinuationService service){this.service=service;}
- @GetMapping ApplicationContinuationService.Decision get(@PathVariable Long applicationId){return service.get(applicationId);}
+ private final LocalWorkflowRecoveryService localRecovery;
+ ApplicationContinuationController(ApplicationContinuationService service,LocalWorkflowRecoveryService localRecovery){this.service=service;this.localRecovery=localRecovery;}
+ @GetMapping ApplicationContinuationService.Decision get(@PathVariable Long applicationId,java.security.Principal principal){
+  var recovery=localRecovery.check(principal,applicationId);var decision=service.get(applicationId);
+  if(!recovery.escalationRequired()||decision.state()==ApplicationContinuationService.State.HISTORICAL_RECOVERY_REQUIRED||decision.state()==ApplicationContinuationService.State.SUBMITTED_VERIFIED)return decision;
+  return new ApplicationContinuationService.Decision(ApplicationContinuationService.State.BLOCKED,"Application needs attention","CareerOS could not safely prepare the next step. Your approved work is saved. Save for Later and return to CareerOS. Further verification is required before CareerOS can continue.",decision.preparationComplete(),decision.approvedQuestions(),decision.totalQuestions(),decision.skippedQuestions(),decision.unresolvedRequiredQuestions(),decision.materials(),null,null,null,false,decision.details());
+ }
  @PostMapping("/save-for-later") ApplicationContinuationService.Saved save(@PathVariable Long applicationId){return service.saveForLater(applicationId);}
 }
