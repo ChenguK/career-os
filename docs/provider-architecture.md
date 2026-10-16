@@ -1113,6 +1113,29 @@ Optional unanswered questions are not approved skips. An approved skip binds to 
 question fingerprint, requires independently verified provider skip semantics, and verifies
 that no employer value exists; it never clears an existing selection.
 
+Ashby Yes/No preparation and captured-answer restoration recognize the provider's visible
+`data-option=yes/no` buttons within the exact field entry. The worker clicks the approved
+visible option and checks both `aria-pressed` states against the underlying checkbox.
+Conflicting state, duplicate options, unavailable controls, submit-capable native-form
+buttons and changed widget structure stop preparation. Hidden checkbox assignment is not
+used as a substitute for the visible interaction.
+
+The unregistered Ashby selection candidate also supports scoped radio groups in controlled
+fixtures. It preserves the approved option ID/value while resolving a current rendered ID.
+Ephemeral prefixes may differ only under the exact provider field/ordinal ID grammar,
+unchanged complete ordered values and labels, a single group name and the verified
+form/section/field manifest. Labels alone cannot authorize a mapping. Post-action readback
+requires exactly one matching checked option. Explicit optional skip verifies an empty
+group without clicking or clearing; required skip is rejected. These primitives do not
+register a live provider contract or establish complete survey submission correlation.
+
+Controlled fixtures exercise the observed native file inputs and visible Upload File
+chooser through the existing upload observer, including automatic transfer, filename before
+acknowledgment, rejection and timeout. Real headed-browser fixtures exercise same-session
+review, revalidation and cancellation through the existing continuous session. The production
+read-only inspection worker still closes its context; it does not expose a retained applicant
+handoff through the controller. No separate handoff subsystem is introduced.
+
 The shared field executor preflights all guarded selections, checks current full authorization
 and provider identity/surface before each operation, uses exact option identity and performs
 readback. Application fields, guarded selections, document transfers and final validation stay

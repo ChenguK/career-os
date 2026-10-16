@@ -584,7 +584,8 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
       }
       try {
         if (field.answerType === "BOOLEAN") {
-          if (field.booleanValue) await locator.check(); else await locator.uncheck();
+          if(await prepareAshbyVisibleBoolean(locator,field.booleanValue)===null) { if (field.booleanValue) await locator.check(); else await locator.uncheck(); }
+          if(await locator.isChecked()!==field.booleanValue)throw new Error("Boolean readback mismatch");
         } else {
           const value = field.answerType === "NUMBER"
             ? String(field.numberValue) : field.textValue ?? "";
@@ -592,7 +593,8 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
         }
         results.push(result(field.id, "PREPARED", null, new Date().toISOString()));
       } catch {
-        results.push(result(field.id, "FAILED", "The approved field could not be prepared"));
+        structurallyBlocked = true;
+        results.push(result(field.id, "FAILED", "The approved field could not be verified"));
       }
     }
     return results;
@@ -714,7 +716,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
       count=await locator.count();const grouped=optionBearing&&(await Promise.all(question.options.map(option=>this.optionLocator(page,option.externalOptionId).count()))).every(optionCount=>optionCount===1);if(count!==1&&!grouped){if(count===0&&!question.required&&isEmptyCapturedValue(value,answer.inputType)){await progress({externalId:answer.externalId,controlType:answer.inputType,externalOptionId:null,phase:"READBACK",state:"VERIFIED",operation:"VERIFY_ABSENT_OPTIONAL_EMPTY",failureCategory:null,safeMessage:null,interactionBegan:false,controlChanged:false});continue;}throw new Error("Captured restoration field identity is missing or ambiguous");}
       interactionBegan=true;await progress({externalId:answer.externalId,controlType:answer.inputType,externalOptionId:null,phase:"INTERACTING",state:"INTERACTION_STARTED",operation:"RESTORE_CAPTURED_VALUE",failureCategory:null,safeMessage:null,interactionBegan:true,controlChanged:false});
       if(answer.inputType==="TEXT"||answer.inputType==="NUMBER"){if(typeof value!=="string")throw new Error("Captured scalar restoration value is invalid");if(await locator.inputValue()!==value){await locator.fill(value);controlChanged=true;}}
-      else if(answer.inputType==="BOOLEAN"){if(typeof value!=="boolean")throw new Error("Captured Boolean restoration value is invalid");if(await locator.isChecked()!==value){await locator.click();controlChanged=true;}}
+      else if(answer.inputType==="BOOLEAN"){if(typeof value!=="boolean")throw new Error("Captured Boolean restoration value is invalid");const widget=await prepareAshbyVisibleBoolean(locator,value);if(widget!==null){controlChanged=widget.changed;}else if(await locator.isChecked()!==value){await locator.click();controlChanged=true;}}
       else if(answer.inputType==="SINGLE_SELECT"){await this.restoreSingleSelection(page,locator,question,value);controlChanged=true;}
       else{if(!Array.isArray(value))throw new Error("Captured multi-select restoration value is invalid");const selected=new Set(value.map(item=>this.exactOption(question,item).externalOptionId));controlChanged=await this.restoreMultiSelection(page,question,selected);}
       await progress({externalId:answer.externalId,controlType:answer.inputType,externalOptionId:null,phase:"INTERACTING",state:"RESTORED",operation:"RESTORE_CAPTURED_VALUE",failureCategory:null,safeMessage:null,interactionBegan,controlChanged});
@@ -880,4 +882,23 @@ function emptyRetention(candidateCount:number,duration:number){return {candidate
 function result(planItemId: number, outcome: FieldPreparationResult["outcome"],
   safeMessage: string | null, preparedAt: string | null = null): FieldPreparationResult {
   return { planItemId, outcome, safeMessage, preparedAt };
+}
+
+/** Provider selectors remain here; interaction uses visible semantic options, never hidden state writes. */
+async function prepareAshbyVisibleBoolean(control:import('playwright').Locator,expected:boolean|null):Promise<{changed:boolean}|null>{
+ const entry=control.locator('xpath=ancestor::*[contains(concat(" ",normalize-space(@class)," ")," ashby-application-form-field-entry ")][1]');
+ if(await entry.count()===0||await entry.locator('.ashby-application-form-input-yesno').count()===0)return null;
+ if(typeof expected!=='boolean')throw new Error('Explicit Boolean required');
+ const shape=async()=>entry.evaluate((node)=>{
+  const box=node.querySelector<HTMLInputElement>('input[type=checkbox]');const buttons=[...node.querySelectorAll<HTMLButtonElement>('button')];
+  if(node.querySelectorAll('input').length!==1||!box?.name||box.id||box.hasAttribute('value')||node.getAttribute('data-field-path')!==box.name||buttons.length!==2||buttons[0]?.dataset.option!=='yes'||buttons[1]?.dataset.option!=='no'||buttons[0]?.textContent?.trim()!=='Yes'||buttons[1]?.textContent?.trim()!=='No'||buttons.some(b=>b.disabled||b.getClientRects().length===0||b.form&&b.type!=='button'||!['true','false'].includes(b.getAttribute('aria-pressed')??''))||node.querySelector('[data-conditional]'))throw new Error('Boolean widget structure changed');
+  return {checked:box.checked,yes:buttons[0]!.getAttribute('aria-pressed')==='true',no:buttons[1]!.getAttribute('aria-pressed')==='true'};
+ });
+ const before=await shape();if(before.yes&&before.no||before.yes&&!before.checked||before.checked&&!before.yes)throw new Error('Conflicting Boolean state');
+ for(const option of ['yes','no']){const button=entry.locator(`button[data-option="${option}"]`);if(!await button.isVisible()||!await button.isEnabled())throw new Error('Boolean option unavailable');}
+ const target=entry.locator(`button[data-option="${expected?'yes':'no'}"]`);
+ if(!await target.isVisible()||!await target.isEnabled())throw new Error('Visible Boolean unavailable');
+ const changed=!(expected?before.yes:before.no);if(changed)await target.click();
+ const after=await shape();if(after.checked!==expected||after.yes!==expected||after.no===expected)throw new Error('Boolean readback mismatch');
+ return {changed};
 }
