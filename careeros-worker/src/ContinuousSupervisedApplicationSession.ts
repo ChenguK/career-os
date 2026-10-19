@@ -24,6 +24,7 @@ export interface ContinuousSessionOptions {
   validateCurrentSurface?:(page:Page)=>Promise<void>;
   onHumanHandBack?:(page:Page)=>Promise<void>;
   humanProviderInputRequest?:(page:Page)=>Promise<HumanActionRequest|null>;
+  applicantLedCompletion?:(page:Page)=>Promise<void>;
   humanFinalizationRequest?:(page:Page)=>Promise<boolean>;
   onHumanFinalizationReady?:(page:Page)=>Promise<void>;
   onHumanProviderInputReady?:(page:Page)=>Promise<void>;
@@ -38,16 +39,19 @@ export interface ContinuousSessionOptions {
 /** Provider-neutral orchestration only. Capability grants remain independently validated by the callbacks. */
 export async function runContinuousSupervisedApplicationSession(o:ContinuousSessionOptions):Promise<ContinuousSessionOutcome>{
   const url=new URL(o.normalizedFormUrl),registry=new AtsAdapterRegistry(o.adapters),adapter=registry.resolve(url);
-  const open=registry.capability(adapter,"observation"),required=registry.capability(adapter,"requiredStateVerification");
-  const challenge=registry.capability(adapter,"humanChallenge");let browser:Browser|undefined,context:Awaited<ReturnType<Browser["newContext"]>>|undefined;
+  const open=registry.capability(adapter,"observation");
+  const executionCapabilities=o.applicantLedCompletion?undefined:{required:registry.capability(adapter,"requiredStateVerification"),challenge:registry.capability(adapter,"humanChallenge")};
+  let browser:Browser|undefined,context:Awaited<ReturnType<Browser["newContext"]>>|undefined;
   let state:ContinuousSessionState="INITIALIZED",terminalWait=false;const set=async(next:ContinuousSessionState)=>{state=next;await o.onState?.(next);};
   try{browser=await o.launchHeadedBrowser();context=await browser.newContext();await context.route("**/*",async route=>{
     const request=route.request();if(request.isNavigationRequest()&&request.frame()===request.frame().page().mainFrame()){
       let allowed=false;try{allowed=adapter.canHandle(new URL(request.url()));}catch{/* deny */}if(!allowed){await route.abort("blockedbyclient");return;}}
-      await route.continue();});const page=await context.newPage();await open.beforeObservationNavigation?.(page);await page.goto(url.toString(),{waitUntil:"domcontentloaded"});
+      await route.fallback();});const page=await context.newPage();await open.beforeObservationNavigation?.(page);await page.goto(url.toString(),{waitUntil:"domcontentloaded"});
     if(!adapter.canHandle(new URL(page.url())))throw new Error("Supervised form redirected outside approved provider");await open.openApplicationForm(page);
     await o.onProviderPageReady?.(page);
     await o.validateCurrentSurface?.(page);
+    if(o.applicantLedCompletion){await set("HUMAN_FINALIZATION_READY");await o.onHumanFinalizationReady?.(page);await o.applicantLedCompletion(page);terminalWait=true;return {state,provider:adapter.provider,required:{controls:[],optionalUnansweredIds:[],finalizationState:"MISSING"},challenge:"HUMAN_CHALLENGE_STATE_INDETERMINATE",browserCount:1,contextCount:1,materialSatisfaction:"NOT_SATISFIED"};}
+    const {required,challenge}=executionCapabilities!;
     await set("RESTORING_TEXT");await o.executeTextRestoration(page);
     await set("UPLOADING_MATERIAL");const uploaded=await o.executeSingleFileUpload(page);const materials=uploaded?(Array.isArray(uploaded)?uploaded:[uploaded]):[];
     const materialSatisfaction:MaterialSatisfactionState=materials.some(m=>m.state==="NOT_SATISFIED")?"NOT_SATISFIED":materials.some(m=>m.state==="PROVISIONALLY_SATISFIED_FOR_SUBMISSION")?"PROVISIONALLY_SATISFIED_FOR_SUBMISSION":"VERIFIED_ATTACHED";

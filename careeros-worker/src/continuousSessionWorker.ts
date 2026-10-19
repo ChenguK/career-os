@@ -56,6 +56,7 @@ export async function runContinuousSupervisedPreparation(applicationId:number,de
 
 async function runContinuousSupervisedPreparationInternal(applicationId:number,deps:WorkerDependencies,id:ContinuousExecutionIdentity,
   attemptId:number,tracksExecution:boolean,submission?:SubmissionExecutionContract,reconstructionOnly=false){
+  const requiresCompanion=!id.applicationExecutionId&&!submission;
   const recoveryStep=async<T>(stage:string,work:()=>Promise<T>)=>{try{return await work();}catch(error){if(id.recovery)throw new RecoveryStageFailure(stage,error);throw error;}};
   if(id.recovery)await recoveryStep("ACKNOWLEDGE_DISPATCH",()=>deps.client.acknowledgeRecoveryDispatch(id.recovery!.dispatchId,id.recovery!.workerId));
   const questions=await recoveryStep("LOAD_QUESTIONS",()=>deps.client.getSnapshotQuestions(applicationId,id.snapshotId));
@@ -87,9 +88,9 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
   };
   const executionStage=async(stage:string)=>{if(id.applicationExecutionId)await deps.client.applicationExecutionStage(applicationId,id.applicationExecutionId,stage);};
   const outcome=await runContinuousSupervisedApplicationSession({normalizedFormUrl:restorationContract.normalizedFormUrl,adapters,
-    launchHeadedBrowser:deps.launchBrowser??(()=>chromium.launch({headless:false})),
+    launchHeadedBrowser:async()=>{if(requiresCompanion)await awaitSupervisedController(deps,applicationId,supervised.sessionId,true);return (deps.launchBrowser??(()=>chromium.launch({headless:false})))();},
     requiredExternalIds:[...questions.filter(question=>question.active&&question.required).map(question=>question.externalQuestionId),...id.materials.map(item=>item.externalId)],optionalExternalIds:[...new Set([...id.optionalExternalIds,...questions.filter(question=>question.active&&!question.required).map(question=>question.externalQuestionId)])],
-    executeTextRestoration:async(page:Page)=>{await executionStage("RESTORING_ANSWERS");if(id.recovery&&!recoveryBoundaryRecorded){await deps.client.heartbeatRecoveryDispatch(id.recovery.dispatchId,id.recovery.workerId);await deps.client.beginRecoveryProviderInteraction(id.recovery.dispatchId,id.recovery.workerId);recoveryBoundaryRecorded=true;}const begun=await deps.client.beginTextRestoration(applicationId,id.sessionId,restoration.id);
+    executeTextRestoration:async(page:Page)=>{if(requiresCompanion)await awaitSupervisedController(deps,applicationId,supervised.sessionId);await executionStage("RESTORING_ANSWERS");if(id.recovery&&!recoveryBoundaryRecorded){await deps.client.heartbeatRecoveryDispatch(id.recovery.dispatchId,id.recovery.workerId);await deps.client.beginRecoveryProviderInteraction(id.recovery.dispatchId,id.recovery.workerId);recoveryBoundaryRecorded=true;}const begun=await deps.client.beginTextRestoration(applicationId,id.sessionId,restoration.id);
       if(begun.status!=="CONSUMED")throw new Error("Text restoration authorization was not consumed");
       const raw=begun.items.filter(item=>item.valueFormat==="RAW_TEXT"||item.selectionBinding);const captured=begun.items.filter((item):item is typeof item & {valueFormat:"JSON"}=>item.valueFormat==="JSON"&&!item.selectionBinding);
       const results=await executeApprovedFields(page,adapter,raw.map((item,index)=>({id:index+1,externalId:item.externalId,
@@ -110,7 +111,7 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
         outcome:result&&result.outcome!=="PREPARED"?result.outcome==="SKIPPED"?"SKIPPED_AFTER_ABORT":"FAILED_SETTING":"RESTORED",safeReason:result?.safeMessage??null};}));
       if(id.recovery)await deps.client.markRecoveryPhase(id.recovery.dispatchId,id.recovery.workerId,"TEXT_RESTORATION_COMPLETED");
       },
-    executeSingleFileUpload:async(page:Page)=>{await executionStage("UPLOADING_DOCUMENTS");if(tracksExecution)await deps.client.markPreparationLocalExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"MATERIAL_UPLOAD");const satisfactions=[];for(const material of id.materials){const authorization=await deps.client.authorizeResumeUpload(applicationId,{sessionId:id.sessionId,
+    executeSingleFileUpload:async(page:Page)=>{if(requiresCompanion)await awaitSupervisedController(deps,applicationId,supervised.sessionId);await executionStage("UPLOADING_DOCUMENTS");if(tracksExecution)await deps.client.markPreparationLocalExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"MATERIAL_UPLOAD");const satisfactions=[];for(const material of id.materials){const authorization=await deps.client.authorizeResumeUpload(applicationId,{sessionId:id.sessionId,
       snapshotId:id.snapshotId,preparationApprovalId:id.preparationApprovalId,executionAuthorizationId:id.executionAuthorizationId,
       approvedFieldPlanId:id.approvedFieldPlanId,careerMaterialId:material.materialId,expectedPlanHash:id.planHash,acknowledged:true,recoveryDispatchId:id.recovery?.dispatchId,providerUploadOperationId:id.uploadOperationId});
       uploadAuthorizationIds.push(authorization.authorizationId);const contract=await deps.client.getResumeUploadContract(applicationId,id.sessionId,authorization.authorizationId);
@@ -155,7 +156,7 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
     onHumanHandBack:async page=>{try{await assertApprovedSurface(await observation.collectObservation(page),questions,id.materials,restorationContract.items.map(item=>item.externalId));const identity=await observation.inspectIdentity(page);if(!identity.externalFormKey)throw new Error("Provider form identity is unavailable for answer capture");const values=await captureCurrentAnswers(page,questions,restoredBaseline);await deps.client.captureHumanApplicationAnswers(applicationId,{preparationSessionId:id.sessionId,snapshotId:id.snapshotId,preparationApprovalId:id.preparationApprovalId,supervisedBrowserSessionId:supervised.sessionId,provider:adapter.provider,formExternalKey:identity.externalFormKey,capturedAt:new Date().toISOString(),values});}catch(error){console.error(`CareerOS application-answer persistence failed: ${error instanceof Error?error.message:"unknown persistence error"}`);throw error;}},
     onSuccessfulCompletion:id.recovery?async()=>{await deps.client.completeRecoveryDispatch(id.recovery!.dispatchId,id.recovery!.workerId);}:undefined,
     inspectFinalizationReadiness:undefined,
-    holdForFinalReview:!submission&&!reconstructionOnly&&!id.applicationExecutionId,onReadyForFinalization:submission||id.applicationExecutionId?async page=>{
+    holdForFinalReview:!submission&&!reconstructionOnly&&!id.applicationExecutionId,onReadyForFinalization:submission||id.applicationExecutionId?async page=>{if(requiresCompanion)await awaitSupervisedController(deps,applicationId,supervised.sessionId);
       let finalContract=submission;
       if(id.applicationExecutionId){
         const finalObservation=await observation.collectObservation(page);
@@ -181,7 +182,21 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
   if(humanProviderBoundary)await deps.client.recordHumanProviderInputContinuation(applicationId,humanProviderBoundary.boundaryId,"SUCCEEDED",null,null);
   await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"ENDED");
   return{...outcome,supervisedBrowserSessionId:supervised.sessionId,textRestorationAuthorizationId:restoration.id,uploadAuthorizationIds};
-  }catch(error){const diagnostic=terminalDiagnostic(error);const browserRetained=!!providerPage&&!providerPage.isClosed()&&!!providerPage.context().browser()?.isConnected();await deps.client.terminateSupervisedBrowserSession(supervised.sessionId,diagnostic.classification,diagnostic.message).catch(()=>undefined);if(humanFinalizationBoundary&&!browserRetained)await deps.client.recordHumanFinalizationBrowserLost(applicationId,humanFinalizationBoundary.boundaryId).catch(()=>undefined);if(humanProviderBoundary)await deps.client.recordHumanProviderInputContinuation(applicationId,humanProviderBoundary.boundaryId,browserRetained?"FAILED_BROWSER_RETAINED":"FAILED_BROWSER_LOST",diagnostic.classification,finalReviewTask?"FINAL_APPLICATION_REVIEW":challengeTask?"HUMAN_CHALLENGE":null).catch(()=>undefined);if(finalReviewTask)await deps.client.reportHumanInterventionLifecycleLost(applicationId,finalReviewTask.id).catch(()=>undefined);if(challengeTask){const task=await challengeTask.catch(()=>undefined);if(task)await deps.client.reportHumanInterventionLifecycleLost(applicationId,task.id).catch(()=>undefined);}throw error;}
+  }catch(error){const diagnostic=terminalDiagnostic(error);const browserRetained=!!providerPage&&!providerPage.isClosed()&&!!providerPage.context().browser()?.isConnected();await deps.client.terminateSupervisedBrowserSession(supervised.sessionId,diagnostic.classification,diagnostic.message,diagnostic.classification==="EXPLICIT_CANCELLATION"?"CANCELLED":"FAILED").catch(()=>undefined);if(humanFinalizationBoundary&&!browserRetained)await deps.client.recordHumanFinalizationBrowserLost(applicationId,humanFinalizationBoundary.boundaryId).catch(()=>undefined);if(humanProviderBoundary)await deps.client.recordHumanProviderInputContinuation(applicationId,humanProviderBoundary.boundaryId,browserRetained?"FAILED_BROWSER_RETAINED":"FAILED_BROWSER_LOST",diagnostic.classification,finalReviewTask?"FINAL_APPLICATION_REVIEW":challengeTask?"HUMAN_CHALLENGE":null).catch(()=>undefined);if(finalReviewTask)await deps.client.reportHumanInterventionLifecycleLost(applicationId,finalReviewTask.id).catch(()=>undefined);if(challengeTask){const task=await challengeTask.catch(()=>undefined);if(task)await deps.client.reportHumanInterventionLifecycleLost(applicationId,task.id).catch(()=>undefined);}throw error;}
+}
+
+/** UI readiness is independent of execution authority and worker heartbeat. Never launch twice. */
+export async function awaitSupervisedController(deps:WorkerDependencies,app:number,sessionId:string,beforeLaunch=false,pollMs=500):Promise<void>{
+ if(beforeLaunch)await deps.client.requireSupervisedController(app,sessionId);
+ for(;;){
+  const session=await deps.client.getSupervisedBrowserSession(sessionId);
+  if(['CANCELLED','ENDED','FAILED'].includes(session.state)||session.command==='CANCEL')throw terminalError('EXPLICIT_CANCELLATION','Supervised browser readiness was cancelled');
+  const controller=await deps.client.getSupervisedController(app,sessionId);
+  if(beforeLaunch&&controller?.launchClaimed)throw terminalError('BROWSER_ALREADY_LAUNCHED','An existing browser launch must not be repeated');
+  if(controller?.accepted&&controller.present){if(beforeLaunch)await deps.client.claimSupervisedControllerLaunch(app,sessionId);return;}
+  await deps.client.heartbeatSupervisedBrowserSession(sessionId);
+  await new Promise(resolve=>setTimeout(resolve,pollMs));
+ }
 }
 
 export async function waitForCareerOsCommand(deps:WorkerDependencies,sessionId:string,page:()=>Page|undefined,options:{pollMs?:number;controlLossMs?:number}={}):Promise<"CONTINUE"|"CANCEL">{
@@ -198,4 +213,27 @@ function terminalDiagnostic(error:unknown):{classification:string;message:string
 export function assertApprovedSurface(observed:FormObservation,approvedQuestions:readonly ObservedQuestionRecord[],
   approvedMaterials:readonly {externalId:string;materialType?:string|null}[],restoredExternalIds?:readonly string[]):void{
   try{assertApprovedProviderSurface(observed,approvedQuestions,approvedMaterials,restoredExternalIds);}catch(error){throw error instanceof FormCompatibilityError?error:terminalError("APPROVED_PLAN_STALE","Approved provider surface changed",error);}
+}
+
+/** Applicant-owned entry into the same browser engine. No automated mutation contract is loaded. */
+export async function runApplicantLedCompletion(app:number,sessionId:string,deps:WorkerDependencies,pollMs=500){
+ const contract=await deps.client.getApplicantLedContract(app,sessionId);
+ if(contract.applicationId!==app||contract.sessionId!==sessionId||!contract.applicantOwned||contract.automatedMutationAuthorized)throw new Error('Applicant-led scope is invalid');
+ const adapters=deps.createAdapters?.()??deps.adapters??[],registry=new AtsAdapterRegistry(adapters),adapter=registry.resolve(new URL(contract.normalizedFormUrl)),observation=registry.capability(adapter,'observation');
+ let boundary:{boundaryId:number;taskId:number}|undefined;const abort=new AbortController();let passive:Promise<void>|undefined;
+ try{await runContinuousSupervisedApplicationSession({normalizedFormUrl:contract.normalizedFormUrl,adapters,requiredExternalIds:[],optionalExternalIds:[],
+  launchHeadedBrowser:async()=>{await awaitSupervisedController(deps,app,sessionId,true,pollMs);const fresh=await deps.client.getApplicantLedContract(app,sessionId);if(fresh.scopeHash!==contract.scopeHash)throw new Error('Saved preparation changed');return (deps.launchBrowser??(()=>chromium.launch({headless:false})))();},
+  executeTextRestoration:async()=>{throw new Error('Applicant-led mode prohibits automated restoration');},executeSingleFileUpload:async()=>{throw new Error('Applicant-led mode prohibits automated upload');},waitForContinue:async()=> 'CANCEL',
+  validateCurrentSurface:async page=>{const identity=await observation.inspectIdentity(page);if(identity.externalFormKey!==contract.formExternalKey||!(adapter.capabilities?.readOnlyObservation?.equivalentDestination(identity.normalizedFormUrl,contract.normalizedFormUrl)??identity.normalizedFormUrl===contract.normalizedFormUrl))throw new Error('Applicant-led employer identity changed');},
+  onProviderPageReady:async()=>{await deps.client.setSupervisedBrowserSessionState(sessionId,'ACTIVE');},
+  onHumanFinalizationReady:async page=>{await deps.client.setSupervisedBrowserSessionState(sessionId,'WAITING_FOR_HUMAN');boundary=await deps.client.createHumanFinalizationBoundary(app,{...contract,supervisedBrowserSessionId:sessionId,provider:adapter.provider,preparedAnswerCount:0,materialAttached:false,humanOwnedActions:['APPLICANT_LED','REQUIRED_QUESTIONS','OPTIONAL_SURVEYS','RESUME','COVER_LETTER','FINAL_REVIEW','SUBMIT']});
+   const observe=adapter.capabilities?.submission?.observeManualSubmission;
+   if(observe)passive=observe(page,abort.signal).then(async result=>{const state=await deps.client.getHumanFinalization(app);if(!state?.finalSubmissionConsent)return;await deps.client.recordManualObservation(app,boundary!.boundaryId,result.confirmationStatePresent?result.outcome:'INDETERMINATE',result.providerSubmissionReferenceHash);}).catch(()=>{/* No unverified confirmation is promoted. Native browser and user reporting remain available. */});
+  },
+  applicantLedCompletion:async page=>{for(;;){const action=await waitForCareerOsCommand(deps,sessionId,()=>page,{pollMs});if(action==='CANCEL')break;
+    // A handback can recheck identity, but this entry never delegates automated mutation.
+    const identity=await observation.inspectIdentity(page);if(identity.externalFormKey!==contract.formExternalKey)throw new Error('Employer identity changed during manual review');await deps.client.setSupervisedBrowserSessionState(sessionId,'WAITING_FOR_HUMAN');}
+  },onState:async()=>{},
+ });await deps.client.setSupervisedBrowserSessionState(sessionId,'CANCELLED');
+ }catch(error){await deps.client.terminateSupervisedBrowserSession(sessionId,'APPLICANT_LED_BROWSER_STOPPED','Applicant-controlled browser stopped','FAILED').catch(()=>undefined);if(boundary)await deps.client.recordHumanFinalizationBrowserLost(app,boundary.boundaryId).catch(()=>undefined);throw error;}finally{abort.abort();if(boundary)await deps.client.recordHumanFinalizationBrowserLost(app,boundary.boundaryId).catch(()=>undefined);void passive;}
 }

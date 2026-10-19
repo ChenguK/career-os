@@ -4,6 +4,7 @@ import type { CareerOsClient } from "./backend/CareerOsClient.js";
 import { isMainModule, requiresPreparationExecution, startWorker } from "./index.js";
 
 describe("worker startup", () => {
+  it("applicant-led entry rejects every automated and inspection authority before browser launch",async()=>{const launchBrowser=vi.fn(),client={} as CareerOsClient;for(const key of ['CAREEROS_FORM_INSPECTION_OPERATION_ID','CAREEROS_PROVIDER_UPLOAD_OPERATION_ID','CAREEROS_SUBMISSION_AUTHORIZATION_ID','CAREEROS_EXECUTION_AUTHORIZATION_ID','CAREEROS_RECOVERY_DISPATCH_ID','CAREEROS_SUPERVISED_CONTINUATION'])await expect(startWorker({CAREEROS_APPLICATION_ID:'12',CAREEROS_APPLICANT_LED_SESSION_ID:'00000000-0000-4000-8000-000000000001',[key]:'1'},{client,launchBrowser})).rejects.toThrow('cannot include');expect(launchBrowser).not.toHaveBeenCalled();});
   it("read-only inspection cannot borrow any changing or alternate execution mode",async()=>{
     const launchBrowser=vi.fn(),client={} as CareerOsClient;
     for(const key of ["CAREEROS_PROVIDER_UPLOAD_OPERATION_ID","CAREEROS_APPLICATION_EXECUTION_OPERATION_ID","CAREEROS_SUBMISSION_AUTHORIZATION_ID","CAREEROS_SUPERVISED_CONTINUATION","CAREEROS_BATCH_ID","CAREEROS_OBSERVATION_SESSION_ID","CAREEROS_MATERIAL_UPLOADS"])await expect(startWorker({CAREEROS_APPLICATION_ID:"12",CAREEROS_FORM_INSPECTION_OPERATION_ID:"00000000-0000-4000-8000-000000000001",CAREEROS_FORM_INSPECTION_CLAIM_TOKEN:"a".repeat(64),[key]:"1"},{client,launchBrowser})).rejects.toThrow("cannot be combined");

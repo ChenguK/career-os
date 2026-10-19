@@ -1,5 +1,28 @@
 # ATS provider architecture
 
+## Product objective: automation first
+
+CareerOS targets approximately 50–100 eligible applications per day. This is an objective,
+not measured current throughput. Supported applications with current approved information,
+selected materials, verified capabilities and bounded applicant authorization should execute
+automatically. A companion controller is required for applicant assistance, not ordinary
+authorized automatic execution. Needs You contains genuine exceptions; after intermediate
+handback, revalidate and resume the supported remaining steps. One blocked application must
+not stall eligible batch peers. Reuse approved answers while identity, scope and provenance
+remain valid. Preserve distinct attempted, submitted, independently confirmed, failed,
+skipped and Needs You outcomes.
+
+Applicant-controlled completion is an explicit fallback. Its entry uses the same lifecycle,
+controller, task journal and browser engine before restoration or upload. It records human
+ownership without issuing or consuming automated mutation authority. It preserves historical
+uncertainty and blocks entry when a previous submission needs verification. The controller
+collects readiness first and separate final-submission intent later. Saved answers and
+selected documents are reference material; no fields or files are automatically restored.
+A passive adapter observer may record a provider confirmation separately from a USER report;
+absence of a verified observer leaves independent confirmation unavailable. The controlled
+fixture observer does not register live Ashby survey confirmation support.
+
+
 CareerOS Core owns applicant consent, approved application snapshots, scope
 validation, durable execution state, idempotency, task and batch ownership,
 recovery decisions, and verified lifecycle transitions. Provider adapters own
@@ -105,6 +128,38 @@ the controller remains intact. Returning does not grant, revoke, defer, retry,
 upload, or submit. Task actions continue to use their existing backend authority
 and verification guards; an indeterminate operation offers status reconciliation
 rather than another execution.
+
+Applicant-assistance completion launches require a pending readiness task in the existing
+browser lifecycle. The companion presents **Yes, I'm Ready** and **Not Right Now**
+before the headed employer browser opens. Deferral preserves the task. A launch
+requires both explicit acceptance and recent controller presence, and its journal
+claim is single-use. Readiness is not restoration, upload, or submission authority.
+Readiness alone does not create entry permission or bypass historical mutation
+restrictions. Applicant-led entry is a separate explicit choice, journaled against
+the current saved preparation without automated mutation grants.
+
+Controller presence is tracked on the readiness task independently of worker
+heartbeat and pending browser commands. Refresh and reopening reconnect to the
+same lifecycle; they never reconstruct or replay employer actions. Supervised
+assistance stages wait when the companion is absent or the applicant pauses the
+step. Fully authorized automatic execution does not wait for companion readiness. Page departure clears presence on a best-effort basis, with a short lease
+as the fallback. The existing named controller can be reopened from Needs You;
+window position and continuous foreground visibility depend on the browser and
+operating environment and are not guaranteed.
+
+A valid lifecycle-owned handoff does not require a newer full-execution operation.
+Routing verifies application and preparation ownership, active task/lifecycle
+state, and freshness. New task instructions replace completed readiness
+instructions in the same companion. Read-only inspection remains a separate
+mode and cannot be converted to completion through readiness endpoints.
+
+Human Finalization has a separate applicant decision before its final-submission
+instructions. This records intent for applicant-controlled submission, grants no
+automated submission capability, and sends no handback command. The applicant
+clicks Submit in the employer browser. Reporting an existing outcome is a separate
+fact-intake path: it preserves USER provenance and cannot retroactively create
+consent or independently verified employer confirmation. An uncertain outcome
+must not invite another submission.
 
 ## Material changes and recovery
 

@@ -1,6 +1,6 @@
 import { defaultDependencies, runApplication, runResumeUpload, runMaterialRetentionVerification, type ExecutionIdentity, type UploadExecutionIdentity, type WorkerDependencies } from "./worker.js";
 import { pathToFileURL } from "node:url";
-import {runContinuousSupervisedPreparation,type ContinuousExecutionIdentity} from "./continuousSessionWorker.js";
+import {runApplicantLedCompletion,runContinuousSupervisedPreparation,type ContinuousExecutionIdentity} from "./continuousSessionWorker.js";
 import {runProductionBatch} from "./ProductionBatchRunner.js";
 import type {SubmissionExecutionContract} from "./domain.js";
 import {runProviderFormInspection} from "./providerFormInspectionWorker.js";
@@ -10,6 +10,13 @@ export async function startWorker(
   environment: NodeJS.ProcessEnv = process.env,
   dependencies?: WorkerDependencies,
 ): Promise<"idle" | "completed"> {
+  if(environment.CAREEROS_APPLICANT_LED_SESSION_ID){
+    const allowed=new Set(['CAREEROS_API_URL','CAREEROS_APPLICATION_ID','CAREEROS_APPLICANT_LED_SESSION_ID']);
+    if(Object.entries(environment).some(([key,value])=>key.startsWith('CAREEROS_')&&!!value&&!allowed.has(key)))throw new Error('Applicant-led entry cannot include automated or inspection authority');
+    const app=Number(environment.CAREEROS_APPLICATION_ID),session=environment.CAREEROS_APPLICANT_LED_SESSION_ID;
+    if(!Number.isSafeInteger(app)||app<=0||!/^[0-9a-f-]{36}$/.test(session))throw new Error('Applicant-led identity is invalid');
+    await runApplicantLedCompletion(app,session,dependencies??defaultDependencies(environment.CAREEROS_API_URL??'http://127.0.0.1:8080'));return 'completed';
+  }
   if(environment.CAREEROS_FORM_INSPECTION_OPERATION_ID){
     const allowed=new Set(["CAREEROS_API_URL","CAREEROS_APPLICATION_ID","CAREEROS_FORM_INSPECTION_OPERATION_ID","CAREEROS_FORM_INSPECTION_CLAIM_TOKEN"]);
     if(Object.entries(environment).some(([key,value])=>key.startsWith("CAREEROS_")&&!!value&&!allowed.has(key)))throw new Error("Read-only inspection cannot be combined with execution authority");

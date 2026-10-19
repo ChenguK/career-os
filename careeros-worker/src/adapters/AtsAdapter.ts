@@ -138,6 +138,8 @@ export interface SubmissionAttempt { formResults?:readonly import('../Submission
   confirmationStatePresent:boolean;providerSubmissionReferenceHash:string|null;safeMessage:string; }
 export interface SubmissionCapability {
   readonly submissionSupported: true;
+  /** Passive provider verification only; it must never cause or repeat an interaction. */
+  observeManualSubmission?:(page:Page,signal:AbortSignal)=>Promise<SubmissionAttempt>;
   openApplicationForm(page:Page):Promise<void>;
   inspectFinalizationEvidence(page:Page,providerActionIdentity:string):Promise<FinalizationEvidence>;
   inspectSubmissionControl(page:Page,providerActionIdentity:string):Promise<SubmissionControlState>;

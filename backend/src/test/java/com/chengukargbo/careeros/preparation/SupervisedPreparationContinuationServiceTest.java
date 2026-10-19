@@ -19,6 +19,13 @@ class SupervisedPreparationContinuationServiceTest {
         verifyNoInteractions(approvals,executions,automation);
     }
 
+    @Test void existingLauncherCannotOpenApplicantOnlyHandoffForUnsupportedAutomation(){
+        var plans=mock(AtsPreparationPlanService.class);var approvals=mock(PreparationApprovalService.class);var executions=mock(PreparationExecutionService.class);var automation=mock(ApplicationAutomationService.class);
+        var plan=mockReadyPlan();when(plan.summary().automationReady()).thenReturn(false);when(plans.get(9354L)).thenReturn(plan);
+        var service=new SupervisedPreparationContinuationService(plans,approvals,executions,automation,"../careeros-worker","/bin/echo");
+        org.assertj.core.api.Assertions.assertThat(service.continueReady(9354L).state()).isEqualTo("INPUT_REQUIRED");verifyNoInteractions(approvals,executions,automation);
+    }
+
     private AtsPreparationPlanDtos.Response mockReadyPlan(){
         var plan=mock(AtsPreparationPlanDtos.Response.class);var summary=mock(AtsPreparationPlanDtos.Summary.class);
         when(plan.summary()).thenReturn(summary);when(summary.automationReady()).thenReturn(true);when(summary.blockedRequired()).thenReturn(0);

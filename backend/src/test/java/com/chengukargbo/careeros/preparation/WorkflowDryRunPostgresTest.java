@@ -119,6 +119,77 @@ class WorkflowDryRunPostgresTest extends ProviderUploadOperationPostgresTest {
 
  @Autowired com.chengukargbo.careeros.humanreview.SupervisedBrowserSessionService supervised;
  @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
+ @Autowired PreparationNextBoundaryService nextBoundary;
+ @Autowired com.chengukargbo.careeros.humanreview.HumanFinalizationService humanFinalization;
+ @org.junit.jupiter.params.ParameterizedTest @org.junit.jupiter.params.provider.ValueSource(strings={"COMPLETE_HUMAN_CHALLENGE","HUMAN_PROVIDER_INPUT_REQUIRED","FINAL_APPLICATION_REVIEW"})
+ void legacyOwnedIntermediateHandoffRoutesWithoutExecution(String category){
+  approvedQuestions();var browser=supervised.create(app,session);supervised.state(browser.sessionId(),"WAITING_FOR_HUMAN");
+  Long task=jdbc.queryForObject("insert into application_human_review_tasks(application_id,category,compact_status,explanation,state,preparation_session_id,supervised_browser_session_id,return_channel_ready_at,created_at,updated_at) select ?,?,'REVIEW','Synthetic legacy handoff','IN_PROGRESS',?,id,now(),now(),now() from supervised_browser_sessions where opaque_id=? returning application_human_review_tasks.id",Long.class,app,category,session,browser.sessionId());
+  entities.flush();assertThat(decisions.get(app).state()).isEqualTo(ApplicationContinuationService.State.PROVIDER_ACTIVITY);supervised.command(browser.sessionId(),"HAND_BACK",app,task);assertThat(supervised.get(browser.sessionId()).command()).isEqualTo("HAND_BACK");
+  assertThat(jdbc.queryForObject("select count(*) from application_execution_operations where application_id=?",Integer.class,app)).isZero();
+ }
+ @Test void ownedHumanFinalizationRoutesWithoutFullExecutionAndRejectsStaleLineage(){
+  approvedQuestions();var browser=supervised.create(app,session);supervised.state(browser.sessionId(),"WAITING_FOR_HUMAN");
+  // A prepared field plan is local evidence, not permission for a new employer interaction.
+  Long fieldPlan=jdbc.queryForObject("insert into approved_field_plans(session_id,generated_at) values(?,now()) returning id",Long.class,session);
+  Long taskId=jdbc.queryForObject("insert into application_human_review_tasks(application_id,category,compact_status,explanation,state,external_control_id,intervention_state,preparation_session_id,supervised_browser_session_id,created_at,updated_at) select ?,'PROVIDER_MANUAL_ACTION','MANUAL','Finish the synthetic application','IN_PROGRESS','HUMAN_FINALIZATION','PENDING_USER',?,id,now(),now() from supervised_browser_sessions where opaque_id=? returning application_human_review_tasks.id",Long.class,app,session,browser.sessionId());
+  jdbc.update("insert into human_finalization_boundaries(application_id,preparation_session_id,snapshot_id,preparation_approval_id,approved_field_plan_id,supervised_browser_session_id,human_review_task_id,provider,form_external_key,execution_mode,prepared_summary,human_owned_actions,state,browser_live_at_transfer,transferred_at) select ?,?,?,?,?,id,?,'ASHBY','ashby:upload-fixture:requisition','HUMAN_FINALIZATION','{}'::jsonb,'[\"FINAL_REVIEW\",\"SUBMIT\"]'::jsonb,'ACTIVE',true,now() from supervised_browser_sessions where opaque_id=?",app,session,snapshot,approval,fieldPlan,taskId,browser.sessionId());
+  entities.flush();assertThat(jdbc.queryForObject("select external_control_id from application_human_review_tasks where id=?",String.class,taskId)).isEqualTo("HUMAN_FINALIZATION");
+  assertThat(nextBoundary.get(app).kind()).isEqualTo("HUMAN_FINALIZATION");assertThat(decisions.get(app).state()).isEqualTo(ApplicationContinuationService.State.PROVIDER_ACTIVITY);
+  assertThat(jdbc.queryForObject("select count(*) from application_execution_operations where application_id=?",Integer.class,app)).isZero();
+  Long finalizationId=jdbc.queryForObject("select id from human_finalization_boundaries where human_review_task_id=?",Long.class,taskId);assertThat(humanFinalization.get(app,finalizationId).finalSubmissionConsent()).isFalse();assertThatThrownBy(()->humanFinalization.consent(app,finalizationId,false)).hasMessageContaining("invalid");assertThat(humanFinalization.consent(app,finalizationId,true).finalSubmissionConsent()).isTrue();humanFinalization.consent(app,finalizationId,true);assertThat(jdbc.queryForObject("select count(*) from human_intervention_events where human_review_task_id=? and event_type='MANUAL_SUBMISSION_CONSENT'",Integer.class,taskId)).isEqualTo(1);assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Integer.class,app)).isZero();
+  supervised.command(browser.sessionId(),"FOCUS",app,taskId);
+  jdbc.update("update supervised_browser_sessions set last_seen_at=now()-interval '3 minutes' where opaque_id=?",browser.sessionId());entities.clear();assertThat(nextBoundary.activeHandoffKind(app)).isNull();
+  jdbc.update("update supervised_browser_sessions set last_seen_at=now() where opaque_id=?",browser.sessionId());jdbc.update("update application_human_review_tasks set preparation_session_id=null where id=?",taskId);assertThat(nextBoundary.activeHandoffKind(app)).isNull();
+  jdbc.update("update application_human_review_tasks set preparation_session_id=? where id=?",session,taskId);
+  jdbc.update("update application_human_review_tasks set state='RESOLVED' where id=?",taskId);assertThat(nextBoundary.activeHandoffKind(app)).isNull();
+  assertThat(humanFinalization.outcome(app,finalizationId,"UNSURE").outcomeProvenance()).isEqualTo("USER");
+ }
+ @Test void companionReadinessPrecedesLaunchAndCannotOverwriteCommands(){
+  var browser=supervised.create(app,session);var gate=supervised.requireController(browser.sessionId(),app);
+  assertThat(gate.accepted()).isFalse();assertThat(gate.present()).isFalse();assertThat(nextBoundary.get(app).kind()).isEqualTo("BROWSER_READINESS");
+  assertThatThrownBy(()->supervised.claimControllerLaunch(browser.sessionId(),app)).hasMessageContaining("connected companion controller");
+  supervised.controllerPresence(browser.sessionId(),app);supervised.controllerDecision(browser.sessionId(),app,false);entities.flush();assertThat(jdbc.queryForObject("select state from application_human_review_tasks where id=?",String.class,gate.taskId())).isEqualTo("PENDING");
+  assertThat(supervised.controllerStatus(browser.sessionId(),app).accepted()).isFalse();supervised.controllerDecision(browser.sessionId(),app,true);assertThat(supervised.claimControllerLaunch(browser.sessionId(),app).launchClaimed()).isTrue();
+  assertThatThrownBy(()->supervised.claimControllerLaunch(browser.sessionId(),app)).hasMessageContaining("connected companion controller");
+  supervised.state(browser.sessionId(),"ACTIVE");supervised.controllerDecision(browser.sessionId(),app,false);assertThat(supervised.controllerStatus(browser.sessionId(),app).accepted()).isFalse();supervised.controllerDecision(browser.sessionId(),app,true);
+  supervised.command(browser.sessionId(),"CANCEL",app,gate.taskId());long version=supervised.get(browser.sessionId()).commandVersion();supervised.controllerPresence(browser.sessionId(),app);supervised.heartbeat(browser.sessionId());assertThat(supervised.get(browser.sessionId()).command()).isEqualTo("CANCEL");assertThat(supervised.get(browser.sessionId()).commandVersion()).isEqualTo(version);
+  assertThatThrownBy(()->supervised.controllerPresence(browser.sessionId(),app+1000000)).hasMessageContaining("does not own");
+  assertThat(jdbc.queryForObject("select count(*) from human_intervention_events where human_review_task_id=? and event_type='SUPERVISED_LAUNCH_CLAIMED'",Integer.class,gate.taskId())).isEqualTo(1);
+ }
+ @Test void readOnlyInspectionCannotBeConvertedToSupervisedCompletion(){var browser=supervised.createInspection(app,session,UUID.randomUUID().toString());assertThatThrownBy(()->supervised.requireController(browser.sessionId(),app)).hasMessageContaining("does not own");assertThatThrownBy(()->supervised.controllerPresence(browser.sessionId(),app)).hasMessageContaining("does not own");assertThat(jdbc.queryForObject("select count(*) from human_intervention_events where supervised_browser_session_id=(select id from supervised_browser_sessions where opaque_id=?)",Integer.class,browser.sessionId())).isZero();}
+ @Test void applicantLedEntryIsOwnedIdempotentAndStopsOnChangedDocuments(){
+  approvedQuestions();var stopped=stoppedForm(false,true);doNothing().when(continuation).requireApplicantLedRuntime();doNothing().when(continuation).launchApplicantLed(anyLong(),anyString(),anyLong());
+  var entered=humanFinalization.startApplicantLed(app,true);assertThat(humanFinalization.startApplicantLed(app,true).sessionId()).isEqualTo(entered.sessionId());assertThat(entered.applicantOwned()).isTrue();assertThat(entered.automatedMutationAuthorized()).isFalse();
+  assertThatThrownBy(()->humanFinalization.applicantContract(app+1,entered.sessionId())).hasMessageContaining("invalid");
+  jdbc.update("update career_materials set content_sha256=repeat('f',64) where id=?",resume);entities.clear();assertThatThrownBy(()->humanFinalization.applicantContract(app,entered.sessionId())).hasMessageContaining("current applicant-led preparation");
+  assertThat(jdbc.queryForObject("select state from provider_upload_operations where id=?",String.class,stopped.operation().id())).isEqualTo("INDETERMINATE");assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Long.class,app)).isZero();
+ }
+ @Test void applicantLedEntryCannotConvertAnInspectionLifecycle(){
+  approvedQuestions();jdbc.update("insert into approved_field_plans(session_id,generated_at) values(?,now())",session);var inspection=supervised.createInspection(app,session,"synthetic-inspection");assertThatThrownBy(()->humanFinalization.startApplicantLed(app,true)).hasMessageContaining("current applicant-led preparation");assertThat(jdbc.queryForObject("select count(*) from human_intervention_events e join application_human_review_tasks t on t.id=e.human_review_task_id where t.application_id=? and event_type='APPLICANT_LED_ENTRY'",Long.class,app)).isZero();
+ }
+ @Test void headedApplicantLedJourneyPreservesHistoricalOperation()throws Exception{
+  approvedQuestions();var stopped=stoppedForm(false,true);entities.flush();entities.clear();String before=jdbc.queryForObject("select md5(to_jsonb(o)::text) from provider_upload_operations o where id=?",String.class,stopped.operation().id());
+  doNothing().when(continuation).requireApplicantLedRuntime();doNothing().when(continuation).launchApplicantLed(anyLong(),anyString(),anyLong());
+  assertThat(humanFinalization.applicantEntry(app).available()).isTrue();
+  Long authorities=jdbc.queryForObject("select (select count(*) from preparation_execution_authorizations where application_id=?)+(select count(*) from material_upload_authorizations where application_id=?)+(select count(*) from submission_authorizations where application_id=?)",Long.class,app,app,app);
+  TestTransaction.flagForCommit();TestTransaction.end();
+  var directory=Path.of(System.getProperty("user.dir")).toAbsolutePath();if(directory.endsWith("backend"))directory=directory.getParent();
+  var process=new ProcessBuilder(System.getenv().getOrDefault("CAREEROS_WORKER_NODE","node"),directory.resolve("scripts/applicant-led-completion-e2e.mjs").toString(),Integer.toString(port),app.toString()).directory(directory.toFile()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+  try{assertThat(process.waitFor(150,java.util.concurrent.TimeUnit.SECONDS)).isTrue();String transcript=new String(process.getInputStream().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);assertThat(process.exitValue()).as(transcript).isZero();assertThat(transcript).contains("VERIFIED_APPLICANT_LED_MANUAL_JOURNEY");
+   assertThat(jdbc.queryForObject("select md5(to_jsonb(o)::text) from provider_upload_operations o where id=?",String.class,stopped.operation().id())).isEqualTo(before);
+   assertThat(jdbc.queryForObject("select state from provider_upload_operations where id=?",String.class,stopped.operation().id())).isEqualTo("INDETERMINATE");
+   assertThat(jdbc.queryForObject("select (select count(*) from preparation_execution_authorizations where application_id=?)+(select count(*) from material_upload_authorizations where application_id=?)+(select count(*) from submission_authorizations where application_id=?)",Long.class,app,app,app)).isEqualTo(authorities);
+   assertThat(jdbc.queryForObject("select count(*) from human_intervention_events e join application_human_review_tasks t on t.id=e.human_review_task_id where t.application_id=? and event_type='MANUAL_COMPLETION_BLOCKER'",Long.class,app)).isEqualTo(3);
+   assertThat(jdbc.queryForObject("select count(*) from human_intervention_events e join application_human_review_tasks t on t.id=e.human_review_task_id where t.application_id=? and event_type='MANUAL_SUBMISSION_OBSERVATION' and reason_code='ACCEPTED'",Long.class,app)).isEqualTo(1);
+  }finally{process.descendants().forEach(ProcessHandle::destroy);process.destroyForcibly();if(!TestTransaction.isActive())TestTransaction.start();}
+ }
+ @Test void headedCompanionReadinessRefreshAndReopen()throws Exception{
+  approvedQuestions();var browser=supervised.create(app,session);var gate=supervised.requireController(browser.sessionId(),app);TestTransaction.flagForCommit();TestTransaction.end();
+  var directory=Path.of(System.getProperty("user.dir")).toAbsolutePath();if(directory.endsWith("backend"))directory=directory.getParent();
+  var process=new ProcessBuilder(System.getenv().getOrDefault("CAREEROS_WORKER_NODE","node"),directory.resolve("scripts/supervised-controller-readiness-e2e.mjs").toString(),Integer.toString(port),app.toString(),browser.sessionId(),gate.taskId().toString()).directory(directory.toFile()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+  try{assertThat(process.waitFor(120,java.util.concurrent.TimeUnit.SECONDS)).isTrue();String transcript=new String(process.getInputStream().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);assertThat(process.exitValue()).as(transcript).isZero();assertThat(transcript).contains("VERIFIED_COMPANION_READINESS_REFRESH_REOPEN");assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Integer.class,app)).isZero();}finally{process.descendants().forEach(ProcessHandle::destroy);process.destroyForcibly();if(!TestTransaction.isActive())TestTransaction.start();}
+ }
  @Test void concurrentHeartbeatCannotLoseHandBackCommand()throws Exception{
   var lifecycle=supervised.create(app,session);supervised.state(lifecycle.sessionId(),"WAITING_FOR_HUMAN");
   Long taskId=jdbc.queryForObject("insert into application_human_review_tasks(application_id,category,compact_status,explanation,state,preparation_session_id,created_at,updated_at) values(?,'FINAL_APPLICATION_REVIEW','REVIEW','Synthetic review','IN_PROGRESS',?,now(),now()) returning id",Long.class,app,session);

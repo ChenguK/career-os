@@ -4,7 +4,9 @@ export type NeedsYouPresentationReason="USER_CLICK"|"USER_PRESENCE_CHECK";
 export function presentNeedsYouTask(task:HumanReviewTask,reason:NeedsYouPresentationReason){
  if(!Number.isSafeInteger(task.id)||task.id<=0||!Number.isSafeInteger(task.applicationId)||task.applicationId<=0||task.state==="RESOLVED"||!supported.has(task.compactStatus))return null;
  if(reason!=="USER_CLICK"&&reason!=="USER_PRESENCE_CHECK")return null;
- return window.open(`/human-review-controller?applicationId=${task.applicationId}&taskId=${task.id}`,"careeros-human-review","popup,width=420,height=680");
+ const controller=window.open(`/human-review-controller?applicationId=${task.applicationId}&taskId=${task.id}`,"careeros-human-review","popup,width=420,height=680");
+ try{controller?.focus?.();}catch{/* The controller presence acknowledgement, not focus success, gates browser launch. */}
+ return controller;
 }
 
 // The controller is a companion window; returning must never replace its document.

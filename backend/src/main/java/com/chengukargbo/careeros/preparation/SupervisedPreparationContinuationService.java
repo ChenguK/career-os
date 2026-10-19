@@ -50,6 +50,12 @@ public class SupervisedPreparationContinuationService {
             execution=executions.authorizeForSupervisedContinuation(applicationId,new ResumeRequest(approval.sessionId(),approval.approvalId(),approval.approvedPlanHash()));}
         launch(applicationId,execution,false);return new Result("STARTING",execution.preparationApprovalId(),execution.executionAuthorizationId(),execution.approvedFieldPlanId(),"Preparing application…");
     }
+    public void requireApplicantLedRuntime(){verifyWorkerRuntime();try{if(!java.nio.file.Files.readString(workerDirectory.resolve("dist/index.js")).contains("CAREEROS_APPLICANT_LED_SESSION_ID"))throw new BusinessValidationException("Rebuild the worker before applicant-led completion.");}catch(IOException error){throw new BusinessValidationException("Applicant-led worker is unavailable.");}}
+    public void launchApplicantLed(Long app,String sessionId,Long preparationId){
+        if(!launching.add(app))throw new BusinessValidationException("A provider worker is already active.");
+        try{var builder=new ProcessBuilder(nodeExecutable,"dist/index.js").directory(workerDirectory.toFile()).inheritIO();var env=builder.environment();env.keySet().removeIf(key->key.startsWith("CAREEROS_"));env.put("CAREEROS_API_URL","http://127.0.0.1:8080");env.put("CAREEROS_APPLICATION_ID",app.toString());env.put("CAREEROS_APPLICANT_LED_SESSION_ID",sessionId);var process=builder.start();workers.register(app,process,()->browserSessions.terminal(sessionId,"FAILED","WORKER_PROCESS_EXITED","Applicant-led browser worker exited"));Thread.ofVirtual().start(()->{try{process.waitFor();}catch(InterruptedException error){Thread.currentThread().interrupt();}finally{launching.remove(app);}});
+        }catch(IOException error){launching.remove(app);browserSessions.terminal(sessionId,"FAILED","WORKER_LAUNCH_FAILED","Applicant-led browser could not start");throw new BusinessValidationException("Applicant-led browser could not start.");}
+    }
     private String planHash(Long applicationId){return approvals.currentPlanHash(applicationId);}
     public void requireScopedRuntime(){
         if(!java.nio.file.Files.isRegularFile(workerDirectory.resolve("dist/index.js")))throw new BusinessValidationException("The CareerOS provider worker must be built before upload can start.");

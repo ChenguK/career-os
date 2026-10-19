@@ -12,6 +12,22 @@ public class PreparationNextBoundaryService {
  private JdbcTemplate jdbc;
  @org.springframework.beans.factory.annotation.Autowired void setJdbc(JdbcTemplate value){jdbc=value;}
  public PreparationNextBoundaryService(ApplicationPreparationWorkflowService workflow,AtsPreparationPlanService plans){this.workflow=workflow;this.plans=plans;}
+ /** Existing applicant handoffs own presentation independently of newer execution-operation records.
+  * A stale or foreign lifecycle must never expose controls for a different browser. */
+ String activeHandoffKind(Long app){
+  if(jdbc==null)return null;
+  if(Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from application_human_review_tasks t join supervised_browser_sessions s on s.id=t.supervised_browser_session_id where t.application_id=? and s.application_id=t.application_id and s.preparation_session_id=t.preparation_session_id and s.ended_at is null and s.state='INITIALIZED' and t.state<>'RESOLVED' and t.external_control_id='CAREEROS_SUPERVISED_READINESS')",Boolean.class,app)))return "BROWSER_READINESS";
+  var rows=jdbc.queryForList("select t.category from application_human_review_tasks t join supervised_browser_sessions s on s.id=t.supervised_browser_session_id where t.application_id=? and s.application_id=t.application_id and s.preparation_session_id=t.preparation_session_id and s.ended_at is null and s.last_seen_at>now()-interval '2 minutes' and s.state in ('WAITING_FOR_HUMAN','REVALIDATING') and t.state in ('PENDING','IN_PROGRESS') and ((t.category in ('COMPLETE_HUMAN_CHALLENGE','HUMAN_PROVIDER_INPUT_REQUIRED','FINAL_APPLICATION_REVIEW') and t.return_channel_ready_at is not null) or (t.category='PROVIDER_MANUAL_ACTION' and t.external_control_id='HUMAN_FINALIZATION' and exists(select 1 from human_finalization_boundaries f where f.human_review_task_id=t.id and f.supervised_browser_session_id=s.id and f.application_id=t.application_id and f.state='ACTIVE'))) order by t.id desc limit 1",app);
+  if(rows.isEmpty())return null;
+  return switch(rows.getFirst().get("category").toString()){case "COMPLETE_HUMAN_CHALLENGE"->"CAPTCHA";case "HUMAN_PROVIDER_INPUT_REQUIRED"->"PROVIDER_INTERACTION";case "FINAL_APPLICATION_REVIEW"->"FINAL_REVIEW";default->"HUMAN_FINALIZATION";};
+ }
+ private static Boundary providerBoundary(String kind){return switch(kind){
+  case "BROWSER_READINESS"->user(kind,"REVIEW","SUPERVISED_READINESS_REQUIRED","Ready for supervised browsing","BROWSER_READINESS");
+  case "CAPTCHA"->user(kind,"CAPTCHA","CAPTCHA_REQUIRED","CAPTCHA","CAPTCHA");
+  case "PROVIDER_INTERACTION"->user(kind,"MANUAL","PROVIDER_INPUT_REQUIRED","Provider Input","PROVIDER_INTERACTION");
+  case "FINAL_REVIEW"->user(kind,"REVIEW","FINAL_REVIEW_REQUIRED","Finish Application","FINAL_REVIEW");
+  default->user(kind,"MANUAL","HUMAN_FINALIZATION_REQUIRED","Finish Application","HUMAN_FINALIZATION");
+ };}
  private static Boundary user(String kind,String compact,String code,String message,String controller){return new Boundary(kind,compact,code,message,"USER",true,"Needs You: "+message,controller,"PAUSE");}
  @Transactional(readOnly=true)
  public Boundary get(Long app){return project(app,false);}
@@ -22,6 +38,8 @@ public class PreparationNextBoundaryService {
    var application=jdbc.queryForMap("select status,application_date from applications where id=?",app);
    if("APPLIED".equals(application.get("status")))return new Boundary("APPLIED",null,"APPLICATION_APPLIED","Application submitted","TERMINAL",false,"Applied"+(application.get("application_date")==null?"":" — "+application.get("application_date")),null,"STOP");
    String status=application.get("status").toString();if(!status.equals("SAVED")&&!status.equals("PREPARING"))return new Boundary("TERMINAL",null,"PREPARATION_FINISHED","Preparation no longer active","TERMINAL",false,status.replace('_',' '),null,"STOP");
+   var handoff=activeHandoffKind(app);
+   if(handoff!=null)return providerBoundary(handoff);
    if(workflow.adoptedLocalReview(app)&&!workflow.get(app).humanRequests().isEmpty())return user("APPLICATION_QUESTIONS","QUESTION","QUESTION_HUMAN_REVIEW_REQUIRED","Application Questions","APPLICANT_QUESTIONS");
    var execution=jdbc.queryForList("select state,expires_at<now() as expired from application_execution_operations where application_id=? and state<>'RECONCILED_NO_APPLICATION_CHANGE' order by created_at desc limit 1",app);
    if(!execution.isEmpty()&&!"CONFIRMED".equals(execution.getFirst().get("state"))){String state=execution.getFirst().get("state").toString();if(Boolean.TRUE.equals(execution.getFirst().get("expired"))||java.util.Set.of("FAILED","INDETERMINATE","CHANGES_REQUIRED","REVOKED").contains(state))return user("APPLICATION_EXECUTION","REVIEW","APPLICATION_EXECUTION_REVIEW_REQUIRED","Check Application Status","LOCAL_MATERIAL");if(!Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from application_human_review_tasks where application_id=? and state<>'RESOLVED' and return_channel_ready_at is not null and category in ('COMPLETE_HUMAN_CHALLENGE','HUMAN_PROVIDER_INPUT_REQUIRED','PROVIDER_MANUAL_ACTION'))",Boolean.class,app)))return new Boundary("APPLICATION_EXECUTION","REVIEW","APPLICATION_EXECUTION_PROCESSING","CareerOS is completing the approved application","CAREEROS",false,"Processing application","LOCAL_MATERIAL","WAIT");}

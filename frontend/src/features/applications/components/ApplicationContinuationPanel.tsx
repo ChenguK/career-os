@@ -1,3 +1,4 @@
+import {getApplicantLedEntry,startApplicantLedEntry} from '../api/applicationsApi';
 import {useEffect,useRef,useState} from 'react';
 import {getApplicationContinuation,deferApplicationContinuation,type ContinuationDecision} from '../api/applicationContinuationApi';
 import ApplicationExecutionReview from './ApplicationExecutionReview';
@@ -7,7 +8,10 @@ import HumanReviewPanel from './HumanReviewPanel';
 
 /** Presentation of the backend's local continuation decision; never grants authority on navigation. */
 export default function ApplicationContinuationPanel({applicationId,initial,onQuestions,onMaterials,onClose}:{applicationId:number;initial:ContinuationDecision;onQuestions:()=>void;onMaterials:()=>void;onClose:()=>void}){
+ const [manualEntry,setManualEntry]=useState<{available:boolean;explanation:string}|null>(null);
+ useEffect(()=>{void getApplicantLedEntry(applicationId).then(setManualEntry).catch(()=>setManualEntry(null));},[applicationId]);
  const [decision,setDecision]=useState(initial),[activity,setActivity]=useState<'summary'|'application'|'recovery'|'provider'>('summary'),[error,setError]=useState(''),[busy,setBusy]=useState(false);const sending=useRef(false);
+ async function enterManual(){if(sending.current)return;const inController=window.location.pathname==='/human-review-controller';const companion=inController?window:window.open(`/human-review-controller?applicationId=${applicationId}`,'careeros-human-review','popup,width=420,height=680');if(!companion){setError('Allow the companion window to open before starting supervised completion.');return;}sending.current=true;setBusy(true);try{await startApplicantLedEntry(applicationId);companion.focus();companion.location.replace(`/human-review-controller?applicationId=${applicationId}`);await refresh();}catch(e){setError(e instanceof Error?e.message:'Supervised completion could not start.');}finally{sending.current=false;setBusy(false);}}
  async function refresh(){const next=await getApplicationContinuation(applicationId);setDecision(next);return next;}
  useEffect(()=>{let active=true;const load=()=>getApplicationContinuation(applicationId).then(next=>{if(active)setDecision(next);}).catch(()=>{if(active)setError('CareerOS could not confirm the next activity. Your saved work is unchanged.');});void load();const timer=window.setInterval(()=>void load(),3000);return()=>{active=false;window.clearInterval(timer);};},[applicationId]);
  const currentActivity=activity==='recovery'&&!decision.recoveryAvailable||activity==='application'&&!['FINAL_REVIEW_NEEDED','READY_FOR_AUTHORIZATION','EXECUTING'].includes(decision.state)||activity==='provider'&&decision.state!=='PROVIDER_ACTIVITY'?'summary':activity;
@@ -20,6 +24,7 @@ export default function ApplicationContinuationPanel({applicationId,initial,onQu
    <p role="status">{decision.message}</p>
    {decision.details.length>0&&<details><summary>Why this step is required</summary>{decision.details.map(detail=><p key={detail}>{detail}</p>)}</details>}
    {decision.action&&<button className="primary-action" type="button" disabled={busy||!!error} onClick={()=>void act()}>{busy?'Opening…':decision.actionLabel}</button>}
+   {manualEntry?.available&&<section aria-label="Applicant-controlled completion"><p>{manualEntry.explanation}</p><button type="button" disabled={busy} onClick={()=>void enterManual()}>Complete in Supervised Browser</button></section>}
    <WorkflowActions label="Edit preparation">{decision.totalQuestions>0&&<button type="button" disabled={busy} onClick={onQuestions}>Edit Answers</button>}<button type="button" disabled={busy} onClick={onMaterials}>Edit Materials</button></WorkflowActions>
   </>:<>
    {currentActivity==='application'&&<ApplicationExecutionReview unified applicationId={applicationId} onChanged={async()=>{await refresh();}}/>}
