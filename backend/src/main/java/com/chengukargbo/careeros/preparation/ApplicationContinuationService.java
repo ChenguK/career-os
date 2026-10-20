@@ -14,7 +14,7 @@ import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 @Transactional(readOnly=true)
 public class ApplicationContinuationService {
  public enum State {PREPARATION_INCOMPLETE,FINAL_REVIEW_NEEDED,HISTORICAL_RECOVERY_REQUIRED,EXISTING_DRAFT_REQUIRES_SUPPORT,CURRENT_FORM_REVIEW_REQUIRED,READY_FOR_AUTHORIZATION,EXECUTING,OUTCOME_INDETERMINATE,SUBMITTED_VERIFIED,PROVIDER_ACTIVITY,BLOCKED}
- public enum Action {REVIEW_QUESTIONS,REVIEW_APPLICATION,RESOLVE_PREVIOUS_ATTEMPT,RETURN_TO_APPLICATION}
+ public enum Action {REVIEW_QUESTIONS,REVIEW_APPLICATION,RESOLVE_PREVIOUS_ATTEMPT,RETURN_TO_APPLICATION,CONTINUE_APPLICATION}
  public record Material(Long id,String type,String filename,boolean ready) {}
  public record Decision(State state,String currentStep,String message,boolean preparationComplete,int approvedQuestions,int totalQuestions,int skippedQuestions,int unresolvedRequiredQuestions,List<Material> materials,Action action,String actionLabel,UUID recoveryOperationId,boolean recoveryAvailable,List<String> details) {}
  public record Saved(boolean saved) {}
@@ -40,6 +40,7 @@ public class ApplicationContinuationService {
   }
   if(boundary.kind().equals("PROVIDER_UPLOAD_PROCESSING"))return decide(context,State.EXECUTING,"Employer action in progress","CareerOS is carrying out the previously authorized employer action. Do not repeat it.",null,null,null,false,List.of());
 
+  if(complete&&plan.summary().automationReady()&&Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from application_preparation_sessions s where s.application_id=? and s.state='WAITING_FOR_USER' and s.id=(select id from application_preparation_sessions where application_id=? order by created_at desc,id desc limit 1) and not exists(select 1 from preparation_approvals a where a.application_id=s.application_id and a.session_id=s.id and a.snapshot_id=?)) and exists(select 1 from provider_upload_operations o where o.application_id=? and "+com.chengukargbo.careeros.reconciliation.HistoricalReconciliationService.unresolved("o")+")",Boolean.class,app,app,plan.snapshotId(),app)))return decide(context,State.READY_FOR_AUTHORIZATION,"Continue Application","Your required answers and selected documents are ready. Authorize supported answer filling in the current form. Upload and submission remain separate steps.",Action.CONTINUE_APPLICATION,"Continue Application",null,false,List.of("Approved optional survey answers remain saved. Unsupported controls will not be changed automatically.","An older applicant-led browser may be closed before current preparation starts. Earlier upload uncertainty remains recorded and prevents automatic upload replay."));
   var historical=jdbc.queryForList("select o.id,o.state from provider_upload_operations o where o.application_id=? and "+com.chengukargbo.careeros.reconciliation.HistoricalReconciliationService.unresolved("o")+" order by o.created_at,o.id",app);
   var details=new ArrayList<String>();
   if(plan.items().stream().anyMatch(i->i.externalId().startsWith("survey:")&&i.status()==AtsPreparationPlanDtos.ItemStatus.UNSUPPORTED))details.add("Survey answers are approved locally. Employer-side survey execution is not yet supported.");
@@ -47,11 +48,11 @@ public class ApplicationContinuationService {
    UUID id=(UUID)historical.getFirst().get("id");
    var decisions=jdbc.queryForList("select confirmed_outcome from historical_reconciliation_events where operation_id=? order by created_at desc,id desc limit 1",id);
    String historicalOutcome=decisions.isEmpty()?"UNRESOLVED":Objects.toString(decisions.getFirst().get("confirmed_outcome"),"UNRESOLVED");
-   if(historicalOutcome.equals("EXISTING_DRAFT_OR_ATTACHMENTS"))return decide(context,State.EXISTING_DRAFT_REQUIRES_SUPPORT,"Employer assistance needed","Reviewed evidence indicates an existing draft or attachments. CareerOS has no verified way to resume it safely. Ask the employer how to continue without replacing or duplicating it.",Action.RESOLVE_PREVIOUS_ATTEMPT,"Review Recovery Evidence",id,true,List.of());
-   if(historicalOutcome.equals("VERIFIED_NO_APPLICATION_CHANGING_EFFECT"))return decide(context,State.CURRENT_FORM_REVIEW_REQUIRED,"Review the current form","Independent review is complete. A current form inspection and compatibility review are required before fresh authorization.",Action.RESOLVE_PREVIOUS_ATTEMPT,"Review Current Requirements",id,true,List.of());
+   if(historicalOutcome.equals("EXISTING_DRAFT_OR_ATTACHMENTS"))return decide(context,State.EXISTING_DRAFT_REQUIRES_SUPPORT,"Employer assistance needed","Reviewed evidence indicates an existing draft or attachments. CareerOS has no verified way to resume it safely. Ask the employer how to continue without replacing or duplicating it.",null,null,id,false,List.of());
+   if(historicalOutcome.equals("VERIFIED_NO_APPLICATION_CHANGING_EFFECT"))return decide(context,State.CURRENT_FORM_REVIEW_REQUIRED,"Review the current form","Independent review is complete. A current form inspection and compatibility review are required before fresh authorization.",null,null,id,false,List.of());
    details.add("Saved evidence does not establish the earlier external outcome. A current form inspection cannot establish that earlier outcome.");
    details.add("Add existing employer confirmation or application-status evidence for independent review. If none exists, ask the employer whether an application, draft or attachments exist. No execution is authorized by evidence review.");
-   return decide(context,State.HISTORICAL_RECOVERY_REQUIRED,"Resolve Previous Attempt",(complete?"Preparation is complete. ":"")+"The earlier employer outcome remains uncertain. Review recovery evidence before any new execution.",Action.RESOLVE_PREVIOUS_ATTEMPT,"Review Recovery Evidence",id,true,details);
+   return decide(context,State.HISTORICAL_RECOVERY_REQUIRED,"Verify Attachment","Earlier attachment completion is unknown. Check the attachments in the employer browser before another upload. CareerOS will not repeat an uncertain upload or submission.",null,null,id,false,List.of("Supported answer preparation is independent of the earlier upload. A current blank form does not establish what happened previously."));
   }
   if(!complete)return decide(context,State.PREPARATION_INCOMPLETE,"Application preparation",unresolved>0?unresolved+" required questions need review.":"Review the remaining required application materials.",unresolved>0?Action.REVIEW_QUESTIONS:Action.REVIEW_APPLICATION,unresolved>0?"Review Questions":"Review Application",null,false,List.of());
   if(operation!=null&&Set.of("INDETERMINATE","FAILED").contains(operation.state()))return decide(context,State.OUTCOME_INDETERMINATE,"Previous outcome needs verification","The employer outcome is not verified. CareerOS will not repeat the application. Obtain an identifiable employer confirmation or status response; no verified historical-status query is currently available.",null,null,null,false,details);
@@ -74,7 +75,11 @@ class ApplicationContinuationController {
  private final LocalWorkflowRecoveryService localRecovery;
  ApplicationContinuationController(ApplicationContinuationService service,LocalWorkflowRecoveryService localRecovery){this.service=service;this.localRecovery=localRecovery;}
  @GetMapping ApplicationContinuationService.Decision get(@PathVariable Long applicationId,java.security.Principal principal){
-  var recovery=localRecovery.check(principal,applicationId);var decision=service.get(applicationId);
+  var decision=service.get(applicationId);
+  // This decision is rebuilt from canonical current preparation, not an inert local projection.
+  // The POST still validates the exact plan and issues fresh, single-use field authority.
+  if(decision.action()==ApplicationContinuationService.Action.CONTINUE_APPLICATION)return decision;
+  var recovery=localRecovery.check(principal,applicationId);
   if(!recovery.escalationRequired()||decision.recoveryAvailable()||decision.state()==ApplicationContinuationService.State.SUBMITTED_VERIFIED)return decision;
   return new ApplicationContinuationService.Decision(ApplicationContinuationService.State.BLOCKED,"Application needs attention","CareerOS could not safely prepare the next step. Your approved work is saved. Save for Later and return to CareerOS. Further verification is required before CareerOS can continue.",decision.preparationComplete(),decision.approvedQuestions(),decision.totalQuestions(),decision.skippedQuestions(),decision.unresolvedRequiredQuestions(),decision.materials(),null,null,null,false,decision.details());
  }

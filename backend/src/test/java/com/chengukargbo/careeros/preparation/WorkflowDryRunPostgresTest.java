@@ -41,12 +41,13 @@ class WorkflowDryRunPostgresTest extends ProviderUploadOperationPostgresTest {
   };}
  }
  void approvedQuestions(){approvedQuestions(false);}
- void approvedQuestions(boolean browser){
+ void approvedQuestions(boolean browser){approvedQuestions(browser,7);}
+ void approvedQuestions(boolean browser,int applicationQuestions){
   Long company=jdbc.queryForObject("insert into companies(name) values(?) returning id",Long.class,"Synthetic 176 "+UUID.randomUUID());jdbc.update("update job_opportunities set company_id=? where id=(select job_opportunity_id from applications where id=?)",company,app);entities.clear();
   var snapshotEntity=snapshots.findById(snapshot).orElseThrow();
-  var all=new ArrayList<Item>();all.addAll(plan.items().stream().filter(i->i.kind()==ItemKind.UPLOAD).toList());
-  for(int index=0;index<10;index++){
-   boolean survey=index>=7;String path=survey?"selection-"+index:(browser?"id:":"")+"answer-"+index;
+  var all=new ArrayList<Item>();all.addAll(plan.items().stream().filter(i->i.kind()==ItemKind.UPLOAD||applicationQuestions==4&&i.externalId().equals("_systemfield_name")).toList());
+  for(int index=0;index<applicationQuestions+3;index++){
+   boolean survey=index>=applicationQuestions;String path=survey?"selection-"+index:(browser?"id:":"")+"answer-"+index;
    var context=new QuestionContext(survey?QuestionContext.FormClassification.SURVEY:QuestionContext.FormClassification.APPLICATION,"ASHBY","isolated-workflow-176",survey?"survey-"+index:"main","section","Synthetic",path,path,"SYNTHETIC_176_V1","VERIFIED");
    var q=new ObservedQuestion(snapshotEntity,context.canonicalIdentity(),"Synthetic question "+index,survey?QuestionEnums.AnswerType.SINGLE_SELECT:browser&&index==2?QuestionEnums.AnswerType.BOOLEAN:QuestionEnums.AnswerType.TEXT,!survey,true,index,Integer.toHexString(index+1).repeat(64));q.context(context);
    if(survey){q.add(new ObservedOption(q,"one","1","Synthetic choice",0,true));q.add(new ObservedOption(q,"two","2",browser?"Synthetic choice":"Other choice",1,true));}
@@ -63,8 +64,32 @@ class WorkflowDryRunPostgresTest extends ProviderUploadOperationPostgresTest {
   all.replaceAll(item->{if(item.selectionBinding()==null)return item;var q=persisted.getQuestions().stream().filter(v->v.getExternalQuestionId().equals(item.externalId())).findFirst().orElseThrow();return selectionPlanning.question(q,owned.stream().filter(v->v.externalId().equals(item.externalId())).findFirst().orElseThrow());});
   plan=new Response(app,snapshot,plan.snapshotFingerprint(),all,new Summary(12,12,0,12,0,0,0,true,List.of()));when(plans.get(app)).thenReturn(plan);
   approval=approvals.approve(app,new PreparationApprovalDtos.ApproveRequest(approvals.currentPlanHash(app),true)).approvalId();entities.flush();
-  assertThat(review.get(app).approved()).isEqualTo(10);
+  assertThat(review.get(app).approved()).isEqualTo(applicationQuestions+3);
   assertThat(decisions.get(app).state()).as(decisions.get(app).details().toString()).isEqualTo(ApplicationContinuationService.State.READY_FOR_AUTHORIZATION);
+ }
+ @Test void currentAnswersContinueDespiteOldUploadAndUnsupportedOptionalSurveys()throws Exception{
+  approvedQuestions(true,4);var stopped=stoppedForm(false,true);
+  doNothing().when(continuation).requireApplicantLedRuntime();doNothing().when(continuation).launchApplicantLed(anyLong(),anyString(),anyLong());doNothing().when(continuation).launchApprovedAnswers(anyLong(),any(),anyString());
+  var oldBrowser=humanFinalization.startApplicantLed(app,true);
+  Long oldSession=session,oldSnapshot=snapshot;String oldRecord=jdbc.queryForObject("select md5(to_jsonb(o)::text) from provider_upload_operations o where id=?",String.class,stopped.operation().id());
+  jdbc.update("update application_preparation_sessions set state='FAILED' where id=?",oldSession);entities.clear();
+  session=jdbc.queryForObject("insert into application_preparation_sessions(application_id,form_target_id,previous_session_id,state,resume_state,paused_at,started_at,last_progress_at,checkpoint_snapshot_hash,created_at,updated_at) values(?,?,?,'WAITING_FOR_USER','PREPARING_FIELDS',now(),now(),now(),repeat('b',64),now()+interval '1 second',now()) returning id",Long.class,app,target,oldSession);
+  snapshot=jdbc.queryForObject("insert into form_observation_snapshots(form_target_id,preparation_session_id,sequence_number,snapshot_fingerprint,observed_at,created_at) values(?,?,2,repeat('b',64),now(),now()) returning id",Long.class,target,session);
+  var next=snapshots.findById(snapshot).orElseThrow();
+  for(var q:observed.findBySnapshotIdOrderByDisplayOrderAscExternalQuestionIdAsc(oldSnapshot)){var copy=new ObservedQuestion(next,q.getExternalQuestionId(),q.getQuestionText(),q.getAnswerType(),q.isRequired(),q.isActive(),q.getDisplayOrder(),q.getQuestionFingerprint());copy.context(q.getContext());for(var o:q.getOptions())copy.add(new ObservedOption(copy,o.getExternalOptionId(),o.getOptionValue(),o.getOptionLabel(),o.getDisplayOrder(),o.isActive()));entities.persist(copy);}
+  jdbc.update("insert into observed_material_requirements(snapshot_id,external_field_id,material_type,field_label,required,accept_types,display_order,page_key) select ?,external_field_id,material_type,field_label,required,accept_types,display_order,page_key from observed_material_requirements where snapshot_id=?",snapshot,oldSnapshot);
+  var items=plan.items().stream().map(i->i.externalId().startsWith("survey:")?new Item(i.kind(),i.externalId(),i.label(),false,i.inputType(),i.canonicalKey(),i.mappingState(),"NO_TRUSTED_ANSWER",ItemStatus.UNSUPPORTED,false,null,null,null,"Saved optional answer requires assistance",i.displayOrder()):i).toList();
+  plan=new Response(app,snapshot,"b".repeat(64),items,new Summary(items.size(),6,3,6,0,3,0,true,List.of()));when(plans.get(app)).thenReturn(plan);jdbc.update("update application_automation set state='NEEDS_ANSWERS' where application_id=?",app);entities.flush();entities.clear();
+  assertThat(review.get(app).approved()).isEqualTo(7);assertThat(approvals.status(app).status()).isEqualTo(PreparationApprovalDtos.Status.STALE);assertThat(decisions.get(app).action()).isEqualTo(ApplicationContinuationService.Action.CONTINUE_APPLICATION);
+  TestTransaction.flagForCommit();TestTransaction.end();
+  var directory=Path.of(System.getProperty("user.dir")).toAbsolutePath();if(directory.endsWith("backend"))directory=directory.getParent();
+  var process=new ProcessBuilder(System.getenv().getOrDefault("CAREEROS_WORKER_NODE","node"),directory.resolve("scripts/approved-answer-continuation-e2e.mjs").toString(),Integer.toString(port),app.toString()).directory(directory.toFile()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+  try{assertThat(process.waitFor(120,java.util.concurrent.TimeUnit.SECONDS)).isTrue();String transcript=new String(process.getInputStream().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);assertThat(process.exitValue()).as(transcript).isZero();assertThat(transcript).contains("VERIFIED_CURRENT_APPROVED_ANSWERS");
+   assertThat(jdbc.queryForObject("select md5(to_jsonb(o)::text) from provider_upload_operations o where id=?",String.class,stopped.operation().id())).isEqualTo(oldRecord);
+   assertThat(supervised.get(oldBrowser.sessionId()).state()).isEqualTo("CANCELLED");assertThat(review.get(app).approved()).isEqualTo(7);
+   assertThat(jdbc.queryForObject("select state from application_automation where application_id=?",String.class,app)).isEqualTo("APPROVED_FOR_PREP");
+   assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Long.class,app)).isZero();
+  }finally{process.destroyForcibly();if(!TestTransaction.isActive())TestTransaction.start();}
  }
  @Test void browserAuthorizationThroughPersistedUploadAndVerifiedOutcome()throws Exception{
   approvedQuestions();TestTransaction.flagForCommit();TestTransaction.end();

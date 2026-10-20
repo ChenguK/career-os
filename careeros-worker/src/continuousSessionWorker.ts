@@ -3,7 +3,7 @@ import {executeApprovedFields} from './GuardedFieldExecution.js';
 import {chromium,type Page} from "playwright";
 import {stdout} from "node:process";
 import type {WorkerDependencies} from "./worker.js";
-import {verificationRequest,triggerDiagnosticRequest} from "./worker.js";
+import {runApplication,verificationRequest,triggerDiagnosticRequest} from "./worker.js";
 import {AtsAdapterRegistry} from "./adapters/AtsAdapterRegistry.js";
 import {runContinuousSupervisedApplicationSession} from "./ContinuousSupervisedApplicationSession.js";
 import {evaluateMaterialSatisfaction} from "./MaterialSatisfactionPolicy.js";
@@ -183,6 +183,34 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
   await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"ENDED");
   return{...outcome,supervisedBrowserSessionId:supervised.sessionId,textRestorationAuthorizationId:restoration.id,uploadAuthorizationIds};
   }catch(error){const diagnostic=terminalDiagnostic(error);const browserRetained=!!providerPage&&!providerPage.isClosed()&&!!providerPage.context().browser()?.isConnected();await deps.client.terminateSupervisedBrowserSession(supervised.sessionId,diagnostic.classification,diagnostic.message,diagnostic.classification==="EXPLICIT_CANCELLATION"?"CANCELLED":"FAILED").catch(()=>undefined);if(humanFinalizationBoundary&&!browserRetained)await deps.client.recordHumanFinalizationBrowserLost(applicationId,humanFinalizationBoundary.boundaryId).catch(()=>undefined);if(humanProviderBoundary)await deps.client.recordHumanProviderInputContinuation(applicationId,humanProviderBoundary.boundaryId,browserRetained?"FAILED_BROWSER_RETAINED":"FAILED_BROWSER_LOST",diagnostic.classification,finalReviewTask?"FINAL_APPLICATION_REVIEW":challengeTask?"HUMAN_CHALLENGE":null).catch(()=>undefined);if(finalReviewTask)await deps.client.reportHumanInterventionLifecycleLost(applicationId,finalReviewTask.id).catch(()=>undefined);if(challengeTask){const task=await challengeTask.catch(()=>undefined);if(task)await deps.client.reportHumanInterventionLifecycleLost(applicationId,task.id).catch(()=>undefined);}throw error;}
+}
+
+/** The existing preparation engine, retained at the attachment permission boundary. */
+export async function runApprovedAnswerContinuation(app:number,sessionId:string,identity:import('./worker.js').ExecutionIdentity,deps:WorkerDependencies){
+ const session=await deps.client.getSupervisedBrowserSession(sessionId);
+ if(session.applicationId!==app||session.preparationSessionId!==identity.sessionId||!session.active||session.state!=='INITIALIZED')throw new Error('Current answer continuation does not own this browser');
+ try{
+  // Readiness precedes consumption; a deferred applicant cannot outlive a consumed grant.
+  await awaitSupervisedController(deps,app,sessionId,true);
+  await runApplication(app,{...deps,
+   launchBrowser:async()=>{await deps.client.setSupervisedBrowserSessionState(sessionId,'ACTIVE');return deps.launchBrowser?deps.launchBrowser():chromium.launch({headless:false});},
+   onApprovedFieldsPrepared:async(page,contract)=>{
+    const registry=new AtsAdapterRegistry(deps.createAdapters?.()??deps.adapters??[]),adapter=registry.resolve(new URL(contract.normalizedFormUrl));
+    const observation=registry.capability(adapter,'observation'),questions=await deps.client.getSnapshotQuestions(app,contract.snapshotId);
+    const verify=async()=>{const current=await observation.inspectIdentity(page);const same=adapter.capabilities?.readOnlyObservation?.equivalentDestination(current.normalizedFormUrl,contract.normalizedFormUrl)??current.normalizedFormUrl===contract.normalizedFormUrl;
+     if(!same)throw new Error('Employer identity changed');assertApprovedProviderSurface(await observation.collectObservation(page),questions,contract.materials,contract.fields.map(f=>f.externalId));
+     const state=await registry.capability(adapter,'requiredStateVerification').inspectRequiredState(page,contract.fields.map(f=>f.externalId),contract.intentionallyUnmappedOptionalIds);
+     if(contract.fields.some(f=>!state.controls.some(c=>c.externalId===f.externalId&&c.satisfied)))throw new Error('Required answers changed during applicant assistance');
+    };
+    await verify();
+    await deps.client.setSupervisedBrowserSessionState(sessionId,'WAITING_FOR_HUMAN');
+    const task=await deps.client.queueRetainedBrowserFinalReview(app,contract.sessionId,sessionId,undefined,'Your supported approved answers are filled. Check existing résumé and cover-letter attachments before any new upload. Optional survey answers remain saved; complete only those you choose to provide. Return Control rechecks the current form. Upload and submission still require separate permission.','CAREEROS_ATTACHMENT_CHECK');
+    await deps.client.markHumanInterventionReturnChannelReady(app,task.id);
+    for(;;){await deps.client.setSupervisedBrowserSessionState(sessionId,'WAITING_FOR_HUMAN');const command=await waitForCareerOsCommand(deps,sessionId,()=>page);if(command==='CANCEL')break;await verify();}
+   }
+  },{...identity,fieldsOnly:true});
+  await deps.client.setSupervisedBrowserSessionState(sessionId,'CANCELLED');
+ }catch(error){await deps.client.terminateSupervisedBrowserSession(sessionId,'ANSWER_CONTINUATION_STOPPED','Approved-answer continuation stopped; no upload or submission was authorized','FAILED').catch(()=>undefined);throw error;}
 }
 
 /** UI readiness is independent of execution authority and worker heartbeat. Never launch twice. */

@@ -1,5 +1,6 @@
 import {afterAll,beforeAll,describe,expect,it} from "vitest";
 import {chromium,type Browser,type Page} from "playwright";
+import {enforceSubmissionParticipation} from "../SubmissionParticipation.js";
 import {AshbyAdapter} from "./AshbyAdapter.js";
 import {ASHBY_SUBMISSION_OPERATION,isAshbySubmissionRequest} from "./AshbySubmissionVerification.js";
 
@@ -21,6 +22,24 @@ describe("Ashby deterministic public submission verification",()=>{
     await page.goto("https://jobs.ashbyhq.com/fixture/job");return page;
   }
 
+  it.each(['removed form','empty form shell'])("accepts visible application success without any transport operation: %s",async mode=>{
+    const html=readyForm().replace(/<script>[\s\S]*?<\/script>/,'')+`<script>window.submitRequests=0;document.querySelector('button').addEventListener('click',()=>{window.submitRequests++;const form=document.querySelector('form');if(${JSON.stringify(mode)}==='removed form')form.remove();else form.innerHTML='';document.body.insertAdjacentHTML('beforeend','<h1>Thank you for applying!</h1>');});</script>`;
+    const page=await fixture({},html);
+    const forms=[{formId:'main',classification:'APPLICATION' as const,disposition:'ANSWER' as const,required:true},{formId:'survey',classification:'SURVEY' as const,disposition:'SKIP' as const,required:false}];
+    const result=await new AshbyAdapter({submissionTimeoutMs:150}).finalizeOnce(page,'ashby:public-applicant-submit',forms);
+    expect(result).toMatchObject({interactionAttempted:true,outcome:'ACCEPTED',confirmationStatePresent:true,applicationConfirmationSource:'VISIBLE_APPLICATION_SUCCESS'});
+    expect(result.formResults).toBeUndefined();
+    expect(enforceSubmissionParticipation(result,forms).outcome).toBe('ACCEPTED');
+    expect(await page.evaluate(()=>Reflect.get(window,'submitRequests'))).toBe(1);await page.close();
+  });
+  it.each(['stale success','generic success','hidden success','other application'])("rejects %s as a visible application receipt",async variant=>{
+    const receipt=variant==='generic success'?'<h1>Success</h1>':`<h1 ${variant==='hidden success'?'hidden':''}>Thank you for applying!</h1>`;
+    const before=variant==='stale success'?receipt:'';
+    const after=variant==='stale success'?'':receipt;
+    const html=readyForm()+before+`<script>document.querySelector('button').addEventListener('click',()=>{document.querySelector('form').remove();${variant==='other application'?"history.replaceState({},'', '/fixture/different-job');":''}document.body.insertAdjacentHTML('beforeend',${JSON.stringify(after)});});</script>`;
+    const page=await fixture({},html);const result=await new AshbyAdapter({submissionTimeoutMs:100}).finalizeOnce(page,'ashby:public-applicant-submit');
+    expect(result.outcome).not.toBe('ACCEPTED');await page.close();
+  });
   it("does not accept uncorrelated survey successes or an incomplete result list",async()=>{
     const page=await fixture(success(2));const result=await new AshbyAdapter({submissionTimeoutMs:300})
       .finalizeOnce(page,"ashby:public-applicant-submit");
@@ -28,9 +47,9 @@ describe("Ashby deterministic public submission verification",()=>{
     expect(result.providerSubmissionReferenceHash).toBeNull();await page.close();
   });
 
-  it("refuses an expected survey before clicking while identity correlation is unverified",async()=>{
-    const page=await fixture(success(0));const result=await new AshbyAdapter().finalizeOnce(page,"ashby:public-applicant-submit",[{formId:"synthetic-main",classification:"APPLICATION",disposition:"ANSWER",required:true},{formId:"synthetic-survey",classification:"SURVEY",disposition:"ANSWER",required:false}]);
-    expect(result.interactionAttempted).toBe(false);expect(result.outcome).toBe("INDETERMINATE");expect(await page.evaluate(()=>Reflect.get(window,"submitRequests"))).toBe(0);await page.close();
+  it("does not confirm surveys from an uncorrelated transport response",async()=>{
+    const page=await fixture(success(0));const result=await new AshbyAdapter({submissionTimeoutMs:200}).finalizeOnce(page,"ashby:public-applicant-submit",[{formId:"synthetic-main",classification:"APPLICATION",disposition:"ANSWER",required:true},{formId:"synthetic-survey",classification:"SURVEY",disposition:"ANSWER",required:false}]);
+    expect(result.interactionAttempted).toBe(true);expect(result.outcome).toBe("INDETERMINATE");expect(await page.evaluate(()=>Reflect.get(window,"submitRequests"))).toBe(1);await page.close();
   });
   it("does not accept an empty result list for unexpectedly requested surveys",async()=>{
     const html=readyForm().replace('surveyIdentifiers:[]','surveyIdentifiers:[{formRenderId:"synthetic-survey",actionIdentifier:"synthetic-action",sourceFormDefinitionId:"synthetic-definition"}]');

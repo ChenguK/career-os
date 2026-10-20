@@ -134,7 +134,7 @@ export interface FinalizationEvidence {providerActionIdentity:string;classificat
   visible:boolean;enabled:boolean;nativeFormValid:boolean|null;invalidRequiredControls:FinalizationInvalidControl[];
   blockerCount:number;challengePresent:boolean;pendingProviderState:boolean;observedAt:string}
 export type SubmissionVerificationOutcome = "ACCEPTED"|"REJECTED"|"PROCESSING_TIMEOUT"|"INDETERMINATE";
-export interface SubmissionAttempt { formResults?:readonly import('../SubmissionParticipation.js').CorrelatedFormResult[];identityCorrelationVerified?:boolean;interactionAttempted:boolean;outcome:SubmissionVerificationOutcome;
+export interface SubmissionAttempt { applicationConfirmationSource?:"VISIBLE_APPLICATION_SUCCESS"; formResults?:readonly import('../SubmissionParticipation.js').CorrelatedFormResult[];identityCorrelationVerified?:boolean;interactionAttempted:boolean;outcome:SubmissionVerificationOutcome;
   confirmationStatePresent:boolean;providerSubmissionReferenceHash:string|null;safeMessage:string; }
 export interface SubmissionCapability {
   readonly submissionSupported: true;

@@ -50,6 +50,29 @@ public class SupervisedPreparationContinuationService {
             execution=executions.authorizeForSupervisedContinuation(applicationId,new ResumeRequest(approval.sessionId(),approval.approvalId(),approval.approvedPlanHash()));}
         launch(applicationId,execution,false);return new Result("STARTING",execution.preparationApprovalId(),execution.executionAuthorizationId(),execution.approvedFieldPlanId(),"Preparing application…");
     }
+    public record ContinueFieldsRequest(@jakarta.validation.constraints.NotBlank String expectedPlanHash,@jakarta.validation.constraints.AssertTrue boolean acknowledged){}
+    /** Fresh preparation authority only. Upload/submission authorities are never created here. */
+    public synchronized Result continueApprovedFields(Long app,ContinueFieldsRequest request){
+        if(!request.acknowledged()||!java.util.Objects.equals(planHash(app),request.expectedPlanHash()))throw new BusinessValidationException("The current preparation changed. Review it before continuing.");
+        var plan=plans.get(app);if(!plan.summary().automationReady()||plan.summary().blockedRequired()!=0)throw new BusinessValidationException("Required application preparation is incomplete.");
+        verifyWorkerRuntime();
+        try{if(!java.nio.file.Files.readString(workerDirectory.resolve("dist/index.js")).contains("CAREEROS_FIELDS_ONLY_SESSION_ID"))throw new BusinessValidationException("Rebuild the worker before continuing approved answers.");}catch(IOException missing){throw new BusinessValidationException("Approved-answer worker is unavailable.");}
+        if(Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from application_execution_operations where application_id=? and state in ('AUTHORIZED','PREPARING','FORM_INSPECTED','RESTORING_ANSWERS','UPLOADING_DOCUMENTS','UPLOADS_VERIFIED','FINAL_FORM_VALIDATED','SUBMISSION_INITIATED')) or exists(select 1 from provider_upload_operations where application_id=? and state in ('AUTHORIZED','DISPATCHED','RUNNING','UPLOAD_ATTEMPTED'))",Boolean.class,app,app)))throw new BusinessValidationException("An employer action is already active. Check its status before starting another browser.");
+        var current=browserSessions.active(app);
+        if(current!=null){
+            boolean supersededApplicant=Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from supervised_browser_sessions s join human_intervention_events e on e.supervised_browser_session_id=s.id where s.opaque_id=? and e.event_type='APPLICANT_LED_ENTRY' and s.preparation_session_id<>(select id from application_preparation_sessions where application_id=? order by created_at desc,id desc limit 1)) and not exists(select 1 from human_intervention_events e join supervised_browser_sessions s on s.id=e.supervised_browser_session_id where s.opaque_id=? and e.event_type='MANUAL_SUBMISSION_CONSENT')",Boolean.class,current.sessionId(),app,current.sessionId()));
+            if(!supersededApplicant)throw new BusinessValidationException("Another browser session is active. Return to it or close it before starting current preparation.");
+            browserSessions.retireSupersededApplicant(current.sessionId());workers.stop(app);launching.remove(app);
+        }
+        if(hasOwnedWorker(app))throw new BusinessValidationException("An application worker is still active.");
+        automation.authoritativePreparationReady(app);
+        var approval=approvals.approve(app,new ApproveRequest(request.expectedPlanHash(),true));
+        var contract=executions.authorize(app,new ResumeRequest(approval.sessionId(),approval.approvalId(),approval.approvedPlanHash()));
+        var browser=browserSessions.createExclusive(app,contract.sessionId());browserSessions.requireController(browser.sessionId(),app);
+        launchApprovedAnswers(app,contract,browser.sessionId());
+        return new Result("STARTING",contract.preparationApprovalId(),contract.executionAuthorizationId(),contract.approvedFieldPlanId(),"CareerOS will fill supported approved answers only. Upload and submission require separate authorization.");
+    }
+    public void launchApprovedAnswers(Long app,Contract contract,String browserId){launch(app,contract,false,null,browserId);}
     public void requireApplicantLedRuntime(){verifyWorkerRuntime();try{if(!java.nio.file.Files.readString(workerDirectory.resolve("dist/index.js")).contains("CAREEROS_APPLICANT_LED_SESSION_ID"))throw new BusinessValidationException("Rebuild the worker before applicant-led completion.");}catch(IOException error){throw new BusinessValidationException("Applicant-led worker is unavailable.");}}
     public void launchApplicantLed(Long app,String sessionId,Long preparationId){
         if(!launching.add(app))throw new BusinessValidationException("A provider worker is already active.");
@@ -86,6 +109,9 @@ public class SupervisedPreparationContinuationService {
         launch(applicationId,contract,completedReviewContinuation,null);
     }
     private void launch(Long applicationId,Contract contract,boolean completedReviewContinuation,java.util.UUID operationId){
+        launch(applicationId,contract,completedReviewContinuation,operationId,null);
+    }
+    private void launch(Long applicationId,Contract contract,boolean completedReviewContinuation,java.util.UUID operationId,String fieldsOnlyBrowser){
         if(!launching.add(applicationId)){if(operationId!=null)throw new BusinessValidationException("Another provider worker is already active for this application.");return;}
         try{ProcessBuilder builder=new ProcessBuilder(nodeExecutable,"dist/index.js").directory(workerDirectory.toFile()).inheritIO();var env=builder.environment();env.keySet().removeIf(key->key.startsWith("CAREEROS_"));
             if(operationId!=null){env.put("CAREEROS_PROVIDER_UPLOAD_OPERATION_ID",operationId.toString());var root=jdbc.queryForObject("select application_execution_operation_id from provider_upload_operations where id=?",java.util.UUID.class,operationId);if(root!=null){requireFullRuntime();env.put("CAREEROS_APPLICATION_EXECUTION_OPERATION_ID",root.toString());}}
@@ -96,7 +122,8 @@ public class SupervisedPreparationContinuationService {
             boolean fullApplication=env.containsKey("CAREEROS_APPLICATION_EXECUTION_OPERATION_ID");var materials=contract.materials().stream().filter(material->material.required()||fullApplication&&material.materialId()!=null).toList();if(materials.isEmpty())throw new BusinessValidationException("A current approved required material is required");
             env.put("CAREEROS_MATERIAL_UPLOADS",materials.stream().map(value->value.materialId()+"|"+value.materialType()+"|"+value.externalId()).collect(java.util.stream.Collectors.joining(";")));
             materials.stream().filter(value->"RESUME".equals(value.materialType())).findFirst().ifPresent(resume->env.put("CAREEROS_CAREER_MATERIAL_ID",resume.materialId().toString()));
-            env.put("CAREEROS_OPTIONAL_EXTERNAL_IDS",String.join(",",contract.intentionallyUnmappedOptionalIds()));Process process=builder.start();if(workers!=null)workers.register(applicationId,process,()->{if(browserSessions!=null)browserSessions.failActive(applicationId,contract.sessionId(),"WORKER_PROCESS_EXITED","Owned supervised worker process exited before lifecycle completion");if(operationId!=null&&uploadOperations!=null)uploadOperations.fail(applicationId,operationId);});Thread.ofVirtual().start(()->{try{process.waitFor();}catch(InterruptedException interrupted){Thread.currentThread().interrupt();}finally{launching.remove(applicationId);}});
+            env.put("CAREEROS_OPTIONAL_EXTERNAL_IDS",String.join(",",contract.intentionallyUnmappedOptionalIds()));if(fieldsOnlyBrowser!=null){var allowed=Set.of("CAREEROS_API_URL","CAREEROS_APPLICATION_ID","CAREEROS_SESSION_ID","CAREEROS_PREPARATION_APPROVAL_ID","CAREEROS_APPROVED_PLAN_HASH");env.keySet().removeIf(key->key.startsWith("CAREEROS_")&&!allowed.contains(key));env.put("CAREEROS_FIELDS_ONLY_SESSION_ID",fieldsOnlyBrowser);}
+            Process process=builder.start();if(workers!=null)workers.register(applicationId,process,()->{if(browserSessions!=null){if(fieldsOnlyBrowser==null)browserSessions.failActive(applicationId,contract.sessionId(),"WORKER_PROCESS_EXITED","Owned supervised worker process exited before lifecycle completion");else browserSessions.terminal(fieldsOnlyBrowser,"FAILED","WORKER_PROCESS_EXITED","Approved-answer worker exited");}if(operationId!=null&&uploadOperations!=null)uploadOperations.fail(applicationId,operationId);});Thread.ofVirtual().start(()->{try{process.waitFor();}catch(InterruptedException interrupted){Thread.currentThread().interrupt();}finally{launching.remove(applicationId);}});
         }catch(IOException failure){launching.remove(applicationId);throw new BusinessValidationException("CareerOS could not start the supervised worker: "+failure.getMessage());}
     }
 }

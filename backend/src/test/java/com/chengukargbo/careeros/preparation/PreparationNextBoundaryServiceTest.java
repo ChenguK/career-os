@@ -17,7 +17,7 @@ class PreparationNextBoundaryServiceTest {
   assertThat(service.get(8L)).satisfies(b->{assertThat(b.owner()).isEqualTo("CAREEROS");assertThat(b.actionableUserWork()).isFalse();assertThat(b.compactStatus()).isEqualTo("Preparing cover letter");assertThat(b.batchPolicy()).isEqualTo("CONTINUE");});
   service.setJdbc(jdbc);
   when(jdbc.queryForMap(anyString(),eq(8L))).thenReturn(java.util.Map.of("status","SAVED"));
-  when(jdbc.queryForObject(contains("application_preparation_sessions"),eq(Boolean.class),eq(8L))).thenReturn(true);
+  when(jdbc.queryForObject(eq("select exists(select 1 from application_preparation_sessions where application_id=?)"),eq(Boolean.class),eq(8L))).thenReturn(true);
   when(jdbc.queryForObject(contains("writing_revisions"),eq(Boolean.class),eq(8L))).thenReturn(true);
   assertThat(service.project(8L)).satisfies(b->{assertThat(b.owner()).isEqualTo("USER");assertThat(b.actionableUserWork()).isTrue();assertThat(b.compactStatus()).isEqualTo("Needs You: Cover Letter");assertThat(b.batchPolicy()).isEqualTo("PAUSE");});
  }

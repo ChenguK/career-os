@@ -1244,16 +1244,20 @@ is not live-provider certification. The three locally approved optional SINGLE_S
 in saved snapshot 10469 are structural context only; no answers or employer controls changed.
 
 Submission contracts carry expected form participation derived from the approved snapshot.
-The provider-neutral correlation policy requires one main form and every expected survey,
-including explicitly skipped optional forms under a verified skip contract, matched by exact
-verified form identity. It distinguishes fully verified, partial, rejected and unknown results.
-Adapters may report acceptance only for fully verified participation; positional/count-only
-success cannot certify identities. Ashby currently accepts application-only success only with
-an explicitly empty surveyIdentifiers request and empty survey result list. Any expected,
-requested or returned surveys remain INDETERMINATE without verified identity correlation;
-missing results and mixed accepted/validation results are not recorded as full success.
-This verifier observes the existing submission interaction and is never a historical-status
-query. GraphQL inspection permissions are unchanged.
+Structured per-form receipts require exact verified form identities; positional/count-only
+survey success does not certify those identities. Separately, the Ashby browser verifier
+accepts a new, visible application-specific success message at the same employer/requisition
+after the active application controls disappear. That public confirmation is sufficient to
+record application receipt without GraphQL response data or separate survey receipts. It
+does not assert independently verified survey participation. Stale, hidden, generic and
+wrong-requisition messages do not qualify. Missing confirmation remains unconfirmed and
+cannot authorize another submission. Existing authorization and single-interaction gates
+still apply; this is not a historical-status query and inspection permissions are unchanged.
+
+Upload completion may likewise be established by a visible accepted attachment state or
+the exact selected filename rendered in its upload widget, with no pending action,
+progress or error. A native file input value alone is only file selection. Transport
+observations remain supplementary evidence; they are not required for visible completion.
 
 Live survey execution remains blocked by these contract gaps, the separate historical
 reconciliation requirement and the need for current explicit applicant authorization. No
@@ -1362,8 +1366,10 @@ The original audit GET requires `X-Reconciliation-Reviewer`; complete append-onl
 original scope, hashes and execution timeline remain available there. Applicant downloads
 continue to verify stored evidence integrity. Neither projection nor intake issues authority.
 
-Default recovery exposes the information and employer-inquiry paths directly. Technical
-audit history and outcome classification are absent from applicant presentation. Supplemental
+Applicant continuation no longer requires Review Recovery Evidence or Resolve Previous Attempt.
+The conservative evidence intake remains available internally; unresolved actions are described
+as specific attachment or submission checks. Technical audit history and outcome classification
+are absent from ordinary applicant presentation. Supplemental
 saved information may use a disclosure; workflow actions, Save for Later and Return to
 CareerOS remain directly accessible in the existing compact controller. Final consent shows
 the employer, role, application/survey answer counts and exact selected filenames before
@@ -1389,3 +1395,24 @@ use the existing schema and protocols, without a separate browser recovery subsy
 Such fixtures certify local integration only; they neither establish a live provider contract
 nor reconcile any historical employer interaction. Unregistered live survey capabilities,
 uncertain mutations and incomplete receipts continue to fail closed without replay.
+
+### Current approved-answer continuation
+
+A newer waiting preparation with ready required fields and an unresolved historical upload
+can expose Continue Application rather than inheriting an older applicant-led browser.
+Navigation grants no authority. Explicit answer-filling consent binds the current plan hash,
+creates an existing preparation approval and single-use field execution authorization, and
+uses the existing worker. An older applicant-led browser can be retired only when it belongs
+to superseded preparation and has no manual final-submission consent. Other active owners
+and in-flight mutations remain blockers.
+
+This exception path establishes the existing companion controller and readiness before
+launch or authorization consumption. The guarded preparation engine verifies employer
+identity and surface, fills supported approved fields, and reads them back. Unsupported
+optional surveys remain saved and do not prevent supported required fields; no optional
+answer is silently claimed as executed. The same browser remains available for specific
+attachment/survey assistance. Return Control rechecks its identity and required controls;
+it does not replay uploads or manufacture submission authority. A separate upload or
+submission authorization is still required before either action. Historical INDETERMINATE
+records remain unchanged, and a blank current form does not reconcile earlier effects.
+Normal fully authorized automation retains its existing path without controller readiness.

@@ -189,18 +189,30 @@ async function inspectUploadWidget(input:Locator):Promise<UploadWidgetObservatio
   return input.evaluate((element:HTMLInputElement)=>{
     const scope=(element.closest('[data-upload-state],[data-state],[data-testid],fieldset')
       ??element.parentElement?.parentElement??element.parentElement) as HTMLElement|null;
-    const controls=scope?Array.from(scope.querySelectorAll<HTMLElement>('button,[role="button"]')):[];
-    const action=(control:HTMLElement)=>`${control.dataset.action??""} ${control.dataset.testid??""}`.toLowerCase();
+    const controls=scope?Array.from(scope.querySelectorAll<HTMLElement>('button,[role="button"]')).filter(node=>node.getClientRects().length>0&&getComputedStyle(node).visibility!=="hidden"):[];
+    const action=(control:HTMLElement)=>`${control.dataset.action??""} ${control.dataset.testid??""} ${control.getAttribute("aria-label")??""} ${control.innerText}`.toLowerCase();
     const states=scope?[scope,...Array.from(scope.querySelectorAll<HTMLElement>('[data-upload-state],[data-state],[data-status]'))]:[];
     const state=states.map(node=>`${node.dataset.uploadState??""} ${node.dataset.state??""} ${node.dataset.status??""}`).join(" ").toLowerCase();
     const remove=controls.some(control=>/(?:^|[-_])(remove|delete|clear)(?:[-_]|$)/.test(action(control)));
     const replace=controls.some(control=>/(?:^|[-_])(replace|change)(?:[-_]|$)/.test(action(control)));
-    const success=/(uploaded|attached|complete|success)/.test(state)||remove||replace;
-    const error=/(error|failed|rejected)/.test(state);
+    const markedSuccess=/(uploaded|attached|complete|success)/.test(state)||remove||replace;
+    const error=/(error|failed|rejected)/.test(state)||element.getAttribute("aria-invalid")==="true"
+      ||!!scope&&Array.from(scope.querySelectorAll<HTMLElement>('[role="alert"]')).some(node=>node.getClientRects().length>0&&!!node.innerText.trim());
     const progress=/(uploading|processing|progress|pending)/.test(state)
       ||(scope?.querySelector('[role="progressbar"],[aria-busy="true"]')??null)!==null;
-    const additional=controls.some(control=>/(?:^|[-_])(upload|attach|save|continue|confirm)(?:[-_]|$)/.test(action(control))
-      &&control.getAttribute("type")!=="submit");
+    const additional=controls.some(control=>{
+      // Ashby's observed Upload File button opens the hidden native chooser;
+      // it remains reusable after attachment and is not a second upload step.
+      if(element.hidden&&!control.dataset.action&&/^upload file$/i.test(control.innerText.trim()))return false;
+      return /(?:^|[\s_-])(upload|attach|save|continue|confirm)(?:[\s_-]|$)/.test(action(control))&&control.getAttribute("type")!=="submit";
+    });
+    const selectedName=element.files?.length===1?element.files[0]?.name:null;
+    // Native input value alone only proves selection. The employer must render
+    // that exact filename outside the input, with no remaining upload action.
+    const filenameVisible=!!selectedName&&!!scope&&[scope,...Array.from(scope.querySelectorAll<HTMLElement>('span,a,p,div'))]
+      .some(node=>node.getClientRects().length>0&&getComputedStyle(node).visibility!=="hidden"&&node.innerText.trim()===selectedName);
+    const visible=!!scope&&scope.getClientRects().length>0&&getComputedStyle(scope).visibility!=="hidden";
+    const success=visible&&(markedSuccess||filenameVisible)&&!progress&&!error&&!additional;
     return {candidateCount:1,enabled:!element.disabled,attachmentPresent:success,
       removeControlPresent:remove,replaceControlPresent:replace,
       statusRolePresent:(scope?.querySelector('[role="status"],[aria-live]')??null)!==null,
@@ -213,7 +225,8 @@ function emptyWidget(candidateCount:number):UploadWidgetObservation{return {cand
   progressPresent:false,errorState:false,successState:false,additionalActionPresent:false};}
 
 function providerOutcome(widget:UploadWidgetObservation,network:UploadNetworkObservation[],timedOut:boolean,pendingCount:number,e:ContractEvidence):UploadProviderVerificationOutcome{
-  if(e.accepted||widget.successState)return "PROVIDER_ACCEPTED";if(e.rejected||widget.errorState||network.some(item=>item.state==="FAILED"||(item.status??0)>=400))return "PROVIDER_REJECTED";
+  if(e.rejected||widget.errorState||network.some(item=>item.state==="FAILED"||(item.status??0)>=400))return "PROVIDER_REJECTED";
+  if(!widget.progressPresent&&!widget.additionalActionPresent&&(e.accepted||widget.successState))return "PROVIDER_ACCEPTED";
   if(timedOut&&pendingCount>0)return "PROVIDER_PROCESSING_TIMEOUT";
   return "PROVIDER_STATE_INDETERMINATE";
 }

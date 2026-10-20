@@ -36,6 +36,18 @@ describe("Ashby same-session upload completion diagnostic",()=>{
 
  const payload={name:"synthetic.pdf",mimeType:"application/pdf",buffer:Buffer.from("synthetic bytes")};
 
+ it.each([['complete',true],['selection only',false],['pending action',false],['processing',false],['error',false],['wrong filename',false],['visible error',false],['plain Upload action',false]])('uses employer-visible filename completion: %s',async(kind,accepted)=>{
+  const page=await fixture(`input.addEventListener('change',()=>{
+   if(${JSON.stringify(kind)}!=='pending action')widget.querySelector('button').remove();
+   if(${JSON.stringify(kind)}==='plain Upload action')widget.insertAdjacentHTML('beforeend','<button type="button">Upload</button>');
+   if(${JSON.stringify(kind)}!=='selection only'){const name=document.createElement('span');name.textContent=${JSON.stringify(kind)}==='wrong filename'?'another.pdf':input.files[0].name;widget.append(name);}
+   if(${JSON.stringify(kind)}==='processing')widget.dataset.uploadState='uploading';
+   if(${JSON.stringify(kind)}==='error')widget.dataset.uploadState='error';
+   if(${JSON.stringify(kind)}==='visible error')widget.insertAdjacentHTML('beforeend','<p role="alert">Upload failed</p>');
+  });`);
+  const result=await new AshbyAdapter({uploadDiagnosticTimeoutMs:150}).prepareResumeUploadWithDiagnostic(page,'_systemfield_resume',payload);
+  expect(result.diagnostic.outcome==='PROVIDER_ACCEPTED').toBe(accepted);await page.close();
+ });
  it("classifies only the allowlisted Ashby upload operations without retaining payloads",()=>{
   const request=(operationName:string,host="jobs.ashbyhq.com")=>({url:()=>`https://${host}/api/non-user-graphql`,
    method:()=>"POST",postDataJSON:()=>({operationName,variables:{filename:"private.pdf",token:"secret"}})});
@@ -55,7 +67,7 @@ describe("Ashby same-session upload completion diagnostic",()=>{
 
  it("observes async provider request followed by success widget",async()=>{
   const page=await fixture(`input.addEventListener('change',async()=>{widget.dataset.uploadState='uploading';
-    await fetch('/api/file-upload',{method:'POST'});widget.dataset.uploadState='attached';});`);
+    await fetch('/api/file-upload',{method:'POST'});widget.querySelector('button')?.remove();widget.dataset.uploadState='attached';});`);
   const attempt=await new AshbyAdapter({uploadDiagnosticTimeoutMs:500})
     .prepareResumeUploadWithDiagnostic(page,"_systemfield_resume",payload);
   expect(attempt.diagnostic.outcome).toBe("PROVIDER_ACCEPTED");
@@ -154,7 +166,7 @@ describe("Ashby same-session upload completion diagnostic",()=>{
 
  it("waits for delayed provider success inside the bounded window",async()=>{
   const page=await fixture(`input.addEventListener('change',async()=>{widget.dataset.uploadState='processing';
-    await fetch('/api/file-upload',{method:'POST'});setTimeout(()=>widget.dataset.uploadState='success',100);});`);
+    await fetch('/api/file-upload',{method:'POST'});setTimeout(()=>(widget.querySelector('button')?.remove(),widget.dataset.uploadState='success'),100);});`);
   const attempt=await new AshbyAdapter({uploadDiagnosticTimeoutMs:700})
     .prepareResumeUploadWithDiagnostic(page,"_systemfield_resume",payload);
   expect(attempt.diagnostic.outcome).toBe("PROVIDER_ACCEPTED");expect(attempt.diagnostic.timedOut).toBe(false);
@@ -164,7 +176,7 @@ describe("Ashby same-session upload completion diagnostic",()=>{
  it("orders multiple provider requests for one interaction deterministically",async()=>{
   const page=await fixture(`input.addEventListener('change',async()=>{widget.dataset.uploadState='uploading';
     await Promise.all([fetch('/api/file-upload/prepare',{method:'POST'}),fetch('/api/file-upload/complete',{method:'PUT'})]);
-    widget.dataset.uploadState='complete';});`);
+    widget.querySelector('button')?.remove();widget.dataset.uploadState='complete';});`);
   const attempt=await new AshbyAdapter({uploadDiagnosticTimeoutMs:700})
     .prepareResumeUploadWithDiagnostic(page,"_systemfield_resume",payload);
   expect(attempt.diagnostic.network.map(item=>item.sequence)).toEqual([1,2]);
@@ -205,7 +217,7 @@ describe("Ashby same-session upload completion diagnostic",()=>{
 
  it("preserves deterministic widget success while a relevant request remains pending",async()=>{
   const page=await fixture(`input.addEventListener('change',()=>{fetch('/api/file-upload/hang',{method:'POST'});
-    widget.dataset.uploadState='attached';});`,200,0,["/api/file-upload/hang"]);
+    widget.querySelector('button')?.remove();widget.dataset.uploadState='attached';});`,200,0,["/api/file-upload/hang"]);
   const attempt=await new AshbyAdapter({uploadDiagnosticTimeoutMs:150})
    .prepareResumeUploadWithDiagnostic(page,"_systemfield_resume",payload);
   expect(attempt.diagnostic.outcome).toBe("PROVIDER_ACCEPTED");

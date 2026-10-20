@@ -30,7 +30,9 @@ export default function HumanReviewControllerPage() {
     const uploadRunning=manualTasks.some(task=>task.externalControlId==="CAREEROS_PROVIDER_UPLOAD_AUTHORITY"&&task.state==="IN_PROGRESS");
     const providerTasks=manualTasks.filter(task=>task.externalControlId!=="CAREEROS_SUPERVISED_READINESS"&&["CAPTCHA","PROVIDER_INTERACTION","FINAL_REVIEW"].includes(task.taskKind??""));
     const inspectionTask=manualTasks.find(task=>task.externalControlId?.startsWith("CAREEROS_READ_ONLY_INSPECTION:"));
-    const currentTasks=inspectionTask?[inspectionTask]:(uploadRunning||manualTasks.some(t=>t.externalControlId==="CAREEROS_SUPERVISED_READINESS"))&&providerTasks.length?providerTasks:selected.length?selected:manualTasks;
+    const continuationTask=providerTasks.find(task=>task.externalControlId==='CAREEROS_ATTACHMENT_CHECK');
+    const readiness=manualTasks.find(task=>task.externalControlId==='CAREEROS_SUPERVISED_READINESS');
+    const currentTasks=inspectionTask?[inspectionTask]:continuationTask?[continuationTask]:readiness&&!providerTasks.length?[readiness]:(uploadRunning||manualTasks.some(t=>t.externalControlId==="CAREEROS_SUPERVISED_READINESS"))&&providerTasks.length?providerTasks:selected.length?selected:manualTasks;
     return <main className="human-review-controller"><NeedsYouWork key={manualApplicationId} applicationId={manualApplicationId} tasks={currentTasks} taskId={currentTasks[0]?.id} forceLocal={preparationReview||currentTasks.length===0} preparationReview={preparationReview} onClose={()=>window.close()} onResolved={()=>undefined}/>{error&&<p role="alert">{error}</p>}</main>;
   }
   if(!Number.isSafeInteger(batchId)||batchId<=0)return <main className="human-review-controller"><p>No application step is available.</p><ReturnToCareerOS/></main>;
@@ -51,8 +53,9 @@ function NeedsYouWork({applicationId,tasks,taskId,forceLocal=false,preparationRe
  useEffect(()=>{if(tasks.some(t=>t.externalControlId?.startsWith('CAREEROS_READ_ONLY_INSPECTION:')))return;let stopped=false,inFlight=false;const pulse=async()=>{if(inFlight||document.visibilityState==='hidden')return;inFlight=true;try{const session=await getActiveSupervisedBrowserSession(applicationId);if(!stopped&&session?.active&&session.applicationId===applicationId){const gate=await presentSupervisedController(applicationId,session.sessionId);if(!stopped){setCompanionSession(gate?session:null);setCompanionPaused(Boolean(gate?.launchClaimed&&!gate.accepted));}}else if(!stopped){setCompanionSession(null);setCompanionPaused(false);}}catch{/* The readiness panel reports connection failures; do not turn UI presence into execution permission. */}finally{inFlight=false;}};void pulse();const timer=window.setInterval(()=>void pulse(),2000);return()=>{stopped=true;window.clearInterval(timer);};},[applicationId,tasks]);
  const [questionReview,setQuestionReview]=useState(false);
  const inspectionTask=tasks.find(task=>task.externalControlId?.startsWith("CAREEROS_READ_ONLY_INSPECTION:"));
- const readinessTask=tasks.find(task=>task.externalControlId==="CAREEROS_SUPERVISED_READINESS");
- const ownedProviderTask=tasks.some(task=>task.supervisedBrowserSessionId===companionSession?.sessionId&&task.preparationSessionId===companionSession?.preparationSessionId&&companionSession?.active&&['CAPTCHA','PROVIDER_INTERACTION','FINAL_REVIEW'].includes(task.taskKind??''));
+ const currentPreparationRequested=packet?.continuation?.action==='CONTINUE_APPLICATION';
+ const readinessTask=!currentPreparationRequested&&tasks.find(task=>task.externalControlId==="CAREEROS_SUPERVISED_READINESS");
+ const ownedProviderTask=!currentPreparationRequested&&tasks.some(task=>task.supervisedBrowserSessionId===companionSession?.sessionId&&task.preparationSessionId===companionSession?.preparationSessionId&&companionSession?.active&&['CAPTCHA','PROVIDER_INTERACTION','FINAL_REVIEW'].includes(task.taskKind??''));
  const selectedResume=resume?.choices.find(choice=>choice.id===resume.selectedMaterialId);
  const cover=packet?.coverLetter;
  const submitted=packet?.nextBoundary?.kind==="APPLIED";

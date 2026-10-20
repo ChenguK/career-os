@@ -4,6 +4,16 @@ import type { CareerOsClient } from "./backend/CareerOsClient.js";
 import { isMainModule, requiresPreparationExecution, startWorker } from "./index.js";
 
 describe("worker startup", () => {
+  it("answer continuation cannot borrow upload, submission, manual or inspection authority",async()=>{
+    const launchBrowser=vi.fn(),client={} as CareerOsClient;
+    for(const key of ['CAREEROS_APPLICANT_LED_SESSION_ID','CAREEROS_FORM_INSPECTION_OPERATION_ID','CAREEROS_PROVIDER_UPLOAD_OPERATION_ID','CAREEROS_SUBMISSION_AUTHORIZATION_ID','CAREEROS_APPLICATION_EXECUTION_OPERATION_ID','CAREEROS_MATERIAL_UPLOADS','CAREEROS_SUPERVISED_CONTINUATION'])await expect(startWorker({CAREEROS_APPLICATION_ID:'12',CAREEROS_FIELDS_ONLY_SESSION_ID:'00000000-0000-4000-8000-000000000001',[key]:'1'},{client,launchBrowser})).rejects.toThrow('cannot include');
+    expect(launchBrowser).not.toHaveBeenCalled();
+  });
+  it("an older browser cannot own current approved-answer execution",async()=>{
+    const launchBrowser=vi.fn(),resumeWithApproval=vi.fn();const client={getSupervisedBrowserSession:vi.fn().mockResolvedValue({applicationId:12,preparationSessionId:6,active:true,state:'INITIALIZED'}),resumeWithApproval} as unknown as CareerOsClient;
+    await expect(startWorker({CAREEROS_APPLICATION_ID:'12',CAREEROS_FIELDS_ONLY_SESSION_ID:'00000000-0000-4000-8000-000000000001',CAREEROS_SESSION_ID:'7',CAREEROS_PREPARATION_APPROVAL_ID:'8',CAREEROS_APPROVED_PLAN_HASH:'a'.repeat(64)},{client,launchBrowser})).rejects.toThrow('does not own');
+    expect(resumeWithApproval).not.toHaveBeenCalled();expect(launchBrowser).not.toHaveBeenCalled();
+  });
   it("applicant-led entry rejects every automated and inspection authority before browser launch",async()=>{const launchBrowser=vi.fn(),client={} as CareerOsClient;for(const key of ['CAREEROS_FORM_INSPECTION_OPERATION_ID','CAREEROS_PROVIDER_UPLOAD_OPERATION_ID','CAREEROS_SUBMISSION_AUTHORIZATION_ID','CAREEROS_EXECUTION_AUTHORIZATION_ID','CAREEROS_RECOVERY_DISPATCH_ID','CAREEROS_SUPERVISED_CONTINUATION'])await expect(startWorker({CAREEROS_APPLICATION_ID:'12',CAREEROS_APPLICANT_LED_SESSION_ID:'00000000-0000-4000-8000-000000000001',[key]:'1'},{client,launchBrowser})).rejects.toThrow('cannot include');expect(launchBrowser).not.toHaveBeenCalled();});
   it("read-only inspection cannot borrow any changing or alternate execution mode",async()=>{
     const launchBrowser=vi.fn(),client={} as CareerOsClient;

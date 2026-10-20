@@ -7,3 +7,11 @@ it('distinguishes partial, rejected, unknown and fully verified outcomes',()=>{e
 it('rejects duplicate identities, unexpected forms and a required skip',()=>{expect(correlateSubmissionParticipation(expected,[...complete,complete[0]!],true)).toBe('UNKNOWN');expect(correlateSubmissionParticipation(expected,[...complete,{formId:'extra',classification:'SURVEY',outcome:'ACCEPTED'}],true)).toBe('UNKNOWN');expect(correlateSubmissionParticipation(expected.map(f=>({...f,required:true})),complete,true)).toBe('UNKNOWN');});
 
 it('core prevents adapter acceptance without complete verified identity receipts',()=>{const attempt={interactionAttempted:true,outcome:'ACCEPTED' as const,confirmationStatePresent:true,providerSubmissionReferenceHash:'a'.repeat(64),safeMessage:'Synthetic receipt'};expect(enforceSubmissionParticipation(attempt,expected).outcome).toBe('INDETERMINATE');expect(enforceSubmissionParticipation({...attempt,identityCorrelationVerified:true,formResults:complete.slice(0,1)},expected).outcome).toBe('INDETERMINATE');expect(enforceSubmissionParticipation({...attempt,identityCorrelationVerified:true,formResults:complete},expected).outcome).toBe('ACCEPTED');});
+
+it('visible application confirmation does not fabricate survey receipts or accept incomplete confirmation',()=>{
+ const receipt={interactionAttempted:true,outcome:'ACCEPTED' as const,confirmationStatePresent:true,applicationConfirmationSource:'VISIBLE_APPLICATION_SUCCESS' as const,providerSubmissionReferenceHash:'a'.repeat(64),safeMessage:'Visible application receipt'};
+ expect(enforceSubmissionParticipation(receipt,expected)).toEqual(receipt);
+ expect(enforceSubmissionParticipation({...receipt,confirmationStatePresent:false},expected).outcome).toBe('INDETERMINATE');
+ expect(enforceSubmissionParticipation({...receipt,providerSubmissionReferenceHash:null},expected).outcome).toBe('INDETERMINATE');
+ expect(enforceSubmissionParticipation(receipt,expected.map(f=>({...f,required:true}))).outcome).toBe('INDETERMINATE');
+});

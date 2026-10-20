@@ -21,11 +21,13 @@ export interface WorkerDependencies {
   /** Injection-only compatibility for tests; production uses the lazy factory. */
   adapters?: AtsAdapter[];
   launchBrowser?: () => Promise<Browser>;
+  /** Retain the existing execution page after verified fields, without upload authority. */
+  onApprovedFieldsPrepared?: (page:import('playwright').Page,contract:import('./domain.js').PreparationExecutionContract)=>Promise<void>;
 }
 
 export interface ExecutionIdentity {
   sessionId: number; preparationApprovalId: number; planHash: string;
-  uploadOperationId?:string;applicationExecutionId?:string;
+  uploadOperationId?:string;applicationExecutionId?:string;fieldsOnly?:boolean;
 }
 export interface UploadExecutionIdentity {sessionId:number;authorizationId:number;}
 export interface RetentionVerificationIdentity {resultId:number;}
@@ -298,7 +300,7 @@ export async function runApplication(applicationId: number,
           })();}
           await contactEvidence;
         }
-        await route.continue();
+        await route.fallback();
       });
       }
       await enter("PAGE_CREATION");
@@ -313,7 +315,7 @@ export async function runApplication(applicationId: number,
         throw new Error("Application form redirected outside the approved ATS");
       }
       await enter("FIELD_EXECUTION");
-      if(executionIdentity.uploadOperationId){const approved=await dependencies.client.getSnapshotQuestions(applicationId,contract.snapshotId);const observation=registry.capability(adapter,"observation");const currentIdentity=await observation.inspectIdentity(page);if(!(readOnly?readOnly.equivalentDestination(currentIdentity.normalizedFormUrl,contract.normalizedFormUrl):currentIdentity.normalizedFormUrl===contract.normalizedFormUrl))throw new FormCompatibilityError(formDiagnostic("FORM_DESTINATION_CHANGED"));if(readOnlyBlocked)throw new FormCompatibilityError(formDiagnostic("INSPECTION_REQUEST_BLOCKED"));const observed=await observation.collectObservation(page);assertApprovedProviderSurface(observed,approved,contract.materials.filter(material=>material.required||executionIdentity.applicationExecutionId&&material.materialId!==null),contract.fields.map(field=>field.externalId));}
+      if(executionIdentity.uploadOperationId||executionIdentity.fieldsOnly){const approved=await dependencies.client.getSnapshotQuestions(applicationId,contract.snapshotId);const observation=registry.capability(adapter,"observation");const currentIdentity=await observation.inspectIdentity(page);if(!(readOnly?readOnly.equivalentDestination(currentIdentity.normalizedFormUrl,contract.normalizedFormUrl):currentIdentity.normalizedFormUrl===contract.normalizedFormUrl))throw new FormCompatibilityError(formDiagnostic("FORM_DESTINATION_CHANGED"));if(readOnlyBlocked)throw new FormCompatibilityError(formDiagnostic("INSPECTION_REQUEST_BLOCKED"));const observed=await observation.collectObservation(page);assertApprovedProviderSurface(observed,approved,contract.materials.filter(material=>material.required||executionIdentity.applicationExecutionId&&material.materialId!==null),contract.fields.map(field=>field.externalId));}
       await dependencies.client.markPreparationExecutionStage(applicationId,
         contract.executionAuthorizationId,attempt.attemptId,"FIELD_INTERACTION_STARTED");
       fieldInteractionStarted=true;
@@ -328,6 +330,15 @@ export async function runApplication(applicationId: number,
         progress:async event=>{const field=selectionFields.find(f=>f.externalId===event.externalId);if(!field)throw new Error('Selection field identity unavailable');await dependencies.client.recordGuardedFieldProgress(applicationId,contract.executionAuthorizationId,attempt.attemptId,{planItemId:field.id,phase:event.phase,state:event.state,failureCategory:event.failureCategory,interactionBegan:event.interactionBegan});}
       }:undefined,fieldPreparation);
       await dependencies.client.recordFieldResults(applicationId, contract.sessionId, results);
+      if(executionIdentity.fieldsOnly){
+        if(!dependencies.onApprovedFieldsPrepared||results.some(r=>r.outcome!=='PREPARED'))throw new Error('Verified answer continuation is unavailable');
+        await enter('EXECUTION_COMPLETION');
+        await dependencies.client.completeFieldPreparation(applicationId,contract);
+        await dependencies.client.markPreparationExecutionStage(applicationId,contract.executionAuthorizationId,attempt.attemptId,'FIELD_PREPARATION_COMPLETED');
+        await dependencies.client.finishPreparationExecutionAttempt(applicationId,contract.executionAuthorizationId,attempt.attemptId,'COMPLETED',null);
+        await dependencies.onApprovedFieldsPrepared(page,contract);
+        return adapter.provider;
+      }
     } catch (error) {
       const failure=classifyPreparationFailure({browserStarted,providerContactStarted,
         providerMutationStarted,fieldInteractionStarted});

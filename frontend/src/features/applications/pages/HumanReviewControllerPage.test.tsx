@@ -4,7 +4,7 @@ import {MemoryRouter} from "react-router-dom";
 import {beforeEach,describe,expect,it,vi,afterEach} from "vitest";
 import HumanReviewControllerPage from "./HumanReviewControllerPage";
 import {getApplicationBatch,setBatchHumanAvailability} from "../api/applicationBatchesApi";
-import {getApplications,getHumanReviewTasks,reconcileHumanReviewQueue,getNeedsYouPacket,getApplicationExecutionOperation,getProviderUploadOperation} from "../api/applicationsApi";
+import {getApplications,getHumanReviewTasks,reconcileHumanReviewQueue,getNeedsYouPacket,getApplicationExecutionOperation,getProviderUploadOperation,getActiveSupervisedBrowserSession,presentSupervisedController} from "../api/applicationsApi";
 
 vi.mock("../api/applicationBatchesApi",()=>({getApplicationBatch:vi.fn(),setBatchHumanAvailability:vi.fn()}));
 vi.mock("../api/applicationsApi",()=>({getApplications:vi.fn(),getHumanReviewTasks:vi.fn(),reconcileHumanReviewQueue:vi.fn(),getNeedsYouPacket:vi.fn(),getApplicationExecutionOperation:vi.fn(),getProviderUploadOperation:vi.fn(),getActiveSupervisedBrowserSession:vi.fn().mockResolvedValue(null),presentSupervisedController:vi.fn()}));
@@ -17,6 +17,15 @@ vi.mock("../../../shared/api/apiClient",()=>({apiRequest:vi.fn().mockResolvedVal
 const localTask={id:165,applicationId:2517,batchId:null,category:"REVIEW_GENERATED_WRITTEN_RESPONSE",compactStatus:"QUESTION" as const,explanation:"Question",state:"PENDING" as const,externalControlId:"principles",preparationSessionId:2907,taskKind:"HUMAN_ONLY_NARRATIVE" as const};
 
 describe("HumanReviewControllerPage",()=>{
+ it('does not let an older applicant-led browser hide current canonical preparation',async()=>{
+  vi.mocked(getHumanReviewTasks).mockResolvedValue([{...localTask,id:884,category:'PROVIDER_MANUAL_ACTION',compactStatus:'MANUAL',taskKind:'PROVIDER_INTERACTION',externalControlId:'HUMAN_FINALIZATION',supervisedBrowserSessionId:'old-browser'}]);
+  vi.mocked(getActiveSupervisedBrowserSession).mockResolvedValue({sessionId:'old-browser',applicationId:2517,preparationSessionId:2907,state:'WAITING_FOR_HUMAN',active:true,command:'NONE',commandVersion:0,finalizationState:null});
+  vi.mocked(presentSupervisedController).mockResolvedValue({taskId:884,sessionId:'old-browser',accepted:true,present:true,launchClaimed:true});
+  vi.mocked(getNeedsYouPacket).mockResolvedValue({applicationId:2517,company:'Synthetic',role:'Engineer',items:[],questionsComplete:true,coverLetter:{selected:true,deliveryFilename:'Selected.pdf'},continuation:{state:'READY_FOR_AUTHORIZATION',currentStep:'Continue Application',action:'CONTINUE_APPLICATION',actionLabel:'Continue Application'}} as never);
+  await act(async()=>{render(<MemoryRouter initialEntries={['/human-review-controller?applicationId=2517&taskId=884']}><HumanReviewControllerPage/></MemoryRouter>);});
+  expect(await screen.findByText('Local packet 2517')).toBeVisible();expect(screen.queryByText(/Provider review 2517/)).toBeNull();
+ });
+
   it("routes from resolved local work to the new provider boundary instead of sticking to the old task",async()=>{vi.useFakeTimers();try{const provider={...localTask,id:999,category:"FINAL_APPLICATION_REVIEW",compactStatus:"REVIEW" as const,externalControlId:null,taskKind:"FINAL_REVIEW" as const};vi.mocked(getHumanReviewTasks).mockResolvedValue([localTask]);await act(async()=>{render(<MemoryRouter initialEntries={["/human-review-controller?applicationId=2517&taskId=165"]}><HumanReviewControllerPage/></MemoryRouter>);});expect(screen.getByText("Local packet 2517")).toBeVisible();vi.mocked(getHumanReviewTasks).mockResolvedValue([{...localTask,state:"RESOLVED"},provider]);await act(async()=>{await vi.advanceTimersByTimeAsync(1000);});expect(screen.getByText("Provider review 2517 task 999")).toBeVisible();expect(screen.queryByText("Local packet 2517")).toBeNull();}finally{vi.useRealTimers();}});
   afterEach(()=>{vi.restoreAllMocks();Object.defineProperty(window,"opener",{configurable:true,value:null});});
   beforeEach(()=>{vi.clearAllMocks();vi.mocked(getApplicationExecutionOperation).mockResolvedValue(null);vi.mocked(getProviderUploadOperation).mockResolvedValue(null);vi.mocked(getNeedsYouPacket).mockResolvedValue({applicationId:2517,company:"Corporate Tools",role:"Software Engineer",items:[],coverLetter:{selected:true,deliveryFilename:"Selected Letter.pdf"},nextBoundary:{kind:"PROVIDER_UPLOAD_RECOVERY",actionableUserWork:true}} as never);vi.mocked(getApplications).mockResolvedValue([{id:2517,companyName:"Corporate Tools",positionTitle:"Software Engineer"}] as never);vi.mocked(reconcileHumanReviewQueue).mockResolvedValue(localTask);vi.mocked(getHumanReviewTasks).mockResolvedValue([localTask]);});

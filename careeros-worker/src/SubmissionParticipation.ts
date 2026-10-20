@@ -13,6 +13,9 @@ export function correlateSubmissionParticipation(expected:readonly ExpectedSubmi
 
 /** Core verification cannot accept a provider adapter's incomplete survey receipt. */
 export function enforceSubmissionParticipation(attempt:import('./adapters/AtsAdapter.js').SubmissionAttempt,expected:readonly ExpectedSubmissionForm[]=[]):import('./adapters/AtsAdapter.js').SubmissionAttempt {
+ // An application-specific public receipt confirms the application, without
+ // asserting separately correlated survey receipts.
+ if(expected.filter(f=>f.classification==='APPLICATION').length===1&&!expected.some(f=>f.required&&f.disposition==='SKIP')&&attempt.applicationConfirmationSource==='VISIBLE_APPLICATION_SUCCESS'&&attempt.interactionAttempted&&attempt.outcome==='ACCEPTED'&&attempt.confirmationStatePresent&&attempt.providerSubmissionReferenceHash)return attempt;
  if(!expected.some(f=>f.classification==='SURVEY'))return attempt;
  const verdict=correlateSubmissionParticipation(expected,attempt.formResults??[],attempt.identityCorrelationVerified===true);
  if(verdict==='FULLY_VERIFIED'&&attempt.outcome==='ACCEPTED'&&attempt.confirmationStatePresent)return attempt;

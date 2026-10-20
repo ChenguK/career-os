@@ -12,6 +12,8 @@ type SafeShape={errors?:unknown;data?:{submitMultipleFormsAction?:{
 
 /** Observes one provider-owned finalization operation and retains only a fixed structural classification. */
 export async function observeAshbySubmission(page:Page,interaction:()=>Promise<void>,timeoutMs=ASHBY_SUBMISSION_TIMEOUT_MS,expectedForms:readonly import('../SubmissionParticipation.js').ExpectedSubmissionForm[]=[]):Promise<SubmissionAttempt>{
+  const destination=page.url();
+  const alreadyConfirmed=await visibleApplicationConfirmation(page,destination,false);
   let requestCount=0;let matching:Request|null=null;let resolveResponse:(value:Response)=>void=()=>undefined;
   const responsePromise=new Promise<Response>(resolve=>{resolveResponse=resolve;});
   const onRequest=(request:Request)=>{if(isAshbySubmissionRequest(request)){requestCount++;matching=request;}};
@@ -19,7 +21,22 @@ export async function observeAshbySubmission(page:Page,interaction:()=>Promise<v
   page.on("request",onRequest);page.on("response",onResponse);
   try{
     await interaction();
-    const response=await Promise.race([responsePromise,page.waitForTimeout(timeoutMs).then(()=>null)]);
+    // The public application receipt is sufficient; per-survey transport receipts are
+    // supplementary diagnostics, not a prerequisite for confirming the application.
+    const deadline=Date.now()+timeoutMs;
+    let visibleReceipt=false;
+    while(Date.now()<deadline){
+      if(!alreadyConfirmed&&await visibleApplicationConfirmation(page,destination)){visibleReceipt=true;break;}
+      if(requestCount>0&&matching&&await Promise.race([responsePromise.then(()=>true),page.waitForTimeout(50).then(()=>false)]))break;
+      await page.waitForTimeout(25);
+    }
+    if(visibleReceipt)return visibleAccepted(destination);
+    const response=await Promise.race([responsePromise,page.waitForTimeout(Math.max(0,deadline-Date.now())).then(()=>null)]);
+    // Rendering may follow the transport response. Wait only within the same window.
+    while(!alreadyConfirmed&&Date.now()<deadline){
+      if(await visibleApplicationConfirmation(page,destination))return visibleAccepted(destination);
+      await page.waitForTimeout(25);
+    }
     if(response!==null)await page.waitForTimeout(25);
     if(requestCount===0)return indeterminate("Finalization interaction did not produce the expected Ashby operation");
     if(requestCount!==1)return indeterminate("Ashby finalization produced an ambiguous operation sequence");
@@ -64,3 +81,21 @@ export function isAshbySubmissionRequest(request:Pick<Request,"url"|"method"|"po
 
 function indeterminate(message:string):SubmissionAttempt{return {interactionAttempted:true,outcome:"INDETERMINATE",
   confirmationStatePresent:false,providerSubmissionReferenceHash:null,safeMessage:message};}
+
+/** New, visible application receipt at the same requisition, after the form disappears. */
+async function visibleApplicationConfirmation(page:Page,destination:string,requireFormGone=true):Promise<boolean>{
+  try{
+    const before=new URL(destination),after=new URL(page.url());
+    const identity=(path:string)=>path.replace(/\/(application\/?)?$/,"");
+    if(before.protocol!=="https:"||before.hostname!=="jobs.ashbyhq.com"||after.origin!==before.origin||identity(after.pathname)!==identity(before.pathname))return false;
+    if(requireFormGone&&await page.locator('form[data-ashby-application-form], [data-testid="application-form"], .ashby-application-form-container').locator('input:not([type="hidden"]),textarea,select,button[type="submit"],.ashby-application-form-submit-button').filter({visible:true}).count()>0)return false;
+    const receipts=page.locator('.ashby-application-form-success-container, [data-testid="application-confirmation"], [role="status"], h1, h2').filter({visible:true});
+    for(const receipt of await receipts.all()){
+      const text=(await receipt.innerText()).replace(/\s+/g," ").trim();
+      if(/\b(?:your application (?:has been |was )?(?:successfully )?(?:submitted|received)|application submitted successfully|thank you for applying)\b/i.test(text))return true;
+    }
+    return false;
+  }catch{return false;}
+}
+function visibleAccepted(destination:string):SubmissionAttempt{return {interactionAttempted:true,outcome:"ACCEPTED",confirmationStatePresent:true,
+  applicationConfirmationSource:"VISIBLE_APPLICATION_SUCCESS",providerSubmissionReferenceHash:createHash("sha256").update(`ASHBY|VISIBLE_APPLICATION_SUCCESS|${destination}`).digest("hex"),safeMessage:"The employer displayed application submission confirmation"};}
