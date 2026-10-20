@@ -27,6 +27,6 @@ it('completed questions show the authoritative continuation instead of material 
  vi.mocked(reconcileNeedsYouPacket).mockResolvedValueOnce({applicationId:9354,items:[],errors:[],continuation:decision,nextBoundary:{kind:'PROVIDER_UPLOAD_RECOVERY'}} as never);
  vi.mocked(getQuestionReview).mockResolvedValue({applicationId:9354,company:'Synthetic',role:'Engineer',items:Array.from({length:7},(_,i)=>({externalId:'q'+i,fingerprint:'a'.repeat(64),questionId:i,questionText:'Synthetic',answerType:'BOOLEAN',required:true,context:null,options:[],state:'APPROVED' as const,answer:'true',reason:''})),approved:7,skipped:0,unresolved:0,historicalUncertain:true});
  render(<LocalNeedsYouPanel applicationId={9354} preparationReview onClose={vi.fn()}/>);
- expect(await screen.findByText('7 of 7 questions approved')).toBeVisible();expect(screen.getByText('No safe recovery action is currently available.')).toBeVisible();expect(screen.queryByText('Résumé manager')).toBeNull();expect(screen.queryByRole('button',{name:'Save & Continue'})).toBeNull();
+ expect(await screen.findByText('7 of 7 questions approved')).toBeVisible();expect(screen.getByText(/Review attachments in the employer application/)).toBeVisible();expect(screen.queryByText('Résumé manager')).toBeNull();expect(screen.queryByRole('button',{name:'Save & Continue'})).toBeNull();
 });
 vi.mock('../api/applicationContinuationApi',()=>({getApplicationContinuation:vi.fn(),deferApplicationContinuation:vi.fn()}));

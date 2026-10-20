@@ -34,7 +34,7 @@ try{
  }catch(error){if(req.method()==='GET'&&/Request context disposed|Target page|Route is already handled|has been closed/.test(String(error)))return;throw error;}
  });
  const page=await context.newPage();await page.goto(ui+`/human-review-controller?applicationId=${app}`);
- await page.getByRole('button',{name:'View Employer Application',exact:true}).click();
+ await page.getByRole('button',{name:'Open Employer Application',exact:true}).click();
  assert(!/INDETERMINATE|claim.token|scope.hash|fingerprint/i.test(await page.locator('body').innerText()));
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
  if(mode==='return')await page.getByRole('button',{name:'Return Control to CareerOS',exact:true}).click();else await page.getByRole('button',{name:'Close Session',exact:true}).click();

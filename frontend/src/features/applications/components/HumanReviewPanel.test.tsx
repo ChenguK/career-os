@@ -30,3 +30,25 @@ it('keeps current attachment assistance separate from an older manual submission
  const handback=await screen.findByRole('button',{name:'Return Control'});expect(screen.getByRole('dialog',{name:'Verify attachments'})).toBeVisible();expect(screen.queryByRole('button',{name:'Authorize My Final Submission'})).toBeNull();expect(prepareFinalReview).not.toHaveBeenCalled();
  fireEvent.click(handback);expect(await screen.findByText('Required answers checked. Verify the attachments before any new upload or submission.')).toBeVisible();expect(commandSupervisedBrowserSession).toHaveBeenCalledWith('current',7,1,'hand-back');expect(handBackHumanReviewTask).not.toHaveBeenCalled();
 });
+
+it('uses plain applicant-led review instructions and a single primary open action',async()=>{
+ vi.mocked(getHumanReviewTasks).mockResolvedValue([]);
+ vi.mocked(getLatestHumanFinalization).mockResolvedValue({boundaryId:9,taskId:11,state:'ACTIVE',humanOwnedActions:['APPLICANT_LED'],finalSubmissionConsent:false} as never);
+ vi.mocked(getActiveSupervisedBrowserSession).mockResolvedValue({sessionId:'owned',applicationId:7,preparationSessionId:33,state:'WAITING_FOR_HUMAN',command:'NONE',commandVersion:0,active:true} as never);
+ render(<HumanReviewPanel applicationId={7} onClose={vi.fn()}/>);
+ expect(await screen.findByRole('heading',{name:'Review Your Application'})).toBeVisible();
+ expect(screen.getAllByRole('button',{name:'Open Employer Application'})).toHaveLength(1);
+ expect(screen.getByText(/Open the employer.s application, review your answers/)).toBeVisible();
+ expect(screen.queryByText(/previous employer interaction|recovery evidence|earlier uncertainty/i)).toBeNull();
+ expect(authorizeManualFinalSubmission).not.toHaveBeenCalled();
+});
+it('reports a rejected employer focus command without granting consent or relaunching',async()=>{
+ const current={sessionId:'owned',applicationId:7,preparationSessionId:33,state:'WAITING_FOR_HUMAN',command:'NONE',commandVersion:0,active:true} as const;
+ vi.mocked(getHumanReviewTasks).mockResolvedValue([]);vi.mocked(getActiveSupervisedBrowserSession).mockResolvedValue(current);vi.mocked(getSupervisedBrowserSession).mockResolvedValue(current);
+ vi.mocked(getLatestHumanFinalization).mockResolvedValue({boundaryId:9,taskId:11,state:'ACTIVE',humanOwnedActions:['APPLICANT_LED'],finalSubmissionConsent:false} as never);
+ vi.mocked(commandSupervisedBrowserSession).mockRejectedValue(new Error('Internal lineage mismatch'));
+ render(<HumanReviewPanel applicationId={7} onClose={vi.fn()}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Open Employer Application'}));
+ expect(await screen.findByRole('alert')).toHaveTextContent('Return to CareerOS');expect(screen.queryByText('Internal lineage mismatch')).toBeNull();
+ expect(authorizeManualFinalSubmission).not.toHaveBeenCalled();
+});
