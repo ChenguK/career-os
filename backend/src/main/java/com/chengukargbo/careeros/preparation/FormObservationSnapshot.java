@@ -45,6 +45,15 @@ public class FormObservationSnapshot {
         observedAt = createdAt = OffsetDateTime.now();
     }
 
+    // Reuse saved observation evidence; this is not a new employer inspection.
+    FormObservationSnapshot copyForRetry(ApplicationPreparationSession session,int sequence){
+        var copy=new FormObservationSnapshot(formTarget,session,sequence,snapshotFingerprint);
+        copy.observedAt=observedAt;copy.customContractJson=customContractJson;
+        for(var question:questions){var q=new ObservedQuestion(copy,question.getExternalQuestionId(),question.getQuestionText(),question.getAnswerType(),question.isRequired(),question.getPageKey(),question.isActive(),question.getDisplayOrder(),question.getQuestionFingerprint());q.context(question.getContext());for(var option:question.getOptions())q.add(new ObservedOption(q,option.getExternalOptionId(),option.getOptionValue(),option.getOptionLabel(),option.getDisplayOrder(),option.isActive()));copy.add(q);}
+        for(var m:materialRequirements)copy.add(new ObservedMaterialRequirement(copy,m.getExternalFieldId(),m.getMaterialType(),m.getFieldLabel(),m.isRequired(),m.getAcceptTypes(),m.getDisplayOrder(),m.getPageKey()));
+        return copy;
+    }
+
     void add(ObservedQuestion question) { questions.add(question); }
     void customContract(String json) { customContractJson = json; }
     public String getCustomContractJson() { return customContractJson; }

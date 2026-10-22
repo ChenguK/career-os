@@ -57,6 +57,9 @@ public class ApplicationPreparationSession {
         completedAt = lastProgressAt = OffsetDateTime.now();
     }
 
+    void restoreSavedReviewCheckpoint(String fingerprint){
+        pauseFrom(SessionState.INITIALIZED,SessionState.PREPARING_FIELDS,"application",null,"saved-pre-interaction-retry",fingerprint);
+    }
     void beginOpening() { transition(SessionState.INITIALIZED, SessionState.OPENING); }
     void beginCollectingQuestions() {
         transition(SessionState.OPENING, SessionState.COLLECTING_QUESTIONS);

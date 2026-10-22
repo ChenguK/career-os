@@ -10,6 +10,7 @@ public class ApplicationPreparationWorkflowController {
     ApplicationPreparationWorkflowController(ApplicationPreparationWorkflowService service,SupervisedPreparationContinuationService continuation){this.service=service;this.continuation=continuation;}
     @GetMapping PreparationWorkflowDtos.RunView get(@PathVariable Long applicationId){return service.get(applicationId);}
     @PostMapping("/resume") PreparationWorkflowDtos.RunView resume(@PathVariable Long applicationId){return service.resume(applicationId);}
+    @PostMapping("/retry-review") SupervisedPreparationContinuationService.Result retryReview(@PathVariable Long applicationId){return continuation.restoreLocalReview(applicationId);}
     @PostMapping("/continue-answers") SupervisedPreparationContinuationService.Result continueAnswers(@PathVariable Long applicationId,@Valid @RequestBody SupervisedPreparationContinuationService.ContinueFieldsRequest request){return continuation.continueApprovedFields(applicationId,request);}
     @PostMapping("/continue") SupervisedPreparationContinuationService.Result continuePreparation(@PathVariable Long applicationId){return continuation.continueReady(applicationId);}
     @PostMapping("/responses") PreparationWorkflowDtos.RunView save(@PathVariable Long applicationId,

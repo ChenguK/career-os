@@ -1449,3 +1449,20 @@ provider observation can record confirmation independently. An applicant report 
 submission uses the existing manual-submission handler to record Applied with the current
 date and close the owned browser. An uncertain report does not mark Applied. User reports
 and independently observed confirmations retain their distinct provenance.
+
+A failed pre-interaction preparation can restore a saved review checkpoint through the
+existing preparation lifecycle. Recovery requires durable failure journals, no field-result
+or upload/submission action records, expired prior execution permissions, and no active
+browser, inspection, execution or unresolved manual-submission consent. Every earlier
+operation must satisfy the existing no-interaction proof. Missing or contradictory evidence
+keeps automatic retry blocked and explains the current failure rather than selecting an
+older historical recovery screen.
+
+Checkpoint restoration appends a retry session linked to the failed session and copies the
+saved form model with its original observation timestamp and fingerprint. It does not
+reconfirm the employer identity or claim a new inspection. Failed sessions, operations,
+authorizations and journals remain unchanged. The next explicit preparation click binds
+current answers and document identities, creates new approval/execution lineage, and
+revalidates the live form through the guarded session-specific adapter before interaction.
+It grants no submission authority. The original companion review and manual-outcome
+controls remain available after verified preparation.

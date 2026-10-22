@@ -32,6 +32,31 @@ public class SupervisedPreparationContinuationService {
         @Value("${careeros.worker.directory:../careeros-worker}") String workerDirectory,
         @Value("${careeros.worker.node:${CAREEROS_WORKER_NODE:node}}") String nodeExecutable){this.plans=plans;this.approvals=approvals;this.executions=executions;this.automation=automation;this.workerDirectory=Path.of(workerDirectory).toAbsolutePath().normalize();this.nodeExecutable=nodeExecutable;}
 
+    @org.springframework.beans.factory.annotation.Autowired private ApplicationPreparationService preparation;
+    @org.springframework.beans.factory.annotation.Autowired private ApplicationPreparationSessionRepository preparationSessions;
+    @org.springframework.beans.factory.annotation.Autowired private FormObservationSnapshotRepository observationSnapshots;
+    @org.springframework.beans.factory.annotation.Autowired private PreparationSessionEventRepository preparationEvents;
+    @org.springframework.beans.factory.annotation.Autowired private com.chengukargbo.careeros.applications.ApplicationRepository applicationRecords;
+
+    @org.springframework.transaction.annotation.Transactional(readOnly=true)
+    public boolean canRestoreLocalReview(Long app){
+        var plan=plans.get(app);if(!plan.summary().automationReady()||plan.summary().blockedRequired()!=0||hasOwnedWorker(app))return false;
+        return Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from application_preparation_sessions s join form_observation_snapshots snap on snap.preparation_session_id=s.id where s.application_id=? and snap.id=? and s.checkpoint_snapshot_hash=snap.snapshot_fingerprint and s.id=(select id from application_preparation_sessions where application_id=s.application_id order by created_at desc,id desc limit 1) and "+ProviderUploadOperationService.preInteractionRetryProven("s")+")",Boolean.class,app,plan.snapshotId()));
+    }
+    @org.springframework.beans.factory.annotation.Autowired private org.springframework.transaction.PlatformTransactionManager checkpointTransactions;
+    public synchronized Result restoreLocalReview(Long app){return new org.springframework.transaction.support.TransactionTemplate(checkpointTransactions).execute(tx->restoreLocalReviewTransaction(app));}
+    private Result restoreLocalReviewTransaction(Long app){
+        applicationRecords.lockForMaterialSelectionById(app).orElseThrow(()->new BusinessValidationException("Application not found"));
+        if(!canRestoreLocalReview(app))throw new BusinessValidationException("A safe pre-interaction retry checkpoint is unavailable. Review the current failure; do not repeat an uncertain employer action.");
+        var source=observationSnapshots.findByIdAndFormTargetApplicationId(plans.get(app).snapshotId(),app).orElseThrow();
+        preparation.retrySavedCheckpoint(app);
+        var session=preparationSessions.findFirstByApplicationIdOrderByCreatedAtDescIdDesc(app).orElseThrow();
+        var saved=observationSnapshots.saveAndFlush(source.copyForRetry(session,source.getSequenceNumber()+1));
+        session.restoreSavedReviewCheckpoint(saved.getSnapshotFingerprint());preparationSessions.saveAndFlush(session);
+        preparationEvents.saveAndFlush(new PreparationSessionEvent(session,PreparationEnums.EventType.SESSION_PAUSED,true,"Saved preparation restored after a verified pre-interaction failure. No employer inspection or execution occurred; the next continuation requires fresh authorization.","application",null));
+        return new Result("REVIEW_RESTORED",null,null,null,"Your saved answers and documents are ready. Continue to authorize a fresh preparation attempt.");
+    }
+
     public synchronized Result continueReady(Long applicationId){
         var plan=plans.get(applicationId);if(!plan.summary().automationReady()||plan.summary().blockedRequired()!=0)
             return new Result("INPUT_REQUIRED",null,null,null,plan.summary().blockedRequired()+" required answer(s) remain before CareerOS can resume this application.");
@@ -56,6 +81,13 @@ public class SupervisedPreparationContinuationService {
     }
     /** Fresh preparation consent; document consent delegates to the existing upload path. Never authorizes submission. */
     public synchronized Result continueApprovedFields(Long app,ContinueFieldsRequest request){
+        if(canRestoreLocalReview(app)){
+            var contents=approvals.checkpointContents(app);var items=plans.get(app).items();
+            if(!request.acknowledged()||!java.util.Objects.equals(approvals.status(app).currentPlanHash(),request.expectedPlanHash()))throw new BusinessValidationException("The current preparation changed. Review it before continuing.");
+            restoreLocalReview(app);
+            if(!contents.equals(approvals.checkpointContents(app))||!items.equals(plans.get(app).items()))throw new BusinessValidationException("The saved answers or documents changed. Review the current preparation before authorizing it.");
+            request=new ContinueFieldsRequest(planHash(app),true,request.prepareDocuments(),request.documents());
+        }
         if(!request.acknowledged()||!java.util.Objects.equals(planHash(app),request.expectedPlanHash()))throw new BusinessValidationException("The current preparation changed. Review it before continuing.");
         var plan=plans.get(app);if(!plan.summary().automationReady()||plan.summary().blockedRequired()!=0)throw new BusinessValidationException("Required application preparation is incomplete.");
         if(Boolean.TRUE.equals(request.prepareDocuments())){

@@ -10,7 +10,7 @@ vi.mock('./ApplicationExecutionReview',()=>({default:()=> <section aria-label="E
 vi.mock('./HistoricalRecoveryEvidence',()=>({default:()=> <p>Historical evidence workflow</p>}));
 vi.mock('./HumanReviewPanel',()=>({default:()=> <p>Existing supervised employer activity</p>}));
 const blocked:ContinuationDecision={state:'HISTORICAL_RECOVERY_REQUIRED',currentStep:'Previous attempt requires reconciliation',message:'Preparation is complete. No safe recovery action is currently available.',preparationComplete:true,approvedQuestions:7,totalQuestions:7,skippedQuestions:0,unresolvedRequiredQuestions:0,materials:[{id:1139,type:'RESUME',filename:'Selected.docx',ready:true},{id:923,type:'COVER_LETTER',filename:'Selected.pdf',ready:true}],action:null,actionLabel:null,recoveryOperationId:'old',recoveryAvailable:false,details:['The prior outcome remains uncertain.']};
-beforeEach(()=>{vi.resetAllMocks();vi.mocked(getApplicantLedEntry).mockResolvedValue({available:false,explanation:'Fixture'});vi.mocked(getApplicationContinuation).mockResolvedValue(blocked);vi.mocked(deferApplicationContinuation).mockResolvedValue({saved:true});});
+beforeEach(()=>{vi.resetAllMocks();vi.mocked(presentSupervisedController).mockResolvedValue({} as never);vi.mocked(getApplicantLedEntry).mockResolvedValue({available:false,explanation:'Fixture'});vi.mocked(getApplicationContinuation).mockResolvedValue(blocked);vi.mocked(deferApplicationContinuation).mockResolvedValue({saved:true});});
 const props=()=>({applicationId:9354,initial:blocked,onQuestions:vi.fn(),onMaterials:vi.fn(),onClose:vi.fn()});
 it('collapses completed preparation and presents the real blocker without a false continuation',()=>{render(<ApplicationContinuationPanel {...props()}/>);expect(screen.getByText('7 of 7 questions approved')).toBeVisible();expect(screen.getByText('Résumé selected: Selected.docx')).toBeVisible();expect(screen.getByText('Cover letter selected: Selected.pdf')).toBeVisible();expect(screen.getByRole('button',{name:'Save for Later'})).toBeVisible();expect(screen.queryByText('The prior outcome remains uncertain.')).toBeNull();expect(screen.queryByRole('button',{name:/Save & Continue|Check Saved Status|Authorize & Submit|Resolve Previous Attempt/})).toBeNull();expect(screen.queryByText('Selected.pdf')).toBeNull();});
 it('save for later persists locally before exiting, without altering approvals',async()=>{const p=props();render(<ApplicationContinuationPanel {...p}/>);await userEvent.click(screen.getByRole('button',{name:'Save for Later'}));await waitFor(()=>expect(p.onClose).toHaveBeenCalledOnce());expect(deferApplicationContinuation).toHaveBeenCalledWith(9354);expect(p.initial.approvedQuestions).toBe(7);expect(p.initial.materials.map(m=>m.id)).toEqual([1139,923]);});
@@ -51,4 +51,17 @@ it('does not authorize preparation when the companion is blocked',async()=>{
  vi.mocked(getApplicationContinuation).mockResolvedValue(decision);const open=vi.spyOn(window,'open').mockReturnValue(null);
  render(<ApplicationContinuationPanel {...props()} initial={decision}/>);await userEvent.click(screen.getByRole('button',{name:'Continue to pre-filled application'}));
  expect(await screen.findByRole('alert')).toHaveTextContent('Allow the companion window');expect(continuePreparedApplication).not.toHaveBeenCalled();open.mockRestore();
+});
+
+it('offers a current pre-interaction retry without showing historical recovery',()=>{
+ const decision:ContinuationDecision={...blocked,state:'READY_FOR_AUTHORIZATION',currentStep:'Retry preparation',action:'CONTINUE_APPLICATION',actionLabel:'Continue to pre-filled application',recoveryOperationId:null,details:[]};
+ vi.mocked(getApplicationContinuation).mockResolvedValue(decision);render(<ApplicationContinuationPanel {...props()} initial={decision}/>);
+ expect(screen.getByText(/The last preparation stopped before answers or uploads began/)).toBeVisible();expect(screen.getByRole('button',{name:'Continue to pre-filled application'})).toBeVisible();expect(screen.queryByText(/Earlier attachment completion/)).toBeNull();
+});
+
+it('waits for the existing readiness task without granting preparation twice',async()=>{
+ const decision:ContinuationDecision={...blocked,state:'READY_FOR_AUTHORIZATION',action:'CONTINUE_APPLICATION',actionLabel:'Continue Application'};
+ vi.mocked(getApplicationContinuation).mockResolvedValue(decision);vi.mocked(getCurrentPreparationScope).mockResolvedValue({currentPlanHash:'scope',approvalId:99,sessionId:33});vi.mocked(continuePreparedApplication).mockResolvedValue({preparationApprovalId:99});vi.mocked(getActiveSupervisedBrowserSession).mockResolvedValue({sessionId:'owned',active:true,preparationSessionId:33,state:'INITIALIZED'} as never);vi.mocked(presentSupervisedController).mockResolvedValueOnce(null).mockResolvedValue({} as never);
+ const open=vi.spyOn(window,'open').mockReturnValue({focus:vi.fn(),location:{replace:vi.fn()}} as unknown as Window);
+ render(<ApplicationContinuationPanel {...props()} initial={decision}/>);await userEvent.click(screen.getByRole('button',{name:'Continue to pre-filled application'}));await waitFor(()=>expect(decideSupervisedReadiness).toHaveBeenCalledWith(9354,'owned',true));expect(continuePreparedApplication).toHaveBeenCalledTimes(1);expect(presentSupervisedController).toHaveBeenCalledTimes(2);open.mockRestore();
 });

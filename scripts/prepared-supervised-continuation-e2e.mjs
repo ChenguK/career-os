@@ -11,7 +11,7 @@ import {observeAshbyUploadCompletion} from '../careeros-worker/dist/adapters/Ash
 import {startWorker} from '../careeros-worker/dist/index.js';
 const {chromium}=createRequire(new URL('../careeros-worker/package.json',import.meta.url))('playwright');
 const [port,appText]=process.argv.slice(2),app=Number(appText),api=`http://127.0.0.1:${port}`,prefix=`/api/applications/${app}`,client=new CareerOsClient(api);
-const request=async(path,body)=>{const r=await fetch(api+path,{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});assert(r.ok,`${path}: ${r.status} ${r.ok?'':await r.text()}`);return r.status===204?null:r.json();};
+const request=async(path,body)=>{const r=await fetch(api+path,{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});assert(r.ok,`${path}: ${r.status} ${r.ok?'':await r.text()}`);const responseBody=await r.text();return responseBody?JSON.parse(responseBody):null;};
 const review=await request(`${prefix}/question-review`);assert.match(review.company,/^Synthetic 176 /);assert.equal(review.approved,7);
 const decision=await request(`${prefix}/continuation`),scope=await request(`${prefix}/automation/preparation-approval`);
 assert.equal(decision.action,'CONTINUE_APPLICATION');
@@ -64,6 +64,7 @@ const html=`<form data-app="${app}">${required.map((q,i)=>`<label for="${q.exter
  for(let i=0;i<3;i++)assert.equal(await page.locator(`#survey-${i}`).inputValue(),'');assert.equal(await page.evaluate(()=>window.submitClicks),0);
  await controller.getByRole('heading',{name:'Review your pre-filled application',exact:true}).waitFor();console.error('Prepared fixture: review controller ready');assert(await controller.evaluate(()=>innerWidth===420&&innerHeight===680&&document.documentElement.scrollWidth<=innerWidth));
  assert.equal(await controller.getByRole('button',{name:'Authorize Preparation',exact:true}).count(),0);
+ if(process.argv[4]==='preparation-only'){assert.equal((await client.getHumanFinalization(app)).finalSubmissionConsent,false);assert.equal(await page.evaluate(()=>window.submitClicks),0);await client.setSupervisedBrowserSessionState(session.sessionId,'CANCELLED');await worker.catch(e=>assert.match(e.message,/cancel|ended/i));console.log('VERIFIED_PREPARED_SUPERVISED_APPLICATION');}else{
  const boundary=await client.getHumanFinalization(app);assert.equal(boundary.finalSubmissionConsent,false);
  await controller.getByRole('textbox',{name:'Comments or problems (optional)'}).fill('Synthetic prepared review completed; attachments verified.');
  await controller.getByRole('button',{name:'Save comment',exact:true}).click();await controller.getByText('Your comment was saved in CareerOS.',{exact:true}).waitFor();
@@ -81,4 +82,5 @@ const html=`<form data-app="${app}">${required.map((q,i)=>`<label for="${q.exter
  assert.equal((await client.getSupervisedBrowserSession(session.sessionId)).active,false);
  assert.equal(browsers.at(-1).isConnected(),false);assert(!controller.isClosed());
  console.log('VERIFIED_PREPARED_SUPERVISED_APPLICATION');
+}
 }finally{if(session)await client.setSupervisedBrowserSessionState(session.sessionId,'CANCELLED').catch(()=>{});for(const b of browsers)await b.close();await worker?.catch(()=>{});await controllerBrowser?.close();vite.kill('SIGTERM');}

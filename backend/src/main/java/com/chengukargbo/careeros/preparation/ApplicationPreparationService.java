@@ -92,7 +92,10 @@ public class ApplicationPreparationService {
         return response(session);
     }
 
-    public Response retry(Long applicationId) {
+    public Response retry(Long applicationId) {return retry(applicationId,false);}
+    // A local checkpoint copy must not claim the employer identity was observed again.
+    Response retrySavedCheckpoint(Long applicationId) {return retry(applicationId,true);}
+    private Response retry(Long applicationId,boolean savedCheckpoint) {
         Application application = application(applicationId);
         lockGuard.requireLiveInteraction(applicationId);
         requirePreparationPermission(applicationId);
@@ -111,7 +114,7 @@ public class ApplicationPreparationService {
         }
         return response(create(
             application, previous, EventType.SESSION_RETRY_INITIALIZED,
-            "Preparation retry initialized"
+            "Preparation retry initialized", savedCheckpoint?previous.getFormTarget():null
         ));
     }
 
@@ -159,7 +162,10 @@ public class ApplicationPreparationService {
         EventType type,
         String message
     ) {
-        ApplicationFormTarget target = target(application);
+        return create(application,previous,type,message,null);
+    }
+    private ApplicationPreparationSession create(Application application,ApplicationPreparationSession previous,EventType type,String message,ApplicationFormTarget savedTarget){
+        ApplicationFormTarget target = savedTarget==null?target(application):savedTarget;
         ApplicationPreparationSession session =
             new ApplicationPreparationSession(application, target, previous);
         try {

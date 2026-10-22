@@ -59,6 +59,10 @@ public class PreparationApprovalService {
     @Transactional
     public Response revoke(Long applicationId){var latest=approvals.findFirstByApplicationIdOrderByVersionNumberDescIdDesc(applicationId).orElseThrow(()->new BusinessValidationException("No preparation approval exists"));if(!latest.getApplication().getId().equals(applicationId))throw new BusinessValidationException("Preparation approval does not belong to the application");var existing=revocations.findByApprovalId(latest.getId()).orElse(null);if(existing==null)existing=revocations.saveAndFlush(new PreparationApprovalRevocation(latest));Contract current=null;try{current=contract(applicationId,false,false);}catch(RuntimeException ignored){}return response(latest,current,Status.REVOKED,existing.getRevokedAt());}
 
+    // Compare the same frozen answers/material identities across a local checkpoint copy.
+    @Transactional(readOnly=true)
+    List<FrozenItem> checkpointContents(Long applicationId){return contract(applicationId,false,false).items();}
+
     @Transactional(readOnly=true)
     public String currentPlanHash(Long applicationId){return contract(applicationId,false,true).hash();}
 
