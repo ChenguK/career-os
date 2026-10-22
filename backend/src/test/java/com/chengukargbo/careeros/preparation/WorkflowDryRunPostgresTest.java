@@ -67,9 +67,11 @@ class WorkflowDryRunPostgresTest extends ProviderUploadOperationPostgresTest {
   assertThat(review.get(app).approved()).isEqualTo(applicationQuestions+3);
   assertThat(decisions.get(app).state()).as(decisions.get(app).details().toString()).isEqualTo(ApplicationContinuationService.State.READY_FOR_AUTHORIZATION);
  }
- @Test void currentAnswersContinueDespiteOldUploadAndUnsupportedOptionalSurveys()throws Exception{
+ @org.junit.jupiter.params.ParameterizedTest @org.junit.jupiter.params.provider.ValueSource(booleans={false,true}) void currentAnswersContinueDespiteOldUploadAndUnsupportedOptionalSurveys(boolean prepareDocuments)throws Exception{
   approvedQuestions(true,4);var stopped=stoppedForm(false,true);
-  doNothing().when(continuation).requireApplicantLedRuntime();doNothing().when(continuation).launchApplicantLed(anyLong(),anyString(),anyLong());doNothing().when(continuation).launchApprovedAnswers(anyLong(),any(),anyString());
+  if(prepareDocuments){operations.reconcile(app,stopped.operation().id());jdbc.update("update preparation_execution_authorizations set occurred_at=now()-interval '10 minutes',expires_at=now()-interval '1 second' where id=?",stopped.authorization());}
+
+  doNothing().when(continuation).requireApplicantLedRuntime();doNothing().when(continuation).launchApplicantLed(anyLong(),anyString(),anyLong());doNothing().when(continuation).launchApprovedAnswers(anyLong(),any(),anyString());doNothing().when(continuation).launchScoped(anyLong(),any(),any());
   var oldBrowser=humanFinalization.startApplicantLed(app,true);
   Long oldSession=session,oldSnapshot=snapshot;String oldRecord=jdbc.queryForObject("select md5(to_jsonb(o)::text) from provider_upload_operations o where id=?",String.class,stopped.operation().id());
   jdbc.update("update application_preparation_sessions set state='FAILED' where id=?",oldSession);entities.clear();
@@ -83,13 +85,27 @@ class WorkflowDryRunPostgresTest extends ProviderUploadOperationPostgresTest {
   assertThat(review.get(app).approved()).isEqualTo(7);assertThat(approvals.status(app).status()).isEqualTo(PreparationApprovalDtos.Status.STALE);assertThat(decisions.get(app).action()).isEqualTo(ApplicationContinuationService.Action.CONTINUE_APPLICATION);
   TestTransaction.flagForCommit();TestTransaction.end();
   var directory=Path.of(System.getProperty("user.dir")).toAbsolutePath();if(directory.endsWith("backend"))directory=directory.getParent();
-  var process=new ProcessBuilder(System.getenv().getOrDefault("CAREEROS_WORKER_NODE","node"),directory.resolve("scripts/approved-answer-continuation-e2e.mjs").toString(),Integer.toString(port),app.toString()).directory(directory.toFile()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
-  try{assertThat(process.waitFor(120,java.util.concurrent.TimeUnit.SECONDS)).isTrue();String transcript=new String(process.getInputStream().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);assertThat(process.exitValue()).as(transcript).isZero();assertThat(transcript).contains("VERIFIED_CURRENT_APPROVED_ANSWERS");
+  var process=new ProcessBuilder(System.getenv().getOrDefault("CAREEROS_WORKER_NODE","node"),directory.resolve(prepareDocuments?"scripts/prepared-supervised-continuation-e2e.mjs":"scripts/approved-answer-continuation-e2e.mjs").toString(),Integer.toString(port),app.toString()).directory(directory.toFile()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+  try{assertThat(process.waitFor(120,java.util.concurrent.TimeUnit.SECONDS)).isTrue();String transcript=new String(process.getInputStream().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);assertThat(process.exitValue()).as(transcript).isZero();assertThat(transcript).contains(prepareDocuments?"VERIFIED_PREPARED_SUPERVISED_APPLICATION":"VERIFIED_CURRENT_APPROVED_ANSWERS");
    assertThat(jdbc.queryForObject("select md5(to_jsonb(o)::text) from provider_upload_operations o where id=?",String.class,stopped.operation().id())).isEqualTo(oldRecord);
    assertThat(supervised.get(oldBrowser.sessionId()).state()).isEqualTo("CANCELLED");assertThat(review.get(app).approved()).isEqualTo(7);
-   assertThat(jdbc.queryForObject("select state from application_automation where application_id=?",String.class,app)).isEqualTo("APPROVED_FOR_PREP");
+   if(!prepareDocuments)assertThat(jdbc.queryForObject("select state from application_automation where application_id=?",String.class,app)).isEqualTo("APPROVED_FOR_PREP");
+   if(prepareDocuments)assertThat(jdbc.queryForObject("select count(*) from material_upload_provider_verifications where application_id=? and outcome='PROVIDER_ACCEPTED'",Integer.class,app)).isEqualTo(2);
    assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Long.class,app)).isZero();
   }finally{process.destroyForcibly();if(!TestTransaction.isActive())TestTransaction.start();}
+ }
+ @Test void freshUploadRequiresDurableProofOfNoEarlierInteraction(){
+  approvedQuestions(true,4);var stopped=stoppedForm(false,true);operations.reconcile(app,stopped.operation().id());
+  String predicate="select "+ProviderUploadOperationService.noPriorMutationProven("o")+" from provider_upload_operations o where o.id=?";
+  assertThat(jdbc.queryForObject(predicate,Boolean.class,stopped.operation().id())).isFalse();
+  jdbc.update("update preparation_execution_authorizations set occurred_at=now()-interval '10 minutes',expires_at=now()-interval '1 second' where id=?",stopped.authorization());
+  assertThat(jdbc.queryForObject(predicate,Boolean.class,stopped.operation().id())).isTrue();
+  jdbc.update("update preparation_execution_attempt_events set event_type='PROVIDER_MUTATION_STARTED' where attempt_id=? and event_type='PROVIDER_CONTACT_STARTED'",stopped.attempt());
+  assertThat(jdbc.queryForObject(predicate,Boolean.class,stopped.operation().id())).isFalse();
+  jdbc.update("update preparation_execution_attempt_events set event_type='PROVIDER_CONTACT_STARTED' where attempt_id=? and event_type='PROVIDER_MUTATION_STARTED'",stopped.attempt());
+  jdbc.update("delete from provider_upload_operation_reconciliations where operation_id=?",stopped.operation().id());
+  assertThat(jdbc.queryForObject(predicate,Boolean.class,stopped.operation().id())).isFalse();
+  assertThat(operations.latest(app).state()).isEqualTo("INDETERMINATE");
  }
  @Test void browserAuthorizationThroughPersistedUploadAndVerifiedOutcome()throws Exception{
   approvedQuestions();TestTransaction.flagForCommit();TestTransaction.end();

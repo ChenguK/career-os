@@ -29,11 +29,13 @@ export default function HumanReviewControllerPage() {
     if(manualTasks===null)return <main className="human-review-controller"><p role={error?"alert":"status"}>{error||"Checking the current application step…"}</p><ReturnToCareerOS/></main>;
     const selected=Number.isSafeInteger(requestedTaskId)&&requestedTaskId>0?manualTasks.filter(task=>task.id===requestedTaskId):manualTasks;
     const uploadRunning=manualTasks.some(task=>task.externalControlId==="CAREEROS_PROVIDER_UPLOAD_AUTHORITY"&&task.state==="IN_PROGRESS");
-    const providerTasks=manualTasks.filter(task=>task.externalControlId!=="CAREEROS_SUPERVISED_READINESS"&&["CAPTCHA","PROVIDER_INTERACTION","FINAL_REVIEW"].includes(task.taskKind??""));
+    const allProviderTasks=manualTasks.filter(task=>task.externalControlId!=="CAREEROS_SUPERVISED_READINESS"&&["CAPTCHA","PROVIDER_INTERACTION","FINAL_REVIEW"].includes(task.taskKind??""));
+    const ownedProviderTasks=manualSession?.active?allProviderTasks.filter(task=>task.supervisedBrowserSessionId===manualSession.sessionId&&task.preparationSessionId===manualSession.preparationSessionId):[];
+    const providerTasks=ownedProviderTasks.length?ownedProviderTasks:allProviderTasks;
     const inspectionTask=manualTasks.find(task=>task.externalControlId?.startsWith("CAREEROS_READ_ONLY_INSPECTION:"));
     const continuationTask=providerTasks.find(task=>task.externalControlId==='CAREEROS_ATTACHMENT_CHECK');
     const readiness=manualTasks.find(task=>task.externalControlId==='CAREEROS_SUPERVISED_READINESS');
-    const currentTasks=inspectionTask?[inspectionTask]:readiness&&manualSession?.active&&manualSession.state==='INITIALIZED'&&readiness.supervisedBrowserSessionId===manualSession.sessionId?[readiness]:continuationTask?[continuationTask]:readiness&&!providerTasks.length?[readiness]:(uploadRunning||manualTasks.some(t=>t.externalControlId==="CAREEROS_SUPERVISED_READINESS"))&&providerTasks.length?providerTasks:selected.length?selected:manualTasks;
+    const currentTasks=inspectionTask?[inspectionTask]:readiness&&manualSession?.active&&manualSession.state==='INITIALIZED'&&readiness.supervisedBrowserSessionId===manualSession.sessionId?[readiness]:continuationTask?[continuationTask]:ownedProviderTasks.length?ownedProviderTasks:readiness&&!providerTasks.length?[readiness]:(uploadRunning||manualTasks.some(t=>t.externalControlId==="CAREEROS_SUPERVISED_READINESS"))&&providerTasks.length?providerTasks:selected.length?selected:manualTasks;
     return <main className="human-review-controller"><NeedsYouWork key={manualApplicationId} applicationId={manualApplicationId} tasks={currentTasks} taskId={currentTasks[0]?.id} forceLocal={preparationReview||currentTasks.length===0} preparationReview={preparationReview} onClose={()=>window.close()} onResolved={()=>undefined}/>{error&&<p role="alert">{error}</p>}</main>;
   }
   if(!Number.isSafeInteger(batchId)||batchId<=0)return <main className="human-review-controller"><p>No application step is available.</p><ReturnToCareerOS/></main>;

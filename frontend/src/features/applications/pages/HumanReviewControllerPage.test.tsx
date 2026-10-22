@@ -51,3 +51,13 @@ it('routes the initialized owned session to readiness even when an older review 
  render(<MemoryRouter initialEntries={['/human-review-controller?applicationId=2517&taskId=884']}><HumanReviewControllerPage/></MemoryRouter>);
  expect(await screen.findByText('Companion readiness prompt')).toBeVisible();expect(screen.queryByText('Provider review 2517 task 884')).toBeNull();
 });
+
+it('shows the prepared current review instead of an older manual task in the URL',async()=>{
+ vi.mocked(getApplicationExecutionOperation).mockResolvedValue(null);vi.mocked(getProviderUploadOperation).mockResolvedValue(null);vi.mocked(reconcileHumanReviewQueue).mockResolvedValue(localTask);
+ vi.mocked(getNeedsYouPacket).mockResolvedValue({applicationId:2517,company:'Synthetic',role:'Engineer',items:[],continuation:{state:'PROVIDER_ACTIVITY',action:'RETURN_TO_APPLICATION'}} as never);
+ vi.mocked(getActiveSupervisedBrowserSession).mockResolvedValue({sessionId:'prepared',applicationId:2517,preparationSessionId:3000,state:'WAITING_FOR_HUMAN',active:true,command:'NONE',commandVersion:0});
+ vi.mocked(presentSupervisedController).mockResolvedValue({taskId:901,sessionId:'prepared',accepted:true,present:true,launchClaimed:true});
+ vi.mocked(getHumanReviewTasks).mockResolvedValue([{...localTask,id:884,taskKind:'PROVIDER_INTERACTION',externalControlId:'HUMAN_FINALIZATION'},{...localTask,id:901,category:'FINAL_APPLICATION_REVIEW',taskKind:'FINAL_REVIEW',compactStatus:'REVIEW',preparationSessionId:3000,supervisedBrowserSessionId:'prepared',externalControlId:null}] as never);
+ render(<MemoryRouter initialEntries={['/human-review-controller?applicationId=2517&taskId=884']}><HumanReviewControllerPage/></MemoryRouter>);
+ expect(await screen.findByText('Provider review 2517 task 901')).toBeVisible();expect(screen.queryByText('Provider review 2517 task 884')).toBeNull();
+});

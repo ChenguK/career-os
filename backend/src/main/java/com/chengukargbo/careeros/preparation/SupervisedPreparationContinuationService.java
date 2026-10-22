@@ -50,11 +50,18 @@ public class SupervisedPreparationContinuationService {
             execution=executions.authorizeForSupervisedContinuation(applicationId,new ResumeRequest(approval.sessionId(),approval.approvalId(),approval.approvedPlanHash()));}
         launch(applicationId,execution,false);return new Result("STARTING",execution.preparationApprovalId(),execution.executionAuthorizationId(),execution.approvedFieldPlanId(),"Preparing application…");
     }
-    public record ContinueFieldsRequest(@jakarta.validation.constraints.NotBlank String expectedPlanHash,@jakarta.validation.constraints.AssertTrue boolean acknowledged){}
-    /** Fresh preparation authority only. Upload/submission authorities are never created here. */
+    public record SelectedDocument(Long id,String filename){}
+    public record ContinueFieldsRequest(@jakarta.validation.constraints.NotBlank String expectedPlanHash,@jakarta.validation.constraints.AssertTrue boolean acknowledged,Boolean prepareDocuments,java.util.List<SelectedDocument> documents){
+        public ContinueFieldsRequest(String hash,boolean acknowledged){this(hash,acknowledged,false,null);}
+    }
+    /** Fresh preparation consent; document consent delegates to the existing upload path. Never authorizes submission. */
     public synchronized Result continueApprovedFields(Long app,ContinueFieldsRequest request){
         if(!request.acknowledged()||!java.util.Objects.equals(planHash(app),request.expectedPlanHash()))throw new BusinessValidationException("The current preparation changed. Review it before continuing.");
         var plan=plans.get(app);if(!plan.summary().automationReady()||plan.summary().blockedRequired()!=0)throw new BusinessValidationException("Required application preparation is incomplete.");
+        if(Boolean.TRUE.equals(request.prepareDocuments())){
+            var selected=plan.items().stream().filter(i->i.kind()==AtsPreparationPlanDtos.ItemKind.UPLOAD&&i.artifactId()!=null&&i.status()==AtsPreparationPlanDtos.ItemStatus.READY).map(i->new SelectedDocument(i.artifactId(),i.artifactName())).toList();
+            if(selected.isEmpty()||request.documents()==null||!new java.util.HashSet<>(selected).equals(new java.util.HashSet<>(request.documents())))throw new BusinessValidationException("Selected documents changed. Review their filenames before authorizing preparation.");
+        }
         verifyWorkerRuntime();
         try{if(!java.nio.file.Files.readString(workerDirectory.resolve("dist/index.js")).contains("CAREEROS_FIELDS_ONLY_SESSION_ID"))throw new BusinessValidationException("Rebuild the worker before continuing approved answers.");}catch(IOException missing){throw new BusinessValidationException("Approved-answer worker is unavailable.");}
         if(Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from application_execution_operations where application_id=? and state in ('AUTHORIZED','PREPARING','FORM_INSPECTED','RESTORING_ANSWERS','UPLOADING_DOCUMENTS','UPLOADS_VERIFIED','FINAL_FORM_VALIDATED','SUBMISSION_INITIATED')) or exists(select 1 from provider_upload_operations where application_id=? and state in ('AUTHORIZED','DISPATCHED','RUNNING','UPLOAD_ATTEMPTED'))",Boolean.class,app,app)))throw new BusinessValidationException("An employer action is already active. Check its status before starting another browser.");
@@ -67,6 +74,11 @@ public class SupervisedPreparationContinuationService {
         if(hasOwnedWorker(app))throw new BusinessValidationException("An application worker is still active.");
         automation.authoritativePreparationReady(app);
         var approval=approvals.approve(app,new ApproveRequest(request.expectedPlanHash(),true));
+        if(Boolean.TRUE.equals(request.prepareDocuments())){
+            var operation=uploadOperations.prepareSelectedDocuments(app,request.documents());
+            var dispatch=jdbc.queryForMap("select execution_authorization_id,approved_field_plan_id from provider_upload_operations where id=?",operation.id());
+            return new Result("STARTING",approval.approvalId(),((Number)dispatch.get("execution_authorization_id")).longValue(),((Number)dispatch.get("approved_field_plan_id")).longValue(),"CareerOS will fill approved answers and upload the disclosed documents, then pause for review. Nothing will be submitted.");
+        }
         var contract=executions.authorize(app,new ResumeRequest(approval.sessionId(),approval.approvalId(),approval.approvedPlanHash()));
         var browser=browserSessions.createExclusive(app,contract.sessionId());browserSessions.requireController(browser.sessionId(),app);
         launchApprovedAnswers(app,contract,browser.sessionId());

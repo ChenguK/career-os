@@ -36,6 +36,19 @@ public class ProviderUploadOperationService {
         org.springframework.transaction.PlatformTransactionManager manager){this.jdbc=jdbc;this.applications=applications;this.readiness=readiness;this.approvals=approvals;
         this.approvalStatus=approvalStatus;this.requirements=requirements;this.providers=providers;this.automation=automation;this.continuation=continuation;this.humans=humans;this.batches=batches;transactions=new TransactionTemplate(manager);}
 
+    /** A fresh scoped preparation, never a retry of the old operation. */
+    public Operation prepareSelectedDocuments(Long app,java.util.List<SupervisedPreparationContinuationService.SelectedDocument> disclosed){
+        humans.reconcileQueue(app);
+        var scope=readiness.get(app);
+        if(!scope.canAuthorize())throw error(scope.blockers().stream().map(ProviderUploadReadinessService.Blocker::message).collect(java.util.stream.Collectors.joining(" ")));
+        // Selected names were checked against the current plan; existing delivery naming may rename the same verified bytes.
+        var selected=scope.documents().stream().map(ProviderUploadReadinessService.Document::materialId).collect(java.util.stream.Collectors.toSet());
+        if(!selected.equals(disclosed.stream().map(SupervisedPreparationContinuationService.SelectedDocument::id).collect(java.util.stream.Collectors.toSet())))throw error("The disclosed documents do not match the supported upload scope. Review the selected documents before continuing.");
+        return authorize(app,new Authorize(scope.scopeHash(),true));
+    }
+    // Only a durable pre-interaction failure can be independent of a new document upload.
+    // Missing evidence, expired browser state, or an empty current form is never sufficient.
+    static String noPriorMutationProven(String alias){return "("+alias+".state='INDETERMINATE' and exists(select 1 from provider_upload_operation_reconciliations proof where proof.operation_id="+alias+".id and proof.classification='PROVIDER_CONTACT_PREPARATION_CHECK_FAILED_NO_DOCUMENT_AUTHORITY' and proof.evidence_json::jsonb @> '{\"documentInteractionAuthorized\":false,\"submissionAuthorized\":false,\"terminalEvent\":\"FAILED_AFTER_CONTACT\"}'::jsonb) and exists(select 1 from preparation_execution_authorizations old where old.id="+alias+".execution_authorization_id and old.expires_at<now()) and exists(select 1 from preparation_execution_attempts a join preparation_execution_attempt_events e on e.attempt_id=a.id where a.execution_authorization_id="+alias+".execution_authorization_id and e.event_type='FAILED_AFTER_CONTACT') and not exists(select 1 from preparation_execution_attempts a join preparation_execution_attempt_events e on e.attempt_id=a.id where a.execution_authorization_id="+alias+".execution_authorization_id and e.event_type in ('FIELD_INTERACTION_STARTED','PROVIDER_MUTATION_STARTED','MATERIAL_INTERACTION_STARTED','FAILED_AFTER_MUTATION','COMPLETED')) and not exists(select 1 from material_upload_authorizations a where a.provider_upload_operation_id="+alias+".id or a.execution_authorization_id="+alias+".execution_authorization_id) and not exists(select 1 from historical_reconciliation_events h where h.operation_id="+alias+".id))";}
     public Operation authorize(Long app,Authorize request){return authorize(app,request,null);}
     public Operation authorizeDelegated(Long app,Authorize request,UUID root){applicationExecutions.requireCurrent(app,root);return authorize(app,request,root);}
     private Operation authorize(Long app,Authorize request,UUID root){return transactions.execute(tx->{
@@ -44,7 +57,7 @@ public class ProviderUploadOperationService {
         if(Boolean.TRUE.equals(jdbc.queryForObject("select "+com.chengukargbo.careeros.reconciliation.HistoricalReconciliationService.submissionBlock(),Boolean.class,app)))throw error("Historical evidence confirms submission. Duplicate execution is blocked.");
         var same=jdbc.queryForList("select * from provider_upload_operations where application_id=? and scope_hash=?",app,request.expectedScopeHash());
         if(!same.isEmpty())return view(same.getFirst()); // lost response / repeated gesture never relaunches
-        if(!jdbc.queryForList("select o.id from provider_upload_operations o where application_id=? and o.state in ('AUTHORIZED','DISPATCHED','RUNNING','UPLOAD_ATTEMPTED','INDETERMINATE') and "+com.chengukargbo.careeros.reconciliation.HistoricalReconciliationService.unresolved("o"),app).isEmpty())throw error("An existing upload operation must be reconciled before another can start.");
+        if(!jdbc.queryForList("select o.id from provider_upload_operations o where application_id=? and o.state in ('AUTHORIZED','DISPATCHED','RUNNING','UPLOAD_ATTEMPTED','INDETERMINATE') and "+com.chengukargbo.careeros.reconciliation.HistoricalReconciliationService.unresolved("o")+" and not "+noPriorMutationProven("o"),app).isEmpty())throw error("An existing upload operation must be reconciled before another can start.");
         var scope=root==null?readiness.get(app):readiness.getFull(app);
         if(!scope.canAuthorize()||!Objects.equals(scope.scopeHash(),request.expectedScopeHash()))throw error("Upload scope or readiness changed. Refresh and review the documents and destination.");
         var approval=approvals.findById(scope.preparationApprovalId()).orElseThrow(()->error("Preparation approval is unavailable"));

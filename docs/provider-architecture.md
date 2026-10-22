@@ -1416,3 +1416,19 @@ it does not replay uploads or manufacture submission authority. A separate uploa
 submission authorization is still required before either action. Historical INDETERMINATE
 records remain unchanged, and a blank current form does not reconcile earlier effects.
 Normal fully authorized automation retains its existing path without controller readiness.
+
+Scoped supervised preparation can now use explicit consent for supported approved answers
+and the selected documents together. The continuation validates the current plan hash and
+selected document identities/names, creates current preparation approval, and delegates to
+the existing scoped upload operation and worker. The existing delivery filename rules,
+byte capabilities, field readback and browser-visible attachment verification still apply.
+The session pauses for review without submission authority. Manual completion remains an
+explicit fallback and does not replace this prepared-browser entry.
+
+A fresh upload may be independent of an old INDETERMINATE operation only when durable
+reconciliation records a pre-interaction contact failure with no document/submission
+authority, the old execution permission has expired, and its journal contains no field,
+provider-mutation, material-interaction or successful-completion event. Any associated
+material authorization or historical-review event prevents this exception. The old record
+remains unchanged; this rule neither clears historical uncertainty nor permits replay or
+submission. A blank current form is not evidence for this decision.
