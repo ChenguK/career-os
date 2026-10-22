@@ -33,11 +33,13 @@ it('offers guarded current answer preparation without a recovery evidence destin
  expect(continuePreparedApplication).not.toHaveBeenCalled();await user.click(screen.getByRole('button',{name:'Authorize Preparation'}));
  await waitFor(()=>expect(continuePreparedApplication).toHaveBeenCalledWith(9354,'current-scope',[{id:1139,filename:'Selected.docx'},{id:923,filename:'Selected.pdf'}]));expect(startApplicantLedEntry).not.toHaveBeenCalled();
 });
-it('opens preparation consent rather than starting a manual or empty browser',async()=>{
+it('shows one continuation action alongside the explicit manual fallback',async()=>{
+ const decision:ContinuationDecision={...blocked,state:'READY_FOR_AUTHORIZATION',currentStep:'Continue Application',action:'CONTINUE_APPLICATION',actionLabel:'Continue Application'};
  vi.mocked(getApplicantLedEntry).mockResolvedValue({available:true,explanation:'Fallback'});
- render(<ApplicationContinuationPanel {...props()}/>);
- await userEvent.click(await screen.findByRole('button',{name:'Prepare in Supervised Browser'}));
- expect(screen.getByText('Résumé: Selected.docx')).toBeVisible();expect(screen.getByText('Cover letter: Selected.pdf')).toBeVisible();
- expect(screen.getByRole('button',{name:'Authorize Preparation'})).toBeVisible();
+ vi.mocked(getApplicationContinuation).mockResolvedValue(decision);
+ render(<ApplicationContinuationPanel {...props()} initial={decision}/>);
+ expect(await screen.findByRole('button',{name:'Finish Manually'})).toBeVisible();
+ expect(screen.getAllByRole('button',{name:'Continue Application'})).toHaveLength(1);
+ expect(screen.queryByRole('button',{name:'Prepare in Supervised Browser'})).toBeNull();
  expect(startApplicantLedEntry).not.toHaveBeenCalled();expect(continuePreparedApplication).not.toHaveBeenCalled();
 });
