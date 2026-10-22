@@ -2,9 +2,9 @@ import {render,screen,waitFor} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {beforeEach,it,expect,vi} from 'vitest';
 import ApplicationContinuationPanel from './ApplicationContinuationPanel';
-import {getApplicantLedEntry,startApplicantLedEntry} from '../api/applicationsApi';
+import {getApplicantLedEntry,startApplicantLedEntry,getActiveSupervisedBrowserSession,presentSupervisedController,decideSupervisedReadiness} from '../api/applicationsApi';
 import {getApplicationContinuation,deferApplicationContinuation,getCurrentPreparationScope,continuePreparedApplication,type ContinuationDecision} from '../api/applicationContinuationApi';
-vi.mock('../api/applicationsApi',()=>({getApplicantLedEntry:vi.fn().mockResolvedValue({available:false,explanation:'Fixture'}),startApplicantLedEntry:vi.fn()}));
+vi.mock('../api/applicationsApi',()=>({getApplicantLedEntry:vi.fn().mockResolvedValue({available:false,explanation:'Fixture'}),startApplicantLedEntry:vi.fn(),getActiveSupervisedBrowserSession:vi.fn(),presentSupervisedController:vi.fn(),decideSupervisedReadiness:vi.fn()}));
 vi.mock('../api/applicationContinuationApi',()=>({getApplicationContinuation:vi.fn(),deferApplicationContinuation:vi.fn(),getCurrentPreparationScope:vi.fn(),continuePreparedApplication:vi.fn()}));
 vi.mock('./ApplicationExecutionReview',()=>({default:()=> <section aria-label="Exact final application review"><button>Authorize &amp; Submit</button></section>}));
 vi.mock('./HistoricalRecoveryEvidence',()=>({default:()=> <p>Historical evidence workflow</p>}));
@@ -12,7 +12,7 @@ vi.mock('./HumanReviewPanel',()=>({default:()=> <p>Existing supervised employer 
 const blocked:ContinuationDecision={state:'HISTORICAL_RECOVERY_REQUIRED',currentStep:'Previous attempt requires reconciliation',message:'Preparation is complete. No safe recovery action is currently available.',preparationComplete:true,approvedQuestions:7,totalQuestions:7,skippedQuestions:0,unresolvedRequiredQuestions:0,materials:[{id:1139,type:'RESUME',filename:'Selected.docx',ready:true},{id:923,type:'COVER_LETTER',filename:'Selected.pdf',ready:true}],action:null,actionLabel:null,recoveryOperationId:'old',recoveryAvailable:false,details:['The prior outcome remains uncertain.']};
 beforeEach(()=>{vi.resetAllMocks();vi.mocked(getApplicantLedEntry).mockResolvedValue({available:false,explanation:'Fixture'});vi.mocked(getApplicationContinuation).mockResolvedValue(blocked);vi.mocked(deferApplicationContinuation).mockResolvedValue({saved:true});});
 const props=()=>({applicationId:9354,initial:blocked,onQuestions:vi.fn(),onMaterials:vi.fn(),onClose:vi.fn()});
-it('collapses completed preparation and presents the real blocker without a false continuation',()=>{render(<ApplicationContinuationPanel {...props()}/>);expect(screen.getByText('7 of 7 questions approved')).toBeVisible();expect(screen.getByText('Résumé selected')).toBeVisible();expect(screen.getByText('Cover letter selected')).toBeVisible();expect(screen.getByRole('button',{name:'Save for Later'})).toBeVisible();expect(screen.queryByText('The prior outcome remains uncertain.')).toBeNull();expect(screen.queryByRole('button',{name:/Save & Continue|Check Saved Status|Authorize & Submit|Resolve Previous Attempt/})).toBeNull();expect(screen.queryByText('Selected.pdf')).toBeNull();});
+it('collapses completed preparation and presents the real blocker without a false continuation',()=>{render(<ApplicationContinuationPanel {...props()}/>);expect(screen.getByText('7 of 7 questions approved')).toBeVisible();expect(screen.getByText('Résumé selected: Selected.docx')).toBeVisible();expect(screen.getByText('Cover letter selected: Selected.pdf')).toBeVisible();expect(screen.getByRole('button',{name:'Save for Later'})).toBeVisible();expect(screen.queryByText('The prior outcome remains uncertain.')).toBeNull();expect(screen.queryByRole('button',{name:/Save & Continue|Check Saved Status|Authorize & Submit|Resolve Previous Attempt/})).toBeNull();expect(screen.queryByText('Selected.pdf')).toBeNull();});
 it('save for later persists locally before exiting, without altering approvals',async()=>{const p=props();render(<ApplicationContinuationPanel {...p}/>);await userEvent.click(screen.getByRole('button',{name:'Save for Later'}));await waitFor(()=>expect(p.onClose).toHaveBeenCalledOnce());expect(deferApplicationContinuation).toHaveBeenCalledWith(9354);expect(p.initial.approvedQuestions).toBe(7);expect(p.initial.materials.map(m=>m.id)).toEqual([1139,923]);});
 it('failed save for later stays open with a recoverable error',async()=>{vi.mocked(deferApplicationContinuation).mockRejectedValue(new Error('Local persistence unavailable'));const p=props();render(<ApplicationContinuationPanel {...p}/>);await userEvent.click(screen.getByRole('button',{name:'Save for Later'}));expect(await screen.findByRole('alert')).toHaveTextContent('Local persistence unavailable');expect(p.onClose).not.toHaveBeenCalled();});
 it('Review Questions selects the actual current activity',async()=>{const decision={...blocked,state:'PREPARATION_INCOMPLETE' as const,preparationComplete:false,approvedQuestions:4,unresolvedRequiredQuestions:3,action:'REVIEW_QUESTIONS' as const,actionLabel:'Review Questions'};vi.mocked(getApplicationContinuation).mockResolvedValue(decision);const p=props();render(<ApplicationContinuationPanel {...p} initial={decision}/>);await userEvent.click(screen.getByRole('button',{name:'Review Questions'}));expect(p.onQuestions).toHaveBeenCalledOnce();expect(p.onMaterials).not.toHaveBeenCalled();});
@@ -25,13 +25,15 @@ it("keeps secondary actions directly visible",()=>{render(<ApplicationContinuati
 it('opens the existing named companion before explicit manual entry and never grants automated execution',async()=>{vi.mocked(getApplicantLedEntry).mockResolvedValue({available:true,explanation:'Applicant-controlled fallback'});const companion={focus:vi.fn(),location:{replace:vi.fn()}};const open=vi.spyOn(window,'open').mockReturnValue(companion as unknown as Window);vi.mocked(startApplicantLedEntry).mockResolvedValue({sessionId:'owned'});render(<ApplicationContinuationPanel {...props()}/>);await userEvent.click(await screen.findByRole('button',{name:'Finish Manually'}));await waitFor(()=>expect(startApplicantLedEntry).toHaveBeenCalledWith(9354));expect(open).toHaveBeenCalledWith('/human-review-controller?applicationId=9354','careeros-human-review','popup,width=420,height=680');expect(open.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(startApplicantLedEntry).mock.invocationCallOrder[0]);expect(companion.focus).toHaveBeenCalled();open.mockRestore();});
 it('a blocked companion prevents manual entry',async()=>{vi.mocked(getApplicantLedEntry).mockResolvedValue({available:true,explanation:'Applicant-controlled fallback'});const open=vi.spyOn(window,'open').mockReturnValue(null);render(<ApplicationContinuationPanel {...props()}/>);await userEvent.click(await screen.findByRole('button',{name:'Finish Manually'}));expect(startApplicantLedEntry).not.toHaveBeenCalled();expect(await screen.findByRole('alert')).toHaveTextContent('Allow the companion window');open.mockRestore();});
 
-it('offers guarded current answer preparation without a recovery evidence destination',async()=>{
- const decision:ContinuationDecision={...blocked,state:'READY_FOR_AUTHORIZATION',currentStep:'Continue Application',action:'CONTINUE_APPLICATION',actionLabel:'Continue Application',recoveryAvailable:false};
- vi.mocked(getApplicationContinuation).mockResolvedValue(decision);vi.mocked(getCurrentPreparationScope).mockResolvedValue({currentPlanHash:'current-scope'});vi.mocked(continuePreparedApplication).mockResolvedValue({state:'STARTING'});
- render(<ApplicationContinuationPanel {...props()} initial={decision}/>);const user=userEvent.setup();await user.click(screen.getByRole('button',{name:'Continue Application'}));
- expect(screen.queryByText('Historical evidence workflow')).toBeNull();expect(screen.getByText(/It will pause for your review and will not submit/)).toBeVisible();
- expect(continuePreparedApplication).not.toHaveBeenCalled();await user.click(screen.getByRole('button',{name:'Authorize Preparation'}));
- await waitFor(()=>expect(continuePreparedApplication).toHaveBeenCalledWith(9354,'current-scope',[{id:1139,filename:'Selected.docx'},{id:923,filename:'Selected.pdf'}]));expect(startApplicantLedEntry).not.toHaveBeenCalled();
+it('authorizes disclosed preparation and readiness with one continuation click',async()=>{
+ const decision:ContinuationDecision={...blocked,state:'READY_FOR_AUTHORIZATION',currentStep:'Continue Application',action:'CONTINUE_APPLICATION',actionLabel:'Continue Application'};
+ const companion={focus:vi.fn(),location:{replace:vi.fn()}};const open=vi.spyOn(window,'open').mockReturnValue(companion as unknown as Window);
+ vi.mocked(getApplicationContinuation).mockResolvedValue(decision);vi.mocked(getCurrentPreparationScope).mockResolvedValue({currentPlanHash:'current-scope',approvalId:99,sessionId:33});vi.mocked(continuePreparedApplication).mockResolvedValue({preparationApprovalId:99});
+ vi.mocked(getActiveSupervisedBrowserSession).mockResolvedValue({sessionId:'owned',applicationId:9354,preparationSessionId:33,state:'INITIALIZED',active:true} as never);
+ render(<ApplicationContinuationPanel {...props()} initial={decision}/>);await userEvent.click(screen.getByRole('button',{name:'Continue to pre-filled application'}));
+ await waitFor(()=>expect(continuePreparedApplication).toHaveBeenCalledWith(9354,'current-scope',[{id:1139,filename:'Selected.docx'},{id:923,filename:'Selected.pdf'}]));
+ await waitFor(()=>expect(decideSupervisedReadiness).toHaveBeenCalledWith(9354,'owned',true));expect(presentSupervisedController).toHaveBeenCalledWith(9354,'owned');
+ expect(screen.queryByRole('button',{name:'Authorize Preparation'})).toBeNull();expect(startApplicantLedEntry).not.toHaveBeenCalled();open.mockRestore();
 });
 it('shows one continuation action alongside the explicit manual fallback',async()=>{
  const decision:ContinuationDecision={...blocked,state:'READY_FOR_AUTHORIZATION',currentStep:'Continue Application',action:'CONTINUE_APPLICATION',actionLabel:'Continue Application'};
@@ -39,7 +41,14 @@ it('shows one continuation action alongside the explicit manual fallback',async(
  vi.mocked(getApplicationContinuation).mockResolvedValue(decision);
  render(<ApplicationContinuationPanel {...props()} initial={decision}/>);
  expect(await screen.findByRole('button',{name:'Finish Manually'})).toBeVisible();
- expect(screen.getAllByRole('button',{name:'Continue Application'})).toHaveLength(1);
+ expect(screen.getAllByRole('button',{name:'Continue to pre-filled application'})).toHaveLength(1);
  expect(screen.queryByRole('button',{name:'Prepare in Supervised Browser'})).toBeNull();
  expect(startApplicantLedEntry).not.toHaveBeenCalled();expect(continuePreparedApplication).not.toHaveBeenCalled();
+});
+
+it('does not authorize preparation when the companion is blocked',async()=>{
+ const decision:ContinuationDecision={...blocked,state:'READY_FOR_AUTHORIZATION',action:'CONTINUE_APPLICATION',actionLabel:'Continue Application'};
+ vi.mocked(getApplicationContinuation).mockResolvedValue(decision);const open=vi.spyOn(window,'open').mockReturnValue(null);
+ render(<ApplicationContinuationPanel {...props()} initial={decision}/>);await userEvent.click(screen.getByRole('button',{name:'Continue to pre-filled application'}));
+ expect(await screen.findByRole('alert')).toHaveTextContent('Allow the companion window');expect(continuePreparedApplication).not.toHaveBeenCalled();open.mockRestore();
 });

@@ -1399,8 +1399,9 @@ uncertain mutations and incomplete receipts continue to fail closed without repl
 ### Current approved-answer continuation
 
 A newer waiting preparation with ready required fields and an unresolved historical upload
-can expose Continue Application rather than inheriting an older applicant-led browser.
-Navigation grants no authority. Explicit answer-filling consent binds the current plan hash,
+can expose Continue to pre-filled application rather than inheriting an older applicant-led browser.
+The button discloses and grants scoped preparation consent in one click. Ordinary navigation
+grants no authority. Explicit preparation consent binds the current plan hash,
 creates an existing preparation approval and single-use field execution authorization, and
 uses the existing worker. An older applicant-led browser can be retired only when it belongs
 to superseded preparation and has no manual final-submission consent. Other active owners
@@ -1432,3 +1433,19 @@ provider-mutation, material-interaction or successful-completion event. Any asso
 material authorization or historical-review event prevents this exception. The old record
 remains unchanged; this rule neither clears historical uncertainty nor permits replay or
 submission. A blank current form is not evidence for this decision.
+
+The prepared-browser continuation discloses selected filenames before its authorization
+button. That same explicit click accepts readiness for the newly authorized preparation
+session after the existing companion is established; there is no second preparation
+consent page. Current plan, document selection, session ownership and launch checks remain
+in force. Manual fallback retains its separate readiness prompt.
+
+After verified preparation, the existing Human Finalization boundary presents prepared
+review instructions, handback and applicant outcome reporting in the same controller.
+Comments are stored as applicant feedback in the existing intervention journal, including
+when the applicant reports an outcome. Explicit manual final-submission consent remains
+separate from preparation; CareerOS does not click Submit in this path. Supported passive
+provider observation can record confirmation independently. An applicant report of accepted
+submission uses the existing manual-submission handler to record Applied with the current
+date and close the owned browser. An uncertain report does not mark Applied. User reports
+and independently observed confirmations retain their distinct provenance.

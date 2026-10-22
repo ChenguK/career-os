@@ -90,7 +90,7 @@ class WorkflowDryRunPostgresTest extends ProviderUploadOperationPostgresTest {
    assertThat(jdbc.queryForObject("select md5(to_jsonb(o)::text) from provider_upload_operations o where id=?",String.class,stopped.operation().id())).isEqualTo(oldRecord);
    assertThat(supervised.get(oldBrowser.sessionId()).state()).isEqualTo("CANCELLED");assertThat(review.get(app).approved()).isEqualTo(7);
    if(!prepareDocuments)assertThat(jdbc.queryForObject("select state from application_automation where application_id=?",String.class,app)).isEqualTo("APPROVED_FOR_PREP");
-   if(prepareDocuments)assertThat(jdbc.queryForObject("select count(*) from material_upload_provider_verifications where application_id=? and outcome='PROVIDER_ACCEPTED'",Integer.class,app)).isEqualTo(2);
+   if(prepareDocuments){assertThat(jdbc.queryForObject("select status from applications where id=?",String.class,app)).isEqualTo("APPLIED");assertThat(jdbc.queryForObject("select application_date from applications where id=?",java.time.LocalDate.class,app)).isEqualTo(java.time.LocalDate.now());assertThat(jdbc.queryForObject("select count(*) from human_intervention_events e join application_human_review_tasks t on t.id=e.human_review_task_id where t.application_id=? and e.event_type='APPLICANT_REVIEW_FEEDBACK' and e.safe_metadata_json->>'comment'='Synthetic prepared review completed; attachments verified.'",Integer.class,app)).isEqualTo(1);assertThat(jdbc.queryForObject("select count(*) from material_upload_provider_verifications where application_id=? and outcome='PROVIDER_ACCEPTED'",Integer.class,app)).isEqualTo(2);}
    assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Long.class,app)).isZero();
   }finally{process.destroyForcibly();if(!TestTransaction.isActive())TestTransaction.start();}
  }
@@ -179,12 +179,16 @@ class WorkflowDryRunPostgresTest extends ProviderUploadOperationPostgresTest {
   assertThat(nextBoundary.get(app).kind()).isEqualTo("HUMAN_FINALIZATION");assertThat(decisions.get(app).state()).isEqualTo(ApplicationContinuationService.State.PROVIDER_ACTIVITY);
   assertThat(jdbc.queryForObject("select count(*) from application_execution_operations where application_id=?",Integer.class,app)).isZero();
   Long finalizationId=jdbc.queryForObject("select id from human_finalization_boundaries where human_review_task_id=?",Long.class,taskId);assertThat(humanFinalization.get(app,finalizationId).finalSubmissionConsent()).isFalse();assertThatThrownBy(()->humanFinalization.consent(app,finalizationId,false)).hasMessageContaining("invalid");assertThat(humanFinalization.consent(app,finalizationId,true).finalSubmissionConsent()).isTrue();humanFinalization.consent(app,finalizationId,true);assertThat(jdbc.queryForObject("select count(*) from human_intervention_events where human_review_task_id=? and event_type='MANUAL_SUBMISSION_CONSENT'",Integer.class,taskId)).isEqualTo(1);assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Integer.class,app)).isZero();
+  humanFinalization.feedback(app,finalizationId,"Synthetic problem note");humanFinalization.feedback(app,finalizationId,"Synthetic problem note");
+  assertThat(jdbc.queryForObject("select count(*) from human_intervention_events where human_review_task_id=? and event_type='APPLICANT_REVIEW_FEEDBACK'",Integer.class,taskId)).isEqualTo(1);
+  assertThatThrownBy(()->humanFinalization.feedback(app+1000000,finalizationId,"Wrong application")).hasMessageContaining("invalid");
+  assertThatThrownBy(()->humanFinalization.feedback(app,finalizationId,"x".repeat(4001))).hasMessageContaining("4,000");
   supervised.command(browser.sessionId(),"FOCUS",app,taskId);
   jdbc.update("update supervised_browser_sessions set last_seen_at=now()-interval '3 minutes' where opaque_id=?",browser.sessionId());entities.clear();assertThat(nextBoundary.activeHandoffKind(app)).isNull();
   jdbc.update("update supervised_browser_sessions set last_seen_at=now() where opaque_id=?",browser.sessionId());jdbc.update("update application_human_review_tasks set preparation_session_id=null where id=?",taskId);assertThat(nextBoundary.activeHandoffKind(app)).isNull();
   jdbc.update("update application_human_review_tasks set preparation_session_id=? where id=?",session,taskId);
   jdbc.update("update application_human_review_tasks set state='RESOLVED' where id=?",taskId);assertThat(nextBoundary.activeHandoffKind(app)).isNull();
-  assertThat(humanFinalization.outcome(app,finalizationId,"UNSURE").outcomeProvenance()).isEqualTo("USER");
+  assertThat(humanFinalization.outcome(app,finalizationId,"UNSURE","Synthetic uncertain outcome").outcomeProvenance()).isEqualTo("USER");assertThat(jdbc.queryForObject("select status from applications where id=?",String.class,app)).isNotEqualTo("APPLIED");
  }
  @Test void companionReadinessPrecedesLaunchAndCannotOverwriteCommands(){
   var browser=supervised.create(app,session);var gate=supervised.requireController(browser.sessionId(),app);

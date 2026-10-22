@@ -1,6 +1,6 @@
-import{fireEvent,render,screen,waitFor}from"@testing-library/react";import{beforeEach,describe,expect,it,vi}from"vitest";import HumanReviewPanel from"./HumanReviewPanel";import{getActiveSupervisedBrowserSession,getLatestSupervisedBrowserSession,getHumanReviewTasks,getQuestionAssistance,getLatestHumanFinalization,startHumanReviewTask,reportHumanFinalizationOutcome,authorizeManualFinalSubmission,getSupervisedBrowserSession,commandSupervisedBrowserSession,handBackHumanReviewTask}from"../api/applicationsApi";
+import{fireEvent,render,screen,waitFor}from"@testing-library/react";import{beforeEach,describe,expect,it,vi}from"vitest";import HumanReviewPanel from"./HumanReviewPanel";import{savePreparedReviewFeedback,getActiveSupervisedBrowserSession,getLatestSupervisedBrowserSession,getHumanReviewTasks,getQuestionAssistance,getLatestHumanFinalization,startHumanReviewTask,reportHumanFinalizationOutcome,authorizeManualFinalSubmission,getSupervisedBrowserSession,commandSupervisedBrowserSession,handBackHumanReviewTask}from"../api/applicationsApi";
 import{getLatestCapturedApplicationAnswers,getPreparationWorkflow,prepareFinalReview}from"../../questions/questionsApi";
-vi.mock("../api/applicationsApi",()=>({getHumanReviewTasks:vi.fn(),getQuestionAssistance:vi.fn(),getLatestHumanFinalization:vi.fn(),reportHumanFinalizationOutcome:vi.fn(),startHumanReviewTask:vi.fn(),saveHumanReviewTask:vi.fn(),handBackHumanReviewTask:vi.fn(),reconcileCompletedHandBack:vi.fn(),reconcileHumanReviewQueue:vi.fn().mockResolvedValue(null),getActiveSupervisedBrowserSession:vi.fn(),getLatestSupervisedBrowserSession:vi.fn(),getSupervisedBrowserSession:vi.fn(),commandSupervisedBrowserSession:vi.fn(),continueSupervisedPreparation:vi.fn(),getSupervisedControllerReadiness:vi.fn().mockResolvedValue(null),decideSupervisedReadiness:vi.fn(),authorizeManualFinalSubmission:vi.fn()}));
+vi.mock("../api/applicationsApi",()=>({savePreparedReviewFeedback:vi.fn(),getHumanReviewTasks:vi.fn(),getQuestionAssistance:vi.fn(),getLatestHumanFinalization:vi.fn(),reportHumanFinalizationOutcome:vi.fn(),startHumanReviewTask:vi.fn(),saveHumanReviewTask:vi.fn(),handBackHumanReviewTask:vi.fn(),reconcileCompletedHandBack:vi.fn(),reconcileHumanReviewQueue:vi.fn().mockResolvedValue(null),getActiveSupervisedBrowserSession:vi.fn(),getLatestSupervisedBrowserSession:vi.fn(),getSupervisedBrowserSession:vi.fn(),commandSupervisedBrowserSession:vi.fn(),continueSupervisedPreparation:vi.fn(),getSupervisedControllerReadiness:vi.fn().mockResolvedValue(null),decideSupervisedReadiness:vi.fn(),authorizeManualFinalSubmission:vi.fn()}));
 vi.mock("../../questions/questionsApi",()=>({getPreparationWorkflow:vi.fn(),prepareFinalReview:vi.fn(),getLatestCapturedApplicationAnswers:vi.fn(),completePreparationReview:vi.fn()}));
 const task={id:1,applicationId:7,batchId:2,category:"REVIEW_GENERATED_WRITTEN_RESPONSE",compactStatus:"QUESTION" as const,explanation:"QUESTION: Why this role?",state:"PENDING" as const,externalControlId:"q",preparationSessionId:null};
 beforeEach(()=>{vi.clearAllMocks();vi.mocked(getActiveSupervisedBrowserSession).mockResolvedValue(null);vi.mocked(getLatestSupervisedBrowserSession).mockResolvedValue(null);vi.mocked(getLatestHumanFinalization).mockResolvedValue(null);vi.mocked(getLatestCapturedApplicationAnswers).mockResolvedValue(null);});
@@ -51,4 +51,29 @@ it('reports a rejected employer focus command without granting consent or relaun
  fireEvent.click(await screen.findByRole('button',{name:'Open Employer Application'}));
  expect(await screen.findByRole('alert')).toHaveTextContent('Return to CareerOS');expect(screen.queryByText('Internal lineage mismatch')).toBeNull();
  expect(authorizeManualFinalSubmission).not.toHaveBeenCalled();
+});
+
+it('connects prepared review comments and applicant confirmation without automatic submission',async()=>{
+ const boundary={boundaryId:9,taskId:11,state:'ACTIVE',humanOwnedActions:['PREPARED_REVIEW','FINAL_REVIEW','SUBMIT'],finalSubmissionConsent:false};
+ vi.mocked(getHumanReviewTasks).mockResolvedValue([]);vi.mocked(getLatestHumanFinalization).mockResolvedValue(boundary as never);
+ vi.mocked(getActiveSupervisedBrowserSession).mockResolvedValue({sessionId:'owned',active:true} as never);
+ vi.mocked(getSupervisedBrowserSession).mockResolvedValue({sessionId:'owned',active:false} as never);
+ vi.mocked(reportHumanFinalizationOutcome).mockResolvedValue({...boundary,state:'USER_CONFIRMED_SUBMITTED'} as never);
+ render(<HumanReviewPanel applicationId={7} onClose={vi.fn()}/>);
+ expect(await screen.findByRole('heading',{name:'Review your pre-filled application'})).toBeVisible();
+ fireEvent.change(screen.getByRole('textbox',{name:'Comments or problems (optional)'}),{target:{value:'The attachment looked correct.'}});
+ fireEvent.click(screen.getByRole('button',{name:'Save comment'}));await waitFor(()=>expect(savePreparedReviewFeedback).toHaveBeenCalledWith(7,9,'The attachment looked correct.'));
+ expect(authorizeManualFinalSubmission).not.toHaveBeenCalled();expect(reportHumanFinalizationOutcome).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('button',{name:'I submitted and received confirmation'}));
+ await waitFor(()=>expect(reportHumanFinalizationOutcome).toHaveBeenCalledWith(7,9,'YES_SUBMITTED','The attachment looked correct.'));
+ expect(await screen.findByText(/Recorded as Applied/)).toBeVisible();expect(screen.queryByRole('button',{name:'Hand back to CareerOS'})).toBeNull();
+});
+
+it('keeps an uncertain prepared outcome unconfirmed and permits observation without another submission',async()=>{
+ vi.mocked(getHumanReviewTasks).mockResolvedValue([]);vi.mocked(getActiveSupervisedBrowserSession).mockResolvedValue({sessionId:'owned',active:true} as never);
+ vi.mocked(getLatestHumanFinalization).mockResolvedValue({boundaryId:9,taskId:11,state:'SUBMISSION_UNCERTAIN',humanOwnedActions:['PREPARED_REVIEW'],finalSubmissionConsent:true} as never);
+ render(<HumanReviewPanel applicationId={7} onClose={vi.fn()}/>);
+ expect(await screen.findByRole('heading',{name:'Review your pre-filled application'})).toBeVisible();
+ expect(screen.getByRole('button',{name:'Open Employer Application'})).toBeVisible();expect(screen.getByText(/Do not repeat an uncertain submission/)).toBeVisible();
+ expect(screen.queryByRole('button',{name:"I'm ready to submit myself"})).toBeNull();expect(screen.queryByRole('button',{name:'Hand back to CareerOS'})).toBeNull();expect(authorizeManualFinalSubmission).not.toHaveBeenCalled();
 });

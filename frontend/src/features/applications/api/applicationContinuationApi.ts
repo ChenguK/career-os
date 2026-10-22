@@ -3,7 +3,7 @@ export interface ContinuationDecision {state:'PREPARATION_INCOMPLETE'|'FINAL_REV
 export const getApplicationContinuation=(app:number)=>apiRequest<ContinuationDecision>(`/api/applications/${app}/continuation`,{cache:'no-store'});
 export const deferApplicationContinuation=(app:number)=>apiRequest<{saved:boolean}>(`/api/applications/${app}/continuation/save-for-later`,{method:'POST'});
 
-export const getCurrentPreparationScope=(app:number)=>apiRequest<{currentPlanHash:string}>(`/api/applications/${app}/automation/preparation-approval`,{cache:'no-store'});
+export const getCurrentPreparationScope=(app:number)=>apiRequest<{currentPlanHash:string;approvalId:number;sessionId:number}>(`/api/applications/${app}/automation/preparation-approval`,{cache:'no-store'});
 export const continueApprovedAnswers=(app:number,expectedPlanHash:string)=>apiRequest(`/api/applications/${app}/preparation/workflow/continue-answers`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expectedPlanHash,acknowledged:true})});
 
-export const continuePreparedApplication=(app:number,expectedPlanHash:string,documents:{id:number;filename:string}[])=>apiRequest(`/api/applications/${app}/preparation/workflow/continue-answers`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expectedPlanHash,acknowledged:true,prepareDocuments:true,documents})});
+export const continuePreparedApplication=(app:number,expectedPlanHash:string,documents:{id:number;filename:string}[])=>apiRequest<{preparationApprovalId:number}>(`/api/applications/${app}/preparation/workflow/continue-answers`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expectedPlanHash,acknowledged:true,prepareDocuments:true,documents})});
