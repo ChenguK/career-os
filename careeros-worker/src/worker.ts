@@ -272,7 +272,8 @@ export async function runApplication(applicationId: number,
       await enter("CAPABILITY_RESOLUTION");
       const fieldPreparation=registry.capability(adapter,"fieldPreparation");
       if(contract.fields.some(f=>f.selectionBinding||f.externalId.startsWith('survey:'))&&(!executionIdentity.applicationExecutionId||adapter.capabilities?.guardedSelections?.verification!=='VERIFIED'))throw new Error('Verified selection capability and full applicant authorization required before browser launch');
-      const readOnly=executionIdentity.uploadOperationId?adapter.capabilities?.readOnlyObservation:undefined;
+      const baseReadOnly=executionIdentity.uploadOperationId?adapter.capabilities?.readOnlyObservation:undefined;
+      const readOnly=baseReadOnly?.inspectionSession?.(contract.normalizedFormUrl)??baseReadOnly;
       if(readOnly)await dependencies.client.declareProviderExecutionSafety(applicationId,executionIdentity.uploadOperationId!,attempt.attemptId);
       await enter("BROWSER_LAUNCH");
       browser = await (dependencies.launchBrowser ?? (() => chromium.launch()))();
@@ -310,12 +311,12 @@ export async function runApplication(applicationId: number,
       if (!adapter.canHandle(new URL(page.url()))) {
         throw new Error("Application form redirected outside the approved ATS");
       }
-      if(readOnly){const environment=await readOnly.inspectEnvironment(page);if(environment!=="AVAILABLE")throw new FormCompatibilityError(formDiagnostic(environment));await readOnly.awaitForm(page);}else await fieldPreparation.openApplicationForm(page);
+      if(readOnly){const environment=await readOnly.inspectEnvironment(page);if(environment!=="AVAILABLE")throw new FormCompatibilityError(formDiagnostic(environment));await readOnly.ensureApplicationView?.(page);await readOnly.awaitForm(page);await readOnly.verifyInspectionRequests?.();}else await fieldPreparation.openApplicationForm(page);
       if (!adapter.canHandle(new URL(page.url()))) {
         throw new Error("Application form redirected outside the approved ATS");
       }
       await enter("FIELD_EXECUTION");
-      if(executionIdentity.uploadOperationId||executionIdentity.fieldsOnly){const approved=await dependencies.client.getSnapshotQuestions(applicationId,contract.snapshotId);const observation=registry.capability(adapter,"observation");const currentIdentity=await observation.inspectIdentity(page);if(!(readOnly?readOnly.equivalentDestination(currentIdentity.normalizedFormUrl,contract.normalizedFormUrl):currentIdentity.normalizedFormUrl===contract.normalizedFormUrl))throw new FormCompatibilityError(formDiagnostic("FORM_DESTINATION_CHANGED"));if(readOnlyBlocked)throw new FormCompatibilityError(formDiagnostic("INSPECTION_REQUEST_BLOCKED"));const observed=await observation.collectObservation(page);assertApprovedProviderSurface(observed,approved,contract.materials.filter(material=>material.required||executionIdentity.applicationExecutionId&&material.materialId!==null),contract.fields.map(field=>field.externalId));}
+      if(executionIdentity.uploadOperationId||executionIdentity.fieldsOnly){const approved=await dependencies.client.getSnapshotQuestions(applicationId,contract.snapshotId);const observation=readOnly??registry.capability(adapter,"observation");const currentIdentity=await observation.inspectIdentity(page);if(!(readOnly?readOnly.equivalentDestination(currentIdentity.normalizedFormUrl,contract.normalizedFormUrl):currentIdentity.normalizedFormUrl===contract.normalizedFormUrl))throw new FormCompatibilityError(formDiagnostic("FORM_DESTINATION_CHANGED"));if(readOnlyBlocked)throw new FormCompatibilityError(formDiagnostic("INSPECTION_REQUEST_BLOCKED"));const observed=await observation.collectObservation(page);assertApprovedProviderSurface(observed,approved,contract.materials.filter(material=>material.required||executionIdentity.applicationExecutionId&&material.materialId!==null),contract.fields.map(field=>field.externalId));}
       await dependencies.client.markPreparationExecutionStage(applicationId,
         contract.executionAuthorizationId,attempt.attemptId,"FIELD_INTERACTION_STARTED");
       fieldInteractionStarted=true;

@@ -61,7 +61,7 @@ describe("runApplication", () => {
     expect(browser.close).toHaveBeenCalledOnce();
   });
 
-  it("prepares only backend-approved plan fields and records every outcome", async () => {
+  it.each(["ordinary","guarded","blocked"])("prepares approved fields using the %s loading contract", async mode => {
     const results = [1,2,3].map(planItemId=>({ planItemId, outcome: "PREPARED" as const,
       safeMessage: null, preparedAt: "2026-08-18T20:00:00Z" }));
     const adapter: AtsAdapter = { provider: "ASHBY", canHandle: () => true,
@@ -97,12 +97,19 @@ describe("runApplication", () => {
       resumeWithApproval: vi.fn().mockResolvedValue(contract), beginPreparationExecution: vi.fn().mockResolvedValue({status:"CONSUMED",executable:false,uploadAuthorized:false,contextualAnswerAuthorized:false,submissionAuthorized:false,submissionMode:"PREPARE_ONLY"}),...executionEvidence(), recordFieldResults: vi.fn(),completeFieldPreparation:vi.fn(),
       markFailed: vi.fn() } as unknown as CareerOsClient;
 
-    await runApplication(12,{client,adapters:[adapter],launchBrowser:async()=>browser as never},
-      {sessionId:7,preparationApprovalId:3,planHash:hash});
+    const ensureApplicationView=vi.fn(),awaitForm=vi.fn(),verifyInspectionRequests=vi.fn().mockImplementation(async()=>{if(mode==='blocked')throw new Error('Unverified response');});
+    const questions=fields.map(f=>({externalQuestionId:f.externalId,questionText:f.externalId,answerType:f.answerType,required:true,active:true,options:[],pageKey:'application',displayOrder:0}));
+    const scoped={safetyContractVersion:'NON_APPLICATION_CHANGING_OBSERVATION_V1',navigationUrl:(u:string)=>u,equivalentDestination:(a:string,b:string)=>a===b,providerDataRequest:()=>true,inspectEnvironment:vi.fn().mockResolvedValue('AVAILABLE'),ensureApplicationView,awaitForm,verifyInspectionRequests,inspectIdentity:vi.fn().mockResolvedValue({normalizedFormUrl:contract.normalizedFormUrl}),collectObservation:vi.fn().mockResolvedValue({questions,materialRequirements:[{externalFieldId:'resume',materialType:'RESUME',required:true}]}),submissionControlAvailable:vi.fn()};
+    const inspectionSession=vi.fn().mockReturnValue(scoped);
+    if(mode!=='ordinary'){adapter.capabilities={readOnlyObservation:{...scoped,inspectionSession,awaitForm:vi.fn().mockRejectedValue(new Error('Base loader has no session hydration'))} as never,fieldPreparation:adapter as never,observation:adapter as never};Object.assign(client,{declareProviderExecutionSafety:vi.fn(),getSnapshotQuestions:vi.fn().mockResolvedValue(questions),recordProviderFormDiagnostic:vi.fn()});}
+    const run=()=>runApplication(12,{client,adapters:[adapter],launchBrowser:async()=>browser as never},{sessionId:7,preparationApprovalId:3,planHash:hash,...(mode==='ordinary'?{}:{uploadOperationId:'fixture-operation'})});
+    if(mode==='blocked'){await expect(run()).rejects.toThrow('Approved field preparation failed');expect(adapter.prepareFields).not.toHaveBeenCalled();return;}
+    await run();
+    if(mode==='guarded'){expect(inspectionSession).toHaveBeenCalledWith(contract.normalizedFormUrl);expect(ensureApplicationView).toHaveBeenCalledWith(page);expect(awaitForm).toHaveBeenCalledWith(page);expect(verifyInspectionRequests).toHaveBeenCalledOnce();expect(scoped.collectObservation).toHaveBeenCalledWith(page);expect(verifyInspectionRequests.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(adapter.prepareFields!).mock.invocationCallOrder[0]);}
     expect(adapter.prepareFields).toHaveBeenCalledWith(page,fields);
-    expect(adapter.openApplicationForm).toHaveBeenCalledWith(page);
+    if(mode==='ordinary'){expect(adapter.openApplicationForm).toHaveBeenCalledWith(page);
     expect(vi.mocked(adapter.openApplicationForm).mock.invocationCallOrder[0])
-      .toBeLessThan(vi.mocked(adapter.prepareFields).mock.invocationCallOrder[0] ?? 0);
+      .toBeLessThan(vi.mocked(adapter.prepareFields).mock.invocationCallOrder[0] ?? 0);}
     expect(client.recordFieldResults).toHaveBeenCalledWith(12,7,results);
     expect(client.completeFieldPreparation).toHaveBeenCalledWith(12,contract);
     expect(client.beginPreparationExecution).toHaveBeenCalledOnce();
@@ -116,7 +123,7 @@ describe("runApplication", () => {
       .toBeLessThan(vi.mocked(client.startPreparationExecutionAttempt).mock.invocationCallOrder[0] ?? 0);
     expect(vi.mocked(client.startPreparationExecutionAttempt).mock.invocationCallOrder[0])
       .toBeLessThan(vi.mocked(client.markPreparationExecutionStage).mock.invocationCallOrder[0] ?? 0);
-    expect(vi.mocked(client.markPreparationExecutionStage).mock.invocationCallOrder[0])
+    if(mode==='ordinary')expect(vi.mocked(client.markPreparationExecutionStage).mock.invocationCallOrder[0])
       .toBeLessThan(vi.mocked(adapter.openApplicationForm).mock.invocationCallOrder[0] ?? 0);
     expect(context.close).toHaveBeenCalledOnce();
     expect(browser.close).toHaveBeenCalledOnce();
