@@ -8,6 +8,27 @@ const surface:FormObservation={questions:[question],materialRequirements:[file]}
 const docs=[{externalId:"resume",materialType:"RESUME",mime:"application/pdf",extension:".pdf",required:true}];
 const compare=(observed:FormObservation=surface,questions=[approved],restored:string[]=["name"])=>compareProviderForm(observed,questions,docs,restored);
 describe("bounded structural compatibility",()=>{
+ const optionalSurvey:ObservedQuestionRecord={...approved,externalQuestionId:"survey:synthetic-gender",questionText:"Gender",answerType:"SINGLE_SELECT",required:false,
+  context:{classification:"SURVEY",provider:"ASHBY",jobKey:"synthetic/job",sourceFormId:"survey-form",sectionId:"demographics",sectionLabel:"",providerQuestionId:"gender",fieldId:"gender",observationVersion:"ASHBY_FORM_CLASSIFICATION_V1",confidence:"VERIFIED"},
+  options:["a","b","c"].map((id,displayOrder)=>({externalOptionId:id,value:id,label:`Synthetic choice ${id}`,displayOrder}))};
+ const changedSurvey={...optionalSurvey,options:optionalSurvey.options.map((option,index)=>index===0?{...option,value:"changed-value"}:option)};
+ it("retains an unexecuted optional survey choice mismatch without blocking approved application preparation",()=>{
+  const diagnostics=compare({...surface,questions:[question,changedSurvey]},[approved,optionalSurvey],["name"]);
+  expect(diagnostics).toEqual([expect.objectContaining({category:"ANSWER_CHOICE_UNAVAILABLE",itemKind:"QUESTION",expectedRequired:false,observedRequired:false,expectedOptionCount:3,observedOptionCount:3})]);
+  expect(diagnostics.filter(d=>d.material||d.applicantInputRequired)).toEqual([]);
+ });
+ it("requires an explicit execution exclusion and preserves ambiguous or changed survey identity blockers",()=>{
+  const observed={...surface,questions:[question,changedSurvey]};
+  expect(compareProviderForm(observed,[approved,optionalSurvey],docs).some(d=>d.material)).toBe(true);
+  expect(compare({...observed,questions:[question,changedSurvey,changedSurvey]},[approved,optionalSurvey],["name"]).some(d=>d.material&&d.category==="QUESTION_IDENTITY_CHANGED")).toBe(true);
+  expect(compare({...observed,questions:[question,{...changedSurvey,context:{...optionalSurvey.context!,fieldId:"different"}}]},[approved,optionalSurvey],["name"]).some(d=>d.material&&d.category==="QUESTION_IDENTITY_CHANGED")).toBe(true);
+  expect(compare({...observed,questions:[question,{...changedSurvey,required:true}]},[approved,optionalSurvey],["name"]).some(d=>d.material&&d.category==="REQUIREDNESS_CHANGED")).toBe(true);
+ });
+ it.each(["included in execution","required"])("still blocks changed survey choices when %s",scope=>{
+  const required=scope==="required";
+  const diagnostics=compare({...surface,questions:[question,{...changedSurvey,required}]},[approved,{...optionalSurvey,required}],required?["name"]:["name",optionalSurvey.externalQuestionId]);
+  expect(diagnostics).toContainEqual(expect.objectContaining({category:"ANSWER_CHOICE_UNAVAILABLE",material:true,applicantInputRequired:true}));
+ });
  it.each(mismatchCategories)("round trips safe category %s without arbitrary data",category=>{const raw={...formDiagnostic(category),answer:"secret-answer",cookie:"secret-cookie",rawHtml:"<secret>",requirementIdentityHash:"private-label"};const result=boundedFormFailure({formDiagnostic:raw});expect(result.category).toBe(category);expect(result.requirementIdentityHash).toBeNull();expect(JSON.stringify(result)).not.toMatch(/secret|private-label|rawHtml|cookie|answer/);});
  it("does not serialize provider error messages or unknown codes",()=>{expect(JSON.stringify(boundedFormFailure(Object.assign(new Error("applicant@example.test"),{code:"APPLICANT_SECRET"})))).not.toContain("APPLICANT");expect(boundedFormFailure(new Error("raw html" )).category).toBe("UNKNOWN_FORM_INCOMPATIBILITY");});
  it.each([

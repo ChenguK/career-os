@@ -83,7 +83,15 @@ export function compareProviderForm(observed:FormObservation,questions:readonly 
   if(current.answerType!==expected.answerType)add(questionDiagnostic("CONTROL_TYPE_CHANGED",expected,current));
   else if(normalize(current.questionText)!==normalize(expected.questionText))add(questionDiagnostic("QUESTION_MEANING_CHANGED",expected,current));
   else if(current.required!==expected.required)add(questionDiagnostic("REQUIREDNESS_CHANGED",expected,current));
-  else if(optionStructure(current)!==optionStructure(expected))add(questionDiagnostic("ANSWER_CHOICE_UNAVAILABLE",expected,current));
+  else if(optionStructure(current)!==optionStructure(expected)){
+   const diagnostic=questionDiagnostic("ANSWER_CHOICE_UNAVAILABLE",expected,current);
+   // Only a uniquely identified, verified optional survey outside an explicit plan may be left untouched.
+   const excludedOptionalSurvey=restoredIds!==undefined&&!restored.has(expected.externalQuestionId)&&expected.required===false&&current.required===false
+    &&expected.context?.classification==="SURVEY"&&expected.context.confidence==="VERIFIED"
+    &&JSON.stringify(current.context)===JSON.stringify(expected.context)
+    &&(!current.availability||current.availability==="AVAILABLE");
+   add(excludedOptionalSurvey?{...diagnostic,material:false,applicantInputRequired:false}:diagnostic);
+  }
  }
  for(const current of observed.questions.filter(q=>q.required&&q.availability&&q.availability!=="AVAILABLE"&&!active.some(old=>old.externalQuestionId===q.externalQuestionId)))add(questionDiagnostic("QUESTION_NOT_OBSERVABLE",undefined,current));
  for(const current of observed.materialRequirements.filter(m=>m.required&&m.availability&&m.availability!=="AVAILABLE"&&!materials.some(old=>old.externalId===m.externalFieldId)))add(formDiagnostic("QUESTION_NOT_OBSERVABLE","COMPATIBILITY_VALIDATION",{itemKind:"DOCUMENT",requirementIdentityHash:structuralHash(current.externalFieldId),observedControlType:"FILE",observedRequired:true}));
