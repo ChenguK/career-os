@@ -1466,3 +1466,35 @@ current answers and document identities, creates new approval/execution lineage,
 revalidates the live form through the guarded session-specific adapter before interaction.
 It grants no submission authority. The original companion review and manual-outcome
 controls remain available after verified preparation.
+
+### Needs You activity completion and controller handoff
+
+The companion controller uses one activity-completion receipt for accepted local
+assistance, verified CAPTCHA or field handback, read-only review, and confirmed
+submission. Completing assistance does not mark an application Applied. Submission
+continues to use the existing finalization and application-status handlers; the
+outcome provenance distinguishes applicant reports from independently observed
+provider confirmation. Explicit provider rejection remains separate from an
+unknown outcome, and conflicting visible receipts remain uncertain.
+
+Completion is recoverable from the existing task and intervention journal.
+A resolved task alone is insufficient: the read-only receipt requires accepted
+local/handback evidence, verified intervention completion, an ended read-only
+review, or a confirmed finalization with Applied status. Cancellation, task
+removal, feedback, and deferral do not establish completion. Applicant comments
+remain scoped to their application and task and do not grant execution authority.
+Pending comments must be saved before controller completion or closure proceeds.
+
+The next-task drawer derives candidates from the canonical Needs You queue and
+preserves its ordering. An application lock protects selection; pending state,
+current preparation lineage, cancellation, and active ownership are rechecked
+before the existing task-start transition. Navigation creates no employer-action
+authorization and launches no employer browser. The same controller navigates
+only after the applicant selects the next task. Otherwise its visible ten-second
+deadline closes the companion, with a manual-close explanation if the browser
+blocks scripted closure. An empty drawer is never displayed.
+
+Deliberate applicant-led entry uses the existing controller-presence and readiness
+acknowledgment without asking the same readiness question again. Batch
+interruptions retain readiness and deferral. Fully automated execution does not
+require the companion controller.

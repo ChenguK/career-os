@@ -22,6 +22,14 @@ describe("Ashby deterministic public submission verification",()=>{
     await page.goto("https://jobs.ashbyhq.com/fixture/job");return page;
   }
 
+  it("distinguishes new visible spam rejection from an uncertain submission without retrying",async()=>{
+    const html=readyForm().replace(/<script>[\s\S]*?<\/script>/,'')+`<script>window.clicks=0;document.querySelector('button').onclick=()=>{window.clicks++;document.body.insertAdjacentHTML('beforeend','<p role="alert">Your application was not accepted because submission was blocked as spam.</p>');};</script>`;
+    const page=await fixture({},html);const result=await new AshbyAdapter({submissionTimeoutMs:300}).finalizeOnce(page,'ashby:public-applicant-submit');expect(result).toMatchObject({outcome:'REJECTED',confirmationStatePresent:false,interactionAttempted:true});expect(await page.evaluate(()=>Reflect.get(window,'clicks'))).toBe(1);await page.close();
+  });
+  it("keeps conflicting visible rejection and success uncertain rather than authorizing a retry",async()=>{
+    const html=readyForm().replace(/<script>[\s\S]*?<\/script>/,'')+`<script>document.querySelector('button').onclick=()=>{document.querySelector('form').remove();document.body.insertAdjacentHTML('beforeend','<h1>Thank you for applying!</h1><p role="alert">Your application was not accepted because submission was blocked as spam.</p>');};</script>`;
+    const page=await fixture({},html);const result=await new AshbyAdapter({submissionTimeoutMs:300}).finalizeOnce(page,'ashby:public-applicant-submit');expect(result).toMatchObject({outcome:'INDETERMINATE',confirmationStatePresent:false});await page.close();
+  });
   it.each(['removed form','empty form shell'])("accepts visible application success without any transport operation: %s",async mode=>{
     const html=readyForm().replace(/<script>[\s\S]*?<\/script>/,'')+`<script>window.submitRequests=0;document.querySelector('button').addEventListener('click',()=>{window.submitRequests++;const form=document.querySelector('form');if(${JSON.stringify(mode)}==='removed form')form.remove();else form.innerHTML='';document.body.insertAdjacentHTML('beforeend','<h1>Thank you for applying!</h1>');});</script>`;
     const page=await fixture({},html);

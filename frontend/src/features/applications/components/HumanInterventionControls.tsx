@@ -1,8 +1,11 @@
-import{useEffect,useState}from"react";
+import CompletionCountdown from "./CompletionCountdown";
+import{useEffect,useRef,useState}from"react";
 import{commandSupervisedBrowserSession,getHumanInterventionDecision,humanInterventionAction,startRecoverableHumanIntervention,type HumanInterventionDecision,type HumanInterventionRecoveryOperation,type HumanReviewTask}from"../api/applicationsApi";
 
-export default function HumanInterventionControls({applicationId,task}:{applicationId:number;task:HumanReviewTask}){
+export default function HumanInterventionControls({applicationId,task,onResolved}:{applicationId:number;task:HumanReviewTask;onResolved?:(message?:string)=>void}){
  const[decision,setDecision]=useState<HumanInterventionDecision|null>(null),[recovery,setRecovery]=useState<HumanInterventionRecoveryOperation|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(""),[message,setMessage]=useState("");
+ const completed=useRef(false);
+ useEffect(()=>{if(decision?.interventionState==="COMPLETED"&&!completed.current){completed.current=true;onResolved?.("CAPTCHA completed. CareerOS can continue preparing this application.");}},[decision?.interventionState,onResolved]);
  const load=()=>getHumanInterventionDecision(applicationId,task.id).then(setDecision);
  useEffect(()=>{let active=true;const refresh=()=>getHumanInterventionDecision(applicationId,task.id).then(value=>{if(active){setDecision(value);setError("")}}).catch(reason=>{console.error("Human-intervention state unavailable",reason);if(active)setError("CareerOS couldn't continue this step. Nothing was submitted.")});void refresh();const timer=window.setInterval(()=>void refresh(),1000);return()=>{active=false;window.clearInterval(timer)};},[applicationId,task.id]);
  async function control(action:"start"|"continue") {if(!decision?.lifecycleOpaqueId)return;setBusy(true);setError("");try{const next=await humanInterventionAction(applicationId,task.id,action);await commandSupervisedBrowserSession(next.lifecycleOpaqueId!,applicationId,task.id,"focus");setDecision(next);setMessage("The existing supervised browser is ready for you.");}catch(reason){setError(reason instanceof Error?reason.message:"The supervised browser is no longer available.");await load().catch(()=>undefined);}finally{setBusy(false)}}
@@ -11,7 +14,7 @@ export default function HumanInterventionControls({applicationId,task}:{applicat
  if(!decision)return <p role="status">Loading intervention state…</p>;
  const state=decision.interventionState;
  const preparing=Boolean(recovery)||decision.recoveryPreparing;
- if(state==="COMPLETED")return <section aria-label="Human intervention controls"><h3>CAPTCHA complete</h3><p>CareerOS finished checking the application. You can return to the application tracker for final review.</p></section>;
+ if(state==="COMPLETED")return onResolved?<p role="status">CAPTCHA completed. CareerOS can continue preparing this application.</p>:<CompletionCountdown message="CAPTCHA completed. CareerOS can continue preparing this application." onClose={()=>{if(window.location.pathname==='/human-review-controller')window.close();}}/>;
  const checking=state==="HAND_BACK_REQUESTED"||state==="RESUMING";
  return <section aria-label="Human intervention controls"><h3>Complete the CAPTCHA</h3>
   <p>{checking?"CareerOS is checking the application after your CAPTCHA.":"Complete the provider CAPTCHA in the open supervised browser, then hand back to CareerOS."}</p>

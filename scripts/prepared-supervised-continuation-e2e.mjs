@@ -27,6 +27,7 @@ controllerBrowser=await chromium.launch({headless:false});const context=await co
 await context.route('**/*',r=>new URL(r.request().url()).hostname==='127.0.0.1'?r.continue():r.abort());
 await context.route(url=>url.pathname.startsWith('/api/'),async route=>{const req=route.request(),url=new URL(req.url());
  if(req.method()!=='GET')assert(/\/preparation\/workflow\/continue-answers$|\/controller\/(presence|decision|absence)$|\/human-finalization\/\d+\/(consent|outcome|feedback)$|\/commands\/(cancel|focus)$|\/human-review\/reconcile$|\/human-review\/\d+\/start$|\/needs-you\/reconcile$/.test(url.pathname),'Unexpected UI mutation '+url.pathname);
+ if(url.pathname.endsWith('/needs-you-queue/completion'))return route.fulfill({json:[]});
  if(url.pathname.endsWith('/needs-you')||url.pathname.endsWith('/needs-you/reconcile'))return route.fulfill({json:{applicationId:app,company:review.company,role:'Synthetic Engineer',items:[],questionsComplete:true,nextBoundary:await request(`${prefix}/preparation/next-boundary`),continuation:await request(`${prefix}/continuation`),coverLetter:{selected:true,deliveryFilename:documents[1].filename}}});
  if(url.pathname.endsWith('/resume-selection'))return route.fulfill({json:{selectedMaterialId:documents[0].id,choices:[{id:documents[0].id,filename:documents[0].filename}]}});
  const response=await fetch(api+url.pathname+url.search,{method:req.method(),headers:{'content-type':'application/json'},body:req.postData()??undefined});const body=await response.text();if(url.pathname.endsWith('/preparation/workflow/continue-answers')&&req.method()==='POST'){if(response.ok)started=JSON.parse(body);else console.error('Synthetic preparation rejected:',response.status,body);}await route.fulfill({status:response.status,contentType:'application/json',body});
@@ -79,10 +80,10 @@ const html=`<form data-app="${app}">${required.map((q,i)=>`<label for="${q.exter
  assert.equal(await page.evaluate(()=>window.submitClicks),1);
  for(let i=0;i<100&&(await client.getHumanFinalization(app)).observedConfirmation!=='ACCEPTED';i++)await new Promise(r=>setTimeout(r,50));
  assert.equal((await client.getHumanFinalization(app)).observedConfirmation,'ACCEPTED');
- await controller.getByRole('button',{name:'I submitted and received confirmation',exact:true}).click();
+ await controller.getByRole('heading',{name:'Activity complete',exact:true}).waitFor();
  await worker.catch(e=>assert.match(e.message,/cancel|ended/i));
  assert.equal((await client.getHumanFinalization(app)).state,'USER_CONFIRMED_SUBMITTED');
- assert.equal((await client.getHumanFinalization(app)).outcomeProvenance,'USER');
+ assert.equal((await client.getHumanFinalization(app)).outcomeProvenance,'PROVIDER_OBSERVATION');
  assert.equal((await client.getSupervisedBrowserSession(session.sessionId)).active,false);
  assert.equal(browsers.at(-1).isConnected(),false);assert(!controller.isClosed());
  console.log('VERIFIED_PREPARED_SUPERVISED_APPLICATION');

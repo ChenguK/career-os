@@ -14,6 +14,7 @@ type SafeShape={errors?:unknown;data?:{submitMultipleFormsAction?:{
 export async function observeAshbySubmission(page:Page,interaction:()=>Promise<void>,timeoutMs=ASHBY_SUBMISSION_TIMEOUT_MS,expectedForms:readonly import('../SubmissionParticipation.js').ExpectedSubmissionForm[]=[]):Promise<SubmissionAttempt>{
   const destination=page.url();
   const alreadyConfirmed=await visibleApplicationConfirmation(page,destination,false);
+  const priorRejection=await visibleSubmissionRejection(page,destination);
   let requestCount=0;let matching:Request|null=null;let resolveResponse:(value:Response)=>void=()=>undefined;
   const responsePromise=new Promise<Response>(resolve=>{resolveResponse=resolve;});
   const onRequest=(request:Request)=>{if(isAshbySubmissionRequest(request)){requestCount++;matching=request;}};
@@ -26,7 +27,11 @@ export async function observeAshbySubmission(page:Page,interaction:()=>Promise<v
     const deadline=Date.now()+timeoutMs;
     let visibleReceipt=false;
     while(Date.now()<deadline){
-      if(!alreadyConfirmed&&await visibleApplicationConfirmation(page,destination)){visibleReceipt=true;break;}
+      const rejection=await visibleSubmissionRejection(page,destination);
+      const confirmed=!alreadyConfirmed&&await visibleApplicationConfirmation(page,destination);
+      if(rejection&&rejection!==priorRejection&&confirmed)return indeterminate("The employer displayed conflicting submission evidence; do not submit again");
+      if(rejection&&rejection!==priorRejection)return {interactionAttempted:true,outcome:"REJECTED",confirmationStatePresent:false,providerSubmissionReferenceHash:null,safeMessage:"The employer explicitly rejected this submission. Correct the displayed issue before any separately authorized retry."};
+      if(confirmed){visibleReceipt=true;break;}
       if(requestCount>0&&matching&&await Promise.race([responsePromise.then(()=>true),page.waitForTimeout(50).then(()=>false)]))break;
       await page.waitForTimeout(25);
     }
@@ -99,3 +104,10 @@ async function visibleApplicationConfirmation(page:Page,destination:string,requi
 }
 function visibleAccepted(destination:string):SubmissionAttempt{return {interactionAttempted:true,outcome:"ACCEPTED",confirmationStatePresent:true,
   applicationConfirmationSource:"VISIBLE_APPLICATION_SUCCESS",providerSubmissionReferenceHash:createHash("sha256").update(`ASHBY|VISIBLE_APPLICATION_SUCCESS|${destination}`).digest("hex"),safeMessage:"The employer displayed application submission confirmation"};}
+
+/** Only an explicit visible nonacceptance at this requisition is a rejection. */
+async function visibleSubmissionRejection(page:Page,destination:string):Promise<string|null>{
+ try{const before=new URL(destination),after=new URL(page.url());const identity=(path:string)=>path.replace(/\/(application\/?)?$/,"");if(after.origin!==before.origin||after.hostname!=="jobs.ashbyhq.com"||identity(after.pathname)!==identity(before.pathname))return null;
+  for(const alert of await page.locator('[role="alert"],.ashby-application-form-error').filter({visible:true}).all()){const text=(await alert.innerText()).replace(/\s+/g," ").trim();if(/(?:application|submission).{0,100}(?:not (?:submitted|accepted)|rejected|blocked.{0,40}spam)|(?:spam).{0,80}(?:submission|application).{0,30}(?:blocked|rejected)/i.test(text))return createHash("sha256").update(text).digest("hex");}
+ }catch{/* An unreadable page cannot prove rejection. */}return null;
+}

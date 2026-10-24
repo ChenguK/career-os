@@ -97,6 +97,29 @@ public class ApplicationTrackerService {
         return rows.stream().sorted(java.util.Comparator.<ApplicationTrackerResponse,Long>comparing(r->firstTask.getOrDefault(r.applicationId(),Long.MAX_VALUE)).thenComparing(ApplicationTrackerResponse::applicationId,java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()))).toList();
     }
 
+    /** Navigation candidates come from the canonical queue; never steal an active browser or task. */
+    public List<ApplicationTrackerResponse> completionQueue(){
+        return needsYouQueue().stream().filter(this::completionEligible).toList();
+    }
+    private boolean completionEligible(ApplicationTrackerResponse row){
+        if(row.applicationId()==null||row.nextBoundary()==null||!row.nextBoundary().actionableUserWork())return false;
+        if(queueJdbc!=null&&Boolean.TRUE.equals(queueJdbc.queryForObject("select exists(select 1 from supervised_browser_sessions where application_id=? and ended_at is null)",Boolean.class,row.applicationId())))return false;
+        var tasks=humanReviewService.details(row.applicationId());
+        return tasks.stream().noneMatch(t->"IN_PROGRESS".equals(t.state()))&&(tasks.isEmpty()||tasks.stream().anyMatch(this::completionTaskAvailable));
+    }
+    private boolean completionTaskAvailable(HumanReviewService.TaskView task){
+        return "PENDING".equals(task.state())&&(queueJdbc==null||Boolean.TRUE.equals(queueJdbc.queryForObject("select exists(select 1 from application_human_review_tasks t where t.id=? and t.application_id=? and t.state='PENDING' and coalesce(t.intervention_state,'PENDING_USER') not in ('CANCELLED','COMPLETED') and (t.preparation_session_id is null or t.preparation_session_id=(select max(s.id) from application_preparation_sessions s where s.application_id=t.application_id)))",Boolean.class,task.id(),task.applicationId())));
+    }
+    public record CompletionClaim(Long applicationId,Long taskId){}
+    @Transactional public CompletionClaim claimCompletionTask(Long app){
+        applicationRepository.lockForMaterialSelectionById(app).orElseThrow(()->new com.chengukargbo.careeros.common.exception.BusinessValidationException("Application unavailable"));
+        if(completionQueue().stream().noneMatch(r->app.equals(r.applicationId())))throw new com.chengukargbo.careeros.common.exception.BusinessValidationException("This task is no longer available. Check the current queue.");
+        var task=humanReviewService.reconcileQueue(app);
+        if(task==null||!completionTaskAvailable(task))throw new com.chengukargbo.careeros.common.exception.BusinessValidationException("This task is no longer actionable.");
+        humanReviewService.start(app,task.id());
+        return new CompletionClaim(app,task.id());
+    }
+
     public ApplicationTrackerResponse findByJobOpportunityId(
         Long jobOpportunityId
     ) {

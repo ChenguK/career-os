@@ -21,6 +21,9 @@ public class ApplicationTrackerController {
 
     private final ApplicationTrackerService trackerService;
     @GetMapping("/needs-you-queue") public List<ApplicationTrackerResponse> needsYouQueue(){return trackerService.needsYouQueue();}
+    @GetMapping("/needs-you-queue/completion") public List<ApplicationTrackerResponse> completionQueue(){return trackerService.completionQueue();}
+    @org.springframework.web.bind.annotation.PostMapping("/needs-you-queue/{applicationId}/claim")
+    public ApplicationTrackerService.CompletionClaim claimCompletionTask(@PathVariable Long applicationId){return trackerService.claimCompletionTask(applicationId);}
     @org.springframework.beans.factory.annotation.Autowired private TrackedEntryRemovalService removals;
     @org.springframework.web.bind.annotation.DeleteMapping("/jobs/{jobOpportunityId}")
     @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)

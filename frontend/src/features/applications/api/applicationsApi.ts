@@ -429,3 +429,10 @@ export const getApplicantLedEntry=(app:number)=>apiRequest<{available:boolean;ex
 export const startApplicantLedEntry=(app:number)=>apiRequest<{sessionId:string}>(`/api/applications/${app}/human-finalization/applicant-entry`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({acknowledged:true})});
 
 export const savePreparedReviewFeedback=(applicationId:number,boundaryId:number,comment:string)=>apiRequest<void>(`/api/applications/${applicationId}/human-finalization/${boundaryId}/feedback`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({comment})});
+
+export const getNeedsYouCompletionQueue=()=>apiRequest<ApplicationTrackerRow[]>("/api/applications/tracker/needs-you-queue/completion");
+export const claimNextNeedsYou=(id:number)=>apiRequest<{applicationId:number;taskId:number}>(`/api/applications/tracker/needs-you-queue/${id}/claim`,{method:"POST"});
+
+export const saveNeedsYouTaskComment=(app:number,task:number,comment:string)=>apiRequest<void>(`/api/applications/${app}/human-review/${task}/feedback`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({comment})});
+
+export const getNeedsYouActivityCompletion=(app:number,task:number)=>apiRequest<{completed:boolean;message:string|null}>(`/api/applications/${app}/human-review/${task}/completion`,{cache:"no-store"});

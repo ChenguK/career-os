@@ -206,6 +206,23 @@ class WorkflowDryRunPostgresTest extends ProviderUploadOperationPostgresTest {
  @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
  @Autowired PreparationNextBoundaryService nextBoundary;
  @Autowired com.chengukargbo.careeros.humanreview.HumanFinalizationService humanFinalization;
+ @Autowired com.chengukargbo.careeros.humanreview.HumanReviewService humanReview;
+ @Test void savedTaskCommentsSurviveCompletionAndDoNotAuthorizeExecution(){
+  var task=humanReview.queue(app,null,com.chengukargbo.careeros.handoff.HumanActionRequest.Category.REVIEW_REQUIRED_FIELDS,"Synthetic question","synthetic-feedback",session);
+  String before=jdbc.queryForObject("select md5(to_jsonb(a)::text) from applications a where id=?",String.class,app);
+  humanReview.feedback(app,task.id(),"Synthetic applicant problem");humanReview.feedback(app,task.id(),"Synthetic applicant problem");
+  assertThat(humanReview.completion(app,task.id()).completed()).isFalse();
+  jdbc.update("update application_human_review_tasks set state='RESOLVED' where id=?",task.id());
+  assertThat(humanReview.completion(app,task.id()).completed()).isFalse(); // A disappeared task or comment is not accepted completion.
+  humanReview.resolveLocal(app,task.id());assertThat(humanReview.completion(app,task.id()).completed()).isTrue();
+  entities.flush();jdbc.update("update application_human_review_tasks set intervention_state='CANCELLED' where id=?",task.id());entities.clear();
+  assertThat(humanReview.completion(app,task.id()).completed()).isFalse();
+  assertThat(jdbc.queryForObject("select count(*) from human_intervention_events where human_review_task_id=? and event_type='APPLICANT_REVIEW_FEEDBACK' and safe_metadata_json->>'comment'='Synthetic applicant problem'",Integer.class,task.id())).isEqualTo(1);
+  assertThat(jdbc.queryForObject("select md5(to_jsonb(a)::text) from applications a where id=?",String.class,app)).isEqualTo(before);
+  assertThat(jdbc.queryForObject("select count(*) from preparation_execution_authorizations where application_id=?",Integer.class,app)).isZero();
+  assertThatThrownBy(()->humanReview.feedback(app+999999,task.id(),"Wrong application")).hasMessageContaining("another application");
+ }
+
  @org.junit.jupiter.params.ParameterizedTest @org.junit.jupiter.params.provider.ValueSource(strings={"COMPLETE_HUMAN_CHALLENGE","HUMAN_PROVIDER_INPUT_REQUIRED","FINAL_APPLICATION_REVIEW"})
  void legacyOwnedIntermediateHandoffRoutesWithoutExecution(String category){
   approvedQuestions();var browser=supervised.create(app,session);supervised.state(browser.sessionId(),"WAITING_FOR_HUMAN");

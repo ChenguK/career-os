@@ -16,6 +16,11 @@ public class HumanReviewController {
     @PostMapping("/applications/{applicationId}/human-review") @ResponseStatus(HttpStatus.CREATED) public HumanReviewService.TaskView queue(@PathVariable Long applicationId,@RequestBody QueueTask body){return service.queue(applicationId,body.batchId(),body.category(),body.explanation(),body.externalControlId(),body.preparationSessionId());}
     @PostMapping("/applications/{applicationId}/human-review/{taskId}/start") public HumanReviewService.TaskView start(@PathVariable Long applicationId,@PathVariable Long taskId){return service.start(applicationId,taskId);}
     @GetMapping("/applications/{applicationId}/human-review/{taskId}/assistance") public QuestionAssistanceService.Packet assistance(@PathVariable Long applicationId,@PathVariable Long taskId){return assistance.get(applicationId,taskId);}
+    @GetMapping("/applications/{applicationId}/human-review/{taskId}/completion")
+    public HumanReviewService.CompletionReceipt completion(@PathVariable Long applicationId,@PathVariable Long taskId){return service.completion(applicationId,taskId);}
+    record Feedback(String comment){}
+    @PostMapping("/applications/{applicationId}/human-review/{taskId}/feedback") @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void feedback(@PathVariable Long applicationId,@PathVariable Long taskId,@RequestBody Feedback body){service.feedback(applicationId,taskId,body.comment());}
     @PostMapping("/applications/{applicationId}/human-review/{taskId}/save-for-later") public HumanReviewService.TaskView save(@PathVariable Long applicationId,@PathVariable Long taskId){return service.saveForLater(applicationId,taskId);}
     @PostMapping("/applications/{applicationId}/human-review/{taskId}/technical-failure") public HumanReviewService.TaskView failure(@PathVariable Long applicationId,@PathVariable Long taskId){return service.technicalFailure(applicationId,taskId);}
     @PostMapping("/applications/{applicationId}/human-review/{taskId}/hand-back") public HumanReviewService.Transition handBack(@PathVariable Long applicationId,@PathVariable Long taskId,@RequestBody HandBack body){return service.handBack(applicationId,taskId,body.conditionSatisfied(),body.finalReviewAcknowledged());}
