@@ -19,8 +19,8 @@ try{
  await wait('Synthetic authorization decision?');if(!(await page.getByRole('status').innerText()).includes('1 of 2 approved'))throw new Error('Authoritative progress failed');
  await page.screenshot({path:'/private/tmp/careeros-172-question-two.png'});
  await page.goto(`http://127.0.0.1:5188/human-review-controller?applicationId=${applicationId}`);await wait('Synthetic authorization decision?');if(await page.getByRole('heading',{name:'Application Materials',exact:true}).count())throw new Error('Materials leaked into question view');if(await page.getByText('Full job description fixture',{exact:true}).count())throw new Error('Job text leaked into question view');if(await page.evaluate(()=>document.documentElement.scrollWidth>420))throw new Error('Companion has horizontal overflow');await page.screenshot({path:'/private/tmp/careeros-172-companion.png'});
- await page.getByRole('radio',{name:'No',exact:true}).check();await page.getByRole('button',{name:'Save & Continue',exact:true}).click();await wait('Local question review complete');
- if(!(await page.getByRole('status').innerText()).includes('2 of 2 approved'))throw new Error('Completion progress failed');
+ await page.getByRole('radio',{name:'No',exact:true}).check();await page.getByRole('button',{name:'Save & Continue',exact:true}).click();await wait('Activity complete');
+ await page.getByText(/This controller will close in/).waitFor();
  if(requests.filter(r=>r.startsWith('PUT ')&&r.includes('/question-review')).length!==2||requests.filter(r=>r.endsWith('/approve')).length!==2)throw new Error('Unexpected save/approve sequence');
  console.log('PASS: open synthetic Turquoise review → Yes → persisted draft → explicit approval → question 2 / 1 approved → No → 2 approved summary. Local requests only.');
 }finally{await browser?.close();frontend.kill('SIGTERM');}

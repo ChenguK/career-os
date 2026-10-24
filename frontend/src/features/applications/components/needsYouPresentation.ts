@@ -9,6 +9,14 @@ export function presentNeedsYouTask(task:HumanReviewTask,reason:NeedsYouPresenta
  return controller;
 }
 
+// An execution outcome is a canonical activity even when no human task was needed.
+export function presentExecutionActivity(applicationId:number,reason:NeedsYouPresentationReason){
+ if(!Number.isSafeInteger(applicationId)||applicationId<=0||reason!=="USER_CLICK")return null;
+ const controller=window.open(`/human-review-controller?applicationId=${applicationId}&activity=preparation`,"careeros-human-review","popup,width=420,height=680");
+ try{controller?.focus?.();}catch{/* Existing controller authorization still gates every action. */}
+ return controller;
+}
+
 // The controller is a companion window; returning must never replace its document.
 export const CAREEROS_MAIN_WINDOW = "careeros-main";
 export function registerCareerOSMainWindow() {

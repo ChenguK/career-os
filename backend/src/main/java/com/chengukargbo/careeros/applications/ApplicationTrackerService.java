@@ -102,7 +102,7 @@ public class ApplicationTrackerService {
         return needsYouQueue().stream().filter(this::completionEligible).toList();
     }
     private boolean completionEligible(ApplicationTrackerResponse row){
-        if(row.applicationId()==null||row.nextBoundary()==null||!row.nextBoundary().actionableUserWork())return false;
+        if(row.applicationId()==null||row.nextBoundary()==null||!row.nextBoundary().actionableUserWork()||"JOB_EDITOR".equals(row.nextBoundary().controllerType()))return false;
         if(queueJdbc!=null&&Boolean.TRUE.equals(queueJdbc.queryForObject("select exists(select 1 from supervised_browser_sessions where application_id=? and ended_at is null)",Boolean.class,row.applicationId())))return false;
         var tasks=humanReviewService.details(row.applicationId());
         return tasks.stream().noneMatch(t->"IN_PROGRESS".equals(t.state()))&&(tasks.isEmpty()||tasks.stream().anyMatch(this::completionTaskAvailable));

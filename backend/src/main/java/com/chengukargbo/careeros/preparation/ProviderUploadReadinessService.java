@@ -89,7 +89,7 @@ public class ProviderUploadReadinessService {
         if(plans==null){var eligibility=uploads.eligibility(applicationId);if(!eligibility.eligible())blockers.add(new Blocker(eligibility.reasonCode(),explain(eligibility.reasonCode())));blockers.add(new Blocker("SCOPED_UPLOAD_DISPATCH_UNAVAILABLE","Upload execution is unavailable."));}
         else if(approval!=null)try{
             var plan=plans.get(applicationId);
-            if(sourceTasks.isEmpty())throw new BusinessValidationException("Open the application's Needs You workflow to establish its current upload work.");
+            if(sourceTasks.isEmpty()&&!includeApprovedOptional)throw new BusinessValidationException("Open the application's Needs You workflow to establish its current upload work.");
             if(!plan.summary().automationReady()||!Objects.equals(plan.snapshotId(),approval.getSnapshot().getId()))throw new BusinessValidationException("Current approved preparation needs reconciliation before upload.");
             var permission=automation.get(applicationId);
             if(permission.approvedForPrepAt()==null||permission.state()==com.chengukargbo.careeros.automation.AutomationEnums.State.NOT_APPROVED||permission.state()==com.chengukargbo.careeros.automation.AutomationEnums.State.BLOCKED||permission.submissionMode()!=com.chengukargbo.careeros.automation.AutomationEnums.SubmissionMode.PREPARE_ONLY)

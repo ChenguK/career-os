@@ -102,6 +102,52 @@ tasks and batch items; a durable checkpoint schedules owning batch continuation
 without overriding an explicit user pause. Repeated status checks cannot create
 another upload or submission interaction.
 
+## Batch execution scope and independent assistance
+
+The tracker requests full automated submission scope with one explicit batch action. Its
+scope is disclosed before the click and recorded in existing batch events.
+Only that batch's selected applications can consume the consent. Explicitly
+resuming a legacy batch can grant this scope and resolve its redundant initial
+preparation-approval tasks. Internal automatic continuation cannot grant consent. The existing
+preparation permission, approved-plan snapshot, execution authorization and
+single-use execution journal remain authoritative; approved-field consent is
+bound once to the current plan under a live application claim. New questions,
+changed scope, revoked permission and unsupported controls retain their existing
+stops. Legacy preparation-only consent never grants upload or submission scope.
+
+Explicit full batch consent is recorded separately in the existing event journal and
+expires after 24 hours. A current item claim can delegate it once to the existing
+application execution service. That service binds the current approved plan and
+document hashes and retains its existing short-lived, single-use restoration,
+upload and final-submission authorities. Revoked, stale or executed approvals are
+not silently replaced. Existing historical uncertainty, active browser ownership,
+provider restrictions and writing policies remain authoritative. A dispatch is
+pending work, not a confirmed submission. Provider confirmation projects Applied
+and its submission date; failed or uncertain operations remain non-replayable and
+surface their saved explanation. Internal continuation cannot extend batch consent.
+The synthetic browser fixture exercises the batch delegation through visible
+fields, acknowledged attachments and one application-specific confirmation.
+
+The existing processor claims and prepares batch entries in order; full executions
+are dispatched through the existing per-application launcher and retain their own
+operation and browser ownership. Separate batches can use separate existing processors; unfinished application membership and the durable
+application execution claim prevent overlapping execution of the same
+application. Applications with an already owned browser or active execution are
+skipped without changing that work or granting new preparation authority.
+An applicant-owned boundary does not stop runnable peers. When no
+runnable work remains, the existing paused state represents waiting for
+assistance unless the applicant explicitly requested a pause. Needs You remains
+usable while other applications run.
+
+Missing or invalid links stop before employer contact and remain repairable
+through the existing job editor. Correcting a link preserves the application
+identity and allows its existing batch checkpoint to requeue with a fresh claim.
+Closed applications are skipped without deleting their records. A transient
+inspection failure is not evidence that a posting is closed. The tracker reports
+submitted, applicant-owned, failed and remaining work separately and focuses the
+canonical queue when requested. Existing completion countdown and controller
+handoff behavior remain unchanged.
+
 ## Application controller
 
 CareerOS has one application controller at `/human-review-controller`, opened

@@ -5,8 +5,8 @@ export interface BatchItem{id:number;applicationId:number;queueOrder:number;stat
 export interface ApplicationBatch{id:number;state:"CREATED"|"RUNNING"|"PAUSED"|"COMPLETED"|"CANCELLED"|"FAILED";humanAvailabilityMode:"ASK_EACH_TIME"|"DEFER_HUMAN_TASKS";pauseRequested:boolean;preview:BatchPreview;progress:BatchProgress;items:BatchItem[]}
 const body=(applicationIds:number[])=>({method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({applicationIds})});
 export const previewApplicationBatch=(ids:number[])=>apiRequest<BatchPreview>("/api/application-batches/preview",body(ids));
-export const createApplicationBatch=(ids:number[])=>apiRequest<ApplicationBatch>("/api/application-batches",body(ids));
+export const createApplicationBatch=(ids:number[])=>apiRequest<ApplicationBatch>("/api/application-batches",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({applicationIds:ids,preparationAuthorized:true,submissionAuthorized:true})});
 export const getApplicationBatches=()=>apiRequest<ApplicationBatch[]>("/api/application-batches");
 export const getApplicationBatch=(id:number)=>apiRequest<ApplicationBatch>(`/api/application-batches/${id}`);
-export const batchAction=(id:number,action:"start"|"pause"|"resume"|"cancel"|"reconcile")=>apiRequest<ApplicationBatch>(`/api/application-batches/${id}/${action}`,{method:"POST"});
+export const batchAction=(id:number,action:"start"|"pause"|"resume"|"cancel"|"reconcile",authorizeScope=true)=>apiRequest<ApplicationBatch>(`/api/application-batches/${id}/${action}`,authorizeScope&&(action==="start"||action==="resume")?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({preparationAuthorized:true,submissionAuthorized:true})}:{method:"POST"});
 export const setBatchHumanAvailability=(id:number,decision:"YES"|"SAVE_FOR_LATER"|"TIMEOUT")=>apiRequest(`/api/automation-batches/${id}/availability`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({decision})});

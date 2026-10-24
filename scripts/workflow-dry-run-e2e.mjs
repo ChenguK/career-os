@@ -16,6 +16,12 @@ try{
  browser=await chromium.launch();context=await browser.newContext({viewport:{width:420,height:680},permissions:['clipboard-read','clipboard-write']});const mutations=[];
  await context.route('**/*',async route=>{const req=route.request(),url=new URL(req.url());try{
   if(closing||url.hostname!=='127.0.0.1')return route.abort('blockedbyclient');
+  // Recovery evidence remains a diagnostic component; the retired applicant
+  // continuation button is deliberately absent. Mount that existing component
+  // only in this isolated test document rather than restoring a product route.
+  if(url.pathname==='/__recovery-fixture')return route.fulfill({contentType:'text/html',body:`<html><body><main class="human-review-controller"><div class="application-controller"><div id="fixture"></div><footer class="controller-return"><button onclick="window.close()">Save for Later</button><button onclick="window.close()">Return to CareerOS</button></footer></div></main><script type="module">
+import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;
+const {default:React}=await import('/node_modules/.vite/deps/react.js');const {default:{createRoot}}=await import('/node_modules/.vite/deps/react-dom_client.js');await import('/src/index.css?import');const {default:Evidence}=await import('/src/features/applications/components/HistoricalRecoveryEvidence.tsx');createRoot(document.getElementById('fixture')).render(React.createElement(Evidence,{applicationId:${Number(app)},operationId:${JSON.stringify(operation)}}));</script></body></html>`});
   if(!url.pathname.startsWith('/api/'))return route.continue();
   if(!url.pathname.startsWith(`/api/applications/${app}/`))throw new Error('Wrong application');
   if(url.pathname.includes('/needs-you'))return route.fulfill({json:{continuation:await (await fetch(`${api}/api/applications/${app}/continuation`)).json(),applicationId:Number(app),company:'Synthetic Workflow Employer',role:'Fixture Engineer',items:[],errors:[],questionsComplete:true,nextBoundary:{kind:'MATERIAL_UPLOAD_AUTHORITY',actionableUserWork:true},coverLetter:{selected:true,ready:true,deliveryFilename:'Disclosed_CoverLetter.pdf'}}});
@@ -25,8 +31,8 @@ try{
   const response=await route.fetch({url:api+url.pathname+url.search});await route.fulfill({response});
  }catch(error){if(req.method()==='GET'&&(closing||/Route is already handled|Request context disposed|Target page, context or browser has been closed/.test(String(error))))return;throw error;}
  });
- const main=await context.newPage();await main.goto(`${ui}/__fixture-main`);const popup=main.waitForEvent('popup');await main.evaluate(app=>window.open(`/human-review-controller?applicationId=${app}&activity=preparation`,'careeros-human-review','popup,width=420,height=680'),app);const page=await popup;
- await page.getByRole('button',{name:mode==='execution'?'Review Application':'Review Recovery Evidence',exact:true}).click();
+ const main=await context.newPage();await main.goto(`${ui}/__fixture-main`);const popup=main.waitForEvent('popup');await main.evaluate(({app,mode})=>window.open(mode==='execution'?`/human-review-controller?applicationId=${app}&activity=preparation`:'/__recovery-fixture','careeros-human-review','popup,width=420,height=680'),{app,mode});const page=await popup;page.on('pageerror',error=>console.error('Synthetic fixture page error:',error.message));
+ if(mode==='execution')await page.getByRole('button',{name:'Review Application',exact:true}).click();
  if(mode==='execution'){
   await page.getByText('7 approved application answers and 3 approved survey answers.',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Authorize & Submit',exact:true}).focus();await page.keyboard.press('Enter');
@@ -47,7 +53,7 @@ try{
   await page.getByRole('button',{name:'Save Evidence for Review',exact:true}).click();
   await page.getByText('Evidence saved locally. It has not been independently verified.',{exact:true}).waitFor();
   await page.getByText(mode==='pending'?'Review pending':'Review unavailable',{exact:true}).waitFor();
-  await page.reload();await page.getByRole('button',{name:'Review Recovery Evidence',exact:true}).click();await page.getByText('Saved information (1)',{exact:true}).waitFor();
+  await page.reload();await page.getByText('Saved information (1)',{exact:true}).waitFor();
   if(await page.getByRole('button',{name:'Authorize & Submit',exact:true}).count())throw new Error('Evidence granted authority');
   if(mutations.filter(p=>p.endsWith('/applicant')).length!==1)throw new Error('Intake duplicated');
  }

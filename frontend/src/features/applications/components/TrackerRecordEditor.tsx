@@ -278,7 +278,7 @@ export default function TrackerRecordEditor({
       aria-labelledby="tracker-record-editor-heading"
     >
       <div className="tracker-record-editor__header">
-        <h2 id="tracker-record-editor-heading">
+        <h2 id="tracker-record-editor-heading" tabIndex={-1}>
           Edit {row.positionTitle}
         </h2>
         <button type="button" onClick={onClose}>

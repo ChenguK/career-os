@@ -62,9 +62,13 @@ class ApplicationResumeSelectionPostgresTest {
   assertThatThrownBy(()->selections.select(app,new ApplicationResumeSelectionService.Select(m.getId(),null,true))).hasMessageContaining("not available");
  }
  @Test void selectionDoesNotTouchCoverLettersOrLiveApplications()throws Exception{
-  String live=jdbc.queryForObject("select md5(row_to_json(a)::text) from applications a where id=9354",String.class);
+  Long sentinelJob=jdbc.queryForObject("insert into job_opportunities(position_title,remote_type,salary_currency,priority,created_at,updated_at) values('Synthetic preserved application','REMOTE','USD',3,now(),now()) returning id",Long.class);
+  Long sentinel=jdbc.queryForObject("insert into applications(job_opportunity_id,status,application_date,cover_letter_needed,created_at,updated_at) values(?,'APPLIED',current_date,false,now(),now()) returning id",Long.class,sentinelJob);
+  var cover=material("preserved-cover.pdf","application/pdf");jdbc.update("update career_materials set material_type='COVER_LETTER' where id=?",cover.getId());entities.clear();
+  String live=jdbc.queryForObject("select md5(row_to_json(a)::text) from applications a where id=?",String.class,sentinel);
+  String coverBefore=jdbc.queryForObject("select md5(row_to_json(m)::text) from career_materials m where id=?",String.class,cover.getId());
   var m=material("resume.pdf","application/pdf");selections.select(app,new ApplicationResumeSelectionService.Select(m.getId(),null,true));
-  assertThat(jdbc.queryForObject("select selected_for_application from writing_artifacts where id=39",Boolean.class)).isTrue();
-  assertThat(jdbc.queryForObject("select md5(row_to_json(a)::text) from applications a where id=9354",String.class)).isEqualTo(live);
+  assertThat(jdbc.queryForObject("select md5(row_to_json(m)::text) from career_materials m where id=?",String.class,cover.getId())).isEqualTo(coverBefore);
+  assertThat(jdbc.queryForObject("select md5(row_to_json(a)::text) from applications a where id=?",String.class,sentinel)).isEqualTo(live);
  }
 }

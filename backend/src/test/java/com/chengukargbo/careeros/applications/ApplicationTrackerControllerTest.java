@@ -28,6 +28,9 @@ class ApplicationTrackerControllerTest {
     @MockitoBean
     private ApplicationTrackerService trackerService;
 
+    @MockitoBean
+    private TrackedEntryRemovalService removals;
+
     @Test
     void returnsTrackerRows() throws Exception {
         ApplicationTrackerResponse response = response();

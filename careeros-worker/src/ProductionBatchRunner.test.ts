@@ -1,3 +1,4 @@
+import * as workerModule from "./worker.js";
 import { describe, expect, it, vi } from "vitest";
 import type { CareerOsClient } from "./backend/CareerOsClient.js";
 import { HttpBatchQueue, ProductionApplicationWorkflow } from "./ProductionBatchRunner.js";
@@ -8,6 +9,23 @@ function dependencies(client: Partial<CareerOsClient>): WorkerDependencies {
 }
 
 describe("production batch workflow", () => {
+  it("delegates full batch consent to existing execution without a second preparation or review approval",async()=>{
+    const client={getPreparation:vi.fn().mockResolvedValue({session:{id:10,state:"READY_FOR_REVIEW"}}),getAutomation:vi.fn().mockResolvedValue({state:"APPROVED_FOR_PREP"}),batchExecuteApproved:vi.fn().mockResolvedValue({covered:true,operationId:"root",state:"AUTHORIZED",blockers:[]}),batchApprovedFields:vi.fn()};
+    const result=await new ProductionApplicationWorkflow(dependencies(client)).process(8,{batchId:300,item:{id:2,applicationId:8},claimToken:"current"});
+    expect(client.batchExecuteApproved).toHaveBeenCalledWith(300,2,"current");expect(client.batchApprovedFields).not.toHaveBeenCalled();expect(result).toMatchObject({state:"READY_FOR_SUBMISSION",resultCode:"APPLICATION_EXECUTION_DISPATCHED"});expect(result.safeReason).toContain("confirmation is still required");
+  });
+  it("routes exact full-execution blockers without falling back to preparation-only authority",async()=>{
+    const client={getPreparation:vi.fn().mockResolvedValue({session:{state:"OBSERVED"}}),getAutomation:vi.fn().mockResolvedValue({state:"APPROVED_FOR_PREP"}),batchExecuteApproved:vi.fn().mockResolvedValue({covered:true,operationId:null,blockers:["Previous submission outcome is uncertain"]}),batchApprovedFields:vi.fn(),getPreparationNextBoundary:vi.fn().mockResolvedValue({kind:"SUBMISSION",owner:"USER",actionableUserWork:true})};
+    const result=await new ProductionApplicationWorkflow(dependencies(client)).process(8,{batchId:300,item:{id:2,applicationId:8},claimToken:"current"});expect(result).toMatchObject({state:"WAITING_FOR_HUMAN",safeReason:"Previous submission outcome is uncertain"});expect(client.batchApprovedFields).not.toHaveBeenCalled();
+  });
+  it("uses the current batch claim to fill an approved plan and stops for review without submission",async()=>{
+    const authority={sessionId:10,preparationApprovalId:20,planHash:"a".repeat(64)};
+    const client={getPreparation:vi.fn().mockResolvedValueOnce({session:{id:10,state:"WAITING_FOR_USER"}}).mockResolvedValue({session:{id:10,state:"READY_FOR_REVIEW"}}),getAutomation:vi.fn().mockResolvedValue({state:"APPROVED_FOR_PREP"}),batchExecuteApproved:vi.fn().mockResolvedValue({covered:false,blockers:[]}),batchApprovedFields:vi.fn().mockResolvedValue(authority)};
+    const run=vi.spyOn(workerModule,"runApplication").mockResolvedValue("SYNTHETIC");
+    try{const deps=dependencies(client);const result=await new ProductionApplicationWorkflow(deps).process(8,{batchId:300,item:{id:2,applicationId:8},claimToken:"current"});expect(client.batchApprovedFields).toHaveBeenCalledWith(300,2,"current");expect(run).toHaveBeenCalledWith(8,deps,authority);expect(result).toMatchObject({state:"WAITING_FOR_HUMAN",resultCode:"FINAL_REVIEW_REQUIRED"});expect(deps.launchBrowser).not.toHaveBeenCalled();}finally{run.mockRestore();}
+  });
+  it("routes an existing safety blocker to assistance without contacting the provider or granting authority",async()=>{const client={getPreparation:vi.fn().mockResolvedValue({session:null}),getAutomation:vi.fn().mockResolvedValue({state:"BLOCKED"}),initializePreparation:vi.fn(),batchApprovedFields:vi.fn()};const deps=dependencies(client);expect(await new ProductionApplicationWorkflow(deps).process(8)).toMatchObject({state:"WAITING_FOR_HUMAN",compactReason:"MANUAL",resultCode:"APPLICATION_SAFETY_BLOCKED"});expect(client.initializePreparation).not.toHaveBeenCalled();expect(client.batchApprovedFields).not.toHaveBeenCalled();expect(deps.launchBrowser).not.toHaveBeenCalled();});
+  it("does not manufacture applicant work while an existing execution owns progress",async()=>{const client={getPreparation:vi.fn().mockResolvedValue({session:{state:"OBSERVED"}}),getAutomation:vi.fn().mockResolvedValue({state:"APPROVED_FOR_PREP"}),getPreparationNextBoundary:vi.fn().mockResolvedValue({kind:"APPLICATION_EXECUTION",owner:"CAREEROS",actionableUserWork:false,resultCode:"APPLICATION_EXECUTION_PROCESSING",safeReason:"Existing execution is processing"})};const deps=dependencies(client);expect(await new ProductionApplicationWorkflow(deps).process(8)).toMatchObject({state:"BLOCKED",resultCode:"APPLICATION_EXECUTION_PROCESSING"});expect(deps.launchBrowser).not.toHaveBeenCalled();});
   it("runs CareerOS-owned writing before pausing for the actual generated-draft review",async()=>{
     const client={getPreparation:vi.fn().mockResolvedValue({session:{state:"OBSERVED"}}),getAutomation:vi.fn().mockResolvedValue({state:"NEEDS_ANSWERS"}),getPreparationNextBoundary:vi.fn().mockResolvedValue({kind:"WRITING_GENERATION",owner:"CAREEROS",batchPolicy:"CONTINUE"}),prepareOwnedWork:vi.fn().mockResolvedValue({kind:"WRITING",owner:"USER",compactReason:"REVIEW",resultCode:"COVER_LETTER_WRITING_REVIEW_REQUIRED",safeReason:"Cover Letter"}),initializePreparation:vi.fn()};
     const deps=dependencies(client);const result=await new ProductionApplicationWorkflow(deps).process(8);

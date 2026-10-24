@@ -18,6 +18,7 @@ import com.chengukargbo.careeros.preparation.QuestionMappingEnums.MappingState;
 /** New fixture identities/bytes only. No employer contact, inference, or live application mutation. */
 @SpringBootTest @Transactional
 class ProviderUploadOperationPostgresTest {
+ @org.springframework.test.context.bean.override.mockito.MockitoBean com.chengukargbo.careeros.batch.ApplicationBatchProcessorService processors;
  @Autowired ApplicationPreparationWorkflowService workflow;
  @Autowired ProviderFormInspectionService formInspections;
  @Autowired FormObservationService observations;
@@ -217,11 +218,12 @@ class ProviderUploadOperationPostgresTest {
  }
  @Test void independentlyReviewedNoChangeRequiresNewInspectionAndApprovalWithoutRewritingHistory(){
   var stopped=stoppedForm(false,true);UUID decision=UUID.randomUUID();
-  jdbc.update("insert into historical_reconciliation_events(id,application_id,operation_id,event_kind,source,proposed_outcome,confirmed_outcome,description,content_sha256,actor,assessment_json,created_at) values(?,?,?,'DECISION','INDEPENDENT_REVIEW','VERIFIED_NO_APPLICATION_CHANGING_EFFECT','VERIFIED_NO_APPLICATION_CHANGING_EFFECT','Synthetic independently verified fixture',repeat('d',64),'FIXTURE_REVIEWER','{}',clock_timestamp()-interval '1 second')",decision,app,stopped.operation().id());
+  jdbc.update("insert into historical_reconciliation_events(id,application_id,operation_id,event_kind,source,proposed_outcome,confirmed_outcome,description,content_sha256,actor,assessment_json,created_at) values(?,?,?,'DECISION','INDEPENDENT_REVIEW','VERIFIED_NO_APPLICATION_CHANGING_EFFECT','VERIFIED_NO_APPLICATION_CHANGING_EFFECT','Synthetic independently verified fixture',repeat('d',64),'FIXTURE_REVIEWER','{}',clock_timestamp())",decision,app,stopped.operation().id());
   var original=jdbc.queryForMap("select state,scope_hash,updated_at,safe_message from provider_upload_operations where id=?",stopped.operation().id());
   operations.reconcile(app,stopped.operation().id());assertThat(jdbc.queryForMap("select state,scope_hash,updated_at,safe_message from provider_upload_operations where id=?",stopped.operation().id())).isEqualTo(original);
   assertThat(formInspections.view(app,stopped.operation().id()).action()).isEqualTo(ProviderFormDtos.Action.INSPECT_EMPLOYER_FORM);
-  var inspection=inspectFixture(stopped);var current=formInspections.complete(app,inspection.id(),new ProviderFormDtos.Result(inspection.token(),currentForm(inspection.contract(),"Name",".pdf"),List.of(),true,false));
+  // Simulate the later inspection request: PostgreSQL now() is fixed for this rollback transaction.
+  var inspection=inspectFixture(stopped);jdbc.update("update provider_form_inspections set created_at=clock_timestamp() where id=?",inspection.id());var current=formInspections.complete(app,inspection.id(),new ProviderFormDtos.Result(inspection.token(),currentForm(inspection.contract(),"Name",".pdf"),List.of(),true,false));
   assertThat(current.canReviewChanges()).isTrue();assertThat(current.historicalOutcomeResolved()).isTrue();
   jdbc.update("update application_preparation_sessions set state='FAILED' where id=?",session);entities.clear();
   formInspections.reviewChanges(app,stopped.operation().id(),new ProviderFormDtos.Acknowledge(inspection.id(),current.scopeHash(),true));

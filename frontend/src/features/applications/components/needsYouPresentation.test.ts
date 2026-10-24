@@ -1,5 +1,5 @@
 import{beforeEach,describe,expect,it,vi}from"vitest";
-import{presentNeedsYouTask,returnToCareerOS,registerCareerOSMainWindow,CAREEROS_MAIN_WINDOW}from"./needsYouPresentation";
+import{presentNeedsYouTask,presentExecutionActivity,returnToCareerOS,registerCareerOSMainWindow,CAREEROS_MAIN_WINDOW}from"./needsYouPresentation";
 const captcha={id:411,applicationId:2517,batchId:null,category:"COMPLETE_HUMAN_CHALLENGE",compactStatus:"CAPTCHA" as const,explanation:"Complete CAPTCHA",state:"IN_PROGRESS" as const,externalControlId:null,preparationSessionId:4813};
 describe("typed Needs You presentation boundary",()=>{beforeEach(()=>{vi.restoreAllMocks();vi.spyOn(window,"open").mockReturnValue({} as Window)});
  it("opens a durable typed CAPTCHA task from an explicit click",()=>{presentNeedsYouTask(captcha,"USER_CLICK");expect(window.open).toHaveBeenCalledWith("/human-review-controller?applicationId=2517&taskId=411","careeros-human-review","popup,width=420,height=680")});
@@ -17,3 +17,5 @@ describe("Return to CareerOS",()=>{
  it("never treats the controller itself as a named main tab",()=>{const focus=vi.spyOn(window,"focus").mockImplementation(()=>undefined);vi.spyOn(window,"open").mockReturnValue(window);const href=window.location.href;expect(returnToCareerOS()).toBe(false);expect(focus).not.toHaveBeenCalled();expect(window.location.href).toBe(href);});
  it("registers an unnamed main tab and preserves another existing window name",()=>{registerCareerOSMainWindow();expect(window.name).toBe(CAREEROS_MAIN_WINDOW);window.name="other";registerCareerOSMainWindow();expect(window.name).toBe("other");});
 });
+
+it("opens a task-free execution outcome in the existing companion without creating authority",()=>{vi.spyOn(window,"open").mockReturnValue({focus:vi.fn()} as unknown as Window);presentExecutionActivity(12,"USER_CLICK");expect(window.open).toHaveBeenCalledWith("/human-review-controller?applicationId=12&activity=preparation","careeros-human-review","popup,width=420,height=680");});

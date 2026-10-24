@@ -40,7 +40,7 @@ export class CareerOsClient {
   getPreparation(applicationId: number): Promise<ApplicationPreparation> {
     return this.call(`/api/applications/${applicationId}/preparation`);
   }
-  getPreparationNextBoundary(applicationId:number):Promise<{kind:string;owner:string;batchPolicy:string;compactReason:"QUESTION"|"CAPTCHA"|"REVIEW"|"MANUAL";resultCode:string;safeReason:string}>{return this.call(`/api/applications/${applicationId}/preparation/next-boundary`);}
+  getPreparationNextBoundary(applicationId:number):Promise<{kind:string;owner:string;actionableUserWork?:boolean;batchPolicy:string;compactReason:"QUESTION"|"CAPTCHA"|"REVIEW"|"MANUAL";resultCode:string;safeReason:string}>{return this.call(`/api/applications/${applicationId}/preparation/next-boundary`);}
   getProviderDiscoveryAuthority(applicationId:number,authorizationId:number):Promise<ProviderDiscoveryAuthority>{return this.call(`/api/applications/${applicationId}/provider-discovery-authorizations/${authorizationId}`) as Promise<ProviderDiscoveryAuthority>;}
   beginProviderDiscovery(applicationId:number,authorizationId:number):Promise<ProviderDiscoveryAuthority>{return this.call(`/api/applications/${applicationId}/provider-discovery-authorizations/${authorizationId}/begin`,{method:"POST"}) as Promise<ProviderDiscoveryAuthority>;}
   failProviderDiscovery(applicationId:number,authorizationId:number,failureCode:string,structuralEvidenceJson:string|null=null,structuralMutationRetained=false):Promise<ProviderDiscoveryAuthority>{return this.call(`/api/applications/${applicationId}/provider-discovery-authorizations/${authorizationId}/fail`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({failureCode,structuralEvidenceJson,structuralMutationRetained})}) as Promise<ProviderDiscoveryAuthority>;}
@@ -52,6 +52,7 @@ export class CareerOsClient {
   getLatestHumanApplicationAnswers(applicationId:number):Promise<HumanApplicationAnswerCapture|null>{return this.call(`/api/applications/${applicationId}/human-application-answers/latest`) as Promise<HumanApplicationAnswerCapture|null>;}
   captureHumanApplicationAnswers(applicationId:number,request:{preparationSessionId:number;snapshotId:number;preparationApprovalId:number;supervisedBrowserSessionId:string;provider:string;formExternalKey:string;capturedAt:string;values:CapturedApplicationAnswer[]}):Promise<HumanApplicationAnswerCapture>{return this.call(`/api/applications/${applicationId}/human-application-answers`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(request)}) as Promise<HumanApplicationAnswerCapture>;}
 
+  batchApprovedFields(batchId:number,itemId:number,claimToken:string):Promise<{sessionId:number;preparationApprovalId:number;planHash:string}|null>{return this.call(`/api/application-batches/${batchId}/items/${itemId}/approved-fields`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({claimToken})}) as Promise<{sessionId:number;preparationApprovalId:number;planHash:string}|null>;}
   initializePreparation(applicationId: number): Promise<ApplicationPreparation> {
     return this.call(`/api/applications/${applicationId}/preparation/initialize`, { method: "POST" }) as Promise<ApplicationPreparation>;
   }
@@ -261,6 +262,7 @@ export class CareerOsClient {
     });
   }
 
+  batchExecuteApproved(batchId:number,itemId:number,claimToken:string){return this.call(`/api/application-batches/${batchId}/items/${itemId}/execution`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({claimToken})}) as Promise<{covered:boolean;operationId:string|null;state:string|null;blockers:string[]}>;}
   applicationExecutionStage(applicationId:number,id:string,stage:string){return this.call(`/api/applications/${applicationId}/execution/operations/${id}/stage`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({stage})});}
   applicationExecutionAction(applicationId:number,id:string,action:"reconcile"|"stopped",request:unknown={}){return this.call(`/api/applications/${applicationId}/execution/operations/${id}/${action}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(request)});}
   applicationExecutionFinalContract(applicationId:number,id:string,request:{destinationUrl:string;formExternalKey:string;answers:{externalId:string;valueJson:string}[]}):Promise<SubmissionExecutionContract>{return this.call(`/api/applications/${applicationId}/execution/operations/${id}/final-contract`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(request)}) as Promise<SubmissionExecutionContract>;}

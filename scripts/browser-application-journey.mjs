@@ -13,7 +13,7 @@ import { waitForCareerOsCommand } from '../careeros-worker/dist/continuousSessio
 import { verificationRequest } from '../careeros-worker/dist/worker.js';
 import { enforceSubmissionParticipation } from '../careeros-worker/dist/SubmissionParticipation.js';
 const { chromium } = createRequire(new URL('../careeros-worker/package.json', import.meta.url))('playwright');
-const [port, appText] = process.argv.slice(2);
+const [port, appText, batchText] = process.argv.slice(2);
 assert.match(port, /^\d+$/);
 assert.match(appText, /^\d+$/);
 const app = Number(appText), api = `http://127.0.0.1:${port}`;
@@ -28,7 +28,22 @@ assert.equal(review.destinationUrl, 'https://jobs.ashbyhq.com/upload-fixture/req
 assert.equal(review.canAuthorize, true);
 assert.equal(review.answers.length, 10);
 assert.equal(review.documents.length, 2);
-const operation = await request(`/api/applications/${app}/execution/operations`, { expectedScopeHash: review.scopeHash, acknowledged: true });
+let operation;
+if(batchText){
+ assert.match(batchText,/^\d+$/);
+ const claim=await request(`/api/application-batches/${batchText}/claim-next`,{});
+ assert.equal(claim.item.applicationId,app);
+ const dispatch=await request(`/api/application-batches/${batchText}/items/${claim.item.id}/execution`,{claimToken:claim.claimToken});
+ assert.equal(dispatch.covered,true);assert(dispatch.operationId,JSON.stringify(dispatch.blockers));
+ operation=await request(`/api/applications/${app}/execution/operations`);
+ assert.equal(operation.id,dispatch.operationId);
+ await request(`/api/application-batches/${batchText}/items/${claim.item.id}/result`,{claimToken:claim.claimToken,state:'READY_FOR_SUBMISSION',resultCode:'APPLICATION_EXECUTION_DISPATCHED',safeReason:'Controlled execution dispatched'});
+ // Genuine exceptions do not prevent subsequent peers from being claimed.
+ for(let n=0;n<4;n++){
+  const peer=await request(`/api/application-batches/${batchText}/claim-next`,{});assert(peer);assert.notEqual(peer.item.applicationId,app);
+  await request(`/api/application-batches/${batchText}/items/${peer.item.id}/result`,{claimToken:peer.claimToken,state:'WAITING_FOR_HUMAN',compactReason:n===0?'CAPTCHA':'QUESTION',resultCode:n===0?'CAPTCHA_REQUIRED':'QUESTION_HUMAN_REVIEW_REQUIRED',safeReason:'Synthetic isolated applicant exception'});
+ }
+}else operation = await request(`/api/applications/${app}/execution/operations`, { expectedScopeHash: review.scopeHash, acknowledged: true });
 assert.equal(operation.state, 'AUTHORIZED');
 console.log('AUTHORIZED');
 const reader = createInterface({ input: process.stdin });
@@ -156,8 +171,8 @@ try {
     assert(attemptId);
     session = await client.createSupervisedBrowserSession(app, identity.sessionId);
     const authority = { applicationExecutionId: operation.id, approvalId: identity.preparationApprovalId, approvalVersion: identity.approvalVersion, formFingerprint: identity.snapshotFingerprint, answerVersions: new Map(fields.filter(f => f.selectionBinding).map(f => [f.externalId, f.selectionBinding.answerVersion])), expiresAt: identity.expiresAt, explicitlyAuthorized: true, historicalBlocker: false, requireCurrent: () => client.applicationExecutionStage(app, operation.id, 'RESTORING_ANSWERS'), progress: event => client.recordGuardedFieldProgress(app, identity.executionAuthorizationId, attemptId, { planItemId: field(event.externalId).id, phase: event.phase, state: event.state, failureCategory: event.failureCategory, interactionBegan: event.interactionBegan }) };
-    await runContinuousSupervisedApplicationSession({ normalizedFormUrl: url, adapters: [adapter], requiredExternalIds: [...textQuestions.map(q => q.externalQuestionId), ...identity.materials.map(m => m.externalId)], optionalExternalIds: manifest.map(m => m.canonicalId), holdForFinalReview: true,
-        launchHeadedBrowser: async () => { browser = await chromium.launch(); const newContext = browser.newContext.bind(browser); browser.newContext = async () => { const context = await newContext({ serviceWorkers: 'block' }), newPage = context.newPage.bind(context); context.newPage = async () => { const page = await newPage(); await page.route('**/*', async (route) => { const requested = new URL(route.request().url()); if (requested.origin !== origin) {
+    await runContinuousSupervisedApplicationSession({ normalizedFormUrl: url, adapters: [adapter], requiredExternalIds: [...textQuestions.map(q => q.externalQuestionId), ...identity.materials.map(m => m.externalId)], optionalExternalIds: manifest.map(m => m.canonicalId), holdForFinalReview: !batchText,
+        launchHeadedBrowser: async () => { browser = await chromium.launch({headless:!batchText}); const newContext = browser.newContext.bind(browser); browser.newContext = async () => { const context = await newContext({ serviceWorkers: 'block' }), newPage = context.newPage.bind(context); context.newPage = async () => { const page = await newPage(); await page.route('**/*', async (route) => { const requested = new URL(route.request().url()); if (requested.origin !== origin) {
             networkEscapes++;
             return route.abort();
         } if (requested.pathname === new URL(url).pathname)
@@ -195,7 +210,7 @@ try {
     await client.setSupervisedBrowserSessionState(session.sessionId, 'ENDED');
     await client.finishPreparationExecutionAttempt(app, identity.executionAuthorizationId, attemptId, 'COMPLETED', null);
     assert.equal(submissionCount, 1);
-    assert.equal(reviewPasses, 2);
+    assert.equal(reviewPasses, batchText ? 0 : 2);
     assert.equal(networkEscapes, 0);
     assert.deepEqual([...uploadCounts.values()], [1, 1]);
     assert.equal((await request(`/api/applications/${app}/execution/operations`)).state, 'CONFIRMED');

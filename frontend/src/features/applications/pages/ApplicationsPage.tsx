@@ -55,8 +55,8 @@ import type { CareerMaterial } from "../../profile/types/careerMaterial";
 import NarrativeReviewPanel from "../components/NarrativeReviewPanel";
 import CompactBatchControl from "../components/CompactBatchControl";
 import NeedsYouQueue from "../components/NeedsYouQueue";
-import {presentNeedsYouTask} from "../components/needsYouPresentation";
-import {batchAction,createApplicationBatch,getApplicationBatch,getApplicationBatches,previewApplicationBatch,type ApplicationBatch,type BatchPreview} from "../api/applicationBatchesApi";
+import {presentNeedsYouTask,presentExecutionActivity} from "../components/needsYouPresentation";
+import {batchAction,createApplicationBatch,getApplicationBatch,getApplicationBatches,type ApplicationBatch} from "../api/applicationBatchesApi";
 
 export default function ApplicationsPage() {
   useEffect(()=>registerCareerOSMainWindow(),[]);
@@ -112,21 +112,22 @@ export default function ApplicationsPage() {
   const [exporting, setExporting] = useState<string | null>(null);
   const [exportError, setExportError] = useState("");
   const [selectedBatchIds,setSelectedBatchIds]=useState<Set<number>>(new Set());
-  const [batchPreview,setBatchPreview]=useState<BatchPreview|null>(null);
   const [activeBatch,setActiveBatch]=useState<ApplicationBatch|null>(null);
   const [batches,setBatches]=useState<ApplicationBatch[]>([]);
   const [queueOpen,setQueueOpen]=useState(false);
   const [batchBusy,setBatchBusy]=useState(false);
+  const busyApplicationIds=new Set(batches.flatMap(batch=>batch.items.filter(item=>!["COMPLETED","SUBMITTED","SKIPPED","BLOCKED","FAILED"].includes(item.state)).map(item=>item.applicationId)));
+  const selectedForBatch=[...selectedBatchIds].filter(id=>!busyApplicationIds.has(id));
   const activeBatchId=activeBatch?.id;
   const activeBatchState=activeBatch?.state;
-  async function openNeedsYou(applicationId:number){try{let tasks=await getHumanReviewTasks(applicationId);if(!tasks.some(value=>value.state!=="RESOLVED")){await reconcileHumanReviewQueue(applicationId);tasks=await getHumanReviewTasks(applicationId);}const task=tasks.findLast(value=>value.state!=="RESOLVED");if(!task){setHandoffMessage("This Needs You item is no longer current.");return;}const controller=presentNeedsYouTask(task,"USER_CLICK");if(!controller)setHandoffMessage("Needs You could not open. Allow popups for CareerOS and try again.");}catch(error){console.error("Needs You task could not be opened",error);setHandoffMessage("CareerOS couldn't open this task. Nothing was submitted.");}}
+  async function openNeedsYou(applicationId:number,boundaryKind?:string,jobId?:number){try{const application=applications.find(value=>value.id===applicationId);if((application||jobId)&&(boundaryKind==="APPLICATION_LINK"||trackerRows.some(row=>row.applicationId===applicationId&&row.nextBoundary?.kind==="APPLICATION_LINK"))){const row=await getApplicationTrackerRow(jobId??application!.jobOpportunityId);if(row?.nextBoundary?.kind==="APPLICATION_LINK"){handleEdit(row);window.requestAnimationFrame(()=>(()=>{const heading=document.getElementById("tracker-record-editor-heading");heading?.focus();heading?.scrollIntoView({block:"start"});})());return;}}if(boundaryKind==="APPLICATION_EXECUTION"||trackerRows.some(row=>row.applicationId===applicationId&&row.nextBoundary?.kind==="APPLICATION_EXECUTION")){if(!presentExecutionActivity(applicationId,"USER_CLICK"))setHandoffMessage("Needs You could not open. Allow popups for CareerOS and try again.");return;}let tasks=await getHumanReviewTasks(applicationId);if(!tasks.some(value=>value.state!=="RESOLVED")){await reconcileHumanReviewQueue(applicationId);tasks=await getHumanReviewTasks(applicationId);}const task=tasks.findLast(value=>value.state!=="RESOLVED");if(!task){setHandoffMessage("This Needs You item is no longer current.");return;}const controller=presentNeedsYouTask(task,"USER_CLICK");if(!controller)setHandoffMessage("Needs You could not open. Allow popups for CareerOS and try again.");}catch(error){console.error("Needs You task could not be opened",error);setHandoffMessage("CareerOS couldn't open this task. Nothing was submitted.");}}
 
   useEffect(()=>{
     let cancelled=false;
     void getApplicationBatches().then(batches=>{
       if(cancelled)return;
       setBatches(batches);
-      const current=batches.find(batch=>["CREATED","RUNNING","PAUSED"].includes(batch.state));
+      const current=batches.find(batch=>batch.items.length>0);
       if(current)setActiveBatch(current);
     }).catch(()=>{/* Batch discovery must not prevent the tracker from loading. */});
     return()=>{cancelled=true;};
@@ -139,8 +140,7 @@ export default function ApplicationsPage() {
     return()=>clearInterval(timer);
   },[activeBatchId,activeBatchState]);
 
-  async function previewBatch(){setBatchBusy(true);setError("");try{setBatchPreview(await previewApplicationBatch([...selectedBatchIds]));}catch(e){setError(e instanceof Error?e.message:"Batch preview could not be created.");}finally{setBatchBusy(false);}}
-  async function startBatch(){setBatchBusy(true);setError("");try{const created=await createApplicationBatch([...selectedBatchIds]);setActiveBatch(await batchAction(created.id,"start"));setBatchPreview(null);setSelectedBatchIds(new Set());setMessage("Application batch started. Needs You work will appear in the tracker.");}catch(e){setError(e instanceof Error?e.message:"Application batch could not start.");}finally{setBatchBusy(false);}}
+  async function startBatch(){setBatchBusy(true);setError("");try{const created=await createApplicationBatch(selectedForBatch);const started=await batchAction(created.id,"start");setActiveBatch(started);setBatches(current=>[started,...current.filter(batch=>batch.id!==started.id)]);setSelectedBatchIds(new Set());setMessage("Application batch started. Needs You work will appear in the tracker.");}catch(e){setError(e instanceof Error?e.message:"Application batch could not start.");}finally{setBatchBusy(false);}}
   async function controlBatch(action:"start"|"pause"|"resume"|"cancel"){if(!activeBatch)return;setBatchBusy(true);try{setActiveBatch(await batchAction(activeBatch.id,action));}catch(e){setError(e instanceof Error?e.message:"Batch action failed.");}finally{setBatchBusy(false);}}
 
   const loadApplications = useCallback(async () => {
@@ -522,6 +522,7 @@ export default function ApplicationsPage() {
     }
 
     const job = await updateJob(editingRecord.jobOpportunityId, input);
+    if(input.applicationUrl&&activeBatch?.state==="PAUSED"&&!activeBatch.pauseRequested&&activeBatch.items.some(item=>item.applicationId===editingRecord.applicationId&&item.resultCode==="APPLICATION_URL_REQUIRED")){setActiveBatch(await batchAction(activeBatch.id,"resume",false));setMessage("Application link saved. CareerOS resumed the existing batch preparation checkpoint.");}
     await Promise.all([
       loadJobs(),
       loadCompanies(),
@@ -757,7 +758,7 @@ export default function ApplicationsPage() {
         </p>
       )}
 
-      {queueOpen&&<NeedsYouQueue onReview={id=>void openNeedsYou(id)} onClose={()=>{setQueueOpen(false);setHumanReviewRevision(v=>v+1);}}/>}
+      {queueOpen&&<NeedsYouQueue onReview={(id,kind,jobId)=>void openNeedsYou(id,kind,jobId)} onClose={()=>{setQueueOpen(false);setHumanReviewRevision(v=>v+1);}}/>}
 
       {!editingRecord &&
         availableJobs.length === 0 &&
@@ -919,10 +920,18 @@ export default function ApplicationsPage() {
         <button type="button" onClick={clearFilters}>
           Clear filters
         </button>
-        <CompactBatchControl batch={activeBatch} batches={batches} onSelect={setActiveBatch} onAction={action=>void controlBatch(action)} onQueue={()=>setQueueOpen(true)} onStart={()=>void previewBatch()} startDisabled={!selectedBatchIds.size||batchBusy} selected={selectedBatchIds.size}/>
+        <CompactBatchControl batch={activeBatch} batches={batches} onSelect={setActiveBatch} onAction={action=>void controlBatch(action)} onQueue={()=>{setQueueOpen(true);window.requestAnimationFrame(()=>{const heading=document.getElementById("needs-you-queue-heading");heading?.focus();heading?.scrollIntoView({block:"start"});});}} onStart={()=>void startBatch()} startDisabled={!selectedForBatch.length||batchBusy} selected={selectedForBatch.length}/>
+        {activeBatch?.items.filter(item=>item.state==="FAILED"||item.state==="BLOCKED"||item.resultCode==="APPLICATION_URL_REQUIRED"||item.resultCode==="JOB_CLOSED").map(item=>{
+          const application=applications.find(value=>value.id===item.applicationId);
+          const job=jobs.find(value=>value.id===application?.jobOpportunityId);
+          const closed=item.resultCode==="JOB_CLOSED";
+          const missingLink=item.resultCode==="APPLICATION_URL_REQUIRED"||item.safeReason==="A valid application URL is required to initialize preparation";
+          return <article key={item.id} aria-label="Application issue"><h3>{application?.companyName??"Employer"} — {application?.positionTitle??"Application"}</h3><p>{missingLink?"Preparation could not begin because no valid application link was saved. No employer interaction occurred.":closed?"This role is closed and will not be processed. Its application history is preserved.":item.safeReason??"Preparation stopped. Review this attempt before repeating any employer action."}</p>{!missingLink&&!closed&&<p>Employer interaction cannot be determined from this summary. Review the saved application before retrying.</p>}<button onClick={()=>void (async()=>{try{if(!job)throw new Error("The saved job is unavailable. Refresh the tracker.");const row=await getApplicationTrackerRow(job.id);if(closed){await handleDelete(row);return;}handleEdit(row);window.requestAnimationFrame(()=>(()=>{const heading=document.getElementById("tracker-record-editor-heading");heading?.focus();heading?.scrollIntoView({block:"start"});})());}catch(error){setError(error instanceof Error?error.message:"Could not open saved application");}})()}>{closed?"Remove from Active Applications":missingLink?"Fix Application Link":"Review Application Issue"}</button>{job?.applicationUrl&&/^https?:\/\//.test(job.applicationUrl)&&<a href={job.applicationUrl} target="_blank" rel="noopener noreferrer">Open Job Listing</a>}</article>;
+        })}
+
       </section>
 
-      {batchPreview&&<section role="dialog" aria-modal="true" aria-labelledby="batch-preview-heading"><h2 id="batch-preview-heading">Batch preview</h2><p>{batchPreview.selected} selected • {batchPreview.eligible} currently eligible • {batchPreview.alreadyApplied} already Applied • {batchPreview.blockedBeforeProvider} blocked before provider contact • {batchPreview.likelyHumanReview} likely need Needs You</p><p>Starting the batch does not grant upload or submission authority.</p><button disabled={batchBusy} onClick={()=>void startBatch()}>Start Batch</button><button onClick={()=>setBatchPreview(null)}>Cancel</button></section>}
+
 
       {(isLoading || isTrackerLoading) && (
         <p>Loading applications...</p>
@@ -944,6 +953,7 @@ export default function ApplicationsPage() {
         !(trackerRows.length === 0 && hasActiveCriteria) && (
         <ApplicationList
           rows={trackerRows}
+          busyApplicationIds={busyApplicationIds}
           deletingId={deletingId}
           onEdit={handleEdit}
           onDelete={handleDelete}

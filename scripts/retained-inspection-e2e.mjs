@@ -31,7 +31,7 @@ try{
   if(url.pathname.endsWith('/needs-you'))return route.fulfill({json:{applicationId:app,company:'Synthetic Inspection Employer',role:'Fixture Engineer',items:[],errors:[],questionsComplete:true,nextBoundary:{kind:'PROVIDER_INTERACTION',actionableUserWork:true},continuation:{state:'HISTORICAL_UNCERTAINTY_BLOCKED'},coverLetter:{selected:true,deliveryFilename:'Synthetic Letter.pdf'}}});
   if(url.pathname.endsWith('/resume-selection'))return route.fulfill({json:{applicationId:app,selectedMaterialId:1,choices:[{id:1,filename:'Synthetic Resume.pdf'}],ready:true}});
   const response=await route.fetch({url:api+url.pathname+url.search});return await route.fulfill({response});
- }catch(error){if(req.method()==='GET'&&/Request context disposed|Target page|Route is already handled|has been closed/.test(String(error)))return;throw error;}
+ }catch(error){if(req.method()==='GET'&&(/Request context disposed|Target page|Route is already handled|has been closed/.test(String(error))||browser?.isConnected()===false&&/Storage.getCookies.*Failed to find browser context/.test(String(error))))return;throw error;}
  });
  const page=await context.newPage();await page.goto(ui+`/human-review-controller?applicationId=${app}`);
  await page.getByRole('button',{name:'Open Employer Application',exact:true}).click();

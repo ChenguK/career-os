@@ -180,10 +180,22 @@ class WorkflowDryRunPostgresTest extends ProviderUploadOperationPostgresTest {
   }finally{process.destroyForcibly();if(!TestTransaction.isActive())TestTransaction.start();}
  }
  @Autowired tools.jackson.databind.ObjectMapper browserJson;
- @Test void completeBrowserJourneyThroughExistingContracts()throws Exception{
-  approvedQuestions(true);TestTransaction.flagForCommit();TestTransaction.end();
+ @Autowired com.chengukargbo.careeros.batch.ApplicationBatchService applicationBatches;
+ @org.junit.jupiter.params.ParameterizedTest @org.junit.jupiter.params.provider.ValueSource(booleans={false,true}) void completeBrowserJourneyThroughExistingContracts(boolean batchConsent)throws Exception{
+  approvedQuestions(true);
+  Long batchId=null;
+  if(batchConsent){
+   jdbc.update("delete from application_human_review_tasks where application_id=? and external_control_id='CAREEROS_PROVIDER_UPLOAD_AUTHORITY'",app);
+   var selected=new ArrayList<Long>();selected.add(app);
+   for(int n=0;n<4;n++){
+    Long peerJob=jdbc.queryForObject("insert into job_opportunities(company_id,position_title,remote_type,salary_currency,priority,application_url,created_at,updated_at) select company_id,'Synthetic batch peer','REMOTE','USD',3,'https://fixture.invalid/peer',now(),now() from job_opportunities where id=? returning id",Long.class,job);
+    selected.add(jdbc.queryForObject("insert into applications(job_opportunity_id,status,cover_letter_needed,created_at,updated_at) values(?,'SAVED',false,now(),now()) returning id",Long.class,peerJob));
+   }
+   batchId=applicationBatches.create(selected,true,true).id();applicationBatches.start(batchId);
+  }
+  TestTransaction.flagForCommit();TestTransaction.end();
   var directory=Path.of(System.getProperty("user.dir")).toAbsolutePath();if(directory.endsWith("backend"))directory=directory.getParent();
-  var process=new ProcessBuilder(System.getenv().getOrDefault("CAREEROS_WORKER_NODE","node"),directory.resolve("scripts/browser-application-journey.mjs").toString(),Integer.toString(port),app.toString()).directory(directory.toFile()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+  var process=new ProcessBuilder(System.getenv().getOrDefault("CAREEROS_WORKER_NODE","node"),directory.resolve("scripts/browser-application-journey.mjs").toString(),Integer.toString(port),app.toString(),batchId==null?"":batchId.toString()).directory(directory.toFile()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
   try(var output=new BufferedReader(new InputStreamReader(process.getInputStream()));var input=new PrintWriter(process.getOutputStream(),true)){
    String line=java.util.concurrent.CompletableFuture.supplyAsync(()->{try{return output.readLine();}catch(IOException e){throw new java.io.UncheckedIOException(e);}}).get(60,java.util.concurrent.TimeUnit.SECONDS);assertThat(line).isEqualTo("AUTHORIZED");
    TestTransaction.start();entities.clear();var operation=applicationExecutions.latest(app);assertThat(operation.state()).isEqualTo("AUTHORIZED");applicationExecutions.stage(app,operation.id(),"PREPARING");
@@ -195,6 +207,7 @@ class WorkflowDryRunPostgresTest extends ProviderUploadOperationPostgresTest {
    TestTransaction.flagForCommit();TestTransaction.end();input.println(browserJson.writeValueAsString(identity));
    assertThat(process.waitFor(120,java.util.concurrent.TimeUnit.SECONDS)).isTrue();String transcript=output.lines().collect(java.util.stream.Collectors.joining("\n"));assertThat(process.exitValue()).as(transcript).isZero();assertThat(transcript).contains("VERIFIED_BROWSER_JOURNEY");
    assertThat(applicationExecutions.latest(app).state()).isEqualTo("CONFIRMED");
+   if(batchConsent){var done=applicationBatches.get(batchId);assertThat(done.progress().submitted()).isEqualTo(1);assertThat(done.progress().waitingForHuman()).isEqualTo(4);assertThat(jdbc.queryForObject("select count(*) from application_human_review_tasks where application_id=?",Integer.class,app)).isZero();assertThat(jdbc.queryForObject("select count(*) from application_batch_events where batch_id=? and event_type='ITEM_FULL_EXECUTION_AUTHORIZED'",Integer.class,batchId)).isEqualTo(1);assertThat(jdbc.queryForObject("select count(*) from application_human_review_tasks where batch_id=? and external_control_id='PREPARATION_APPROVAL'",Integer.class,batchId)).isZero();}
    assertThat(jdbc.queryForObject("select count(*) from submission_attempt_results where application_id=?",Integer.class,app)).isEqualTo(1);
    assertThat(jdbc.queryForObject("select count(*) from material_upload_provider_verifications where application_id=? and outcome='PROVIDER_ACCEPTED'",Integer.class,app)).isEqualTo(2);
    assertThat(jdbc.queryForObject("select count(*) from guarded_field_execution_events e join preparation_execution_attempts a on a.id=e.attempt_id where a.application_id=? and e.state='VERIFIED'",Integer.class,app)).isEqualTo(3);

@@ -21,6 +21,10 @@ public class JobOpportunityService {
     private com.chengukargbo.careeros.applications.TrackedEntryRemovalService removals;
     @org.springframework.beans.factory.annotation.Autowired void setRemovals(com.chengukargbo.careeros.applications.TrackedEntryRemovalService value){removals=value;}
 
+    private com.chengukargbo.careeros.applications.ApplicationRepository applications;
+    private com.chengukargbo.careeros.humanreview.HumanReviewService humans;
+    @org.springframework.beans.factory.annotation.Autowired void linkReview(com.chengukargbo.careeros.applications.ApplicationRepository apps,@org.springframework.context.annotation.Lazy com.chengukargbo.careeros.humanreview.HumanReviewService reviews){applications=apps;humans=reviews;}
+
     private final JobOpportunityRepository jobRepository;
     private final CompanyRepository companyRepository;
     private final ApplicationUrlService urlService;
@@ -84,6 +88,7 @@ public class JobOpportunityService {
         validateDates(request);
 
         JobOpportunity job = findEntityById(id);
+        String previousUrl=job.getApplicationUrl(),previousTitle=job.getPositionTitle();
         Company company = findOptionalCompany(request.companyId());
 
         job.update(
@@ -117,6 +122,7 @@ public class JobOpportunityService {
         JobOpportunity updatedJob =
             jobRepository.saveAndFlush(job);
 
+        if(applications!=null&&job.getNormalizedApplicationUrl()!=null&&(!java.util.Objects.equals(previousUrl,job.getApplicationUrl())||!java.util.Objects.equals(previousTitle,job.getPositionTitle())))applications.findByJobOpportunityId(id).ifPresent(app->humans.resolveApplicationLink(app.getId()));
         return JobOpportunityResponse.from(updatedJob);
     }
 
