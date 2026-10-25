@@ -28,8 +28,12 @@ export class GenericHtmlAdapter implements AtsAdapter {
     return url.origin === this.approvedOrigin;
   }
 
+  // Provider adapters may recognize an exact application container; the generic default
+  // still excludes GET/search forms. Discovery and extraction must use the same scope.
+  constructor(private readonly formSelector = 'form:not([role="search"]):not([method="get" i])') {}
+
   async openApplicationForm(page: Page): Promise<void> {
-    const forms = page.locator('form:not([role="search"]):not([method="get" i])');
+    const forms = page.locator(this.formSelector);
     try { await forms.first().waitFor({ state: "visible", timeout: 15000 }); }
     catch { throw new ObservationContractError("APPLICATION_FORM_NOT_FOUND"); }
     if (await forms.count() !== 1)
@@ -46,7 +50,7 @@ export class GenericHtmlAdapter implements AtsAdapter {
 
   async collectObservation(page: Page): Promise<FormObservation> {
     await this.openApplicationForm(page);
-    const form=page.locator('form:not([role="search"]):not([method="get" i])');
+    const form=page.locator(this.formSelector);
     await revealApplicationDisclosures(page,form);
     return form.evaluate(form => {
       const controls = Array.from(form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
@@ -136,7 +140,7 @@ export class GenericHtmlAdapter implements AtsAdapter {
 
   async inspectHumanChallenge(){return "NO_HUMAN_CHALLENGE" as const;}
   async inspectRequiredState(page:Page,requiredIds:readonly string[],optionalIds:readonly string[]){
-    const form=page.locator('form:not([role="search"]):not([method="get" i])');
+    const form=page.locator(this.formSelector);
     await revealApplicationDisclosures(page,form);
     const controls=[];for(const externalId of requiredIds){const locator=exactLocator(page,externalId);const count=await locator.count();let satisfied=false,kind:"FIELD"|"MATERIAL"="FIELD";
       if(count===1){satisfied=await locator.evaluate((element:HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement)=>{if(element instanceof HTMLInputElement&&element.type==="file")return (element.files?.length??0)>0;if(element instanceof HTMLInputElement&&(element.type==="checkbox"||element.type==="radio"))return element.checked;return element.value.trim().length>0;});kind=await locator.evaluate((element:HTMLInputElement)=>element instanceof HTMLInputElement&&element.type==="file"?"MATERIAL":"FIELD");}controls.push({externalId,required:true,satisfied,kind});}

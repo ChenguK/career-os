@@ -6,7 +6,10 @@ import { GenericHtmlAdapter } from "./GenericHtmlAdapter.js";
  * Final submission is intentionally absent until provider acceptance evidence is characterized. */
 export class GreenhouseAdapter implements AtsAdapter {
   readonly provider="GREENHOUSE";
-  private readonly html=new GenericHtmlAdapter();
+  // Hosted Greenhouse renders its application as a GET form. Match its known
+  // container and applicant controls without admitting arbitrary GET/search forms.
+  private readonly html=new GenericHtmlAdapter(
+    'form:not([role="search"]):not([method="get" i]), form#application-form:not([role="search"]):has(input#first_name):has(input#last_name)');
   readonly capabilities:AtsCapabilities={observation:this,fieldPreparation:this,singleFileUpload:this};
   canHandle(url:URL){return url.protocol==="https:"&&!url.username&&!url.password
     &&(url.hostname==="boards.greenhouse.io"||url.hostname==="job-boards.greenhouse.io");}
