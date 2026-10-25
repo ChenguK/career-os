@@ -38,6 +38,10 @@ vi.mock("../api/applicationsApi", () => ({
   getApplicationTrackerRow: vi.fn(),
   getApplications: vi.fn(),
   getHumanReviewTasks: vi.fn().mockResolvedValue([]),
+  getNeedsYouPacket: vi.fn().mockResolvedValue({items:[],coverLetter:null}),
+  getApplicationExecutionOperation: vi.fn().mockResolvedValue(null),
+  getProviderUploadOperation: vi.fn().mockResolvedValue(null),
+  getActiveSupervisedBrowserSession: vi.fn().mockResolvedValue(null),
   getApplicationStatusHistory: vi.fn().mockResolvedValue([]),
   getApplicationAutomation: vi.fn().mockResolvedValue({
     id: 1, applicationId: 1, state: "NOT_APPROVED",

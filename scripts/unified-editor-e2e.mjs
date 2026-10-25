@@ -1,0 +1,46 @@
+// Existing editor + real isolated database services. No employer network is permitted.
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {createRequire} from 'node:module';
+import {createInterface} from 'node:readline';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+const root=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const {chromium}=createRequire(path.join(root,'careeros-worker/package.json'))('playwright');
+const [port,app,job]=process.argv.slice(2);for(const value of [port,app,job])assert.match(value,/^\d+$/);
+const api=`http://127.0.0.1:${port}`,ui='http://127.0.0.1:5198';
+const request=async p=>{const r=await fetch(api+p);assert(r.ok);return r.json();};
+const row=await request(`/api/applications/tracker/jobs/${job}`);assert.equal(row.applicationId,Number(app));assert.match(row.companyName,/^Scoped fixture /);
+const vite=spawn(process.execPath,[path.join(root,'frontend/node_modules/vite/bin/vite.js'),'--host','127.0.0.1','--port','5198','--strictPort'],{cwd:path.join(root,'frontend'),stdio:'ignore'});
+let browser,closing=false,fixtureBatchId;const posts=[];
+const input=createInterface({input:process.stdin});const lines=input[Symbol.asyncIterator]();
+try{
+ for(let i=0;i<100;i++){try{if((await fetch(ui)).ok)break;}catch{}await new Promise(r=>setTimeout(r,100));}
+ browser=await chromium.launch({headless:false});const context=await browser.newContext({viewport:{width:1100,height:760}});
+ await context.route('**/*',async route=>{const req=route.request(),url=new URL(req.url());try{
+  assert.equal(url.origin,ui,'Employer contact is forbidden in this fixture');
+  if(url.pathname==='/__editor')return route.fulfill({contentType:'text/html',body:`<html><body><div id="root"></div><script type="module">
+import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;
+</script><script>window.__CAREEROS_EDITOR_FIXTURE__=${JSON.stringify(row)}</script><script type="module" src="/src/test/UnifiedEditorFixture.tsx"></script></body></html>`});
+  if(!url.pathname.startsWith('/api/'))return route.continue();
+  if(req.method()!=='GET'){
+   posts.push({path:url.pathname,method:req.method(),body:req.postDataJSON()});
+   assert(url.pathname===`/api/jobs/${job}`||url.pathname===`/api/applications/${app}`||url.pathname==='/api/application-batches'||/^\/api\/application-batches\/\d+\/start$/.test(url.pathname)||url.pathname===`/api/applications/${app}/human-review/reconcile`||url.pathname===`/api/applications/${app}/needs-you/reconcile`,'Unexpected mutation: '+req.method()+' '+url.pathname);
+  }
+  if(req.method()==='GET'&&url.pathname==='/api/application-batches'){const batches=fixtureBatchId?[await request(`/api/application-batches/${fixtureBatchId}`)]:[];return route.fulfill({json:batches});}
+  const response=await route.fetch({url:api+url.pathname+url.search});if(req.method()==='POST'&&url.pathname==='/api/application-batches'&&response.ok())fixtureBatchId=(await response.json()).id;if(!response.ok())console.error("Fixture API failure",req.method(),url.pathname,response.status(),await response.text());await route.fulfill({response});
+ }catch(error){if(closing&&req.method()==='GET')return;throw error;}});
+ const page=await context.newPage();page.on('pageerror',error=>console.error('Editor fixture browser error:',error));console.error('editor fixture: opening existing editor');await page.goto(ui+'/__editor');await page.getByRole('button',{name:'Edit Application',exact:true}).click();
+ await page.getByRole('heading',{name:'Job Details',exact:true}).waitFor();await page.getByRole('heading',{name:'Application Details',exact:true}).waitFor();await page.getByRole('heading',{name:'Preparation & Progress',exact:true}).waitFor();console.error('editor fixture: canonical fields displayed');
+ await page.setViewportSize({width:420,height:760});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Unified editor fits a narrow viewport');await page.screenshot({path:'/private/tmp/careeros-183-editor.png',fullPage:true});await page.setViewportSize({width:1100,height:760});
+ assert.equal(await page.getByText('Application Lock',{exact:true}).count(),0);assert.equal(await page.getByRole('heading',{name:'Needs You queue'}).count(),0);
+ await page.getByLabel('Application URL',{exact:true}).fill('https://jobs.ashbyhq.com/upload-fixture/requisition');await page.getByRole('button',{name:'Save Job Details',exact:true}).click();await page.getByText('Job details saved.',{exact:true}).waitFor();console.error('editor fixture: employer link saved');
+ await page.getByLabel('Application Details editor').getByLabel('Notes',{exact:true}).fill('Synthetic applicant editor note');await page.getByRole('button',{name:'Save Application Details',exact:true}).click();await page.getByText('Application details saved.',{exact:true}).waitFor();console.error('editor fixture: application notes saved');
+ await page.getByRole('button',{name:'Start This Application',exact:true}).click();await page.getByText(/already included in processing/).waitFor();
+ assert.equal(posts.filter(p=>p.path==='/api/application-batches').length,1);const consent=posts.find(p=>p.path==='/api/application-batches').body;assert.deepEqual(consent.applicationIds,[Number(app)]);assert.equal(consent.preparationAuthorized,true);assert.equal(consent.submissionAuthorized,true);
+ console.log('STARTED');assert.equal((await lines.next()).value,'CLAIMED');await page.getByText('Preparing application',{exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'Start This Application',exact:true}).count(),0);console.log('PROGRESS');
+ const task=JSON.parse((await lines.next()).value);const review=page.getByRole('button',{name:'Review Needs You',exact:true});await review.waitFor();const popup=context.waitForEvent('page');await review.click();const controller=await popup;await controller.waitForURL(`**/human-review-controller?applicationId=${app}&taskId=${task.taskId}`);await controller.getByRole('heading',{name:row.companyName,exact:true}).waitFor().catch(async error=>{console.error('Controller fixture contents:',await controller.locator('body').innerText());await controller.screenshot({path:'/private/tmp/careeros-183-controller.png'});throw error;});
+ await controller.getByText('What is your availability?',{exact:true}).first().waitFor();
+ assert.equal(context.pages().length,2);assert.equal(posts.filter(p=>p.path==='/api/application-batches').length,1);assert.equal(posts.filter(p=>p.path.endsWith('/execution/operations')).length,0);
+ console.log('VERIFIED_HEADED_UNIFIED_EDITOR_CANONICAL_SAVE_SCOPED_START_PERSISTED_PROGRESS_AND_OWNED_NEEDS_YOU');
+}finally{closing=true;input.close();process.stdin.destroy();await browser?.close();vite.kill('SIGTERM');}

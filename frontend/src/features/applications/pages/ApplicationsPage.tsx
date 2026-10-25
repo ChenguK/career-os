@@ -52,7 +52,7 @@ import { readDashboardHandoff } from "../types/dashboardHandoff";
 import type { TrackerEditorFocus } from "../components/TrackerRecordEditor";
 import { getCareerMaterials } from "../../profile/api/careerMaterialsApi";
 import type { CareerMaterial } from "../../profile/types/careerMaterial";
-import NarrativeReviewPanel from "../components/NarrativeReviewPanel";
+
 import CompactBatchControl from "../components/CompactBatchControl";
 import NeedsYouQueue from "../components/NeedsYouQueue";
 import {presentNeedsYouTask,presentExecutionActivity} from "../components/needsYouPresentation";
@@ -495,6 +495,7 @@ export default function ApplicationsPage() {
       loadTracker(trackerQuery),
     ]);
 
+    setEditingRecord(await getApplicationTrackerRow(editingRecord.jobOpportunityId));
     return application;
   }
 
@@ -528,6 +529,7 @@ export default function ApplicationsPage() {
       loadCompanies(),
       loadTracker(trackerQuery),
     ]);
+    setEditingRecord(await getApplicationTrackerRow(editingRecord.jobOpportunityId));
     return job;
   }
 
@@ -712,7 +714,7 @@ export default function ApplicationsPage() {
       )}
 
       {editingRecord ? (
-        <><TrackerRecordEditor
+        <TrackerRecordEditor
           key={`tracker-record-${editingRecord.jobOpportunityId}-${editingRecord.applicationId ?? "job-only"}`}
           row={editingRecord}
           companies={companies}
@@ -721,13 +723,15 @@ export default function ApplicationsPage() {
           onSaveApplication={handleApplicationUpdate}
           onAddApplication={handleAddApplication}
           onMarkApplied={setManualSubmissionRow}
+          onReview={kind=>void openNeedsYou(editingRecord.applicationId!,kind,editingRecord.jobOpportunityId)}
+          onRemove={()=>void handleDelete(editingRecord)}
           onClose={() => {
             setEditingRecord(null);
             setEditorFocus(undefined);
           }}
           initialFocus={editorFocus}
           resumeMaterials={resumeMaterials}
-        />{editingRecord.applicationId!==null&&<NarrativeReviewPanel applicationId={editingRecord.applicationId}/>}</>
+        />
       ) : (
         <ApplicationForm
           key={`create-application-${creatingForJobId ?? "new"}`}
@@ -758,7 +762,7 @@ export default function ApplicationsPage() {
         </p>
       )}
 
-      {queueOpen&&<NeedsYouQueue onReview={(id,kind,jobId)=>void openNeedsYou(id,kind,jobId)} onClose={()=>{setQueueOpen(false);setHumanReviewRevision(v=>v+1);}}/>}
+      {queueOpen&&!editingRecord&&<NeedsYouQueue onReview={(id,kind,jobId)=>void openNeedsYou(id,kind,jobId)} onClose={()=>{setQueueOpen(false);setHumanReviewRevision(v=>v+1);}}/>}
 
       {!editingRecord &&
         availableJobs.length === 0 &&
@@ -920,8 +924,8 @@ export default function ApplicationsPage() {
         <button type="button" onClick={clearFilters}>
           Clear filters
         </button>
-        <CompactBatchControl batch={activeBatch} batches={batches} onSelect={setActiveBatch} onAction={action=>void controlBatch(action)} onQueue={()=>{setQueueOpen(true);window.requestAnimationFrame(()=>{const heading=document.getElementById("needs-you-queue-heading");heading?.focus();heading?.scrollIntoView({block:"start"});});}} onStart={()=>void startBatch()} startDisabled={!selectedForBatch.length||batchBusy} selected={selectedForBatch.length}/>
-        {activeBatch?.items.filter(item=>item.state==="FAILED"||item.state==="BLOCKED"||item.resultCode==="APPLICATION_URL_REQUIRED"||item.resultCode==="JOB_CLOSED").map(item=>{
+        {!editingRecord&&<CompactBatchControl batch={activeBatch} batches={batches} onSelect={setActiveBatch} onAction={action=>void controlBatch(action)} onQueue={()=>{setQueueOpen(true);window.requestAnimationFrame(()=>{const heading=document.getElementById("needs-you-queue-heading");heading?.focus();heading?.scrollIntoView({block:"start"});});}} onStart={()=>void startBatch()} startDisabled={!selectedForBatch.length||batchBusy} selected={selectedForBatch.length}/>}
+        {!editingRecord&&activeBatch?.items.filter(item=>item.state==="FAILED"||item.state==="BLOCKED"||item.resultCode==="APPLICATION_URL_REQUIRED"||item.resultCode==="JOB_CLOSED").map(item=>{
           const application=applications.find(value=>value.id===item.applicationId);
           const job=jobs.find(value=>value.id===application?.jobOpportunityId);
           const closed=item.resultCode==="JOB_CLOSED";

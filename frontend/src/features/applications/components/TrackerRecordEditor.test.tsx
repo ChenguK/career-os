@@ -1,31 +1,15 @@
-import { render, screen } from "@testing-library/react";
+import {render,screen,waitFor} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { MemoryRouter } from "react-router-dom";
-
+import {beforeEach,describe,expect,it,vi} from "vitest";
+import {MemoryRouter} from "react-router-dom";
 import TrackerRecordEditor from "./TrackerRecordEditor";
-import type { ApplicationTrackerRow } from "../types/applicationTracker";
-import { getApplicationStatusHistory, getApplicationAutomation,
-  automationAction, getApplicationPreparation,
-  getApplicationPreparationEvents, getPreparationCompletion, preparationAction } from "../api/applicationsApi";
-import { getApplicationLock, getApplicationLockHistory, applicationLockAction } from "../api/applicationsApi";
-import { getQuestions } from "../../questions/questionsApi";
-
-vi.mock("../api/applicationsApi", () => ({
-  getApplicationStatusHistory: vi.fn(),
-  getApplicationAutomation: vi.fn(),
-  automationAction: vi.fn(),
-  setApplicationAtsType: vi.fn(),
-  getApplicationPreparation: vi.fn(),
-  getApplicationPreparationEvents: vi.fn(),
-  getPreparationCompletion:vi.fn(),
-  preparationAction: vi.fn(),
-  getApplicationLock: vi.fn(),
-  getApplicationLockHistory: vi.fn(),
-  applicationLockAction: vi.fn(),
-}));
-vi.mock("../../questions/questionsApi", () => ({ getQuestions: vi.fn() }));
-
+import type {ApplicationTrackerRow} from "../types/applicationTracker";
+import {getApplicationTrackerRow,getApplicationExecutionOperation,getProviderUploadOperation,getActiveSupervisedBrowserSession,getApplicationPreparation,getNeedsYouPacket,applicationLockAction} from "../api/applicationsApi";
+import {createApplicationBatch,batchAction,getApplicationBatches} from "../api/applicationBatchesApi";
+import {getQuestions} from "../../questions/questionsApi";
+vi.mock("../api/applicationsApi",async original=>({...await original<typeof import("../api/applicationsApi")>(),getApplicationTrackerRow:vi.fn(),getApplicationExecutionOperation:vi.fn(),getProviderUploadOperation:vi.fn(),getActiveSupervisedBrowserSession:vi.fn(),getApplicationPreparation:vi.fn(),getNeedsYouPacket:vi.fn(),applicationLockAction:vi.fn()}));
+vi.mock("../api/applicationBatchesApi",()=>({createApplicationBatch:vi.fn(),batchAction:vi.fn(),getApplicationBatches:vi.fn()}));
+vi.mock("../../questions/questionsApi",()=>({getQuestions:vi.fn()}));
 const row: ApplicationTrackerRow = {
   jobOpportunityId: 11,
   companyId: 1,
@@ -115,262 +99,26 @@ const job = {
   updatedAt: row.jobUpdatedAt,
 };
 
-function renderEditor(source = row) {
-  const props = {
-    row: source,
-    companies: [company],
-    jobs: [job],
-    onSaveJob: vi.fn().mockResolvedValue(job),
-    onSaveApplication: vi.fn().mockResolvedValue({ id: 101 }),
-    onAddApplication: vi.fn(),
-    onMarkApplied: vi.fn(),
-    onClose: vi.fn(),
-  };
-  render(<MemoryRouter><TrackerRecordEditor {...props} /></MemoryRouter>);
-  return props;
-}
 
-describe("TrackerRecordEditor", () => {
-  beforeEach(() => {
-    vi.mocked(getApplicationStatusHistory).mockClear();
-    vi.mocked(getApplicationStatusHistory).mockResolvedValue([]);
-    vi.mocked(getQuestions).mockReset();
-    vi.mocked(getQuestions).mockResolvedValue([]);
-    vi.mocked(getApplicationAutomation).mockReset();
-    vi.mocked(getApplicationAutomation).mockResolvedValue({ id: 1,
-      applicationId: 101, state: "NOT_APPROVED", submissionMode: "PREPARE_ONLY",
-      atsType: "UNKNOWN", unresolvedRequiredCount: 0, needsReviewCount: 0,
-      blockerCount: 0, blockReason: null, approvedForPrepAt: null,
-      readyForReviewAt: null, approvedToSubmitAt: null,
-      updatedAt: "2026-08-18T12:00:00Z" });
-    vi.mocked(getApplicationPreparation).mockReset();
-    vi.mocked(getApplicationPreparation).mockResolvedValue({
-      capability: "SESSION_ONLY", session: null,
-    });
-    vi.mocked(getApplicationPreparationEvents).mockReset();
-    vi.mocked(getApplicationPreparationEvents).mockResolvedValue([]);
-    vi.mocked(getPreparationCompletion).mockReset();
-    vi.mocked(preparationAction).mockReset();
-    vi.mocked(getApplicationLock).mockReset();
-    vi.mocked(getApplicationLock).mockResolvedValue({id:1,applicationId:101,lockState:"NOT_SUBMITTED",changedAt:"2026-08-18T12:00:00Z",reason:null,createdAt:"2026-08-18T12:00:00Z",updatedAt:"2026-08-18T12:00:00Z"});
-    vi.mocked(getApplicationLockHistory).mockReset();vi.mocked(getApplicationLockHistory).mockResolvedValue([]);vi.mocked(applicationLockAction).mockReset();
-  });
-
-  it("shows durable manual-review completion without implying submission",async()=>{
-    vi.mocked(getApplicationAutomation).mockResolvedValue({id:1,applicationId:101,state:"APPROVED_FOR_PREP",submissionMode:"PREPARE_ONLY",atsType:"ASHBY",unresolvedRequiredCount:0,needsReviewCount:0,blockerCount:0,blockReason:null,approvedForPrepAt:"2026-08-18T11:00:00Z",readyForReviewAt:null,approvedToSubmitAt:null,updatedAt:"2026-08-18T11:00:00Z"});
-    vi.mocked(getApplicationPreparation).mockResolvedValue({capability:"READY_FOR_REVIEW",session:{id:7,applicationId:101,formTargetId:4,previousSessionId:null,state:"READY_FOR_REVIEW",normalizedFormUrl:"https://example.com/job",startedAt:"2026-08-18T12:00:00Z",lastProgressAt:"2026-08-18T12:05:00Z",completedAt:"2026-08-18T12:05:00Z",createdAt:"2026-08-18T12:00:00Z",updatedAt:"2026-08-18T12:05:00Z"}});
-    vi.mocked(getPreparationCompletion).mockResolvedValue({applicationId:101,sessionId:7,preparationApprovalId:9,approvalVersion:1,executionAuthorizationId:10,approvedFieldPlanId:11,planHash:"a".repeat(64),snapshotId:12,snapshotFingerprint:"b".repeat(64),completedAt:"2026-08-18T12:05:00Z",plannedCount:3,preparedCount:3,failedCount:0,skippedCount:0,fields:[],intentionallyUnmappedCount:4,materials:[{externalId:"resume",required:true,materialId:1,materialType:"RESUME",readinessState:"READY"}],uploadAuthorized:false,submissionMode:"PREPARE_ONLY",state:"READY_FOR_REVIEW"});
-    renderEditor();
-    expect(await screen.findByRole("heading",{name:"Preparation complete"})).toBeInTheDocument();
-    expect(screen.getByText("3 of 3 approved fields prepared")).toBeInTheDocument();
-    expect(screen.getByText("0 failed · 0 skipped")).toBeInTheDocument();
-    expect(screen.getByText("Nothing has been submitted.")).toBeInTheDocument();
-    expect(screen.getByText("Approved For Prep")).toBeInTheDocument();
-    expect(screen.getByText("Resume upload")).toBeInTheDocument();expect(screen.getByText("4 intentionally unmapped questions")).toBeInTheDocument();
-    expect(screen.queryByRole("button",{name:/submit/i})).not.toBeInTheDocument();
-  });
-
-  it("initializes a session and reports session-only capability", async () => {
-    const user = userEvent.setup();
-    vi.mocked(preparationAction).mockResolvedValue({
-      capability: "SESSION_ONLY",
-      session: { id: 7, applicationId: 101, formTargetId: 4,
-        previousSessionId: null, state: "INITIALIZED",
-        normalizedFormUrl: "https://example.com/job", startedAt: "2026-08-18T12:00:00Z",
-        lastProgressAt: "2026-08-18T12:00:00Z", completedAt: null,
-        createdAt: "2026-08-18T12:00:00Z", updatedAt: "2026-08-18T12:00:00Z" },
-    });
-    vi.mocked(getApplicationPreparation).mockResolvedValueOnce({
-      capability: "SESSION_ONLY", session: null,
-    }).mockResolvedValue({
-      capability: "SESSION_ONLY",
-      session: { id: 7, applicationId: 101, formTargetId: 4,
-        previousSessionId: null, state: "INITIALIZED",
-        normalizedFormUrl: "https://example.com/job", startedAt: "2026-08-18T12:00:00Z",
-        lastProgressAt: "2026-08-18T12:00:00Z", completedAt: null,
-        createdAt: "2026-08-18T12:00:00Z", updatedAt: "2026-08-18T12:00:00Z" },
-    });
-    renderEditor();
-    expect((await screen.findByText(/Capability:/)).closest("p"))
-      .toHaveTextContent("Session Only");
-    await user.click(screen.getByRole("button", { name: "Initialize Preparation" }));
-    expect(preparationAction).toHaveBeenCalledWith(101, "initialize");
-    expect(await screen.findByText(/records preparation sessions only/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Submit application" })).not.toBeInTheDocument();
-  });
-
-  it("delegates paused field execution to the approval-gated worker", async () => {
-    const paused = { capability: "FIELD_PREPARATION" as const,
-      session: { id: 7, applicationId: 101, formTargetId: 4,
-        previousSessionId: null, state: "WAITING_FOR_USER" as const,
-        normalizedFormUrl: "https://example.com/job", startedAt: "2026-08-18T12:00:00Z",
-        lastProgressAt: "2026-08-18T12:00:00Z", completedAt: null,
-        createdAt: "2026-08-18T12:00:00Z", updatedAt: "2026-08-18T12:00:00Z",
-        currentPage: "application", currentQuestion: "email",
-        checkpoint: "field:email", snapshotHash: null,
-        resumeState: "PREPARING_FIELDS" as const, pausedAt: "2026-08-18T12:00:00Z" } };
-    vi.mocked(getApplicationPreparation).mockResolvedValue(paused);
-    renderEditor();
-    expect(await screen.findByText(/requires the current Preparation Approval/i)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Resume Preparation" })).not.toBeInTheDocument();
-    expect(await screen.findByText(/Paused at application/)).toBeInTheDocument();
-  });
-
-  it("populates every job and application field from the canonical row", () => {
-    renderEditor();
-
-    expect(screen.getByLabelText("Company")).toHaveValue("1");
-    expect(screen.getByLabelText("Position title")).toHaveValue("Platform Engineer");
-    expect(screen.getByLabelText("Department")).toHaveValue("Engineering");
-    expect(screen.getByLabelText("Location")).toHaveValue("New York, NY");
-    expect(screen.getByLabelText("Work arrangement")).toHaveValue("HYBRID");
-    expect(screen.getByLabelText("Employment type")).toHaveValue("Full-time");
-    expect(screen.getByLabelText("Minimum salary")).toHaveValue(90000);
-    expect(screen.getByLabelText("Maximum salary")).toHaveValue(120000);
-    expect(screen.getByLabelText("Currency")).toHaveValue("USD");
-    expect(screen.getByLabelText("Salary notes")).toHaveValue("Plus bonus");
-    expect(screen.getByLabelText("Application URL")).toHaveValue(row.applicationUrl);
-    expect(screen.getByLabelText("Source")).toHaveValue("Company site");
-    expect(screen.getByLabelText("Date posted")).toHaveValue("2026-08-01");
-    expect(screen.getByLabelText("Closing date")).toHaveValue("2026-08-31");
-    expect(screen.getByLabelText("Priority")).toHaveValue(1);
-    expect(screen.getByLabelText("Match score")).toHaveValue(8.5);
-    expect(screen.getByLabelText("Job description")).toHaveValue("Build the platform");
-
-    expect(screen.getByLabelText("Status")).toHaveValue("PHONE_SCREEN");
-    expect(screen.getByLabelText("Résumé version")).toHaveValue("");
-    expect(screen.getByText(/Legacy résumé label: Software Engineering/)).toBeInTheDocument();
-    expect(screen.getByLabelText("Cover letter needed")).toBeChecked();
-    expect(screen.getByLabelText("Portfolio link")).toHaveValue("https://portfolio.test");
-    expect(screen.getByLabelText("GitHub link")).toHaveValue("https://github.test");
-    expect(screen.getByLabelText("Projects to highlight")).toHaveValue("CareerOS");
-    expect(screen.getByLabelText("Skills to emphasize")).toHaveValue("Java and React");
-    expect(screen.getByLabelText("Interview topics")).toHaveValue("System design");
-    expect(screen.getByLabelText("Recruiter name")).toHaveValue("Ada Recruiter");
-    expect(screen.getByLabelText("Recruiter email")).toHaveValue("ada@example.com");
-    expect(screen.getByLabelText("Application date")).toHaveValue("2026-08-07");
-    expect(screen.getByLabelText("Follow-up date")).toHaveValue("2026-08-14");
-
-    const notes = screen.getAllByLabelText("Notes");
-    expect(notes[0]).toHaveValue("Job notes");
-    expect(notes[1]).toHaveValue("Application notes");
-  });
-
-  it("saves each normalized section independently", async () => {
-    const user = userEvent.setup();
-    const props = renderEditor();
-
-    await user.click(screen.getByRole("button", { name: "Save Job Details" }));
-    expect(props.onSaveJob).toHaveBeenCalledTimes(1);
-    expect(props.onSaveApplication).not.toHaveBeenCalled();
-    expect(await screen.findByText("Job details saved.")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Save Application Details" }));
-    expect(props.onSaveApplication).toHaveBeenCalledTimes(1);
-    expect(props.onSaveJob).toHaveBeenCalledTimes(1);
-    expect(await screen.findByText("Application details saved."))
-      .toBeInTheDocument();
-  });
-
-  it("offers Cancel beside both forms and closes without saving", async () => {
-    const user = userEvent.setup();
-    const props = renderEditor();
-    const cancelButtons = screen.getAllByRole("button", { name: "Cancel" });
-
-    expect(cancelButtons).toHaveLength(2);
-    await user.click(cancelButtons[0]);
-    expect(props.onClose).toHaveBeenCalledTimes(1);
-    expect(props.onSaveJob).not.toHaveBeenCalled();
-    expect(props.onSaveApplication).not.toHaveBeenCalled();
-  });
-
-  it("edits job-only rows without creating an application", async () => {
-    const user = userEvent.setup();
-    const props = renderEditor({ ...row, applicationId: null, status: null });
-
-    expect(screen.getByText("No Application exists for this job yet."))
-      .toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Cancel" }))
-      .toBeInTheDocument();
-    expect(props.onSaveApplication).not.toHaveBeenCalled();
-    expect(getApplicationStatusHistory).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "Add Application" }));
-    expect(props.onAddApplication).toHaveBeenCalledWith(11);
-  });
-
-  it("renders ordered status history and refreshes it after saving", async () => {
-    vi.mocked(getApplicationStatusHistory).mockResolvedValueOnce([
-      { id: 1, applicationId: 101, previousStatus: null, newStatus: "SAVED",
-        occurredAt: "2026-08-01T10:00:00Z", source: "IMPORT", note: null,
-        createdAt: "2026-08-01T10:00:00Z" },
-      { id: 2, applicationId: 101, previousStatus: "SAVED",
-        newStatus: "PHONE_SCREEN", occurredAt: "2026-08-02T10:00:00Z",
-        source: "USER", note: "Recruiter requested a call",
-        createdAt: "2026-08-02T10:00:00Z" },
-    ]).mockResolvedValueOnce([]);
-    const user = userEvent.setup();
-    const props = renderEditor();
-    expect(await screen.findByText("Saved")).toBeInTheDocument();
-    expect(await screen.findByText("Saved → Phone Screen")).toBeInTheDocument();
-    expect(screen.getByText("Import")).toBeInTheDocument();
-    expect(screen.getByText("Recruiter requested a call")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Save Application Details" }));
-    expect(props.onSaveApplication).toHaveBeenCalled();
-    expect(getApplicationStatusHistory).toHaveBeenCalledTimes(2);
-  });
-
-  it("shows question counts and links to the focused queue", async () => {
-    vi.mocked(getQuestions).mockResolvedValueOnce([
-      { id: 1, applicationId: 101, jobOpportunityId: 11, companyName: "GitHub",
-        positionTitle: "Platform Engineer", lifecycleStatus: "PHONE_SCREEN",
-        canonicalQuestionKey: null, questionText: "Why this role?", answerType: "TEXT",
-        required: true, classification: "CONTEXTUAL", status: "BLOCKED",
-        mappingState: null, authoritySource: "NO_TRUSTED_ANSWER",
-        readiness: "BLOCKED", blocking: true,
-        proposedAnswer: null, approvedAnswer: null, approvedAnswerId: null,
-        source: "MANUAL", notes: null },
-    ]);
-    renderEditor();
-    expect(await screen.findByText(/0 unanswered · 0 needs review · 1 blockers/i))
-      .toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /open questions & answers/i }))
-      .toHaveAttribute("href", "/questions?applicationId=101");
-  });
-
-  it("requires explicit preparation permission and has no auto-submit control", async () => {
-    vi.mocked(automationAction).mockResolvedValue({
-      ...(await getApplicationAutomation(101)), state: "APPROVED_FOR_PREP",
-      approvedForPrepAt: "2026-08-18T12:00:00Z",
-    });
-    const user = userEvent.setup(); renderEditor();
-    await user.click(await screen.findByRole("button", { name: /approve for preparation/i }));
-    expect(automationAction).toHaveBeenCalledWith(101, "approve-prep");
-    expect(screen.queryByRole("button", { name: /auto submit/i })).not.toBeInTheDocument();
-  });
-
-  it("preserves the other section's unsaved values when one save fails", async () => {
-    const user = userEvent.setup();
-    const props = renderEditor();
-    props.onSaveJob.mockRejectedValueOnce(new Error("Job save failed"));
-
-    const recruiter = screen.getByLabelText("Recruiter name");
-    await user.clear(recruiter);
-    await user.type(recruiter, "Unsaved Recruiter");
-    await user.click(screen.getByRole("button", { name: "Save Job Details" }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent("Job save failed");
-    expect(recruiter).toHaveValue("Unsaved Recruiter");
-    expect(props.onSaveApplication).not.toHaveBeenCalled();
-  });
-
-  it("separates a submitted lock from lifecycle and preparation while protecting resume selection", async()=>{
-    vi.mocked(getApplicationLock).mockResolvedValue({id:1,applicationId:101,lockState:"SUBMITTED",changedAt:"2026-08-18T12:00:00Z",reason:"Already submitted",createdAt:"2026-08-18T12:00:00Z",updatedAt:"2026-08-18T12:00:00Z"});
-    renderEditor();
-    expect(await screen.findByText("Submitted")).toBeInTheDocument();
-    expect(screen.getByLabelText("Résumé version")).toBeDisabled();
-    expect(screen.getByLabelText("Recruiter name")).toBeEnabled();
-    expect(screen.getByRole("button",{name:"Initialize Preparation"})).toBeDisabled();
-    expect(screen.getByRole("button",{name:"Approve for Preparation"})).toBeDisabled();
-    expect(screen.getByLabelText("Status")).toHaveValue("PHONE_SCREEN");
-  });
+const readyRow={...row,status:"SAVED" as const,applicationDate:null,lockState:"NOT_SUBMITTED" as const,applicationUpdatedAt:"2026-10-24T00:00:00Z"};
+function renderEditor(source:ApplicationTrackerRow=readyRow){const props={row:source,companies:[company],jobs:[job],resumeMaterials:[{id:42,active:true,displayName:"Selected Resume.docx"}] as never,onSaveJob:vi.fn().mockResolvedValue(job),onSaveApplication:vi.fn().mockResolvedValue({id:101}),onAddApplication:vi.fn(),onMarkApplied:vi.fn(),onClose:vi.fn(),onReview:vi.fn(),onRemove:vi.fn()};const view=render(<MemoryRouter><TrackerRecordEditor {...props}/></MemoryRouter>);return {...props,rerender:view.rerender};}
+beforeEach(()=>{vi.clearAllMocks();vi.mocked(getApplicationTrackerRow).mockResolvedValue(readyRow);vi.mocked(getApplicationBatches).mockResolvedValue([]);vi.mocked(getApplicationExecutionOperation).mockResolvedValue(null);vi.mocked(getProviderUploadOperation).mockResolvedValue(null);vi.mocked(getActiveSupervisedBrowserSession).mockResolvedValue(null);vi.mocked(getApplicationPreparation).mockResolvedValue({session:null,capability:"INSPECTION"});vi.mocked(getQuestions).mockResolvedValue([]);vi.mocked(getNeedsYouPacket).mockResolvedValue({applicationId:101,items:[],coverLetter:{selected:true,deliveryFilename:"Selected Letter.pdf",materialId:50}} as never);});
+describe("unified applicant editor",()=>{
+ it("reuses canonical Job and Application forms in three applicant sections",async()=>{renderEditor();expect(screen.getByRole("heading",{name:"Job Details"})).toBeVisible();expect(screen.getByRole("heading",{name:"Application Details"})).toBeVisible();expect(screen.getByRole("heading",{name:"Preparation & Progress"})).toBeVisible();expect(screen.getAllByLabelText("Application URL")).toHaveLength(1);expect(screen.getByLabelText("Position title")).toHaveValue(row.positionTitle);expect(screen.getByLabelText("Job description")).toHaveValue(row.jobDescription);expect(await screen.findByText("Selected Letter.pdf")).toBeVisible();expect(screen.getByRole("link",{name:"Edit Answers"})).toHaveAttribute("href","/questions?applicationId=101");expect(screen.queryByLabelText("Job opportunity")).toBeNull();});
+ it("keeps technical controls, raw histories and the global queue out of the editor",async()=>{renderEditor();await screen.findByRole("button",{name:"Start This Application"});for(const label of ["Application Lock","Status History","Session Events","Preparation Session","ATS type","Approve for Preparation","Approve to Submit","Mark as Testing","Needs You queue"])expect(screen.queryByText(label,{exact:true})).toBeNull();});
+ it("saves the employer link to the Job service while retaining unsaved Application notes",async()=>{const props=renderEditor(),user=userEvent.setup();const notes=screen.getAllByLabelText("Notes");await user.clear(notes[1]);await user.type(notes[1],"Keep these application notes");await user.clear(screen.getByLabelText("Application URL"));await user.type(screen.getByLabelText("Application URL"),"https://fixture.example/corrected");expect(await screen.findByRole("button",{name:"Start This Application"})).toBeDisabled();await user.click(screen.getByRole("button",{name:"Save Job Details"}));expect(props.onSaveJob).toHaveBeenCalledWith(expect.objectContaining({applicationUrl:"https://fixture.example/corrected"}));expect(props.onSaveApplication).not.toHaveBeenCalled();expect(notes[1]).toHaveValue("Keep these application notes");await user.click(screen.getByRole("button",{name:"Save Application Details"}));expect(props.onSaveApplication).toHaveBeenCalledWith(expect.objectContaining({jobOpportunityId:11,notes:"Keep these application notes"}));});
+ it("retains dirty application notes when shared Job metadata refreshes",async()=>{const {rerender,...props}=renderEditor();const notes=screen.getAllByLabelText("Notes")[1];await userEvent.clear(notes);await userEvent.type(notes,"Keep my unsaved application note");rerender(<MemoryRouter><TrackerRecordEditor {...props} row={{...readyRow,positionTitle:"Updated canonical title",applicationUpdatedAt:"2026-10-24T10:00:00Z"}}/></MemoryRouter>);expect(screen.getAllByLabelText("Notes")[1]).toHaveValue("Keep my unsaved application note");});
+ it("starts one selected application through the unchanged full-scope batch engine with one click",async()=>{const batch={id:303,state:"RUNNING",items:[{applicationId:101,state:"RUNNING"}]} as never;vi.mocked(createApplicationBatch).mockImplementation(async()=>{vi.mocked(getApplicationBatches).mockResolvedValue([batch]);return batch;});vi.mocked(batchAction).mockResolvedValue(batch);renderEditor();expect(await screen.findByText(/CareerOS will complete and submit this application using your approved information/)).toBeVisible();await userEvent.click(screen.getByRole("button",{name:"Start This Application"}));await waitFor(()=>expect(createApplicationBatch).toHaveBeenCalledExactlyOnceWith([101]));expect(batchAction).toHaveBeenCalledWith(303,"start",false);expect(screen.queryByRole("dialog")).toBeNull();expect(screen.queryByRole("button",{name:"Start This Application"})).toBeNull();});
+ it("observes an active batch without offering duplicate execution",async()=>{vi.mocked(getApplicationBatches).mockResolvedValue([{id:200,state:"RUNNING",items:[{applicationId:101,state:"RUNNING"}]}] as never);renderEditor();expect(await screen.findByText(/already included in processing/)).toBeVisible();expect(screen.queryByRole("button",{name:"Start This Application"})).toBeNull();expect(createApplicationBatch).not.toHaveBeenCalled();});
+ it("reflects persisted upload and submission stages without claiming selected files were uploaded",async()=>{vi.mocked(getApplicationExecutionOperation).mockResolvedValue({state:"UPLOADING_DOCUMENTS"} as never);renderEditor();expect(await screen.findByText("Uploading documents")).toBeVisible();expect(screen.queryByText(/Employer attachment completion was verified/)).toBeNull();vi.mocked(getApplicationExecutionOperation).mockResolvedValue({state:"UPLOADS_VERIFIED"} as never);await userEvent.click(screen.getByRole("button",{name:"Refresh Progress"}));expect(await screen.findByText(/Employer attachment completion was verified/)).toBeVisible();});
+ it("focuses the missing employer link and offers the current application's Needs You action",async()=>{vi.mocked(getApplicationTrackerRow).mockResolvedValue({...readyRow,applicationUrl:null});const props=renderEditor();await userEvent.click(await screen.findByRole("button",{name:"Edit Application Link"}));expect(screen.getByLabelText("Application URL")).toHaveFocus();vi.mocked(getApplicationTrackerRow).mockResolvedValue({...readyRow,nextBoundary:{kind:"QUESTION",actionableUserWork:true} as never});await userEvent.click(screen.getByRole("button",{name:"Refresh Progress"}));await userEvent.click(await screen.findByRole("button",{name:"Review Needs You"}));expect(props.onReview).toHaveBeenCalledWith("QUESTION");});
+ it("never retries an uncertain submission and opens its existing status review",async()=>{vi.mocked(getApplicationExecutionOperation).mockResolvedValue({state:"INDETERMINATE"} as never);const props=renderEditor();await userEvent.click(await screen.findByRole("button",{name:"Check Submission Status"}));expect(props.onReview).toHaveBeenCalledWith("APPLICATION_EXECUTION");expect(createApplicationBatch).not.toHaveBeenCalled();});
+ it("shows confirmed submission and its saved date without another submission action",async()=>{const applied={...readyRow,status:"APPLIED" as const,applicationDate:"2026-10-22"};vi.mocked(getApplicationTrackerRow).mockResolvedValue(applied);vi.mocked(getApplicationExecutionOperation).mockResolvedValue({state:"CONFIRMED"} as never);renderEditor(applied);expect(await screen.findByText("Application submitted successfully.")).toBeVisible();expect(screen.getByText("Application date: 2026-10-22")).toBeVisible();expect(screen.queryByRole("button",{name:"Start This Application"})).toBeNull();});
+ it("offers soft removal for a verified closed role",async()=>{vi.mocked(getApplicationTrackerRow).mockResolvedValue({...readyRow,status:"CLOSED"});const props=renderEditor();await userEvent.click(await screen.findByRole("button",{name:"Remove from Active Applications"}));expect(props.onRemove).toHaveBeenCalledOnce();expect(createApplicationBatch).not.toHaveBeenCalled();});
+ it("shows a persisted failure reason and a relevant review action",async()=>{vi.mocked(getApplicationExecutionOperation).mockResolvedValue({state:"FAILED",message:"The employer form could not be loaded. Review the application link."} as never);renderEditor();expect(await screen.findByText("Failed",{exact:true})).toBeVisible();expect(screen.getByText("The employer form could not be loaded. Review the application link.")).toBeVisible();expect(screen.getByRole("button",{name:"Review Needs You"})).toBeVisible();expect(createApplicationBatch).not.toHaveBeenCalled();});
+ it("uses a verified closed-listing batch outcome even when applicant status is still Saved",async()=>{vi.mocked(getApplicationBatches).mockResolvedValue([{id:303,state:"COMPLETED",items:[{applicationId:101,state:"BLOCKED",resultCode:"JOB_CLOSED",safeReason:"This position is no longer accepting applications."}]}] as never);const props=renderEditor();await userEvent.click(await screen.findByRole("button",{name:"Remove from Active Applications"}));expect(props.onRemove).toHaveBeenCalledOnce();expect(screen.queryByRole("button",{name:"Start This Application"})).toBeNull();});
+ it("shows a terminal batch failure reason without offering a blind retry",async()=>{vi.mocked(getApplicationBatches).mockResolvedValue([{id:303,state:"COMPLETED",items:[{applicationId:101,state:"FAILED",resultCode:"UNSUPPORTED_CONTROL",safeReason:"The employer requires a control that needs your help."}]}] as never);renderEditor();expect(await screen.findByText("The employer requires a control that needs your help.")).toBeVisible();expect(screen.getByRole("button",{name:"Review Needs You"})).toBeVisible();expect(screen.queryByRole("button",{name:"Start This Application"})).toBeNull();});
+ it("fails closed when current progress cannot be read",async()=>{vi.mocked(getApplicationBatches).mockRejectedValue(new Error("offline"));renderEditor();expect(await screen.findByText(/Current progress is unavailable/)).toBeVisible();expect(screen.queryByRole("button",{name:"Start This Application"})).toBeNull();});
+ it("shows the selected résumé and preserves archive as an applicant action",async()=>{vi.mocked(getApplicationTrackerRow).mockResolvedValue({...readyRow,resumeMaterialId:42});vi.mocked(applicationLockAction).mockResolvedValue({lockState:"ARCHIVED"} as never);renderEditor({...readyRow,resumeMaterialId:42});expect(screen.getByLabelText("Résumé version")).toHaveValue("42");vi.mocked(getApplicationTrackerRow).mockResolvedValue({...readyRow,lockState:"ARCHIVED"});await userEvent.click(screen.getByRole("button",{name:"Archive Application"}));expect(applicationLockAction).toHaveBeenCalledWith(101,"archive");expect(screen.getByRole("button",{name:"Restore Application"})).toBeVisible();});
+ it("retains a standalone opportunity editor without creating an application",async()=>{const props=renderEditor({...readyRow,applicationId:null} as never);expect(screen.getByRole("button",{name:"Add Application"})).toBeVisible();expect(screen.queryByRole("button",{name:"Start This Application"})).toBeNull();expect(props.onSaveApplication).not.toHaveBeenCalled();});
 });

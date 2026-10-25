@@ -128,6 +128,23 @@ surface their saved explanation. Internal continuation cannot extend batch conse
 The synthetic browser fixture exercises the batch delegation through visible
 fields, acknowledged attachments and one application-specific confirmation.
 
+The unified application editor reuses the canonical Job and Application forms and update
+services. Job fields remain in Job storage; materials and answers retain their existing
+selection, approval and writing services. **Start This Application** discloses full
+preparation-through-submission consent and creates a batch containing only that application.
+Starting that batch consumes its recorded scope without a second approval or implicit renewal.
+It uses the same processor, per-application execution service and provider adapters as batch
+execution. Unfinished batch membership and active execution/browser ownership prevent a
+competing individual run.
+
+The editor reads persisted operation stages and batch outcomes, distinguishing selected
+materials from verified attachments and recorded Applied status from provider confirmation.
+Uncertain outcomes remain non-replayable. Application-specific assistance opens the existing
+Needs You controller; technical journals and the global queue remain outside the editor.
+Canonical application updates lock the existing row and reject stale edits that would erase
+recorded submission status or change its date. Standalone opportunity editing uses the same
+Job form without requiring an Application record.
+
 The existing processor claims and prepares batch entries in order; full executions
 are dispatched through the existing per-application launcher and retain their own
 operation and browser ownership. Separate batches can use separate existing processors; unfinished application membership and the durable

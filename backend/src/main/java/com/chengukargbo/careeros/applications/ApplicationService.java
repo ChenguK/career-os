@@ -143,8 +143,16 @@ public class ApplicationService {
         Long id,
         ApplicationRequest request
     ) {
-        Application application = findEntityById(id);
+        Application application = applicationRepository.lockForMaterialSelectionById(id)
+            .orElseThrow(() -> new ApplicationNotFoundException(id));
         ApplicationStatus previousStatus = application.getStatus();
+        boolean submitted = lockGuard.state(id) == com.chengukargbo.careeros.applications.lock.ApplicationLockState.SUBMITTED
+            || application.getApplicationDate() != null && previousStatus != ApplicationStatus.SAVED && previousStatus != ApplicationStatus.PREPARING;
+        if (submitted && (request.status() == null || request.status() == ApplicationStatus.SAVED
+            || request.status() == ApplicationStatus.PREPARING
+            || !java.util.Objects.equals(application.getApplicationDate(), request.applicationDate()))) {
+            throw new BusinessValidationException("Submission has already been recorded. Refresh before changing this application's status or submission date.");
+        }
         if (request.status() == ApplicationStatus.APPLIED
             && previousStatus != ApplicationStatus.APPLIED) {
             throw new BusinessValidationException(

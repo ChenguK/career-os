@@ -1,4 +1,6 @@
 import {
+  useEffect,
+  type ReactNode,
   type ChangeEvent,
   type SyntheticEvent,
   useState,
@@ -29,6 +31,9 @@ interface ApplicationFormProps {
     | "interviewTopics";
   resumeMaterials?: CareerMaterial[];
   resumeSelectionDisabled?: boolean;
+  compact?: boolean;
+  children?: ReactNode;
+  onDirtyChange?: (dirty:boolean)=>void;
 }
 
 function toApiDateTime(value: string): string {
@@ -50,10 +55,14 @@ export default function ApplicationForm({
   initialFocusField,
   resumeMaterials = [],
   resumeSelectionDisabled = false,
+  compact = false, children, onDirtyChange,
 }: ApplicationFormProps) {
   const [form, setForm] =
     useState<ApplicationInput>(initialValues);
 
+  const [baseline,setBaseline]=useState(JSON.stringify(initialValues));
+  useEffect(()=>{onDirtyChange?.(JSON.stringify(form)!==baseline);},[form,baseline,onDirtyChange]);
+  const recorded=!!initialValues.applicationDate&&!["SAVED","PREPARING"].includes(initialValues.status);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState("");
 
@@ -103,6 +112,8 @@ export default function ApplicationForm({
     try {
       const normalizedInput: ApplicationInput = {
         ...form,
+        status:recorded&&["SAVED","PREPARING"].includes(form.status)?initialValues.status:form.status,
+        applicationDate:recorded?initialValues.applicationDate:form.applicationDate,
         phoneScreenAt: toApiDateTime(form.phoneScreenAt),
         interviewOneAt: toApiDateTime(form.interviewOneAt),
         interviewTwoAt: toApiDateTime(form.interviewTwoAt),
@@ -111,6 +122,7 @@ export default function ApplicationForm({
       };
 
       await onSubmit(normalizedInput);
+      setBaseline(JSON.stringify(form));
 
       if (!isEditing) {
         setForm(emptyApplicationInput);
@@ -151,7 +163,7 @@ export default function ApplicationForm({
         className="application-form"
         onSubmit={handleSubmit}
       >
-        <label>
+        {(!compact||!isEditing)&&<label>
           Job opportunity
           <select
             name="jobOpportunityId"
@@ -173,18 +185,19 @@ export default function ApplicationForm({
           </select>
         </label>
 
+        }
         <label>
           Status
           <select
             name="status"
-            value={form.status}
+            value={recorded&&["SAVED","PREPARING"].includes(form.status)?initialValues.status:form.status}
             onChange={handleTextChange}
           >
             {statuses.map((status) => (
               <option
                 key={status.value}
                 value={status.value}
-                disabled={status.disabled}
+                disabled={status.disabled||(recorded&&["SAVED","PREPARING"].includes(status.value))}
               >
                 {status.label}
               </option>
@@ -218,6 +231,26 @@ export default function ApplicationForm({
           Cover letter needed
         </label>
 
+          <label>
+            Application date
+            <input
+              name="applicationDate"
+              type="date"
+              value={recorded?initialValues.applicationDate:form.applicationDate}
+              readOnly={recorded}
+              onChange={handleTextChange}
+            />
+          </label>
+        <label>
+          Notes
+          <textarea
+            name="notes"
+            value={form.notes}
+            onChange={handleTextChange}
+          />
+        </label>
+        {children}
+        <details open={!compact||!!initialFocusField}><summary>Additional application details</summary>
         <label>
           Portfolio link
           <input
@@ -292,15 +325,7 @@ export default function ApplicationForm({
         </div>
 
         <div className="application-form__row">
-          <label>
-            Application date
-            <input
-              name="applicationDate"
-              type="date"
-              value={form.applicationDate}
-              onChange={handleTextChange}
-            />
-          </label>
+
 
           <label>
             Follow-up date
@@ -364,14 +389,7 @@ export default function ApplicationForm({
           />
         </label>
 
-        <label>
-          Notes
-          <textarea
-            name="notes"
-            value={form.notes}
-            onChange={handleTextChange}
-          />
-        </label>
+        </details>
 
         {error && <p role="alert">{error}</p>}
 

@@ -1,4 +1,5 @@
 import {
+  useEffect,
   type ChangeEvent,
   type SyntheticEvent,
   useState,
@@ -20,6 +21,8 @@ interface JobFormProps {
     input: JobOpportunityInput,
   ) => Promise<JobOpportunity>;
   onCancel?: () => void;
+  compact?: boolean;
+  onDirtyChange?: (dirty:boolean)=>void;
 }
 
 export default function JobForm({
@@ -28,10 +31,12 @@ export default function JobForm({
   companies,
   initialValues = emptyJobInput,
   onSubmit,
-  onCancel,
+  onCancel, compact=false, onDirtyChange,
 }: JobFormProps) {
   const [form, setForm] =
     useState<JobOpportunityInput>(initialValues);
+  const [baseline,setBaseline]=useState(JSON.stringify(initialValues));
+  useEffect(()=>{onDirtyChange?.(JSON.stringify(form)!==baseline);},[form,baseline,onDirtyChange]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState("");
 
@@ -80,6 +85,7 @@ export default function JobForm({
 
     try {
       await onSubmit(form);
+      setBaseline(JSON.stringify(form));
 
       if (!initialValues.positionTitle) {
         setForm(emptyJobInput);
@@ -230,6 +236,15 @@ export default function JobForm({
         </label>
 
         <label>
+          Job description
+          <textarea
+            name="jobDescription"
+            value={form.jobDescription}
+            onChange={handleTextChange}
+          />
+        </label>
+        <details open={!compact}><summary>Additional job details</summary>
+        <label>
           Source
           <input
             name="source"
@@ -289,14 +304,7 @@ export default function JobForm({
           </label>
         </div>
 
-        <label>
-          Job description
-          <textarea
-            name="jobDescription"
-            value={form.jobDescription}
-            onChange={handleTextChange}
-          />
-        </label>
+
 
         <label>
           Notes
@@ -307,6 +315,7 @@ export default function JobForm({
           />
         </label>
 
+        </details>
         {error && <p role="alert">{error}</p>}
 
         <div className="job-form__actions">

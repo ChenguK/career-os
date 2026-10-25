@@ -54,7 +54,7 @@ class ApplicationLifecycleServiceTest {
 
     @Test void updatePassesThePersistedPreviousStatusToCentralHistory() {
         Application application = application(ApplicationStatus.SAVED);
-        when(applicationRepository.findById(7L)).thenReturn(Optional.of(application));
+        when(applicationRepository.lockForMaterialSelectionById(7L)).thenReturn(Optional.of(application));
         when(applicationRepository.saveAndFlush(application)).thenReturn(application);
         service.update(7L, request(ApplicationStatus.PREPARING, "changed"));
         assertThat(application.getStatus()).isEqualTo(ApplicationStatus.PREPARING);
@@ -66,7 +66,7 @@ class ApplicationLifecycleServiceTest {
     @Test void changingTheSelectedResumePublishesReadinessReconciliation() {
         Application application = application(ApplicationStatus.SAVED);
         CareerMaterial material = mock(CareerMaterial.class);
-        when(applicationRepository.findById(7L)).thenReturn(Optional.of(application));
+        when(applicationRepository.lockForMaterialSelectionById(7L)).thenReturn(Optional.of(application));
         when(applicationRepository.saveAndFlush(application)).thenReturn(application);
         when(materialService.requireOwnedActive(1L)).thenReturn(material);
         ApplicationRequest selected = new ApplicationRequest(5L, ApplicationStatus.SAVED,
@@ -82,11 +82,22 @@ class ApplicationLifecycleServiceTest {
             .hasMessageContaining("Mark as Applied");
 
         Application application = application(ApplicationStatus.SAVED);
-        when(applicationRepository.findById(7L)).thenReturn(Optional.of(application));
+        when(applicationRepository.lockForMaterialSelectionById(7L)).thenReturn(Optional.of(application));
         assertThatThrownBy(() -> service.update(7L, request(ApplicationStatus.APPLIED, "manual")))
             .isInstanceOf(com.chengukargbo.careeros.common.exception.BusinessValidationException.class)
             .hasMessageContaining("Mark as Applied");
         assertThat(application.getStatus()).isEqualTo(ApplicationStatus.SAVED);
+    }
+
+    @Test void staleEditorCannotUndoSubmissionOrChangeItsDate() {
+        Application application=application(ApplicationStatus.APPLIED);
+        org.springframework.test.util.ReflectionTestUtils.setField(application,"applicationDate",java.time.LocalDate.of(2026,10,22));
+        when(applicationRepository.lockForMaterialSelectionById(7L)).thenReturn(Optional.of(application));
+        when(lockGuard.state(7L)).thenReturn(ApplicationLockState.SUBMITTED);
+        assertThatThrownBy(()->service.update(7L,request(ApplicationStatus.SAVED,"stale"))).hasMessageContaining("Submission has already been recorded");
+        assertThat(application.getStatus()).isEqualTo(ApplicationStatus.APPLIED);
+        assertThat(application.getApplicationDate()).isEqualTo(java.time.LocalDate.of(2026,10,22));
+        verify(applicationRepository,never()).saveAndFlush(any());verifyNoInteractions(events);
     }
 
     private ApplicationRequest request(ApplicationStatus status, String notes) {
