@@ -22,6 +22,40 @@ import com.chengukargbo.careeros.applications.lock.ApplicationLockGuard;
 public class ApplicationPreparationService {
     private com.chengukargbo.careeros.generation.JobContextAcquisitionService jobContexts;
     @org.springframework.beans.factory.annotation.Autowired void setJobContexts(com.chengukargbo.careeros.generation.JobContextAcquisitionService value){jobContexts=value;}
+    @org.springframework.beans.factory.annotation.Autowired private org.springframework.jdbc.core.JdbcTemplate retryEvidence;
+    // A failed discovery is retryable only with explicit non-mutation evidence and no execution history.
+    public boolean canRetryObservation(Long app) {
+        if(retryEvidence==null)return false;
+        return Boolean.TRUE.equals(retryEvidence.queryForObject("""
+            select exists(select 1 from application_preparation_sessions s
+              join applications a on a.id=s.application_id
+              join application_locks l on l.application_id=a.id
+              join application_automation au on au.application_id=a.id
+              where s.application_id=? and s.state='FAILED' and a.status in ('SAVED','PREPARING')
+              and a.application_date is null and l.lock_state='NOT_SUBMITTED' and au.state not in ('NOT_APPROVED','BLOCKED')
+              and not exists(select 1 from tracked_entry_removals r where r.job_opportunity_id=a.job_opportunity_id)
+              and s.id=(select id from application_preparation_sessions where application_id=a.id order by created_at desc,id desc limit 1)
+              and exists(select 1 from observation_diagnostics d where d.session_id=s.id and d.kind='PRIMARY' and d.phase='FORM_DISCOVERY'
+                and d.evidence_json::jsonb @> '{"providerMutated":false,"formDiscovered":false,"collectionBegan":false,"normalizationBegan":false,"persistenceBegan":false,"persistenceCompleted":false}'::jsonb)
+              and not exists(select 1 from form_observation_snapshots x where x.preparation_session_id=s.id)
+              and not exists(select 1 from preparation_execution_authorizations x where x.application_id=a.id)
+              and not exists(select 1 from application_execution_operations x where x.application_id=a.id)
+              and not exists(select 1 from provider_upload_operations x where x.application_id=a.id)
+              and not exists(select 1 from material_upload_authorizations x where x.application_id=a.id)
+              and not exists(select 1 from submission_authorizations x where x.application_id=a.id)
+              and not exists(select 1 from supervised_browser_sessions x where x.application_id=a.id)
+              and not exists(select 1 from application_preparation_sessions x where x.application_id=a.id and
+                (x.state<>'FAILED' or exists(select 1 from form_observation_snapshots z where z.preparation_session_id=x.id)
+                  or not exists(select 1 from observation_diagnostics z where z.session_id=x.id and z.kind='PRIMARY' and z.phase='FORM_DISCOVERY'
+                    and z.evidence_json::jsonb @> '{"providerMutated":false,"formDiscovered":false,"collectionBegan":false,"normalizationBegan":false,"persistenceBegan":false,"persistenceCompleted":false}'::jsonb)))
+              and not exists(select 1 from application_batch_items x where x.application_id=a.id and x.state not in ('COMPLETED','SUBMITTED','SKIPPED','BLOCKED','FAILED')))
+            """,Boolean.class,app));
+    }
+    public Response retryObservation(Long app){
+        applications.lockForMaterialSelectionById(app).orElseThrow(()->new ApplicationNotFoundException(app));
+        if(!canRetryObservation(app))throw new BusinessValidationException("A safe retry is not available. Check the current application outcome before repeating employer actions.");
+        return retry(app);
+    }
     public static final PreparationCapability CAPABILITY =
         PreparationCapability.FIELD_PREPARATION;
 
@@ -145,7 +179,7 @@ public class ApplicationPreparationService {
     @Transactional(readOnly = true)
     public Response get(Long applicationId) {
         application(applicationId);
-        return new Response(CAPABILITY, session(latest(applicationId)));
+        return new Response(CAPABILITY, session(latest(applicationId)),canRetryObservation(applicationId));
     }
 
     @Transactional(readOnly = true)

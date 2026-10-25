@@ -11,8 +11,8 @@ public final class PreparationDtos {
 
     public record Response(
         PreparationCapability capability,
-        Session session
-    ) {}
+        Session session, boolean observationRetryAvailable
+    ) {public Response(PreparationCapability capability,Session session){this(capability,session,false);}}
 
     public record Session(
         Long id, Long applicationId, Long formTargetId, Long previousSessionId,

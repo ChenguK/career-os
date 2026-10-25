@@ -24,7 +24,7 @@ interface TrackerRecordEditorProps {
   onClose: () => void;
   initialFocus?: TrackerEditorFocus;
   resumeMaterials?: CareerMaterial[];
-  onReview?: (kind?:string)=>void;
+  onReview?: (kind?:string)=>void|string|Promise<void|string>;
   onRemove?: ()=>void;
 }
 
@@ -106,7 +106,7 @@ export default function TrackerRecordEditor({row,companies,jobs,onSaveJob,onSave
  async function saveJob(input:JobOpportunityInput){setJobMessage("");const result=await onSaveJob(input);setJobDirty(false);setRevision(n=>n+1);setJobMessage("Job details saved.");return result;}
  async function saveApplication(input:ApplicationInput){setApplicationMessage("");const result=await onSaveApplication(input);setApplicationDirty(false);setRevision(n=>n+1);setApplicationMessage("Application details saved.");return result;}
  async function archive(){if(row.applicationId===null)return;try{const updated=await applicationLockAction(row.applicationId,archived?"restore":"archive");setArchived(updated.lockState==="ARCHIVED");setArchiveError("");setRevision(n=>n+1);setApplicationMessage(archived?"Application restored.":"Application archived.");}catch{setArchiveError("CareerOS couldn't update this application. Refresh its status before trying again.");}}
- function review(kind?:string){if(onReview)onReview(kind);else if(row.applicationId!==null)presentExecutionActivity(row.applicationId,"USER_CLICK");}
+ function review(kind?:string){if(onReview)return onReview(kind);else if(row.applicationId!==null&&!presentExecutionActivity(row.applicationId,"USER_CLICK"))return "Needs You could not open. Allow popups for CareerOS and try again.";}
  const unanswered=questions.filter(q=>["UNANSWERED","NEEDS_REVIEW","BLOCKED"].includes(q.status)).length;
  return <section ref={editor} className="tracker-record-editor" aria-labelledby="tracker-record-editor-heading">
  <div className="tracker-record-editor__header"><h2 id="tracker-record-editor-heading" tabIndex={-1}>Edit {row.positionTitle}</h2><button type="button" onClick={onClose}>Close editor</button></div>

@@ -36,8 +36,8 @@ public class ApplicationPreparationController {
     }
 
     @PostMapping("/retry")
-    Response retry(@PathVariable Long applicationId) {
-        return service.retry(applicationId);
+    Response retry(@PathVariable Long applicationId,@RequestParam(defaultValue="false") boolean observationOnly) {
+        return observationOnly?service.retryObservation(applicationId):service.retry(applicationId);
     }
 
     @PostMapping("/resume")

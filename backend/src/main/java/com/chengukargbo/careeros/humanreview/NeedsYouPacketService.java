@@ -81,6 +81,12 @@ public class NeedsYouPacketService {
 
     private Packet packet(Long applicationId,List<String> errors,String continuationMessage){return packet(applicationId,errors,continuationMessage,true);}
     private Packet packet(Long applicationId,List<String> errors,String continuationMessage,boolean acquireContext){var run=workflow.get(applicationId);List<Item> items=new ArrayList<>();
+        // Before any observation there is no approval plan or question contract to project.
+        if(run.advanced()==null&&run.state()==PreparationWorkflowDtos.WorkflowState.PREPARATION_NOT_STARTED)
+            return new Packet(applicationId,run.company(),run.role(),run.state().name(),List.of(),null,errors,0,0,false,
+                "The employer form has not been identified. Return to the application editor to check progress and available retry options.",
+                null,false,selections==null?null:selections.current(applicationId,"application/pdf",com.chengukargbo.careeros.materials.HumanCoverLetterService.MAXIMUM_BYTES),List.of(),null,null);
+
         if(java.util.stream.Stream.concat(run.humanRequests().stream(),run.optionalRequests().stream()).anyMatch(r->r.requirementId().startsWith("survey:")))continuationMessage="Review employer survey answers in Application questions. Survey approval is local only; employer-side execution remains unavailable.";
         Map<String,PreparationWorkflowDtos.HumanRequest> requests=new LinkedHashMap<>();run.humanRequests().forEach(item->requests.put(item.requirementId(),item));run.optionalRequests().forEach(item->requests.put(item.requirementId(),item));
         for(var task:reviews.details(applicationId)){String id=task.externalControlId();if(id==null)continue;

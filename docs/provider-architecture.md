@@ -141,6 +141,15 @@ The editor reads persisted operation stages and batch outcomes, distinguishing s
 materials from verified attachments and recorded Applied status from provider confirmation.
 Uncertain outcomes remain non-replayable. Application-specific assistance opens the existing
 Needs You controller; technical journals and the global queue remain outside the editor.
+The editor checks saved progress in the background. A failed form-discovery attempt exposes
+**Retry This Application** only when structured diagnostics affirm no mutation or collection,
+all preparation history is similarly proven, and no snapshot, execution/upload/submission
+authority, browser history or competing batch ownership exists. The existing preparation
+retry endpoint rechecks this evidence under the application lock and appends a new session;
+the explicit click then grants fresh single-application batch scope. It never reuses prior
+execution authority. Needs You navigation is reserved for actionable tasks or existing
+execution recovery, and navigation failures are shown next to the action. Material metadata
+remains readable before an observation exists without constructing an unavailable approval plan.
 Canonical application updates lock the existing row and reject stale edits that would erase
 recorded submission status or change its date. Standalone opportunity editing uses the same
 Job form without requiring an Application record.

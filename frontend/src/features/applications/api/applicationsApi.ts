@@ -141,6 +141,7 @@ export interface PreparationSession {
 }
 export interface ApplicationPreparation {
   capability: PreparationCapability;
+  observationRetryAvailable?:boolean;
   session: PreparationSession | null;
 }
 export interface PreparationSessionEvent {
@@ -175,8 +176,8 @@ export interface ResumeUploadStatus {resultId:number|null;interactionStatus:stri
 export function getResumeUploadStatus(applicationId:number):Promise<ResumeUploadStatus>{
   return apiRequest<ResumeUploadStatus>(`/api/applications/${applicationId}/manual-review/resume-upload-status`);
 }
-export function preparationAction(id: number, action: "initialize" | "cancel" | "retry"): Promise<ApplicationPreparation> {
-  return apiRequest<ApplicationPreparation>(`/api/applications/${id}/preparation/${action}`, { method: "POST" });
+export function preparationAction(id: number, action: "initialize" | "cancel" | "retry", observationOnly=false): Promise<ApplicationPreparation> {
+  return apiRequest<ApplicationPreparation>(`/api/applications/${id}/preparation/${action}${observationOnly?"?observationOnly=true":""}`, { method: "POST" });
 }
 
 export function getApplicationStatusHistory(

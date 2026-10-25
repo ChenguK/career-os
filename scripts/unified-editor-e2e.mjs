@@ -7,10 +7,10 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 const root=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const {chromium}=createRequire(path.join(root,'careeros-worker/package.json'))('playwright');
-const [port,app,job]=process.argv.slice(2);for(const value of [port,app,job])assert.match(value,/^\d+$/);
+const [port,app,job,mode]=process.argv.slice(2);for(const value of [port,app,job])assert.match(value,/^\d+$/);
 const api=`http://127.0.0.1:${port}`,ui='http://127.0.0.1:5198';
 const request=async p=>{const r=await fetch(api+p);assert(r.ok);return r.json();};
-const row=await request(`/api/applications/tracker/jobs/${job}`);assert.equal(row.applicationId,Number(app));assert.match(row.companyName,/^Scoped fixture /);
+const row=await request(`/api/applications/tracker/jobs/${job}`);assert.equal(row.applicationId,Number(app));assert.match(row.companyName,/^(Scoped fixture |Synthetic failed observation )/);
 const vite=spawn(process.execPath,[path.join(root,'frontend/node_modules/vite/bin/vite.js'),'--host','127.0.0.1','--port','5198','--strictPort'],{cwd:path.join(root,'frontend'),stdio:'ignore'});
 let browser,closing=false,fixtureBatchId;const posts=[];
 const input=createInterface({input:process.stdin});const lines=input[Symbol.asyncIterator]();
@@ -24,8 +24,8 @@ import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook
 </script><script>window.__CAREEROS_EDITOR_FIXTURE__=${JSON.stringify(row)}</script><script type="module" src="/src/test/UnifiedEditorFixture.tsx"></script></body></html>`});
   if(!url.pathname.startsWith('/api/'))return route.continue();
   if(req.method()!=='GET'){
-   posts.push({path:url.pathname,method:req.method(),body:req.postDataJSON()});
-   assert(url.pathname===`/api/jobs/${job}`||url.pathname===`/api/applications/${app}`||url.pathname==='/api/application-batches'||/^\/api\/application-batches\/\d+\/start$/.test(url.pathname)||url.pathname===`/api/applications/${app}/human-review/reconcile`||url.pathname===`/api/applications/${app}/needs-you/reconcile`,'Unexpected mutation: '+req.method()+' '+url.pathname);
+   posts.push({path:url.pathname,method:req.method(),search:url.search,body:req.postDataJSON()});
+   assert(url.pathname===`/api/jobs/${job}`||url.pathname===`/api/applications/${app}`||url.pathname==='/api/application-batches'||/^\/api\/application-batches\/\d+\/start$/.test(url.pathname)||url.pathname===`/api/applications/${app}/human-review/reconcile`||url.pathname===`/api/applications/${app}/needs-you/reconcile`||mode==='retry'&&url.pathname===`/api/applications/${app}/preparation/retry`,'Unexpected mutation: '+req.method()+' '+url.pathname);
   }
   if(req.method()==='GET'&&url.pathname==='/api/application-batches'){const batches=fixtureBatchId?[await request(`/api/application-batches/${fixtureBatchId}`)]:[];return route.fulfill({json:batches});}
   const response=await route.fetch({url:api+url.pathname+url.search});if(req.method()==='POST'&&url.pathname==='/api/application-batches'&&response.ok())fixtureBatchId=(await response.json()).id;if(!response.ok())console.error("Fixture API failure",req.method(),url.pathname,response.status(),await response.text());await route.fulfill({response});
@@ -34,6 +34,17 @@ import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook
  await page.getByRole('heading',{name:'Job Details',exact:true}).waitFor();await page.getByRole('heading',{name:'Application Details',exact:true}).waitFor();await page.getByRole('heading',{name:'Preparation & Progress',exact:true}).waitFor();console.error('editor fixture: canonical fields displayed');
  await page.setViewportSize({width:420,height:760});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Unified editor fits a narrow viewport');await page.screenshot({path:'/private/tmp/careeros-183-editor.png',fullPage:true});await page.setViewportSize({width:1100,height:760});
  assert.equal(await page.getByText('Application Lock',{exact:true}).count(),0);assert.equal(await page.getByRole('heading',{name:'Needs You queue'}).count(),0);
+ if(mode==='retry'){
+  assert.equal(await page.getByRole('button',{name:'Refresh Progress',exact:true}).count(),0);
+  await page.getByRole('button',{name:'Retry This Application',exact:true}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Review Needs You',exact:true}).count(),0);
+  await page.getByText('No cover letter selected',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Retry This Application',exact:true}).click();
+  await page.getByText(/already included in processing/).waitFor();
+  const retries=posts.filter(p=>p.path.endsWith('/preparation/retry'));assert.equal(retries.length,1);assert.equal(retries[0].search,'?observationOnly=true');
+  const starts=posts.filter(p=>p.path==='/api/application-batches');assert.equal(starts.length,1);assert.deepEqual(starts[0].body,{applicationIds:[Number(app)],preparationAuthorized:true,submissionAuthorized:true});
+  assert.equal(context.pages().length,1);console.log('VERIFIED_FAILED_OBSERVATION_RETRY_WITH_FRESH_SCOPE_AND_NO_REFRESH_CONTROL');
+ }else{
  await page.getByLabel('Application URL',{exact:true}).fill('https://jobs.ashbyhq.com/upload-fixture/requisition');await page.getByRole('button',{name:'Save Job Details',exact:true}).click();await page.getByText('Job details saved.',{exact:true}).waitFor();console.error('editor fixture: employer link saved');
  await page.getByLabel('Application Details editor').getByLabel('Notes',{exact:true}).fill('Synthetic applicant editor note');await page.getByRole('button',{name:'Save Application Details',exact:true}).click();await page.getByText('Application details saved.',{exact:true}).waitFor();console.error('editor fixture: application notes saved');
  await page.getByRole('button',{name:'Start This Application',exact:true}).click();await page.getByText(/already included in processing/).waitFor();
@@ -43,4 +54,5 @@ import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook
  await controller.getByText('What is your availability?',{exact:true}).first().waitFor();
  assert.equal(context.pages().length,2);assert.equal(posts.filter(p=>p.path==='/api/application-batches').length,1);assert.equal(posts.filter(p=>p.path.endsWith('/execution/operations')).length,0);
  console.log('VERIFIED_HEADED_UNIFIED_EDITOR_CANONICAL_SAVE_SCOPED_START_PERSISTED_PROGRESS_AND_OWNED_NEEDS_YOU');
+ }
 }finally{closing=true;input.close();process.stdin.destroy();await browser?.close();vite.kill('SIGTERM');}
