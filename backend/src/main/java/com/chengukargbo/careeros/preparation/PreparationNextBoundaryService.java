@@ -11,6 +11,8 @@ public class PreparationNextBoundaryService {
  private final ApplicationPreparationWorkflowService workflow;private final AtsPreparationPlanService plans;
  private com.chengukargbo.careeros.generation.JobContextAcquisitionService jobContexts;
  @org.springframework.beans.factory.annotation.Autowired void contexts(com.chengukargbo.careeros.generation.JobContextAcquisitionService value){jobContexts=value;}
+ private com.chengukargbo.careeros.intelligence.WritingIntelligenceService intelligence;
+ @org.springframework.beans.factory.annotation.Autowired void intelligence(com.chengukargbo.careeros.intelligence.WritingIntelligenceService value){intelligence=value;}
  private JdbcTemplate jdbc;
  @org.springframework.beans.factory.annotation.Autowired void setJdbc(JdbcTemplate value){jdbc=value;}
  public PreparationNextBoundaryService(ApplicationPreparationWorkflowService workflow,AtsPreparationPlanService plans){this.workflow=workflow;this.plans=plans;}
@@ -65,6 +67,8 @@ public class PreparationNextBoundaryService {
   if(run.waitingMaterialCount()>0){var materialPlan=plans.get(app);if(materialPlan.items().stream().filter(i->i.required()&&i.kind()==AtsPreparationPlanDtos.ItemKind.UPLOAD).allMatch(i->i.status()==AtsPreparationPlanDtos.ItemStatus.READY))return user("MATERIAL_UPLOAD_AUTHORITY","REVIEW","MATERIAL_UPLOAD_AUTHORITY_REQUIRED","Application Review","LOCAL_MATERIAL");boolean cover=materialPlan.items().stream().anyMatch(i->i.required()&&"UPLOAD_COVER_LETTER".equals(i.inputType())&&i.status()!=AtsPreparationPlanDtos.ItemStatus.READY);
    if(cover){boolean drafted=jdbc!=null&&Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from writing_revisions r join writing_contents c on c.id=r.writing_content_id where c.application_id=? and c.requirement_id='CAREEROS_COVER_LETTER_WRITING' and r.authorship='AI_GENERATED')",Boolean.class,app));
     boolean humanOnly=jdbc!=null&&Boolean.TRUE.equals(jdbc.queryForObject("select coalesce((select plan_json like '%NEEDS_USER_AUTHORED_MATERIAL%' from local_preparation_plans where application_id=? order by id desc limit 1),false)",Boolean.class,app));
+    boolean generationStopped=jdbc!=null&&Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from application_batch_items where application_id=? and state='FAILED' and safe_reason like 'Assisted generation is unavailable%' and id=(select max(id) from application_batch_items where application_id=?))",Boolean.class,app,app));
+    if(!drafted&&!humanOnly&&(generationStopped||intelligence!=null&&!intelligence.available()))return user("WRITING","REVIEW","COVER_LETTER_WRITING_REVIEW_REQUIRED",intelligence!=null&&intelligence.available()?"Review or retry your cover-letter draft in the writing workspace.":"Assisted writing is unavailable. Choose a basic draft or write your cover letter in the writing workspace.","LOCAL_WRITING");
     if(!drafted&&!humanOnly)return new Boundary("WRITING_GENERATION","REVIEW","COVER_LETTER_GENERATION_PENDING","CareerOS must prepare the cover-letter draft before requesting review","CAREEROS",false,"Preparing cover letter",null,"CONTINUE");
     return user("WRITING","REVIEW","COVER_LETTER_WRITING_REVIEW_REQUIRED","Cover Letter","LOCAL_WRITING");}
    return user("MATERIAL","REVIEW","MATERIAL_SELECTION_REQUIRED","Material","LOCAL_MATERIAL");}
