@@ -24,6 +24,8 @@ public class FormObservationService {
     private final ApplicationUrlService urls;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.chengukargbo.careeros.questions.QuestionQueueService questionQueue;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.chengukargbo.careeros.generation.ApplicationGenerationContextService jobContexts;
 
     public FormObservationService(
         ApplicationRepository applications,
@@ -55,6 +57,16 @@ public class FormObservationService {
                 "Initialize preparation before recording form observations"
             ));
         confirmIdentity(target, input == null ? null : input.identity());
+        if (input.jobContext()!=null && jobContexts!=null) {
+            var app=application(applicationId);
+            var source=input.jobContext();
+            // Missing context only: never replace an existing applicant-edited description.
+            if(jobContexts.currentJobFingerprint(applicationId)==null) {
+                com.chengukargbo.careeros.generation.JobContextAcquisitionService.validateBrowserPosting(
+                    target.getNormalizedFormUrl(),app.getJobOpportunity().getPositionTitle(),source);
+                jobContexts.recordOfficial(applicationId,source);
+            }
+        }
         List<QuestionSpec> incoming = normalize(input);
         List<MaterialRequirementSpec> incomingMaterials = normalizeMaterials(input);
         String customContract = CustomObservationContracts.validateAndSerialize(input);

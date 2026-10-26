@@ -17,7 +17,8 @@ export interface ObservationCapability {
   beforeObservationNavigation?(page: Page): Promise<void>;
   openApplicationForm(page: Page): Promise<void>;
   inspectIdentity(page: Page): Promise<FormIdentity>;
-  collectObservation(page: Page, progress?:(phase:ObservationPhase,controlCount?:number)=>Promise<void>): Promise<FormObservation>;
+  readJobContext?(page:Page):Promise<FormObservation["jobContext"]>;
+  collectObservation(page: Page, progress?:(phase:ObservationPhase,controlCount?:number)=>Promise<void>, options?:{captureJobContext:boolean}): Promise<FormObservation>;
 }
 /** Sanitized inspection-only verification evidence; recognition is not permission. */
 export interface ResponseContractEvidence {

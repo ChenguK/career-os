@@ -60,6 +60,24 @@ describe("Greenhouse application-form discovery",()=>{
       expect(adapter.capabilities.submission).toBeUndefined();
     }finally{await page.close();}
   },20000);
+  it("captures posting context without applicant form values",async()=>{
+    const text="Responsibilities: Build reliable frontend applications and collaborate with the engineering team. Qualifications: TypeScript and React experience.";
+    const page=await fixture(`<h1>Software Engineer</h1><div class="job__description">${text}</div><form method="post">${fields}</form>`);
+    try{
+      await page.locator('#first_name').fill('PRIVATE APPLICANT VALUE');
+      const adapter=new GreenhouseAdapter();
+      expect((await adapter.collectObservation(page)).jobContext).toBeUndefined();
+      const result=await adapter.collectObservation(page,undefined,{captureJobContext:true});
+      expect(result.jobContext).toEqual({sourceUrl:page.url(),postingUrl:page.url(),title:'Software Engineer',text});
+      expect(result.jobContext!.text).not.toContain('PRIVATE');
+    }finally{await page.close();}
+  });
+  it.each(['missing','ambiguous','form-containing'])("does not capture %s description",async mode=>{
+    const text='Responsibilities: Build reliable software. '.repeat(5);
+    const description=mode==='missing'?'':mode==='ambiguous'?`<div id="content">${text}</div><div class="job__description">${text}</div>`:`<div id="content">${text}<input value="PRIVATE"></div>`;
+    const page=await fixture(`<h1>Software Engineer</h1>${description}<form method="post">${fields}</form>`);
+    try{expect((await new GreenhouseAdapter().collectObservation(page,undefined,{captureJobContext:true})).jobContext).toBeUndefined();}finally{await page.close();}
+  });
   it("retains legacy native-form discovery",async()=>{
     const page=await fixture(`<form method="post">${fields}</form>`);
     try{expect((await new GreenhouseAdapter().collectObservation(page)).questions).toHaveLength(2);}finally{await page.close();}

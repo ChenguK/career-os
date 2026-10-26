@@ -51,6 +51,52 @@ class FormObservationServiceTest {
     }
 
     @Test
+    void browserContextValidationUsesCanonicalPostingIdentityAcrossProviders() {
+        String url="https://jobs.ashbyhq.com/fixture/00000000-0000-4000-8000-000000000001";
+        var posting=new com.chengukargbo.careeros.generation.OfficialJobPostingSource.Posting(url,url,"Engineer","Responsibilities: Build reliable applications. ".repeat(4));
+        assertDoesNotThrow(()->com.chengukargbo.careeros.generation.JobContextAcquisitionService.validateBrowserPosting(url,"Engineer",posting));
+        assertThrows(BusinessValidationException.class,()->com.chengukargbo.careeros.generation.JobContextAcquisitionService.validateBrowserPosting(url+"/other","Engineer",posting));
+    }
+
+    @Test
+    void savesMissingBrowserContextThroughExistingContextService() {
+        var contexts=mock(com.chengukargbo.careeros.generation.ApplicationGenerationContextService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service,"jobContexts",contexts);
+        var job=mock(com.chengukargbo.careeros.jobs.JobOpportunity.class);
+        when(application.getJobOpportunity()).thenReturn(job);
+        when(job.getPositionTitle()).thenReturn("Software Engineer");
+        String url="https://job-boards.greenhouse.io/acme/jobs/12";
+        target=new ApplicationFormTarget(application,url);
+        when(targets.findByApplicationId(12L)).thenReturn(Optional.of(target));
+        var posting=new com.chengukargbo.careeros.generation.OfficialJobPostingSource.Posting(url,url,"Software Engineer","Responsibilities: Build reliable software. ".repeat(5));
+        service.reconcile(12L,new SnapshotInput(new FormIdentityInput(url,"12","greenhouse:12"),List.of(question("q-a","First",1,List.of())),List.of(),null,posting));
+        verify(contexts).recordOfficial(12L,posting);
+        when(contexts.currentJobFingerprint(12L)).thenReturn("existing");
+        service.reconcile(12L,new SnapshotInput(new FormIdentityInput(url,"12","greenhouse:12"),List.of(question("q-a","First",1,List.of())),List.of(),null,posting));
+        verify(contexts,times(1)).recordOfficial(12L,posting);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"url","title","text","source"})
+    void rejectsMismatchedBrowserContext(String mismatch) {
+        var contexts=mock(com.chengukargbo.careeros.generation.ApplicationGenerationContextService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service,"jobContexts",contexts);
+        var job=mock(com.chengukargbo.careeros.jobs.JobOpportunity.class);
+        when(application.getJobOpportunity()).thenReturn(job);
+        when(job.getPositionTitle()).thenReturn("Software Engineer");
+        String url="https://job-boards.greenhouse.io/acme/jobs/12";
+        target=new ApplicationFormTarget(application,url);
+        when(targets.findByApplicationId(12L)).thenReturn(Optional.of(target));
+        var posting=new com.chengukargbo.careeros.generation.OfficialJobPostingSource.Posting(
+            mismatch.equals("source")?url+"/other":url,mismatch.equals("url")?url+"3":url,
+            mismatch.equals("title")?"Another Role":"Software Engineer",
+            mismatch.equals("text")?"short":"Responsibilities: Build reliable software. ".repeat(5));
+        assertThrows(BusinessValidationException.class,()->service.reconcile(12L,new SnapshotInput(
+            new FormIdentityInput(url,"12","greenhouse:12"),List.of(),List.of(),null,posting)));
+        verify(contexts,never()).recordOfficial(any(),any());
+    }
+
+    @Test
     void createsAFullSnapshotWithStructuredOptionsAndStableOrdering() {
         SnapshotResponse response = service.reconcile(12L, new SnapshotInput(
             new FormIdentityInput(

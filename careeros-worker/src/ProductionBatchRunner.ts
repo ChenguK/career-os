@@ -62,6 +62,7 @@ export class ProductionApplicationWorkflow {
     return this.prepareFields(applicationId,claim);
   }
   private async prepareFields(applicationId:number,claim?:BatchClaim):Promise<BatchItemOutcome>{
+    if((await this.dependencies.client.getPreparation(applicationId)).jobContextRequired)return this.local(applicationId);
     if(claim){
       const execution=await this.dependencies.client.batchExecuteApproved(claim.batchId,claim.item.id,claim.claimToken);
       if(execution.covered){
@@ -74,7 +75,7 @@ export class ProductionApplicationWorkflow {
       const authority=await this.dependencies.client.batchApprovedFields(claim.batchId,claim.item.id,claim.claimToken);if(authority){await runApplication(applicationId,this.dependencies,authority);const prepared=await this.dependencies.client.getPreparation(applicationId);if(prepared.session?.state==="READY_FOR_REVIEW")return review();}}
     return this.local(applicationId);
   }
-  private async local(applicationId:number):Promise<BatchItemOutcome>{let boundary=await this.dependencies.client.getPreparationNextBoundary(applicationId);if(boundary.owner==="CAREEROS"&&boundary.kind==="WRITING_GENERATION")boundary=await this.dependencies.client.prepareOwnedWork(applicationId);return {state:boundary.actionableUserWork===false?"BLOCKED":boundary.kind==="SUBMISSION"?"READY_FOR_SUBMISSION":"WAITING_FOR_HUMAN",compactReason:boundary.compactReason,resultCode:boundary.resultCode,safeReason:boundary.safeReason};}
+  private async local(applicationId:number):Promise<BatchItemOutcome>{let boundary=await this.dependencies.client.getPreparationNextBoundary(applicationId);if(boundary.kind==="JOB_CONTEXT_CAPTURE")boundary=await this.dependencies.client.continueJobContext(applicationId);if(boundary.owner==="CAREEROS"&&boundary.kind==="WRITING_GENERATION")boundary=await this.dependencies.client.prepareOwnedWork(applicationId);return {state:boundary.actionableUserWork===false?"BLOCKED":boundary.kind==="SUBMISSION"?"READY_FOR_SUBMISSION":"WAITING_FOR_HUMAN",compactReason:boundary.compactReason,resultCode:boundary.resultCode,safeReason:boundary.safeReason};}
 }
 
 const ready = (): BatchItemOutcome => ({ state: "READY_FOR_SUBMISSION", resultCode: "READY_FOR_SUBMISSION", safeReason: "Application reached the submission authorization boundary" });

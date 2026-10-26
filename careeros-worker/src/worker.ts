@@ -149,6 +149,31 @@ function validateUploadContract(applicationId:number,identity:UploadExecutionIde
     throw new Error("Resume upload execution contract exceeds its authority");
 }
 
+/** Context-only observation preserves saved form evidence and never enters the execution path. */
+export async function recoverJobContext(applicationId:number,sessionId:number,deps:WorkerDependencies){
+ const contract=await deps.client.getJobContextRecovery(applicationId);
+ if(contract.sessionId!==sessionId)throw new Error('Saved job-context session changed');
+ if(!contract.missing)return;
+ const adapter=adapterRegistry(deps).resolve(new URL(contract.postingUrl));
+ const observer=adapter.capabilities?.observation;
+ if(!observer?.readJobContext)throw new Error('Provider job-details reading is unsupported');
+ const browser=await (deps.launchBrowser??(()=>chromium.launch()))();
+ try{const context=await browser.newContext({serviceWorkers:'block'});
+  // Public posting read only: no POST, uploads, draft saves or submission requests.
+  await context.route('**/*',async route=>{
+   const request=route.request();
+   if(!['GET','HEAD'].includes(request.method()))return route.abort('blockedbyclient');
+   if(request.isNavigationRequest()&&request.frame()===request.frame().page().mainFrame()&&request.url()!==contract.postingUrl)return route.abort('blockedbyclient');
+   return route.continue();
+  });
+  const page=await context.newPage();await page.goto(contract.postingUrl,{waitUntil:'domcontentloaded',timeout:20000});
+  if(page.url()!==contract.postingUrl)throw new Error('Employer posting identity changed');
+  const posting=await observer.readJobContext(page);
+  if(!posting)throw new Error('Employer job description is unavailable or ambiguous');
+  await deps.client.saveJobContextRecovery(applicationId,{sessionId,snapshotId:contract.snapshotId,snapshotFingerprint:contract.snapshotFingerprint,posting});
+ }finally{await browser.close();}
+}
+
 export async function runApplication(applicationId: number,
   dependencies: WorkerDependencies, executionIdentity?: ExecutionIdentity,observationSessionId?:number): Promise<string> {
   const preparation = await dependencies.client.getPreparation(applicationId);
@@ -202,13 +227,13 @@ export async function runApplication(applicationId: number,
       const identity = await observation.inspectIdentity(page);
       await dependencies.client.markCollectingQuestions(applicationId, preparation.session.id);
       await checkpoint(observation===adapter.capabilities?.customValidationObservation?'SCHEMA_CAPTURE':'CONTROL_COLLECTION');
-      const observed = await observation.collectObservation(page,checkpoint);
+      const observed = await observation.collectObservation(page,checkpoint,{captureJobContext:preparation.jobContextRequired===true});
       progress.controlCount=observed.questions.length+observed.materialRequirements.length;
       await checkpoint('CONTRACT_VALIDATION');
       await checkpoint('SNAPSHOT_PERSISTENCE');
         await dependencies.client.recordObservations(
           applicationId, preparation.session.id, identity,
-          observed.questions, observed.materialRequirements, observed.customContract,
+          observed.questions, observed.materialRequirements, observed.customContract, observed.jobContext,
         );
         progress.persistenceCompleted=true;
     } catch (error) {

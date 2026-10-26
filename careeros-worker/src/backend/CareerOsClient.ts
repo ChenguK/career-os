@@ -37,6 +37,9 @@ export class CareerOsClient {
     this.baseUrl = baseUrl.replace(/\/$/, "");
   }
 
+  continueJobContext(app:number):ReturnType<CareerOsClient["getPreparationNextBoundary"]>{return this.call(`/api/applications/${app}/preparation/next-boundary/continue-context`,{method:'POST'});}
+  getJobContextRecovery(app:number):Promise<{sessionId:number;snapshotId:number;snapshotFingerprint:string;postingUrl:string;title:string;company:string;missing:boolean}>{return this.call(`/api/applications/${app}/preparation/next-boundary/job-context`);}
+  saveJobContextRecovery(app:number,body:unknown){return this.call(`/api/applications/${app}/preparation/next-boundary/job-context`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});}
   getPreparation(applicationId: number): Promise<ApplicationPreparation> {
     return this.call(`/api/applications/${applicationId}/preparation`);
   }
@@ -143,11 +146,12 @@ export class CareerOsClient {
   recordObservations(applicationId: number, sessionId: number,
     identity: FormIdentity, questions: ObservedQuestion[],
     materialRequirements: ObservedMaterialRequirement[] = [],
-    customContract?: import("../ObservationContract.js").CustomObservationMetadata): Promise<ObservationSnapshot> {
+    customContract?: import("../ObservationContract.js").CustomObservationMetadata,
+    jobContext?: FormObservation["jobContext"]): Promise<ObservationSnapshot> {
     return this.call(
       `/api/applications/${applicationId}/preparation/sessions/${sessionId}/observations`,
       { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ identity, questions, materialRequirements, customContract }) },
+        body: JSON.stringify({ identity, questions, materialRequirements, customContract, jobContext }) },
     ) as Promise<ObservationSnapshot>;
   }
 

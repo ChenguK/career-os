@@ -179,7 +179,8 @@ public class ApplicationPreparationService {
     @Transactional(readOnly = true)
     public Response get(Long applicationId) {
         application(applicationId);
-        return new Response(CAPABILITY, session(latest(applicationId)),canRetryObservation(applicationId));
+        var context=jobContexts==null?null:jobContexts.current(applicationId);
+        return new Response(CAPABILITY, session(latest(applicationId)),canRetryObservation(applicationId),context!=null && "UNAVAILABLE".equals(context.state()));
     }
 
     @Transactional(readOnly = true)

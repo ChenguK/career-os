@@ -1,4 +1,4 @@
-import { defaultDependencies, runApplication, runResumeUpload, runMaterialRetentionVerification, type ExecutionIdentity, type UploadExecutionIdentity, type WorkerDependencies } from "./worker.js";
+import { defaultDependencies, recoverJobContext, runApplication, runResumeUpload, runMaterialRetentionVerification, type ExecutionIdentity, type UploadExecutionIdentity, type WorkerDependencies } from "./worker.js";
 import { pathToFileURL } from "node:url";
 import {runApprovedAnswerContinuation,runApplicantLedCompletion,runContinuousSupervisedPreparation,type ContinuousExecutionIdentity} from "./continuousSessionWorker.js";
 import {runProductionBatch} from "./ProductionBatchRunner.js";
@@ -10,6 +10,13 @@ export async function startWorker(
   environment: NodeJS.ProcessEnv = process.env,
   dependencies?: WorkerDependencies,
 ): Promise<"idle" | "completed"> {
+  if(environment.CAREEROS_JOB_CONTEXT_SESSION_ID){
+    const allowed=new Set(['CAREEROS_API_URL','CAREEROS_APPLICATION_ID','CAREEROS_JOB_CONTEXT_SESSION_ID']);
+    if(Object.entries(environment).some(([key,value])=>key.startsWith('CAREEROS_')&&!!value&&!allowed.has(key)))throw new Error('Job-details reading cannot include execution authority');
+    const app=Number(environment.CAREEROS_APPLICATION_ID),session=Number(environment.CAREEROS_JOB_CONTEXT_SESSION_ID);
+    if(!Number.isSafeInteger(app)||app<=0||!Number.isSafeInteger(session)||session<=0)throw new Error('Job-details session identity is invalid');
+    await recoverJobContext(app,session,dependencies??defaultDependencies(environment.CAREEROS_API_URL??'http://127.0.0.1:8080'));return 'completed';
+  }
   if(environment.CAREEROS_FIELDS_ONLY_SESSION_ID){
     const allowed=new Set(['CAREEROS_API_URL','CAREEROS_APPLICATION_ID','CAREEROS_FIELDS_ONLY_SESSION_ID','CAREEROS_SESSION_ID','CAREEROS_PREPARATION_APPROVAL_ID','CAREEROS_APPROVED_PLAN_HASH']);
     if(Object.entries(environment).some(([key,value])=>key.startsWith('CAREEROS_')&&!!value&&!allowed.has(key)))throw new Error('Answer continuation cannot include upload, submission or inspection authority');

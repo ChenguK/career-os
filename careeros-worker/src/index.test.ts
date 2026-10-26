@@ -4,6 +4,11 @@ import type { CareerOsClient } from "./backend/CareerOsClient.js";
 import { isMainModule, requiresPreparationExecution, startWorker } from "./index.js";
 
 describe("worker startup", () => {
+  it("job-context capture cannot borrow execution, upload or submission authority",async()=>{
+    const launchBrowser=vi.fn(),client={} as CareerOsClient;
+    for(const key of ['CAREEROS_BATCH_ID','CAREEROS_SUBMISSION_AUTHORIZATION_ID','CAREEROS_PREPARATION_APPROVAL_ID','CAREEROS_PROVIDER_UPLOAD_OPERATION_ID','CAREEROS_SUPERVISED_CONTINUATION'])await expect(startWorker({CAREEROS_APPLICATION_ID:'7',CAREEROS_JOB_CONTEXT_SESSION_ID:'13949',[key]:'1'},{client,launchBrowser})).rejects.toThrow('cannot include execution authority');
+    expect(launchBrowser).not.toHaveBeenCalled();
+  });
   it("answer continuation cannot borrow upload, submission, manual or inspection authority",async()=>{
     const launchBrowser=vi.fn(),client={} as CareerOsClient;
     for(const key of ['CAREEROS_APPLICANT_LED_SESSION_ID','CAREEROS_FORM_INSPECTION_OPERATION_ID','CAREEROS_PROVIDER_UPLOAD_OPERATION_ID','CAREEROS_SUBMISSION_AUTHORIZATION_ID','CAREEROS_APPLICATION_EXECUTION_OPERATION_ID','CAREEROS_MATERIAL_UPLOADS','CAREEROS_SUPERVISED_CONTINUATION'])await expect(startWorker({CAREEROS_APPLICATION_ID:'12',CAREEROS_FIELDS_ONLY_SESSION_ID:'00000000-0000-4000-8000-000000000001',[key]:'1'},{client,launchBrowser})).rejects.toThrow('cannot include');

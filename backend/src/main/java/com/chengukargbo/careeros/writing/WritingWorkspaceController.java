@@ -2,6 +2,8 @@ package com.chengukargbo.careeros.writing;
 import org.springframework.http.ResponseEntity;import org.springframework.web.bind.annotation.*;
 @RestController @RequestMapping("/api/applications/{applicationId}/writing")public class WritingWorkspaceController{
  private final WritingWorkspaceService service;public WritingWorkspaceController(WritingWorkspaceService service){this.service=service;}
+ @org.springframework.beans.factory.annotation.Autowired ApplicationCoverLetterSelectionService selections;
+ @GetMapping("/cover-letter-selection")public ApplicationCoverLetterSelectionService.Selection selection(@PathVariable Long applicationId){return selections.current(applicationId,"application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document",20_000_000);}
  @PostMapping("/tasks/{taskId}")public WritingWorkspaceService.Workspace open(@PathVariable Long applicationId,@PathVariable Long taskId){return service.open(applicationId,taskId);}
  @GetMapping("/{contentId}")public WritingWorkspaceService.Workspace get(@PathVariable Long applicationId,@PathVariable Long contentId){return service.get(applicationId,contentId);}
  @PutMapping("/{contentId}")public WritingWorkspaceService.Workspace save(@PathVariable Long applicationId,@PathVariable Long contentId,@RequestBody WritingWorkspaceService.Save body){return service.saveVersioned(applicationId,contentId,body.content(),body.revisionId());}

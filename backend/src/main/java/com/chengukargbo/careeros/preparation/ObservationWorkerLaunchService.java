@@ -28,6 +28,23 @@ public class ObservationWorkerLaunchService {
    Thread.ofVirtual().start(()->supervise(app,session,process));
   }catch(IOException failure){diagnostics.workerStartFailed(app,session);throw new BusinessValidationException("Observation worker could not start; no retry performed");}
  }
+ /** Same worker/runtime, restricted context-only mode. No observation replacement or mutation authority. */
+ public void captureContext(Long app,Long session){
+  if(registry.hasLiveWorker(app))throw new BusinessValidationException("This application already has an active browser worker");
+  runtimeVersion();
+  try{
+   var builder=new ProcessBuilder(node,"dist/index.js").directory(directory.toFile())
+       .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD);
+   builder.environment().keySet().removeIf(key->key.startsWith("CAREEROS_"));
+   builder.environment().put("CAREEROS_API_URL","http://127.0.0.1:8080");
+   builder.environment().put("CAREEROS_APPLICATION_ID",app.toString());
+   builder.environment().put("CAREEROS_JOB_CONTEXT_SESSION_ID",session.toString());
+   var process=builder.start();registry.register(app,process);
+   if(!process.waitFor(45,java.util.concurrent.TimeUnit.SECONDS)){registry.stop(app);throw new BusinessValidationException("Employer job details could not be read in time");}
+   if(process.exitValue()!=0)throw new BusinessValidationException("CareerOS could not verify the employer job details");
+  }catch(IOException failure){throw new BusinessValidationException("The job-details reader could not start");}
+  catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw new BusinessValidationException("Job-details capture was interrupted");}
+ }
  void supervise(Long app,Long session,Process process){
   ObservationDiagnosticDtos.Evidence captured=null;ObservationDiagnosticDtos.Evidence progress=null;
   try{var output=readOutput(process.getInputStream());captured=output.failure();progress=output.progress();process.waitFor();}

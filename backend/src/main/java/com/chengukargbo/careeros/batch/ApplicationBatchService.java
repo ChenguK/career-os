@@ -24,6 +24,22 @@ import com.chengukargbo.careeros.applications.*;import com.chengukargbo.careeros
   var journal=events.findByBatchIdOrderByOccurredAtAscIdAsc(id);if(journal.stream().noneMatch(e->"BATCH_PREPARATION_AUTHORIZED".equals(e.getEventType())))event(id,null,"BATCH_PREPARATION_AUTHORIZED","Applicant authorized this batch's inspection and supported approved-answer preparation; uploads and submission retain separate authority");
   for(var item:items.lockBatch(id))if(item.getState()==ApplicationBatchItem.State.WAITING_FOR_HUMAN&&("PREPARATION_APPROVAL_REQUIRED".equals(item.getResultCode())&&journal.stream().noneMatch(e->Objects.equals(e.getBatchItemId(),item.getId())&&"ITEM_PREPARATION_AUTHORIZED".equals(e.getEventType()))||"BATCH_AUTHORIZATION_EXPIRED".equals(item.getResultCode())&&journal.stream().noneMatch(e->Objects.equals(e.getBatchItemId(),item.getId())&&"ITEM_FULL_EXECUTION_AUTHORIZED".equals(e.getEventType())))){humans.resolvePreparationApproval(item.getApplicationId(),id);item.requeue("Applicant granted preparation consent for this existing batch");items.save(item);event(id,item.getId(),"ITEM_REQUEUED","Redundant legacy preparation approval replaced by current explicit batch preparation consent; no employer action was replayed");}
  }
+ public List<Long> recoverLocalContext(Long app){
+  applications.lockForMaterialSelectionById(app);
+  // Validate current observation ownership, non-submitted lifecycle and absence of employer operations again.
+  if(contextAcquisition==null||contextAcquisition.browserContext(app).missing())throw new BusinessValidationException("Verified job details are required before preparation can resume");
+  var latest=items.lockApplication(app).stream().max(Comparator.comparing(ApplicationBatchItem::getId));
+  if(latest.isEmpty())return List.of();var item=latest.get();
+  if(item.getState()!=ApplicationBatchItem.State.FAILED||!"Current job context is required".equals(item.getSafeReason()))return List.of();
+  var owner=batch(item.getBatchId());if(owner.getStatus()!=AutomationBatch.Status.COMPLETED&&owner.getStatus()!=AutomationBatch.Status.PAUSED)return List.of();
+  item.requeue("Verified job details saved; continuing from the existing form observation");items.saveAndFlush(item);
+  owner.reopenLocalPreparation();batches.saveAndFlush(owner);
+  event(owner.getId(),item.getId(),"LOCAL_CONTEXT_RECOVERED","Missing local context resolved. Original failure history and saved observation retained; no employer operation repeated.");
+  if(!submissionScope(owner.getId())){humans.queuePreparationApproval(app,owner.getId());finish(item,ApplicationBatchItem.State.WAITING_FOR_HUMAN,ApplicationBatchItem.CompactReason.REVIEW,"BATCH_AUTHORIZATION_EXPIRED","Job details are saved. Authorize this application again before employer execution; previous authority was not renewed.");}
+  items.flush();return List.of(owner.getId());
+ }
+ private com.chengukargbo.careeros.generation.JobContextAcquisitionService contextAcquisition;
+ @org.springframework.beans.factory.annotation.Autowired void contextAcquisition(com.chengukargbo.careeros.generation.JobContextAcquisitionService value){contextAcquisition=value;}
  public Batch start(Long id){AutomationBatch b=batch(id);boolean firstStart=b.getStatus()==AutomationBatch.Status.CREATED;b.start();event(id,null,firstStart?"BATCH_STARTED":"BATCH_RESUMED","Sequential processing enabled");reconcileInFlight(id);return view(b);}
  public Batch pause(Long id){AutomationBatch b=batch(id);b.requestPause();if(items.findByBatchIdOrderByQueueOrder(id).stream().noneMatch(i->i.getState()==ApplicationBatchItem.State.RUNNING)){b.pause();event(id,null,"BATCH_PAUSED","Paused at an application boundary");}return view(b);}
  public Batch cancel(Long id){AutomationBatch b=batch(id);if(items.findByBatchIdOrderByQueueOrder(id).stream().anyMatch(i->i.getState()==ApplicationBatchItem.State.RUNNING||"APPLICATION_EXECUTION_DISPATCHED".equals(i.getResultCode())&&activelyOwned(i.getApplicationId())))throw new BusinessValidationException("Cancel is available at the next safe application boundary");b.cancel();event(id,null,"BATCH_CANCELLED","No new items will start");return view(b);}

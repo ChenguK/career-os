@@ -43,8 +43,12 @@ public final class ObservationDtos {
         FormIdentityInput identity,
         List<QuestionInput> questions,
         List<MaterialRequirementInput> materialRequirements,
-        CustomObservationContract customContract
+        CustomObservationContract customContract,
+        com.chengukargbo.careeros.generation.OfficialJobPostingSource.Posting jobContext
     ) {
+        public SnapshotInput(FormIdentityInput identity, List<QuestionInput> questions, List<MaterialRequirementInput> materials, CustomObservationContract customContract) {
+            this(identity, questions, materials, customContract, null);
+        }
         public SnapshotInput(FormIdentityInput identity, List<QuestionInput> questions, List<MaterialRequirementInput> materials) {
             this(identity, questions, materials, null);
         }

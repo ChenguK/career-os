@@ -24,6 +24,7 @@ public class AutomationBatch {
     public void start(){if(status!=Status.CREATED&&status!=Status.PAUSED)throw new IllegalStateException("Batch cannot start from "+status);status=Status.RUNNING;humanAvailabilityMode=HumanAvailabilityMode.ASK_EACH_TIME;pauseRequested=false;if(startedAt==null)startedAt=OffsetDateTime.now();updatedAt=OffsetDateTime.now();}
     public void requestPause(){if(status==Status.RUNNING){pauseRequested=true;updatedAt=OffsetDateTime.now();}}
     public void pause(){if(status==Status.RUNNING){status=Status.PAUSED;updatedAt=OffsetDateTime.now();}}
+    public void reopenLocalPreparation(){if(status!=Status.COMPLETED&&status!=Status.PAUSED)throw new IllegalStateException("Only completed local preparation can reopen");status=Status.PAUSED;completedAt=null;updatedAt=OffsetDateTime.now();}
     public void complete(){status=Status.COMPLETED;completedAt=updatedAt=OffsetDateTime.now();}
     public void cancel(){status=Status.CANCELLED;cancelledAt=updatedAt=OffsetDateTime.now();pauseRequested=false;}
     public void fail(){status=Status.FAILED;updatedAt=OffsetDateTime.now();}

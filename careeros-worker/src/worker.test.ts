@@ -13,7 +13,7 @@ const executionEvidence=()=>({
 });
 
 describe("runApplication", () => {
-  it("inspects an initialized session and records observations before stopping", async () => {
+  it.each([false,true])("inspects and forwards the missing-job-context condition: %s", async captureJobContext => {
     const formUrl = "https://jobs.ashbyhq.com/acme/job-1";
     const adapter: AtsAdapter = {
       provider: "ASHBY",
@@ -32,7 +32,7 @@ describe("runApplication", () => {
     const browser = { newContext: vi.fn().mockResolvedValue(context), close: vi.fn() };
     const client = {
       getPreparation: vi.fn().mockResolvedValue({
-        capability: "INSPECTION",
+        capability: "INSPECTION", jobContextRequired:captureJobContext,
         session: { id: 7, applicationId: 12, state: "INITIALIZED",
           normalizedFormUrl: formUrl },
       }),
@@ -55,7 +55,7 @@ describe("runApplication", () => {
       .toBeLessThan(page.goto.mock.invocationCallOrder[0]);
     expect(client.markOpening).toHaveBeenCalledWith(12, 7);
     expect(adapter.inspectIdentity).toHaveBeenCalledWith(page);
-    expect(adapter.collectObservation).toHaveBeenCalledWith(page,expect.any(Function));
+    expect(adapter.collectObservation).toHaveBeenCalledWith(page,expect.any(Function),{captureJobContext});
     expect(client.recordObservations).toHaveBeenCalledOnce();
     expect(context.close).toHaveBeenCalledOnce();
     expect(browser.close).toHaveBeenCalledOnce();

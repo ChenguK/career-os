@@ -38,6 +38,8 @@ vi.mock("../api/applicationsApi", () => ({
   getApplicationTrackerRow: vi.fn(),
   getApplications: vi.fn(),
   getHumanReviewTasks: vi.fn().mockResolvedValue([]),
+  getCoverLetterSelection: vi.fn().mockResolvedValue({selected:false}),
+  continueJobContext: vi.fn(),
   getNeedsYouPacket: vi.fn().mockResolvedValue({items:[],coverLetter:null}),
   getApplicationExecutionOperation: vi.fn().mockResolvedValue(null),
   getProviderUploadOperation: vi.fn().mockResolvedValue(null),

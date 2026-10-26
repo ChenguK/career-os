@@ -44,6 +44,7 @@ export interface ObservedMaterialRequirement {
 }
 
 export interface FormObservation {
+  jobContext?: {sourceUrl:string;postingUrl:string;title:string;text:string};
   questions: ObservedQuestion[];
   materialRequirements: ObservedMaterialRequirement[];
   customContract?: import("./ObservationContract.js").CustomObservationMetadata;
@@ -64,6 +65,7 @@ export interface PreparationSession {
 }
 
 export interface ApplicationPreparation {
+  jobContextRequired?: boolean;
   capability: "NONE" | "SESSION_ONLY" | "INSPECTION" |
     "FIELD_PREPARATION" | "READY_FOR_REVIEW";
   session: PreparationSession | null;

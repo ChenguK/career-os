@@ -437,3 +437,6 @@ export const claimNextNeedsYou=(id:number)=>apiRequest<{applicationId:number;tas
 export const saveNeedsYouTaskComment=(app:number,task:number,comment:string)=>apiRequest<void>(`/api/applications/${app}/human-review/${task}/feedback`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({comment})});
 
 export const getNeedsYouActivityCompletion=(app:number,task:number)=>apiRequest<{completed:boolean;message:string|null}>(`/api/applications/${app}/human-review/${task}/completion`,{cache:"no-store"});
+
+export const getCoverLetterSelection=(app:number)=>apiRequest<CoverLetterSelection>(`/api/applications/${app}/writing/cover-letter-selection`);
+export const continueJobContext=(app:number)=>apiRequest<{kind:string;actionableUserWork:boolean;safeReason:string}>(`/api/applications/${app}/preparation/next-boundary/continue-context`,{method:"POST"});

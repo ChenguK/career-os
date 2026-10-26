@@ -9,6 +9,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class PreparationNextBoundaryService {
  public record Boundary(String kind,String compactReason,String resultCode,String safeReason,String owner,boolean actionableUserWork,String compactStatus,String controllerType,String batchPolicy){}
  private final ApplicationPreparationWorkflowService workflow;private final AtsPreparationPlanService plans;
+ private com.chengukargbo.careeros.generation.JobContextAcquisitionService jobContexts;
+ @org.springframework.beans.factory.annotation.Autowired void contexts(com.chengukargbo.careeros.generation.JobContextAcquisitionService value){jobContexts=value;}
  private JdbcTemplate jdbc;
  @org.springframework.beans.factory.annotation.Autowired void setJdbc(JdbcTemplate value){jdbc=value;}
  public PreparationNextBoundaryService(ApplicationPreparationWorkflowService workflow,AtsPreparationPlanService plans){this.workflow=workflow;this.plans=plans;}
@@ -41,6 +43,10 @@ public class PreparationNextBoundaryService {
    var handoff=activeHandoffKind(app);
    if(handoff!=null)return providerBoundary(handoff);
    if(Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from application_batch_items where application_id=? and state='WAITING_FOR_HUMAN' and result_code='APPLICATION_URL_REQUIRED') or exists(select 1 from application_human_review_tasks where application_id=? and state<>'RESOLVED' and external_control_id='CAREEROS_APPLICATION_LINK')",Boolean.class,app,app)))return user("APPLICATION_LINK","MANUAL","APPLICATION_URL_REQUIRED","Fix Application Link","JOB_EDITOR");
+   if(jobContexts!=null&&jobContexts.recoverable(app)) {
+    if("UNAVAILABLE".equals(jobContexts.current(app).state())&&Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from application_human_review_tasks where application_id=? and state<>'RESOLVED' and external_control_id='CAREEROS_JOB_CONTEXT')",Boolean.class,app)))return user("JOB_CONTEXT","MANUAL","JOB_CONTEXT_REQUIRED","Supply Job Description","JOB_EDITOR");
+    return new Boundary("JOB_CONTEXT_CAPTURE",null,"JOB_CONTEXT_MISSING","CareerOS needs the job description to continue. It will try to retrieve it from the employer's posting.","CAREEROS",false,"Needs job details",null,"CONTINUE");
+   }
    if(workflow.adoptedLocalReview(app)&&!workflow.get(app).humanRequests().isEmpty())return user("APPLICATION_QUESTIONS","QUESTION","QUESTION_HUMAN_REVIEW_REQUIRED","Application Questions","APPLICANT_QUESTIONS");
    var execution=jdbc.queryForList("select state,expires_at<now() as expired from application_execution_operations where application_id=? and state<>'RECONCILED_NO_APPLICATION_CHANGE' order by created_at desc limit 1",app);
    if(!execution.isEmpty()&&!"CONFIRMED".equals(execution.getFirst().get("state"))){String state=execution.getFirst().get("state").toString();if(Boolean.TRUE.equals(execution.getFirst().get("expired"))||java.util.Set.of("FAILED","INDETERMINATE","CHANGES_REQUIRED","REVOKED").contains(state))return user("APPLICATION_EXECUTION","REVIEW","APPLICATION_EXECUTION_REVIEW_REQUIRED","Check Application Status","LOCAL_MATERIAL");if(!Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from application_human_review_tasks where application_id=? and state<>'RESOLVED' and return_channel_ready_at is not null and category in ('COMPLETE_HUMAN_CHALLENGE','HUMAN_PROVIDER_INPUT_REQUIRED','PROVIDER_MANUAL_ACTION'))",Boolean.class,app)))return new Boundary("APPLICATION_EXECUTION","REVIEW","APPLICATION_EXECUTION_PROCESSING","CareerOS is completing the approved application","CAREEROS",false,"Processing application","LOCAL_MATERIAL","WAIT");}
@@ -74,6 +80,34 @@ public class PreparationNextBoundaryService {
 @RestController @RequestMapping("/api/applications/{applicationId}/preparation/next-boundary")
 class PreparationNextBoundaryController {
  private final PreparationNextBoundaryService service;private final PreparationOwnedWorkService owned;PreparationNextBoundaryController(PreparationNextBoundaryService service,PreparationOwnedWorkService owned){this.service=service;this.owned=owned;}
+ @org.springframework.beans.factory.annotation.Autowired com.chengukargbo.careeros.generation.JobContextAcquisitionService contexts;
+ @org.springframework.beans.factory.annotation.Autowired ObservationWorkerLaunchService worker;
+ @org.springframework.beans.factory.annotation.Autowired com.chengukargbo.careeros.humanreview.HumanReviewService humans;
+ @org.springframework.beans.factory.annotation.Autowired com.chengukargbo.careeros.humanreview.HumanReviewTaskRepository tasks;
+ @org.springframework.beans.factory.annotation.Autowired com.chengukargbo.careeros.batch.ApplicationBatchService batches;
+ @org.springframework.beans.factory.annotation.Autowired com.chengukargbo.careeros.batch.LocalAnswerBatchContinuationService continuation;
+ @GetMapping("/job-context") public com.chengukargbo.careeros.generation.JobContextAcquisitionService.BrowserContext context(@PathVariable Long applicationId){return contexts.browserContext(applicationId);}
+ @PostMapping("/job-context") public com.chengukargbo.careeros.generation.JobContextAcquisitionService.Result contextResult(@PathVariable Long applicationId,@RequestBody com.chengukargbo.careeros.generation.JobContextAcquisitionService.BrowserResult result){return contexts.saveBrowserContext(applicationId,result);}
+ private final java.util.concurrent.ConcurrentHashMap<Long,Object> contextLocks=new java.util.concurrent.ConcurrentHashMap<>();
+ @PostMapping("/continue-context") public PreparationNextBoundaryService.Boundary recover(@PathVariable Long applicationId){
+  synchronized(contextLocks.computeIfAbsent(applicationId,ignored->new Object())){return recoverContext(applicationId);}
+ }
+ private PreparationNextBoundaryService.Boundary recoverContext(Long applicationId){
+  var checkpoint=contexts.browserContext(applicationId);
+  if(checkpoint.missing())try{worker.captureContext(applicationId,checkpoint.sessionId());}
+  catch(com.chengukargbo.careeros.common.exception.BusinessValidationException unavailable){
+   if(tasks.findByApplicationIdAndStateNotOrderByCreatedAtAsc(applicationId,com.chengukargbo.careeros.humanreview.HumanReviewTask.State.RESOLVED).stream().noneMatch(t->"CAREEROS_JOB_CONTEXT".equals(t.getExternalControlId())))
+    humans.queue(applicationId,null,com.chengukargbo.careeros.handoff.HumanActionRequest.Category.PROVIDER_MANUAL_ACTION,"CareerOS could not verify the job description. Add or review the description in Job Details to continue. Your saved application form is preserved.","CAREEROS_JOB_CONTEXT",checkpoint.sessionId());
+   return service.get(applicationId);
+  }
+  if(contexts.browserContext(applicationId).missing())throw new com.chengukargbo.careeros.common.exception.BusinessValidationException("The job description is still unavailable");
+  tasks.findByApplicationIdAndStateNotOrderByCreatedAtAsc(applicationId,com.chengukargbo.careeros.humanreview.HumanReviewTask.State.RESOLVED).stream().filter(t->"CAREEROS_JOB_CONTEXT".equals(t.getExternalControlId())).forEach(t->{t.resolve();tasks.save(t);});
+  var ids=batches.recoverLocalContext(applicationId);
+  var boundary=owned.prepare(applicationId);
+  if(boundary.actionableUserWork())humans.reconcileQueue(applicationId);
+  continuation.resume(ids);
+  return boundary;
+ }
  @GetMapping public PreparationNextBoundaryService.Boundary get(@PathVariable Long applicationId){return service.get(applicationId);}
  @PostMapping("/prepare-owned-work") public PreparationNextBoundaryService.Boundary prepare(@PathVariable Long applicationId){return owned.prepare(applicationId);}
 }

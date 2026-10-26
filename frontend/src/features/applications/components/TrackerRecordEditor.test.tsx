@@ -4,10 +4,10 @@ import {beforeEach,describe,expect,it,vi} from "vitest";
 import {MemoryRouter} from "react-router-dom";
 import TrackerRecordEditor from "./TrackerRecordEditor";
 import type {ApplicationTrackerRow} from "../types/applicationTracker";
-import {getApplicationTrackerRow,getApplicationExecutionOperation,getProviderUploadOperation,getActiveSupervisedBrowserSession,getApplicationPreparation,preparationAction,getNeedsYouPacket,applicationLockAction} from "../api/applicationsApi";
+import {getApplicationTrackerRow,getApplicationExecutionOperation,getProviderUploadOperation,getActiveSupervisedBrowserSession,getApplicationPreparation,preparationAction,getCoverLetterSelection,continueJobContext,getNeedsYouPacket,applicationLockAction} from "../api/applicationsApi";
 import {createApplicationBatch,batchAction,getApplicationBatches} from "../api/applicationBatchesApi";
 import {getQuestions} from "../../questions/questionsApi";
-vi.mock("../api/applicationsApi",async original=>({...await original<typeof import("../api/applicationsApi")>(),getApplicationTrackerRow:vi.fn(),getApplicationExecutionOperation:vi.fn(),getProviderUploadOperation:vi.fn(),getActiveSupervisedBrowserSession:vi.fn(),getApplicationPreparation:vi.fn(),preparationAction:vi.fn(),getNeedsYouPacket:vi.fn(),applicationLockAction:vi.fn()}));
+vi.mock("../api/applicationsApi",async original=>({...await original<typeof import("../api/applicationsApi")>(),getApplicationTrackerRow:vi.fn(),getApplicationExecutionOperation:vi.fn(),getProviderUploadOperation:vi.fn(),getActiveSupervisedBrowserSession:vi.fn(),getApplicationPreparation:vi.fn(),preparationAction:vi.fn(),getCoverLetterSelection:vi.fn(),continueJobContext:vi.fn(),getNeedsYouPacket:vi.fn(),applicationLockAction:vi.fn()}));
 vi.mock("../api/applicationBatchesApi",()=>({createApplicationBatch:vi.fn(),batchAction:vi.fn(),getApplicationBatches:vi.fn()}));
 vi.mock("../../questions/questionsApi",()=>({getQuestions:vi.fn()}));
 const row: ApplicationTrackerRow = {
@@ -102,7 +102,7 @@ const job = {
 
 const readyRow={...row,status:"SAVED" as const,applicationDate:null,lockState:"NOT_SUBMITTED" as const,applicationUpdatedAt:"2026-10-24T00:00:00Z"};
 function renderEditor(source:ApplicationTrackerRow=readyRow){const props={row:source,companies:[company],jobs:[job],resumeMaterials:[{id:42,active:true,displayName:"Selected Resume.docx"}] as never,onSaveJob:vi.fn().mockResolvedValue(job),onSaveApplication:vi.fn().mockResolvedValue({id:101}),onAddApplication:vi.fn(),onMarkApplied:vi.fn(),onClose:vi.fn(),onReview:vi.fn(),onRemove:vi.fn()};const view=render(<MemoryRouter><TrackerRecordEditor {...props}/></MemoryRouter>);return {...props,rerender:view.rerender};}
-beforeEach(()=>{vi.clearAllMocks();vi.mocked(getApplicationTrackerRow).mockResolvedValue(readyRow);vi.mocked(getApplicationBatches).mockResolvedValue([]);vi.mocked(getApplicationExecutionOperation).mockResolvedValue(null);vi.mocked(getProviderUploadOperation).mockResolvedValue(null);vi.mocked(getActiveSupervisedBrowserSession).mockResolvedValue(null);vi.mocked(getApplicationPreparation).mockResolvedValue({session:null,capability:"INSPECTION"});vi.mocked(getQuestions).mockResolvedValue([]);vi.mocked(getNeedsYouPacket).mockResolvedValue({applicationId:101,items:[],coverLetter:{selected:true,deliveryFilename:"Selected Letter.pdf",materialId:50}} as never);});
+beforeEach(()=>{vi.clearAllMocks();vi.mocked(getApplicationTrackerRow).mockResolvedValue(readyRow);vi.mocked(getApplicationBatches).mockResolvedValue([]);vi.mocked(getApplicationExecutionOperation).mockResolvedValue(null);vi.mocked(getProviderUploadOperation).mockResolvedValue(null);vi.mocked(getActiveSupervisedBrowserSession).mockResolvedValue(null);vi.mocked(getApplicationPreparation).mockResolvedValue({session:null,capability:"INSPECTION"});vi.mocked(getQuestions).mockResolvedValue([]);vi.mocked(getCoverLetterSelection).mockResolvedValue({selected:true,deliveryFilename:"Selected Letter.pdf",materialId:50} as never);vi.mocked(getNeedsYouPacket).mockResolvedValue({applicationId:101,items:[],coverLetter:{selected:true,deliveryFilename:"Selected Letter.pdf",materialId:50}} as never);});
 describe("unified applicant editor",()=>{
  it("checks saved progress automatically without exposing a refresh control",async()=>{renderEditor();await screen.findByRole("button",{name:"Start This Application"});expect(screen.queryByRole("button",{name:"Refresh Progress"})).toBeNull();expect(createApplicationBatch).not.toHaveBeenCalled();expect(preparationAction).not.toHaveBeenCalled();});
  it("shows an inline Needs You navigation failure",async()=>{vi.mocked(getApplicationTrackerRow).mockResolvedValue({...readyRow,nextBoundary:{kind:"QUESTION",actionableUserWork:true} as never});const props=renderEditor();props.onReview.mockResolvedValue("There is no current applicant task for this application.");await userEvent.click(await screen.findByRole("button",{name:"Review Needs You"}));expect(await screen.findByText("There is no current applicant task for this application.")).toBeVisible();expect(createApplicationBatch).not.toHaveBeenCalled();});
@@ -125,4 +125,22 @@ describe("unified applicant editor",()=>{
  it("fails closed when current progress cannot be read",async()=>{vi.mocked(getApplicationBatches).mockRejectedValue(new Error("offline"));renderEditor();expect(await screen.findByText(/Current progress is unavailable/)).toBeVisible();expect(screen.queryByRole("button",{name:"Start This Application"})).toBeNull();});
  it("shows the selected résumé and preserves archive as an applicant action",async()=>{vi.mocked(getApplicationTrackerRow).mockResolvedValue({...readyRow,resumeMaterialId:42});vi.mocked(applicationLockAction).mockResolvedValue({lockState:"ARCHIVED"} as never);renderEditor({...readyRow,resumeMaterialId:42});expect(screen.getByLabelText("Résumé version")).toHaveValue("42");vi.mocked(getApplicationTrackerRow).mockResolvedValue({...readyRow,lockState:"ARCHIVED"});await userEvent.click(screen.getByRole("button",{name:"Archive Application"}));expect(applicationLockAction).toHaveBeenCalledWith(101,"archive");expect(screen.getByRole("button",{name:"Restore Application"})).toBeVisible();});
  it("retains a standalone opportunity editor without creating an application",async()=>{const props=renderEditor({...readyRow,applicationId:null} as never);expect(screen.getByRole("button",{name:"Add Application"})).toBeVisible();expect(screen.queryByRole("button",{name:"Start This Application"})).toBeNull();expect(props.onSaveApplication).not.toHaveBeenCalled();});
+});
+
+it("continues missing job context without creating a duplicate batch",async()=>{
+ const missing={...readyRow,nextBoundary:{kind:"JOB_CONTEXT_CAPTURE",actionableUserWork:false}} as typeof readyRow;
+ vi.mocked(getApplicationTrackerRow).mockResolvedValue(missing);
+ vi.mocked(continueJobContext).mockResolvedValue({kind:"APPLICATION_QUESTIONS",actionableUserWork:true,safeReason:"Application Questions"});
+ renderEditor(missing);
+ await userEvent.click(await screen.findByRole('button',{name:'Continue Application'}));
+ expect(continueJobContext).toHaveBeenCalledWith(101);
+ expect(createApplicationBatch).not.toHaveBeenCalled();
+ expect(screen.queryByRole('button',{name:'Refresh Progress'})).toBeNull();
+});
+
+it("renews expired scope only on an explicit click and resumes the same batch",async()=>{
+ const paused={id:202,state:"PAUSED",items:[{applicationId:101,state:"WAITING_FOR_HUMAN",resultCode:"BATCH_AUTHORIZATION_EXPIRED"}]} as never;
+ vi.mocked(getApplicationBatches).mockResolvedValue([paused]);vi.mocked(batchAction).mockResolvedValue({id:202,state:"RUNNING",items:[]} as never);
+ renderEditor();await userEvent.click(await screen.findByRole('button',{name:'Start This Application'}));
+ expect(batchAction).toHaveBeenCalledWith(202,'resume',true);expect(createApplicationBatch).not.toHaveBeenCalled();
 });

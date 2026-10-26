@@ -19,9 +19,24 @@ export class GreenhouseAdapter implements AtsAdapter {
     url.hash="";const segments=url.pathname.split("/").filter(Boolean);const jobId=segments.at(-1);
     if(!jobId||!/^[0-9]+$/.test(jobId))throw new Error("Greenhouse job identity is unavailable");
     return {normalizedFormUrl:url.toString(),externalRequisitionId:jobId,externalFormKey:`greenhouse:${jobId}`};}
-  async collectObservation(page:Page){const value=await this.html.collectObservation(page);return {...value,
+  async collectObservation(page:Page,_progress?:unknown,options?:{captureJobContext:boolean}){const value=await this.html.collectObservation(page);const jobContext=options?.captureJobContext ? await this.readJobContext(page) : undefined;
+    return {...value,jobContext,
     materialRequirements:value.materialRequirements.map(item=>({...item,materialType:
       item.externalFieldId==="name:resume"||item.externalFieldId==="id:resume"?"RESUME" as const:item.materialType}))};}
+  async readJobContext(page:Page){
+    if(!this.canHandle(new URL(page.url())))return undefined;
+    return page.evaluate(()=>{
+    // Read only the provider's posting container; never collect applicant form text.
+    const descriptions=document.querySelectorAll('#content, .job__description');
+    const titles=document.querySelectorAll('h1');
+    if(descriptions.length!==1||titles.length!==1)return undefined;
+    const description=descriptions[0]!;
+    if(description.querySelector('form,input,textarea,select'))return undefined;
+    const text=(description as HTMLElement).innerText.trim(),title=(titles[0] as HTMLElement).innerText.trim();
+    if(text.length<100||text.length>200000||!title)return undefined;
+    return {sourceUrl:location.href,postingUrl:location.href,title,text};
+  });
+  }
   prepareFields(page:Page,fields:Parameters<GenericHtmlAdapter["prepareFields"]>[1]){return this.html.prepareFields(page,fields);}
   inspectFileControl(page:Page,externalId:string){return this.html.inspectFileControl(page,externalId);}
   prepareSingleFile(page:Page,externalId:string,payload:SingleFilePayload){return this.html.prepareSingleFile(page,externalId,payload);}

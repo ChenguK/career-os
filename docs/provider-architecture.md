@@ -1570,3 +1570,31 @@ Deliberate applicant-led entry uses the existing controller-presence and readine
 acknowledgment without asking the same readiness question again. Batch
 interruptions retain readiness and deferral. Fully automated execution does not
 require the companion controller.
+
+### Missing job context after form observation
+
+Job context is conditional: reuse a saved description or a current, identity-compatible
+job-context observation. Only if neither exists may the observation adapter read the
+posting description. Greenhouse reads its unique posting-description container, excludes
+applicant controls, and supplies the source URL and title for shared canonical-posting
+validation. Existing applicant-edited descriptions are not replaced.
+
+The existing preparation continuation can also acquire context after a form observation
+has been saved. It requires the latest application's waiting session, latest snapshot,
+matching checkpoint fingerprint and unchanged posting URL. This path does not create
+another snapshot or session. Employer execution/upload records, prior field authority,
+active supervised sessions and submitted or locked applications prevent this local
+recovery path from being used to bypass employer-operation reconciliation.
+
+The existing observation worker has a context-only mode: public GET/HEAD requests,
+no applicant field interaction and no execution authority. Unsupported or unverifiable
+context becomes an application-specific Job Details task. On successful local recovery,
+the existing failed batch item can return to its queue, retaining its original failure
+event. Current batch scope is reused; expired scope requires the existing explicit
+batch authorization and is never renewed by context capture. Other applications do not
+share the context-recovery lock.
+
+Cover-letter selection in the application editor uses the writing selection projection
+independently of Needs You or preparation computation. Selection, employer upload and
+submission evidence remain separate. Context recovery does not add Greenhouse final
+submission support.

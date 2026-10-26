@@ -55,7 +55,7 @@ it('actual malformed normalization retains exact category',()=>{
 });
 it('successful observation sends unchanged snapshot arguments and no failure evidence',async()=>{
  const f=fixture();await expect(runApplication(12,f.deps)).resolves.toBe('CORPORATE_TOOLS');
- expect(f.client.recordObservations).toHaveBeenCalledWith(12,7,{normalizedFormUrl:url,externalFormKey:'fixture:form',externalRequisitionId:'fixture:req'},[],[],undefined);
+ expect(f.client.recordObservations).toHaveBeenCalledWith(12,7,{normalizedFormUrl:url,externalFormKey:'fixture:form',externalRequisitionId:'fixture:req'},[],[],undefined,undefined);
  expect(f.client.recordObservationFailure).not.toHaveBeenCalled();expect(f.adapter.prepareFields).not.toHaveBeenCalled();
 });
 it('cleanup errors do not replace primary diagnostic',async()=>{
