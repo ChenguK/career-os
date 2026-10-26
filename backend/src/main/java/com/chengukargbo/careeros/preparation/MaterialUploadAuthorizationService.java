@@ -16,6 +16,7 @@ import com.chengukargbo.careeros.preparation.PreparationEnums.*;
 
 @Service @Transactional
 public class MaterialUploadAuthorizationService {
+    @org.springframework.beans.factory.annotation.Autowired private PreparationAuthorityService eligibility;
     static final int LIFETIME_MINUTES=10;
     private final ApplicationRepository applications;private final ApplicationPreparationSessionRepository sessions;
     private final FormObservationSnapshotRepository snapshots;private final ObservedMaterialRequirementRepository requirements;
@@ -124,6 +125,7 @@ public class MaterialUploadAuthorizationService {
 
     private Validated validate(Long applicationId,AuthorizeRequest request){return validate(applicationId,request,null);}
     private Validated validate(Long applicationId,AuthorizeRequest request,MaterialUploadAuthorization frozen){
+        if(eligibility!=null)eligibility.requireEligible(applicationId);
         Application application=applications.findById(applicationId).orElseThrow(()->ineligible("APPLICATION_NOT_FOUND","Application not found"));
         if(application.getStatus()!=ApplicationStatus.SAVED||application.getApplicationDate()!=null)
             throw ineligible("APPLICATION_NOT_SAVED","Only an unsubmitted SAVED application can authorize resume upload");

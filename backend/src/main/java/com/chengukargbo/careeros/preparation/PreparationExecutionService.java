@@ -16,6 +16,7 @@ import jakarta.persistence.EntityManager;
 
 @Service
 public class PreparationExecutionService {
+    @org.springframework.beans.factory.annotation.Autowired private PreparationAuthorityService eligibility;
     static final long AUTHORIZATION_TTL_MINUTES = 5;
     private final PreparationApprovalService approvalService;
     private final PreparationApprovalRepository approvals;
@@ -49,6 +50,7 @@ public class PreparationExecutionService {
     }
 
     public Contract authorizeForSupervisedContinuation(Long applicationId,ResumeRequest request){
+        if(eligibility!=null)eligibility.requireEligible(applicationId);
         try{return transaction.execute(status->{
             var session=session(applicationId,request.sessionId());
             if(session.getState()!=SessionState.READY_FOR_REVIEW)return authorizeTransaction(applicationId,request);
@@ -91,6 +93,7 @@ public class PreparationExecutionService {
     }
 
     protected Contract authorizeTransaction(Long applicationId,ResumeRequest request){
+        if(eligibility!=null)eligibility.requireEligible(applicationId);
         var lockedSession=session(applicationId,request.sessionId());
         var prior=authorizations.findFirstBySessionIdAndResultOrderByOccurredAtDescIdDesc(request.sessionId(),
             PreparationExecutionAuthorization.Result.AUTHORIZED).orElse(null);
@@ -147,6 +150,7 @@ public class PreparationExecutionService {
     }
 
     private BeginOutcome beginTransaction(Long applicationId,Long authorizationId,BeginRequest request){
+        if(eligibility!=null)eligibility.requireEligible(applicationId);
         var session=session(applicationId,request.sessionId());
         var authorization=authorizations.findById(authorizationId)
             .orElseThrow(()->new ExecutionGateException("AUTHORIZATION_NOT_FOUND","Preparation execution authorization is unavailable"));

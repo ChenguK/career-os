@@ -19,6 +19,9 @@ import jakarta.servlet.http.HttpServletRequest;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+    @ExceptionHandler(com.chengukargbo.careeros.preparation.PreparationAuthorityService.EligibilityConflict.class)
+    public ResponseEntity<java.util.Map<String,Object>> handleEligibility(com.chengukargbo.careeros.preparation.PreparationAuthorityService.EligibilityConflict exception,HttpServletRequest request){return ResponseEntity.status(HttpStatus.CONFLICT).body(java.util.Map.of("status",409,"error","Job requirements need review","code","JOB_ELIGIBILITY_CONFLICT","message",exception.getMessage(),"path",request.getRequestURI()));}
+
     @ExceptionHandler(com.chengukargbo.careeros.intelligence.WritingIntelligenceProvider.Failure.class)
     public ResponseEntity<java.util.Map<String,Object>> handleIntelligenceFailure(
         com.chengukargbo.careeros.intelligence.WritingIntelligenceProvider.Failure exception,

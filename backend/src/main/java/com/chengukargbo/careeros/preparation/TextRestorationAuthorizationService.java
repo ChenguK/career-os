@@ -17,6 +17,7 @@ import com.chengukargbo.careeros.preparation.PreparationEnums.SessionState;
 
 @Service @Transactional
 public class TextRestorationAuthorizationService {
+    @org.springframework.beans.factory.annotation.Autowired private PreparationAuthorityService eligibility;
     static final Duration AUTHORIZATION_LIFETIME=Duration.ofMinutes(15);
     /** Avoid beginning supervised work with authority that is predictably about to expire. */
     @Value("${careeros.restoration.minimum-safe-lifetime:PT2M}")
@@ -42,6 +43,7 @@ public class TextRestorationAuthorizationService {
         this.locks=locks;this.automation=automation;this.captures=captures;this.historicalContinuation=historicalContinuation;this.recoveryAuthority=recoveryAuthority;}
 
     public TextRestorationResponse authorize(Long applicationId,AuthorizeTextRestorationRequest request){
+        if(eligibility!=null)eligibility.requireEligible(applicationId);
         Application application=applications.findById(applicationId).orElseThrow(()->error("Application not found"));
         if(application.getStatus()!=ApplicationStatus.SAVED||application.getApplicationDate()!=null)
             throw error("Only an unsubmitted SAVED application can authorize text restoration");
@@ -115,7 +117,7 @@ public class TextRestorationAuthorizationService {
         return value;
     }
     public void revoke(Long id){var value=requireCurrent(id);value.revoke();authorizations.saveAndFlush(value);}
-    public void consume(Long id){var value=requireCurrent(id);value.consume();authorizations.saveAndFlush(value);}
+    public void consume(Long id){var value=requireCurrent(id);if(eligibility!=null)eligibility.requireEligible(value.getApplicationId());value.consume();authorizations.saveAndFlush(value);}
     private static boolean compatible(TextRestorationAuthorization existing,TextRestorationAuthorization requested){
         if(!Objects.equals(existing.getApplicationId(),requested.getApplicationId())
             ||!Objects.equals(existing.getSessionId(),requested.getSessionId())

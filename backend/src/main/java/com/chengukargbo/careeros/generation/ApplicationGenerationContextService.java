@@ -2,11 +2,13 @@ package com.chengukargbo.careeros.generation;
 import java.nio.charset.StandardCharsets;import java.security.MessageDigest;import java.util.*;import java.util.regex.*;import org.springframework.stereotype.Service;import org.springframework.transaction.annotation.Transactional;
 import com.chengukargbo.careeros.answers.*;import com.chengukargbo.careeros.applications.*;import com.chengukargbo.careeros.common.exception.BusinessValidationException;import com.chengukargbo.careeros.profile.*;import com.chengukargbo.careeros.resume.*;import tools.jackson.databind.ObjectMapper;
 @Service @Transactional public class ApplicationGenerationContextService {
+ private com.chengukargbo.careeros.preparation.PreparationAuthorityService eligibility;
+ @org.springframework.beans.factory.annotation.Autowired void eligibility(@org.springframework.context.annotation.Lazy com.chengukargbo.careeros.preparation.PreparationAuthorityService value){eligibility=value;}
  public JobContextObservation recordOfficial(Long applicationId,OfficialJobPostingSource.Posting source){
   var app=applications.findById(applicationId).orElseThrow(()->new ApplicationNotFoundException(applicationId));
   try{String fingerprint=hash(source.text());var prior=observations.findFirstByApplicationIdOrderByObservedAtDesc(applicationId);
    if(prior.isPresent()&&fingerprint.equals(prior.get().getSourceFingerprint())&&source.postingUrl().equals(prior.get().getPostingUrl()))return prior.get();
-   var value=new JobContextObservation(applicationId,fingerprint,"1.1",json.writeValueAsString(bounded(app,source.text())));value.officialSource(source);return observations.saveAndFlush(value);
+   var value=new JobContextObservation(applicationId,fingerprint,"1.1",json.writeValueAsString(bounded(app,source.text())));value.officialSource(source);var saved=observations.saveAndFlush(value);if(eligibility!=null)eligibility.evaluate(applicationId);return saved;
   }catch(BusinessValidationException failure){throw failure;}catch(Exception failure){throw new IllegalStateException("Official job context could not be persisted",failure);}
  }
  private final ApplicationRepository applications;private final ApplicantProfileRepository profiles;private final ApprovedAnswerRepository answers;private final ResumeExtractionService resumes;private final GenerationWritingPolicy policy;private final JobContextObservationRepository observations;private final ObjectMapper json;private final ApplicantResumeContextResolver resumeContexts;

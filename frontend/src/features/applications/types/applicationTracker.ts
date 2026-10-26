@@ -55,7 +55,7 @@ export interface ApplicationTrackerRow {
   humanReviewStatus?: "CAPTCHA" | "QUESTION" | "REVIEW" | "MANUAL" | null;
   humanReviewDetail?: string | null;
   pendingHumanReviewCount?: number;
-  nextBoundary?: {kind:string;owner:string;actionableUserWork:boolean;compactStatus:string;controllerType:string|null;batchPolicy:string;resultCode:string} | null;
+  nextBoundary?: {kind:string;owner:string;actionableUserWork:boolean;compactStatus:string;controllerType:string|null;batchPolicy:string;resultCode:string;safeReason?:string} | null;
 }
 
 export type ApplicationTrackerSort =

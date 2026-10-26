@@ -17,6 +17,7 @@ import com.chengukargbo.careeros.automation.ApplicationAutomationService;
 /** Consent/dispatch coordinator. File transfer and provider evidence use the existing upload ledgers. */
 @Service
 public class ProviderUploadOperationService {
+    @org.springframework.beans.factory.annotation.Autowired private PreparationAuthorityService eligibility;
     public record ClaimContext(Long executionAuthorizationId,Long approvedFieldPlanId,String claimProtocol) {}
     public record Authorize(@NotBlank String expectedScopeHash,@AssertTrue boolean acknowledged) {}
     public record Operation(UUID id,String state,String scopeHash,String message,OffsetDateTime expiresAt,boolean canRetryStart,ProviderUploadReadinessService.Assessment scope) {}
@@ -37,7 +38,7 @@ public class ProviderUploadOperationService {
         this.approvalStatus=approvalStatus;this.requirements=requirements;this.providers=providers;this.automation=automation;this.continuation=continuation;this.humans=humans;this.batches=batches;transactions=new TransactionTemplate(manager);}
 
     /** A fresh scoped preparation, never a retry of the old operation. */
-    public Operation prepareSelectedDocuments(Long app,java.util.List<SupervisedPreparationContinuationService.SelectedDocument> disclosed){
+    public Operation prepareSelectedDocuments(Long app,java.util.List<SupervisedPreparationContinuationService.SelectedDocument> disclosed){if(eligibility!=null)eligibility.requireEligible(app);
         humans.reconcileQueue(app);
         var scope=readiness.get(app);
         if(!scope.canAuthorize())throw error(scope.blockers().stream().map(ProviderUploadReadinessService.Blocker::message).collect(java.util.stream.Collectors.joining(" ")));
@@ -55,6 +56,7 @@ public class ProviderUploadOperationService {
     public Operation authorize(Long app,Authorize request){return authorize(app,request,null);}
     public Operation authorizeDelegated(Long app,Authorize request,UUID root){applicationExecutions.requireCurrent(app,root);return authorize(app,request,root);}
     private Operation authorize(Long app,Authorize request,UUID root){return transactions.execute(tx->{
+        if(eligibility!=null)eligibility.requireEligible(app);
         applications.lockForMaterialSelectionById(app).orElseThrow(()->error("Application not found"));
         if(!request.acknowledged())throw error("Explicit document upload and approved-answer restoration permission is required.");
         if(Boolean.TRUE.equals(jdbc.queryForObject("select "+com.chengukargbo.careeros.reconciliation.HistoricalReconciliationService.submissionBlock(),Boolean.class,app)))throw error("Historical evidence confirms submission. Duplicate execution is blocked.");
@@ -82,6 +84,7 @@ public class ProviderUploadOperationService {
 
     @Transactional(readOnly=true) public Operation latest(Long app){var rows=jdbc.queryForList("select * from provider_upload_operations where application_id=? order by created_at desc limit 1",app);return rows.isEmpty()?null:view(rows.getFirst());}
     public Operation retryStart(Long app,UUID id,Authorize request){return transactions.execute(tx->{
+        if(eligibility!=null)eligibility.requireEligible(app);
         applications.lockForMaterialSelectionById(app).orElseThrow(()->error("Application not found"));var value=row(app,id,true);
         if(!request.acknowledged()||!view(value).canRetryStart()||!Objects.equals(request.expectedScopeHash(),value.get("scope_hash")))throw error("This operation cannot safely be retried.");
         requireScope(app,value);var approval=approvals.findById(((Number)value.get("preparation_approval_id")).longValue()).orElseThrow();
@@ -135,7 +138,7 @@ public class ProviderUploadOperationService {
         var ids=sourceBatches(row(app,id,false));
         try{batches.resume(ids);}catch(RuntimeException failure){jdbc.update("update provider_upload_operations set handed_off_at=null,safe_message=? where id=?","Documents are confirmed, but batch continuation needs recovery. Nothing was submitted.",id);throw failure;}
     }
-    private void requireScope(Long app,Map<String,Object> row){if(Boolean.TRUE.equals(jdbc.queryForObject("select "+com.chengukargbo.careeros.reconciliation.HistoricalReconciliationService.submissionBlock(),Boolean.class,app)))throw error("Historical submission is confirmed. Further employer execution is blocked.");var current=row.get("application_execution_operation_id")==null?readiness.get(app):readiness.getFull(app);var status=approvalStatus.status(app);
+    private void requireScope(Long app,Map<String,Object> row){if(eligibility!=null)eligibility.requireEligible(app);if(Boolean.TRUE.equals(jdbc.queryForObject("select "+com.chengukargbo.careeros.reconciliation.HistoricalReconciliationService.submissionBlock(),Boolean.class,app)))throw error("Historical submission is confirmed. Further employer execution is blocked.");var current=row.get("application_execution_operation_id")==null?readiness.get(app):readiness.getFull(app);var status=approvalStatus.status(app);
         if(current.blockers().stream().anyMatch(b->b.code().equals("HISTORICAL_REQUISITION_BLOCK")))throw error("Historical employer activity for this applicant and requisition blocks upload execution.");
         var application=applications.findById(app).orElseThrow();if(row.get("application_execution_operation_id")!=null)applicationExecutions.requireCurrent(app,(UUID)row.get("application_execution_operation_id"));
         if(application.getStatus()!=com.chengukargbo.careeros.applications.ApplicationStatus.SAVED||application.getApplicationDate()!=null||automation.get(app).state()!=com.chengukargbo.careeros.automation.AutomationEnums.State.APPROVED_FOR_PREP)throw error("This application no longer permits the approved upload execution.");

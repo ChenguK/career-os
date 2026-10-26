@@ -26,7 +26,7 @@ import type {
 import type {FinalizationEvidence} from "../adapters/AtsAdapter.js";
 import type {ObservationProgress,ObservationFailureEvidence} from '../ObservationFailure.js';
 export class BackendRequestError extends Error {
-  constructor(readonly status:number,message:string,readonly observationFailureReason:string|null=null){super(message);}
+  constructor(readonly status:number,message:string,readonly observationFailureReason:string|null=null,readonly code:string|null=null){super(message);}
 }
 
 export class CareerOsClient {
@@ -342,13 +342,14 @@ export class CareerOsClient {
     const response = await this.request(`${this.baseUrl}${path}`, init);
     if (!response.ok) {
       let message = `CareerOS backend request failed (${response.status})`;
-      let reason:string|null=null;
+      let reason:string|null=null,code:string|null=null;
       try {
-        const body = await response.json() as { message?: string;observationFailureReason?:string };
+        const body = await response.json() as { message?: string;observationFailureReason?:string;code?:string };
         if (body.message) message = body.message;
+        if(body.code==="JOB_ELIGIBILITY_CONFLICT")code=body.code;
         if(body.observationFailureReason&&['DATABASE_DUPLICATE_ID','DATABASE_CHECK_REJECTED','DATABASE_MISSING_REQUIRED_COLUMN','DATABASE_VALUE_TOO_LONG','DATABASE_CONSTRAINT_REJECTED','DATABASE_UNAVAILABLE','BACKEND_VALIDATION_REJECTED','UNEXPECTED_BACKEND_ERROR'].includes(body.observationFailureReason))reason=body.observationFailureReason;
       } catch { /* Keep the safe status-only message. */ }
-      throw new BackendRequestError(response.status,message,reason);
+      throw new BackendRequestError(response.status,message,reason,code);
     }
     if(response.status===204)return undefined;
     const body=await response.text();

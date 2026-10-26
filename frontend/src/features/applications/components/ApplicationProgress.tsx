@@ -1,3 +1,4 @@
+import ApplicationConstraint from "./ApplicationConstraint";
 import {useCallback,useEffect,useRef,useState} from "react";
 import {batchAction,createApplicationBatch,getApplicationBatches,type ApplicationBatch,type BatchItem} from "../api/applicationBatchesApi";
 import {continueJobContext,getActiveSupervisedBrowserSession,getApplicationExecutionOperation,getApplicationPreparation,preparationAction,getApplicationTrackerRow,getProviderUploadOperation,type ApplicationExecutionOperation,type ApplicationPreparation,type ProviderUploadOperation,type SupervisedBrowserSession} from "../api/applicationsApi";
@@ -9,6 +10,7 @@ function applicantReason(message:string|undefined,fallback:string){return messag
 function applicationProgress(activity:ApplicationActivity){
  const {row,batch,execution,upload,browser,preparation,outcome}=activity;
  if(row.applicationDate&&row.status!=="SAVED"&&row.status!=="PREPARING"||execution?.state==="CONFIRMED")return {label:"Submitted",message:execution?.state==="CONFIRMED"?"Application submitted successfully.":"This application is recorded as Applied.",start:false};
+ if(row.nextBoundary?.kind==="ELIGIBILITY"||!row.nextBoundary&&outcome?.resultCode==="JOB_ELIGIBILITY_CONFLICT")return {label:"Not a match — Review required",message:row.nextBoundary?.safeReason??outcome?.safeReason??"This job conflicts with your established requirements.",start:false};
  if(row.status==="CLOSED"||outcome?.resultCode==="JOB_CLOSED")return {label:"Unavailable",message:"This position is no longer accepting applications.",start:false};
  if(!row.applicationUrl)return {label:"Needs You",message:"This application needs a working employer application link.",start:false};
  if(execution?.state==="INDETERMINATE")return {label:"Needs You",message:"CareerOS couldn't confirm whether the employer received your application. Check its saved status before any further employer action.",start:false};
@@ -46,16 +48,18 @@ export default function ApplicationProgress({row,dirty,revision,onReview,onEditL
  async function review(){setReviewing(true);setError("");setNotice("Opening the current Needs You step…");try{const message=await onReview(activity.execution||activity.upload?"APPLICATION_EXECUTION":activity.row.nextBoundary?.kind);if(typeof message==="string"){setError(message);setNotice("");}else setNotice("The current step opened. Check the CareerOS companion window.");}catch{setError("CareerOS couldn't open this step. Nothing was submitted. Please try again.");setNotice("");}finally{setReviewing(false);}}
  const progress=applicationProgress(activity),current=activity.row,ready=loaded&&checkedRevision===revision;
  const needs=progress.label==="Needs You"||progress.label==="Unavailable"||progress.label==="Failed";
- const retryAvailable=ready&&activity.preparation?.observationRetryAvailable&&!activity.batch&&!activity.execution&&!activity.upload&&!activity.browser?.active;
+ const eligibilityConflict=progress.label==="Not a match — Review required";
+ const retryAvailable=ready&&!eligibilityConflict&&activity.preparation?.observationRetryAvailable&&!activity.batch&&!activity.execution&&!activity.upload&&!activity.browser?.active;
  const hasReview=!!(activity.execution||activity.upload||current.nextBoundary?.actionableUserWork||activity.browser?.state==="WAITING_FOR_HUMAN");
- const renewScope=ready&&activity.batch?.state==="PAUSED"&&activity.outcome?.resultCode==="BATCH_AUTHORIZATION_EXPIRED"&&!activity.execution&&!activity.upload&&!activity.browser?.active;
+ const renewScope=ready&&!eligibilityConflict&&activity.batch?.state==="PAUSED"&&activity.outcome?.resultCode==="BATCH_AUTHORIZATION_EXPIRED"&&!activity.execution&&!activity.upload&&!activity.browser?.active;
  const uncertain=activity.execution?.state==="INDETERMINATE"||activity.upload?.state==="INDETERMINATE";
  return <section aria-labelledby="application-progress-heading"><h2 id="application-progress-heading">Preparation &amp; Progress</h2>
  <p role="status"><strong>{ready?progress.label:"Checking application progress…"}</strong></p>{ready&&<p>{progress.message}</p>}
+ {ready&&eligibilityConflict&&<ApplicationConstraint applicationId={row.applicationId!} onSkip={()=>void refresh()} onDecision={()=>void refresh()}/>}
  {progress.label==="Submitted"&&current.applicationDate&&<p>Application date: {current.applicationDate}</p>}
  {ready&&progress.label==="Needs job details"&&<button type="button" disabled={busy||dirty} onClick={()=>void recoverContext()}>{busy?"Retrieving job details…":"Continue Application"}</button>}
  {ready&&progress.start&&<button type="button" disabled={busy||dirty} onClick={()=>void start()}>{busy?"Starting…":"Start This Application"}</button>}
- {ready&&activity.batch?.state==="CREATED"&&!activity.execution&&<button type="button" disabled={busy||dirty} onClick={()=>void start(true)}>Resume authorized processing</button>}
+ {ready&&!eligibilityConflict&&activity.batch?.state==="CREATED"&&!activity.execution&&<button type="button" disabled={busy||dirty} onClick={()=>void start(true)}>Resume authorized processing</button>}
  {renewScope&&<><p>CareerOS will complete and submit this application using your approved information and documents. Anything requiring your attention will go to Needs You.</p><button type="button" disabled={busy||dirty} onClick={()=>void start(true,false,true)}>{busy?"Starting…":"Start This Application"}</button></>}
  {retryAvailable&&<><p>Retry authorizes CareerOS to complete and submit this application using your approved information and documents. Anything requiring your attention will go to Needs You.</p><button type="button" disabled={busy||dirty} onClick={()=>void start(false,true)}>{busy?"Starting…":"Retry This Application"}</button></>}
  {ready&&needs&&!retryAvailable&&!hasReview&&current.applicationUrl&&current.status!=="CLOSED"&&<p>There is no applicant task to open for this failure. A safe retry is not currently available; support must review the saved attempt before employer actions are repeated.</p>}

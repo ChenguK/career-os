@@ -13,6 +13,7 @@ import com.chengukargbo.careeros.applications.ApplicationTrackerService;
 @SpringBootTest @Transactional
 class BatchIndependencePostgresTest {
  @org.springframework.test.context.bean.override.mockito.MockitoBean com.chengukargbo.careeros.batch.ApplicationBatchProcessorService processors;
+ @Autowired com.chengukargbo.careeros.preparation.PreparationAuthorityService eligibility;
  @Autowired JdbcTemplate jdbc;
  @Autowired jakarta.persistence.EntityManager entities;
  @Autowired ApplicationBatchService batches;
@@ -53,6 +54,22 @@ class BatchIndependencePostgresTest {
   assertThat(jdbc.queryForObject("select count(*) from application_human_review_tasks where batch_id=? and state<>'RESOLVED'",Integer.class,old.id())).isZero();
   assertThat(jdbc.queryForList("select id,event_type,safe_message,occurred_at from application_batch_events where batch_id=? order by id",old.id()).subList(0,original.size())).isEqualTo(original);
   assertThat(batches.claimNext(old.id()).item().applicationId()).isEqualTo(ids.getFirst());assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Integer.class,ids.getFirst())).isZero();
+ }
+ @Test void eligibilityConflictPausesOnlyItsApplicationBeforePreparation(){
+  assertThat(jdbc.queryForObject("select current_database()",String.class)).startsWith("career_os_dry_run_");
+  Long conflict=application("https://fixture.example/eligibility/"+UUID.randomUUID()),peer=application("https://fixture.example/eligible/"+UUID.randomUUID());
+  jdbc.update("update job_opportunities set job_description='In-office availability: 5 days/week in our New York or San Francisco office.' where id=(select job_opportunity_id from applications where id=?)",conflict);entities.clear();eligibility.confirmRemoteConstraint(conflict);
+  var batch=batches.create(List.of(conflict,peer),true);batches.start(batch.id());var claim=batches.claimNext(batch.id());assertThat(claim.item().applicationId()).isEqualTo(peer);
+  var item=batches.get(batch.id()).items().stream().filter(i->i.applicationId().equals(conflict)).findFirst().orElseThrow();assertThat(item.state()).isEqualTo("WAITING_FOR_HUMAN");assertThat(item.resultCode()).isEqualTo("JOB_ELIGIBILITY_CONFLICT");
+  assertThat(jdbc.queryForObject("select count(*) from application_batch_events where batch_id=? and batch_item_id=? and event_type='ITEM_PREPARATION_AUTHORIZED'",Long.class,batch.id(),item.id())).isZero();
+  assertThat(jdbc.queryForObject("select count(*) from application_execution_operations where application_id=?",Long.class,conflict)).isZero();
+ }
+ @Test void missingContextCanBeRecoveredBeforeAnyEligibilityDecisionOrMutation(){
+  assertThat(jdbc.queryForObject("select current_database()",String.class)).startsWith("career_os_dry_run_");
+  Long app=application("https://fixture.example/context/"+UUID.randomUUID());eligibility.confirmRemoteConstraint(app);
+  assertThat(eligibility.constraint(app).state()).isEqualTo("REQUIREMENTS_UNAVAILABLE");assertThat(humans.summary(app).pendingCount()).isZero();
+  var batch=batches.create(List.of(app),true);batches.start(batch.id());assertThat(batches.claimNext(batch.id()).item().applicationId()).isEqualTo(app);
+  assertThatThrownBy(()->eligibility.requireEligible(app)).hasMessageContaining("verified job requirements");assertThat(jdbc.queryForObject("select count(*) from application_execution_operations where application_id=?",Long.class,app)).isZero();
  }
  Long application(String url){Long company=jdbc.queryForObject("insert into companies(name) values(?) returning id",Long.class,"Synthetic batch "+UUID.randomUUID());Long job=jdbc.queryForObject("insert into job_opportunities(company_id,position_title,remote_type,salary_currency,priority,application_url,created_at,updated_at) values(?,'Synthetic batch role','REMOTE','USD',3,?,now(),now()) returning id",Long.class,company,url);return jdbc.queryForObject("insert into applications(job_opportunity_id,status,cover_letter_needed,created_at,updated_at) values(?,'SAVED',false,now(),now()) returning id",Long.class,job);}
 }

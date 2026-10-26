@@ -44,7 +44,7 @@ public class PreparationNextBoundaryService {
    var application=jdbc.queryForMap("select status,application_date from applications where id=?",app);
    if("APPLIED".equals(application.get("status")))return new Boundary("APPLIED",null,"APPLICATION_APPLIED","Application submitted","TERMINAL",false,"Applied"+(application.get("application_date")==null?"":" — "+application.get("application_date")),null,"STOP");
    if(Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from application_locks where application_id=? and lock_state='ARCHIVED')",Boolean.class,app)))return new Boundary("TERMINAL",null,"APPLICATION_ARCHIVED","Application archived","TERMINAL",false,"Archived",null,"STOP");
-   if(authority!=null&&authority.constraint(app).blocked())return user("WRITING","REVIEW","APPLICANT_CONSTRAINT_DECISION_REQUIRED",authority.constraint(app).message(),"LOCAL_WRITING");
+   if(authority!=null&&authority.constraint(app).blocked())return new Boundary("ELIGIBILITY","REVIEW","JOB_ELIGIBILITY_CONFLICT",authority.constraint(app).message(),"USER",true,"Not a match — Review required","JOB_EDITOR","PAUSE");
    String status=application.get("status").toString();if(!status.equals("SAVED")&&!status.equals("PREPARING"))return new Boundary("TERMINAL",null,"PREPARATION_FINISHED","Preparation no longer active","TERMINAL",false,status.replace('_',' '),null,"STOP");
    var handoff=activeHandoffKind(app);
    if(handoff!=null)return providerBoundary(handoff);
