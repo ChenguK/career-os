@@ -15,7 +15,9 @@ import static com.chengukargbo.careeros.intelligence.WritingIntelligenceProvider
 public class WritingIntelligenceService {
  private WritingIntelligenceStepService steps;
  @org.springframework.beans.factory.annotation.Autowired public void setSteps(WritingIntelligenceStepService value){steps=value;}
- private Result infer(Long app,UUID invocation,String purpose,WritingIntelligenceProvider provider,Request request){try{Result output=provider.generate(request);if(steps!=null)steps.record(app,invocation,purpose,provider,request,output,"GENERATED_REQUIRES_VALIDATION");return output;}catch(Failure failure){if(steps!=null){if(failure.diagnostics()!=null)steps.recordFailure(app,invocation,purpose,provider,request,failure);else steps.record(app,invocation,purpose,provider,request,null,failure.code());}throw failure;}}
+ private com.chengukargbo.careeros.preparation.PreparationAuthorityService authority;
+ @org.springframework.beans.factory.annotation.Autowired public void authority(com.chengukargbo.careeros.preparation.PreparationAuthorityService value){authority=value;}
+ private Result infer(Long app,UUID invocation,String purpose,WritingIntelligenceProvider provider,Request request){if(authority!=null)authority.requireEligible(app);try{Result output=provider.generate(request);if(steps!=null)steps.record(app,invocation,purpose,provider,request,output,"GENERATED_REQUIRES_VALIDATION");return output;}catch(Failure failure){if(steps!=null){if(failure.diagnostics()!=null)steps.recordFailure(app,invocation,purpose,provider,request,failure);else steps.record(app,invocation,purpose,provider,request,null,failure.code());}throw failure;}}
  public Map<String,Object> requestMetadata(Request request){return provider().requestMetadata(request);}
  public record Draft(Long runId,String text,String provider,String model,Request evidencePacket,
    Result firstDraft,Result critic,Result revision,WritingEvidenceVerifier.Outcome factuality,
@@ -35,10 +37,11 @@ public class WritingIntelligenceService {
   return write(app,question,type,capability,style,original,false);
  }
  private synchronized Draft write(Long app,String question,String type,Capability capability,String style,String original,boolean fresh){
+  if(authority!=null)authority.requireEligible(app);
   var policy=new WritingInstructionClassifier().classify(question).policy();
   if(policy==WritingContent.AiPolicy.AI_PROHIBITED)throw new Failure("AI_PROHIBITED","Employer requires personally authored writing. Use verified facts and structural coaching; CareerOS will not generate the response.");
   var saved=steps==null||fresh?null:steps.pending(app,capability);
-  if(saved!=null){if(!saved.request().question().equals(question))throw new Failure("WRITING_CONTEXT_CHANGED","Saved writing belongs to a different request; review the saved progress before starting another invocation");var selected=provider();if(!selected.id().equals(saved.provider())||!selected.model().equals(saved.model()))throw new Failure("WRITING_PROVIDER_CHANGED","Resume requires the original writing provider and model");return finish(app,saved.invocation(),selected,saved.request(),saved.first(),saved.critic(),saved.revision(),policy);}
+  if(saved!=null){var current=evidenceRequest(app,question,type,capability,style,original);if(!Objects.equals(saved.request().evidence(),current.evidence())||!Objects.equals(saved.request().preferences(),current.preferences())||!Objects.equals(saved.request().styleReferences(),current.styleReferences()))throw new Failure("WRITING_EVIDENCE_CHANGED","The saved draft used earlier evidence. You can still review it in Writing History. Start a new draft explicitly to use the current facts; no inference was requested.");if(!saved.request().question().equals(question))throw new Failure("WRITING_CONTEXT_CHANGED","Saved writing belongs to a different request; review the saved progress before starting another invocation");var selected=provider();if(!selected.id().equals(saved.provider())||!selected.model().equals(saved.model()))throw new Failure("WRITING_PROVIDER_CHANGED","Resume requires the original writing provider and model");return finish(app,saved.invocation(),selected,saved.request(),saved.first(),saved.critic(),saved.revision(),policy);}
   Request request=evidenceRequest(app,question,type,capability,style,original);
   var provider=provider();UUID invocation=UUID.randomUUID();Result first=infer(app,invocation,"FIRST_DRAFT",provider,request);
   return finish(app,invocation,provider,request,first,null,null,policy);

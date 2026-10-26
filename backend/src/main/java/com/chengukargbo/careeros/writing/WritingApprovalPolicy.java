@@ -7,6 +7,7 @@ import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 final class WritingApprovalPolicy {
  private WritingApprovalPolicy() {}
  static void eligible(WritingRevision revision) {
+  if(revision.getWritingContent()!=null&&revision.getWritingContent().getRequestType()==WritingContent.RequestType.STANDARD_COVER_LETTER&&!WritingReviewRules.substantiveBody(revision.getContent()))throw new BusinessValidationException("Add a substantive cover-letter body before approving or selecting this document. Generate a draft, choose a basic draft, or write your own.");
   if(revision.getWritingContent()!=null&&revision.getWritingContent().getAiPolicy()==WritingContent.AiPolicy.AI_PROHIBITED&&revision.getAuthorship()!=WritingRevision.Authorship.USER_AUTHORED)
    throw new BusinessValidationException("This employer requires applicant-written responses. Start an independent applicant-written version; this version is not verified as entirely written by you.");
  }

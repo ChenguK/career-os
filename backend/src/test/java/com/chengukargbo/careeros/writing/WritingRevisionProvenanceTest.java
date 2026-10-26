@@ -25,4 +25,10 @@ class WritingRevisionProvenanceTest {
   var service=new WritingWorkspaceService(contents,revisions,mock(WritingSampleRepository.class),mock(WritingArtifactRepository.class),checks,new WritingInstructionClassifier(),new WritingDocumentRenderer(),null,null,null,null,null,null,json,null);
   var view=service.get(7L,1L);assertThat(view.revisionId()).isEqualTo(3);assertThat(view.source().provider()).isEqualTo("FixtureProvider");assertThat(view.checks()).extracting(WritingWorkspaceService.Check::key).containsExactly("CURRENT");
  }
+ @Test void newTemplateHasExplicitOriginButHistoricalUserLabelRemainsUnknown(){
+  var template=revision(1,1,null,WritingRevision.Authorship.USER,"{\"origin\":\"SYSTEM_TEMPLATE\",\"version\":1}");
+  var historical=revision(2,1,null,WritingRevision.Authorship.USER,null);
+  assertThat(WritingRevisionProvenance.resolve(template,List.of(template),json).kind()).isEqualTo("SYSTEM_TEMPLATE");
+  assertThat(WritingRevisionProvenance.resolve(historical,List.of(historical),json).kind()).isEqualTo("UNKNOWN");
+ }
 }

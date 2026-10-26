@@ -18,6 +18,7 @@ public final class WritingRevisionProvenance {
   String kind="UNKNOWN",provider=null,model=null,first=null;boolean revised=false;List<String> findings=new ArrayList<>();String target=null;
   if(origin.getGenerationEvidenceJson()!=null){try{
    var evidence=json.readTree(origin.getGenerationEvidenceJson());
+   if("SYSTEM_TEMPLATE".equals(evidence.path("origin").asText()))kind="SYSTEM_TEMPLATE";
    if(evidence.path("provider").isString()&&evidence.path("model").isString()&&!evidence.path("provider").asText().isBlank()&&!evidence.path("model").asText().isBlank()){
     kind="ASSISTED";provider=evidence.path("provider").asText();model=evidence.path("model").asText();revised=evidence.path("automaticRevision").asBoolean();
     if(evidence.path("firstDraft").path("text").isString())first=evidence.path("firstDraft").path("text").asText();

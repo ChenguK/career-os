@@ -7,6 +7,18 @@ import java.util.regex.Pattern;
 final class WritingReviewRules {
  record Finding(String key,String message) {}
  private WritingReviewRules() {}
+ static boolean substantiveBody(String text) {
+  if(text==null||text.isBlank())return false;
+  var lines=text.strip().split("\\R");var body=new ArrayList<String>();
+  for(String raw:lines){String line=raw.strip();
+   if(line.matches("(?i)^(best(?: regards)?|kind regards|regards|sincerely|yours sincerely|thank you)[,!]?$"))break;
+   if(line.isBlank()||line.matches("(?i)^(dear|hello|hi|to the hiring).*[,!:]$"))continue;
+   if(line.matches("(?i)^(January|February|March|April|May|June|July|August|September|October|November|December) \\d{1,2},? \\d{4}$")||line.matches("\\d{4}-\\d{2}-\\d{2}"))continue;
+   if(line.matches("(?i).*(insert .*here|your (?:body|text|name)|lorem ipsum|\\[.*\\]).*"))continue;
+   body.add(line);
+  }
+  return body.stream().anyMatch(line->line.matches(".*[\\p{L}].*")&&!line.matches("(?i)^(cover letter|application|draft|body|introduction|conclusion)[:.]?$"));
+ }
  static List<Finding> inspect(String text) {
   List<Finding> findings=new ArrayList<>();
   if(text.contains("—"))findings.add(new Finding("EM_DASH","The text contains an em dash. Review it against your punctuation preferences; CareerOS has not changed it."));

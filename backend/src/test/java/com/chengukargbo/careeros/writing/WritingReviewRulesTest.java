@@ -15,4 +15,9 @@ class WritingReviewRulesTest {
   assertThat(finding.message()).contains("cannot establish semantic support");
   assertThat(WritingReviewRules.inspect("Thank you for considering my application.")).isEmpty();
  }
+ @Test void scaffoldHasNoBodyButConciseLettersAreAllowed(){
+  assertThat(WritingReviewRules.substantiveBody("October 26, 2026\n\nDear Hiring Manager,\n\nBest,\nApplicant Name")).isFalse();
+  assertThat(WritingReviewRules.substantiveBody("Dear Hiring Manager,\n[Your body here]\nSincerely,\nApplicant")).isFalse();
+  assertThat(WritingReviewRules.substantiveBody("Dear Hiring Manager,\nI built the verified application described in my résumé.\nBest,\nApplicant")).isTrue();
+ }
 }

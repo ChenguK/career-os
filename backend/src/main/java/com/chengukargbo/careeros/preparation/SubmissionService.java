@@ -145,7 +145,9 @@ public class SubmissionService {
     }
 
     private Validated validate(Long applicationId,AuthorizeRequest request) {return validate(applicationId,request,null);}
+    @org.springframework.beans.factory.annotation.Autowired private PreparationAuthorityService authority;
     private Validated validate(Long applicationId,AuthorizeRequest request,UUID root) {
+        if(authority!=null)authority.requireEligible(applicationId);
         if(inheritedHistory!=null&&inheritedHistory.blocked(applicationId))throw new Ineligible("HISTORICAL_REQUISITION_BLOCK","Historical employer activity for this applicant and requisition blocks submission.");
         if(root!=null)applicationExecutions.requireSubmission(applicationId,root);
         if(executionJdbc!=null){

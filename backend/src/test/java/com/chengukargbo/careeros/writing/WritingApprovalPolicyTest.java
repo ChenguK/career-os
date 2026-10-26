@@ -29,4 +29,12 @@ class WritingApprovalPolicyTest {
   assertThatThrownBy(()->WritingApprovalPolicy.select(current,old)).hasMessageContaining("older writing revision");
   assertThatCode(()->WritingApprovalPolicy.select(current,current)).doesNotThrowAnyException();
  }
+ @Test void scaffoldCannotBeApprovedRenderedOrSelectedEvenWithApprovedStatus(){
+  var owner=new WritingContent(7L,null,"cover","Letter","Cover letter",WritingContent.AiPolicy.AI_POLICY_UNKNOWN,WritingContent.RequestType.STANDARD_COVER_LETTER);
+  var scaffold=new WritingRevision(owner,1,null,null,"Dear Hiring Manager,\n\nBest,\nApplicant",WritingRevision.Authorship.USER);
+  assertThatThrownBy(()->WritingApprovalPolicy.eligible(scaffold)).hasMessageContaining("substantive");
+  scaffold.approve();
+  assertThatThrownBy(()->WritingApprovalPolicy.render(scaffold)).hasMessageContaining("substantive");
+  assertThatThrownBy(()->WritingApprovalPolicy.select(scaffold,scaffold)).hasMessageContaining("substantive");
+ }
 }

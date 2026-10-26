@@ -13,6 +13,8 @@ public class PreparationNextBoundaryService {
  @org.springframework.beans.factory.annotation.Autowired void contexts(com.chengukargbo.careeros.generation.JobContextAcquisitionService value){jobContexts=value;}
  private com.chengukargbo.careeros.intelligence.WritingIntelligenceService intelligence;
  @org.springframework.beans.factory.annotation.Autowired void intelligence(com.chengukargbo.careeros.intelligence.WritingIntelligenceService value){intelligence=value;}
+ private PreparationAuthorityService authority;
+ @org.springframework.beans.factory.annotation.Autowired void authority(PreparationAuthorityService value){authority=value;}
  private JdbcTemplate jdbc;
  @org.springframework.beans.factory.annotation.Autowired void setJdbc(JdbcTemplate value){jdbc=value;}
  public PreparationNextBoundaryService(ApplicationPreparationWorkflowService workflow,AtsPreparationPlanService plans){this.workflow=workflow;this.plans=plans;}
@@ -41,6 +43,8 @@ public class PreparationNextBoundaryService {
    if(Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from tracked_entry_removals r join applications a on a.job_opportunity_id=r.job_opportunity_id where a.id=?)",Boolean.class,app)))return new Boundary("REMOVED",null,"TRACKER_ENTRY_REMOVED","Removed from active tracking","TERMINAL",false,"Removed from tracker",null,"STOP");
    var application=jdbc.queryForMap("select status,application_date from applications where id=?",app);
    if("APPLIED".equals(application.get("status")))return new Boundary("APPLIED",null,"APPLICATION_APPLIED","Application submitted","TERMINAL",false,"Applied"+(application.get("application_date")==null?"":" — "+application.get("application_date")),null,"STOP");
+   if(Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from application_locks where application_id=? and lock_state='ARCHIVED')",Boolean.class,app)))return new Boundary("TERMINAL",null,"APPLICATION_ARCHIVED","Application archived","TERMINAL",false,"Archived",null,"STOP");
+   if(authority!=null&&authority.constraint(app).blocked())return user("WRITING","REVIEW","APPLICANT_CONSTRAINT_DECISION_REQUIRED",authority.constraint(app).message(),"LOCAL_WRITING");
    String status=application.get("status").toString();if(!status.equals("SAVED")&&!status.equals("PREPARING"))return new Boundary("TERMINAL",null,"PREPARATION_FINISHED","Preparation no longer active","TERMINAL",false,status.replace('_',' '),null,"STOP");
    var handoff=activeHandoffKind(app);
    if(handoff!=null)return providerBoundary(handoff);

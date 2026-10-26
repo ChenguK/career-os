@@ -33,6 +33,7 @@ import static com.chengukargbo.careeros.intelligence.CurrentClaimValidator.*;
   var row=jdbc.queryForMap("SELECT m.version_label,m.content_sha256,(SELECT id FROM resume_extractions e WHERE e.career_material_id=m.id AND e.material_digest=m.content_sha256 AND e.extraction_status='CURRENT' ORDER BY id DESC LIMIT 1) extraction_id FROM career_materials m WHERE m.id=? AND m.active=true",material);
   var authority=new Authority(material,(String)row.get("version_label"),(String)row.get("content_sha256"),(Long)row.get("extraction_id"),"CURRENT_AUTHORITATIVE");
   List<ProposalReview> proposals=new ArrayList<>();List<Anchor> prior=new ArrayList<>();List<DraftIssue> issues=new ArrayList<>();
+  if("STANDARD_COVER_LETTER".equals(workspace.requestType())&&!WritingReviewRules.substantiveBody(workspace.content()))issues.add(new DraftIssue(workspace.content(),"BODY_REQUIRED","This template needs a substantive cover-letter body before final review."));
   Map<String,CompositeWritingEvidenceValidator.ScopedClaim> attributed=new LinkedHashMap<>();
   var steps=jdbc.queryForList("SELECT * FROM writing_intelligence_steps WHERE application_id=? AND output_json IS NOT NULL ORDER BY id DESC",app);
   String fingerprint=digest(CompositeWritingEvidenceValidator.VERSION+PartialWritingSuggestionSalvage.VERSION+workspace.aiPolicy()+json.writeValueAsString(current)+authority.checksum()+json.writeValueAsString(steps.stream().map(s->s.get("id")).toList()));

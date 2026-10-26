@@ -29,5 +29,13 @@ class ApplicationGenerationContextServiceTest {
   assertThat(context.generationRules()).anyMatch(v->v.contains("never invent"));
   ArgumentCaptor<JobContextObservation> saved=ArgumentCaptor.forClass(JobContextObservation.class);
   verify(observations).save(saved.capture());assertThat(saved.getValue().getBoundedContextJson()).doesNotContain("PRIVATE FULL BODY");
+  var recovered=new JobContextObservation(4L,saved.getValue().getSourceFingerprint(),"1.1",saved.getValue().getBoundedContextJson());
+  recovered.officialSource(new OfficialJobPostingSource.Posting(null,null,"Fixture Co","Responsibilities\nBuild APIs with Java\nRequirements\nPostgreSQL\nBenefits\nHealth coverage"));
+  when(observations.findFirstByApplicationIdOrderByObservedAtDesc(4L)).thenReturn(Optional.of(recovered));
+  var reused=service.build(4L,null,"Cover Letter");
+  assertThat(reused.jobContext().responsibilities()).containsExactly("Build APIs with Java");
+  assertThat(reused.jobContext().qualifications()).containsExactly("PostgreSQL");
+  assertThat(recovered.getBoundedContextJson()).isEqualTo(saved.getValue().getBoundedContextJson());
+  verify(observations,times(1)).save(any());
  }
 }
