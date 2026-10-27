@@ -14,19 +14,22 @@ assert.match(appText, /^\d+$/);
 const app = Number(appText), api = `http://127.0.0.1:${port}`;
 const request = async (path, body) => { const r = await fetch(api + path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); if (!r.ok)
     throw new Error(`${path}: ${r.status} ${await r.text()}`); const text=await r.text();return text?JSON.parse(text):null; };
-const review = await request(`/api/applications/${app}/execution/review`);
+let review = await request(`/api/applications/${app}/execution/review`);
 // Fail before authorization unless the isolated Java fixture owns this application.
 assert.equal(review.applicationId, app);
 assert.match(review.employer, /^Synthetic 176 /);
 assert.equal(review.role, 'Scoped upload fixture');
-assert.equal(review.destinationUrl, 'https://jobs.ashbyhq.com/upload-fixture/requisition');
-assert.equal(review.canAuthorize, true);
-assert.equal(review.answers.length, 7);
-assert.equal(review.documents.length, 2);
+
+// Missing-writing fixtures become authorizable only after the real delegated writing pipeline.
+
+
 const {runProductionBatch}=await import('../careeros-worker/dist/ProductionBatchRunner.js');
 await runProductionBatch(Number(batchText),api,{client:new CareerOsClient(api),adapters:[],launchBrowser:()=>{throw new Error('No browser before dispatch');}});
 const operation=await request(`/api/applications/${app}/execution/operations`);
 assert(operation,JSON.stringify(await request(`/api/application-batches/${batchText}`)));assert.equal(operation.state, 'AUTHORIZED');
+assert.equal(operation.review.destinationUrl,'https://jobs.ashbyhq.com/upload-fixture/requisition');
+assert.equal(operation.review.answers.length,7);assert.equal(operation.review.documents.length,2);
+review=operation.review;
 console.log('AUTHORIZED');
 const reader = createInterface({ input: process.stdin });
 let identity;

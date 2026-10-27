@@ -1,3 +1,4 @@
+export interface ApplicationAction {kind:"START"|"CONTINUE"|"PROGRESS"|"REVIEW"|"CHECK_STATUS"|"NOT_ELIGIBLE"|"NONE";label:string;batchId:number|null;reason:string;freshAuthorization:boolean}
 import type { RemoteType } from "../../jobs/types/job";
 import type { ApplicationStatus } from "./application";
 
@@ -55,7 +56,7 @@ export interface ApplicationTrackerRow {
   humanReviewStatus?: "CAPTCHA" | "QUESTION" | "REVIEW" | "MANUAL" | null;
   humanReviewDetail?: string | null;
   pendingHumanReviewCount?: number;
-  nextBoundary?: {kind:string;owner:string;actionableUserWork:boolean;compactStatus:string;controllerType:string|null;batchPolicy:string;resultCode:string;safeReason?:string} | null;
+  nextBoundary?: {action?:ApplicationAction;kind:string;owner:string;actionableUserWork:boolean;compactStatus:string;controllerType:string|null;batchPolicy:string;resultCode:string;safeReason?:string} | null;
 }
 
 export type ApplicationTrackerSort =

@@ -30,6 +30,7 @@ export class BackendRequestError extends Error {
 }
 
 export class CareerOsClient {
+  prepareBatchWriting(batchId:number,itemId:number,claimToken:string):ReturnType<CareerOsClient["getPreparationNextBoundary"]>{return this.call(`/api/application-batches/${batchId}/items/${itemId}/writing`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({claimToken})});}
   prepareOwnedWork(applicationId:number):ReturnType<CareerOsClient["getPreparationNextBoundary"]>{return this.call(`/api/applications/${applicationId}/preparation/next-boundary/prepare-owned-work`,{method:"POST"});}
   private readonly baseUrl: string;
 

@@ -7,7 +7,10 @@ import org.springframework.transaction.annotation.Transactional;
 /** Reconstructs the actual local boundary, never infers it from coarse automation state. */
 @Service
 public class PreparationNextBoundaryService {
- public record Boundary(String kind,String compactReason,String resultCode,String safeReason,String owner,boolean actionableUserWork,String compactStatus,String controllerType,String batchPolicy){}
+ public record Boundary(String kind,String compactReason,String resultCode,String safeReason,String owner,boolean actionableUserWork,String compactStatus,String controllerType,String batchPolicy,com.chengukargbo.careeros.batch.ApplicationBatchService.ApplicantAction action){public Boundary(String kind,String compactReason,String resultCode,String safeReason,String owner,boolean actionable,String compactStatus,String controllerType,String batchPolicy){this(kind,compactReason,resultCode,safeReason,owner,actionable,compactStatus,controllerType,batchPolicy,null);}}
+ private com.chengukargbo.careeros.batch.ApplicationBatchService batches;
+ @org.springframework.beans.factory.annotation.Autowired void batchActions(@org.springframework.context.annotation.Lazy com.chengukargbo.careeros.batch.ApplicationBatchService value){batches=value;}
+ private Boundary withAction(Long app,Boundary boundary){if(batches==null)return boundary;var action=batches.applicantAction(app,boundary);return new Boundary(boundary.kind(),boundary.compactReason(),boundary.resultCode(),boundary.safeReason(),boundary.owner(),boundary.actionableUserWork()&&!"START".equals(action.kind())&&!"CONTINUE".equals(action.kind()),boundary.compactStatus(),boundary.controllerType(),boundary.batchPolicy(),action);}
  private final ApplicationPreparationWorkflowService workflow;private final AtsPreparationPlanService plans;
  private com.chengukargbo.careeros.generation.JobContextAcquisitionService jobContexts;
  @org.springframework.beans.factory.annotation.Autowired void contexts(com.chengukargbo.careeros.generation.JobContextAcquisitionService value){jobContexts=value;}
@@ -36,8 +39,8 @@ public class PreparationNextBoundaryService {
  };}
  private static Boundary user(String kind,String compact,String code,String message,String controller){return new Boundary(kind,compact,code,message,"USER",true,"Needs You: "+message,controller,"PAUSE");}
  @Transactional(readOnly=true)
- public Boundary get(Long app){return project(app,false);}
- public Boundary project(Long app){return project(app,true);}
+ public Boundary get(Long app){return withAction(app,project(app,false));}
+ public Boundary project(Long app){return withAction(app,project(app,true));}
  private Boundary project(Long app,boolean includeActiveProcessing){
   if(jdbc!=null){
    if(Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from tracked_entry_removals r join applications a on a.job_opportunity_id=r.job_opportunity_id where a.id=?)",Boolean.class,app)))return new Boundary("REMOVED",null,"TRACKER_ENTRY_REMOVED","Removed from active tracking","TERMINAL",false,"Removed from tracker",null,"STOP");
@@ -71,7 +74,7 @@ public class PreparationNextBoundaryService {
   if(run.waitingMaterialCount()>0){var materialPlan=plans.get(app);if(materialPlan.items().stream().filter(i->i.required()&&i.kind()==AtsPreparationPlanDtos.ItemKind.UPLOAD).allMatch(i->i.status()==AtsPreparationPlanDtos.ItemStatus.READY))return user("MATERIAL_UPLOAD_AUTHORITY","REVIEW","MATERIAL_UPLOAD_AUTHORITY_REQUIRED","Application Review","LOCAL_MATERIAL");boolean cover=materialPlan.items().stream().anyMatch(i->i.required()&&"UPLOAD_COVER_LETTER".equals(i.inputType())&&i.status()!=AtsPreparationPlanDtos.ItemStatus.READY);
    if(cover){boolean drafted=jdbc!=null&&Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from writing_revisions r join writing_contents c on c.id=r.writing_content_id where c.application_id=? and c.requirement_id='CAREEROS_COVER_LETTER_WRITING' and r.authorship='AI_GENERATED')",Boolean.class,app));
     boolean humanOnly=jdbc!=null&&Boolean.TRUE.equals(jdbc.queryForObject("select coalesce((select plan_json like '%NEEDS_USER_AUTHORED_MATERIAL%' from local_preparation_plans where application_id=? order by id desc limit 1),false)",Boolean.class,app));
-    boolean generationStopped=jdbc!=null&&Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from application_batch_items where application_id=? and state='FAILED' and safe_reason like 'Assisted generation is unavailable%' and id=(select max(id) from application_batch_items where application_id=?))",Boolean.class,app,app));
+    boolean generationStopped=jdbc!=null&&Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from application_batch_items where application_id=? and (state='FAILED' and safe_reason like 'Assisted generation is unavailable%' or state='WAITING_FOR_HUMAN' and result_code='COVER_LETTER_WRITING_REVIEW_REQUIRED') and id=(select max(id) from application_batch_items where application_id=?))",Boolean.class,app,app));
     if(!drafted&&!humanOnly&&(generationStopped||intelligence!=null&&!intelligence.available()))return user("WRITING","REVIEW","COVER_LETTER_WRITING_REVIEW_REQUIRED",intelligence!=null&&intelligence.available()?"Review or retry your cover-letter draft in the writing workspace.":"Assisted writing is unavailable. Choose a basic draft or write your cover letter in the writing workspace.","LOCAL_WRITING");
     if(!drafted&&!humanOnly)return new Boundary("WRITING_GENERATION","REVIEW","COVER_LETTER_GENERATION_PENDING","CareerOS must prepare the cover-letter draft before requesting review","CAREEROS",false,"Preparing cover letter",null,"CONTINUE");
     return user("WRITING","REVIEW","COVER_LETTER_WRITING_REVIEW_REQUIRED","Cover Letter","LOCAL_WRITING");}

@@ -31,6 +31,20 @@ class BatchScopedPreparationTest {
   when(events.findByBatchIdOrderByOccurredAtAscIdAsc(300L)).thenAnswer(i->List.copyOf(journal));
   when(events.save(any())).thenAnswer(i->{journal.add(i.getArgument(0));return i.getArgument(0);});
  }
+ @Test void olderFullExecutionConsentDoesNotBecomeDelegatedWriting()throws Exception{
+  app(2L,"https://fixture.example/old-writing");var item=ordered.getFirst();item.claim("token",java.time.OffsetDateTime.now().plusMinutes(5));
+  journal.add(new ApplicationBatchEvent(300L,null,"BATCH_SUBMISSION_AUTHORIZED","Original full execution, without writing delegation"));
+  var owned=mock(com.chengukargbo.careeros.preparation.PreparationOwnedWorkService.class);service.setOwnedWork(owned);
+  service.prepareOwnedWriting(300L,item.getId(),new ApplicationBatchService.FieldAuthorityRequest("token"));
+  verify(owned).prepare(2L);verify(owned,never()).prepareDelegated(anyLong(),any(),any());
+  assertThat(journal).noneMatch(e->"BATCH_WRITING_DELEGATED".equals(e.getEventType()));
+ }
+ @Test void expiredClaimStopsBeforeAnyWriting()throws Exception{
+  app(2L,"https://fixture.example/expired-writing");var item=ordered.getFirst();item.claim("token",java.time.OffsetDateTime.now().minusSeconds(1));
+  journal.add(new ApplicationBatchEvent(300L,null,"BATCH_SUBMISSION_AUTHORIZED","Scope"));journal.add(new ApplicationBatchEvent(300L,null,"BATCH_WRITING_DELEGATED","Explicit delegation"));
+  var owned=mock(com.chengukargbo.careeros.preparation.PreparationOwnedWorkService.class);service.setOwnedWork(owned);
+  assertThatThrownBy(()->service.prepareOwnedWriting(300L,item.getId(),new ApplicationBatchService.FieldAuthorityRequest("token"))).hasMessageContaining("Current application execution claim");verifyNoInteractions(owned);
+ }
  @Test void authorizedBatchContinuesFourPeersPastMissingUrlWithoutSubmissionAuthority()throws Exception{
   journal.add(new ApplicationBatchEvent(300L,null,"BATCH_PREPARATION_AUTHORIZED","Scoped preparation only"));
   app(1L,null);for(long n=2;n<=5;n++)app(n,"https://employer.example/jobs/"+n);

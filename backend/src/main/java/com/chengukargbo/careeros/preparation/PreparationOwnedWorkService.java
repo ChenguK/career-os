@@ -14,6 +14,13 @@ public class PreparationOwnedWorkService {
  private final HumanReviewService humans;
  private final WritingWorkspaceService writing;
  public PreparationOwnedWorkService(PreparationNextBoundaryService boundaries,HumanReviewService humans,WritingWorkspaceService writing){this.boundaries=boundaries;this.humans=humans;this.writing=writing;}
+ @Transactional public PreparationNextBoundaryService.Boundary prepareDelegated(Long app,Runnable revalidate,java.util.function.Consumer<String> audit){
+  if(eligibility!=null)eligibility.requireEligible(app);revalidate.run();humans.reconcileQueue(app);
+  var task=humans.localWritingTask(app);var workspace=writing.open(app,task.id());
+  var result=writing.completeDelegated(app,workspace.id(),revalidate,audit);
+  if(result.completed()){humans.resolveLocal(app,task.id());return boundaries.get(app);}
+  return new PreparationNextBoundaryService.Boundary("WRITING","REVIEW","COVER_LETTER_WRITING_REVIEW_REQUIRED",result.reason(),"USER",true,"Review writing","LOCAL_WRITING","PAUSE");
+ }
  @Transactional public PreparationNextBoundaryService.Boundary prepare(Long app){
   if(eligibility!=null)eligibility.evaluate(app);
   var boundary=boundaries.get(app);

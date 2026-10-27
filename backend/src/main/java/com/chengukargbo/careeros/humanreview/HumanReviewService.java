@@ -43,6 +43,7 @@ public class HumanReviewService {
     public TaskView queue(Long applicationId,Long batchId,Category category,String explanation,String externalControlId,Long sessionId){if(!applications.existsById(applicationId))throw new BusinessValidationException("Application not found");if(batchId!=null&&!batches.existsById(batchId))throw new BusinessValidationException("Automation batch not found");return view(tasks.save(new HumanReviewTask(applicationId,batchId,category,explanation,externalControlId,sessionId)));}
     public TaskView queuePreparationApproval(Long applicationId,Long batchId){return active(applicationId).stream().filter(t->PREPARATION_APPROVAL_CONTROL.equals(t.getExternalControlId())&&Objects.equals(batchId,t.getBatchId())).findFirst().map(this::view).orElseGet(()->queue(applicationId,batchId,Category.REVIEW_REQUIRED_FIELDS,"Review this application and approve CareerOS to prepare it. This does not authorize provider submission.",PREPARATION_APPROVAL_CONTROL,null));}
     public void resolveApplicationLink(Long applicationId){active(applicationId).stream().filter(t->"CAREEROS_APPLICATION_LINK".equals(t.getExternalControlId())).forEach(t->{t.resolve();recordActivityCompletion(t,"APPLICATION_LINK_CORRECTED");});}
+    public void supersedePreparationApproval(Long applicationId,Long batchId){active(applicationId).stream().filter(t->PREPARATION_APPROVAL_CONTROL.equals(t.getExternalControlId())&&Objects.equals(batchId,t.getBatchId())).forEach(t->{t.resolve();recordTaskEvent(t,"LEGACY_PREPARATION_APPROVAL_SUPERSEDED","TASK_SUPERSEDED");});}
     public void resolvePreparationApproval(Long applicationId,Long batchId){active(applicationId).stream().filter(t->PREPARATION_APPROVAL_CONTROL.equals(t.getExternalControlId())&&Objects.equals(batchId,t.getBatchId())).forEach(t->{t.resolve();recordActivityCompletion(t,"PREPARATION_APPROVAL_ACCEPTED");});}
     @Transactional(readOnly=true) public List<TaskView> details(Long applicationId){return visible(applicationId).stream().map(this::view).toList();}
     @Transactional(readOnly=true) public Summary summary(Long applicationId){List<HumanReviewTask> active=visible(applicationId);if(active.isEmpty())return Summary.empty();HumanReviewTask top=active.stream().min(Comparator.comparingInt(t->priority(t.getCompactStatus()))).orElseThrow();return new Summary(top.getCompactStatus().name(),top.getExplanation(),active.size());}
@@ -73,12 +74,27 @@ public class HumanReviewService {
     }
     public TaskView saveForLater(Long applicationId,Long taskId){HumanReviewTask task=owned(applicationId,taskId);task.queue();return view(task);}
     public TaskView technicalFailure(Long applicationId,Long taskId){return saveForLater(applicationId,taskId);}
+    public record LegacyTaskClassification(Long taskId,Long applicationId,String category,String reason){}
+    @Transactional(readOnly=true) public List<LegacyTaskClassification> classifyLegacy(Long app){
+        var application=applications.findById(app).orElseThrow();boolean terminal=!Set.of("SAVED","PREPARING").contains(application.getStatus().name());
+        return tasks.findByApplicationIdAndStateNotOrderByCreatedAtAsc(app,HumanReviewTask.State.RESOLVED).stream().map(task->{
+            if(terminal)return new LegacyTaskClassification(task.getId(),app,"A","Application has left active preparation; task cannot authorize or reopen it.");
+            if(PREPARATION_APPROVAL_CONTROL.equals(task.getExternalControlId())&&task.getBatchId()!=null&&batches.findById(task.getBatchId()).map(b->Set.of(AutomationBatch.Status.CANCELLED,AutomationBatch.Status.COMPLETED).contains(b.getStatus())).orElse(false))return new LegacyTaskClassification(task.getId(),app,"A","Terminal batch's preparation-consent request cannot continue or authorize a new execution.");
+            if(task.getCategory()==Category.FINAL_APPLICATION_REVIEW&&task.getPreparationSessionId()==null)return new LegacyTaskClassification(task.getId(),app,"D","Legacy review lacks a preparation-session checkpoint. Review saved evidence; do not assume external failure.");
+            return new LegacyTaskClassification(task.getId(),app,"B",COVER_LETTER_WRITING_CONTROL.equals(task.getExternalControlId())?"Writing or eligibility requires current policy and evidence review; old authority is not delegated writing consent.":"Applicant decision or employer interaction remains unresolved.");
+        }).toList();
+    }
+    public int supersedeObsoleteTasks(Long app){
+        applications.lockForMaterialSelectionById(app);var obsolete=classifyLegacy(app).stream().filter(c->c.category().equals("A")).map(LegacyTaskClassification::taskId).collect(java.util.stream.Collectors.toSet());
+        int count=0;for(var task:tasks.findByApplicationIdAndStateNotOrderByCreatedAtAsc(app,HumanReviewTask.State.RESOLVED))if(obsolete.contains(task.getId())){task.resolve();recordTaskEvent(task,"LEGACY_TASK_NO_LONGER_ACTIONABLE","TASK_SUPERSEDED");count++;}return count;
+    }
     public TaskView reconcileQueue(Long applicationId){
         return reconcileQueue(applicationId,null);
     }
     public TaskView reconcileQueue(Long applicationId,Long owningBatchId){
         // Serialize task discovery/creation across simultaneously opened controllers.
-        applications.lockForMaterialSelectionById(applicationId);
+        supersedeObsoleteTasks(applicationId);
+        if(!Set.of("SAVED","PREPARING").contains(applications.findById(applicationId).orElseThrow().getStatus().name()))return null;
         List<HumanReviewTask> current=new ArrayList<>(active(applicationId));
         // A cancelled owner's consent request cannot authorize or resume a new run.
         for(var task:current)if(PREPARATION_APPROVAL_CONTROL.equals(task.getExternalControlId())&&task.getBatchId()!=null&&batches.findById(task.getBatchId()).map(b->b.getStatus()==AutomationBatch.Status.CANCELLED).orElse(false)){

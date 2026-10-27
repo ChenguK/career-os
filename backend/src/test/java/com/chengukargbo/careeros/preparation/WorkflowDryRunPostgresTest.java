@@ -17,7 +17,7 @@ import com.chengukargbo.careeros.questions.*;
 import static com.chengukargbo.careeros.preparation.AtsPreparationPlanDtos.*;
 
 /** Committed HTTP fixtures must run in a disposable database, never the applicant database. */
-@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties="careeros.intelligence.provider=CONTROLLED_188")
 @Import(WorkflowDryRunPostgresTest.Contracts.class)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class WorkflowDryRunPostgresTest extends ProviderUploadOperationPostgresTest {
@@ -35,6 +35,15 @@ class WorkflowDryRunPostgresTest extends ProviderUploadOperationPostgresTest {
   jdbc.update("insert into applicant_profiles(profile_key,first_name,last_name,email,verified,last_verified_at) values('PRIMARY','Synthetic','Applicant','synthetic@example.invalid',true,now()) on conflict do nothing");
  }
  @TestConfiguration static class Contracts {
+  @Bean com.chengukargbo.careeros.intelligence.WritingIntelligenceProvider controlledWriting(){return new com.chengukargbo.careeros.intelligence.WritingIntelligenceProvider(){
+   public String id(){return "CONTROLLED_188";}public String model(){return "isolated-evidence-fixture";}public boolean available(){return true;}
+   public Result generate(Request request){
+    var evidence=request.evidence().stream().filter(e->e.kind().equals("APPLICANT_SUMMARY")).findFirst().orElseThrow();
+    String text=request.priorDraft()==null?evidence.text():request.priorDraft();
+    var claims=Arrays.stream(evidence.text().split("(?<=[.!?])\\s+")).map(sentence->new Claim(sentence,evidence.id(),sentence)).toList();
+    return new Result(text,"Verified fixture summary",List.of(evidence.id()),claims,List.of(),false);
+   }
+  };}
   @Bean GuardedSelectionProviderContract syntheticSelections(){return new GuardedSelectionProviderContract(){
    public boolean matches(QuestionContext c){return c.provider().equals("ASHBY")&&c.jobKey().equals("isolated-workflow-176");}
    public boolean liveVerified(){return true;} public String version(){return "SYNTHETIC_176_V1";}
@@ -217,27 +226,69 @@ class WorkflowDryRunPostgresTest extends ProviderUploadOperationPostgresTest {
   }finally{process.destroyForcibly();if(!TestTransaction.isActive())TestTransaction.start();}
  }
 
- @Test void autonomousProductionBatchReachesConfirmedSubmissionWithoutReview()throws Exception{
+ @org.junit.jupiter.params.ParameterizedTest @org.junit.jupiter.params.provider.ValueSource(booleans={false,true}) void autonomousProductionBatchReachesConfirmedSubmissionWithoutReview(boolean generateWriting)throws Exception{
   approvedQuestions(true,7,0);
   jdbc.update("update job_opportunities set job_description='Responsibilities: Build synthetic remote software. Requirements: Verified fixture engineering experience.' where id=?",job);entities.clear();
   jdbc.update("delete from application_human_review_tasks where application_id=? and external_control_id='CAREEROS_PROVIDER_UPLOAD_AUTHORITY'",app);
-  var batch=applicationBatches.create(List.of(app),true,true);applicationBatches.start(batch.id());
+  if(generateWriting)prepareMissingCoverLetterFixture();
+  var batch=applicationBatches.create(List.of(app),true,true,generateWriting);applicationBatches.start(batch.id());
   TestTransaction.flagForCommit();TestTransaction.end();
   var directory=Path.of(System.getProperty("user.dir")).toAbsolutePath().getParent();
   var process=new ProcessBuilder(System.getenv().getOrDefault("CAREEROS_WORKER_NODE","node"),directory.resolve("scripts/autonomous-production-journey.mjs").toString(),Integer.toString(port),app.toString(),batch.id().toString()).directory(directory.toFile()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
   try(var output=new BufferedReader(new InputStreamReader(process.getInputStream()));var input=new PrintWriter(process.getOutputStream(),true)){
    String line=java.util.concurrent.CompletableFuture.supplyAsync(()->{try{return output.readLine();}catch(IOException e){throw new java.io.UncheckedIOException(e);}}).get(60,java.util.concurrent.TimeUnit.SECONDS);assertThat(line).isEqualTo("AUTHORIZED");
    TestTransaction.start();entities.clear();var operation=applicationExecutions.latest(app);
+   if(generateWriting){
+    var selected=covers.current(app,"*/*",5_242_880);assertThat(selected.ready()).isTrue();cover=selected.materialId();approval=approvals.status(app).approvalId();
+    assertThat(jdbc.queryForObject("select count(*) from application_batch_events where batch_id=? and event_type='ITEM_WRITING_SYSTEM_APPROVAL'",Integer.class,batch.id())).isEqualTo(2);
+    assertThat(jdbc.queryForObject("select generation_lineage_json from career_materials where id=?",String.class,cover)).contains("SYSTEM_DELEGATED");
+    keys.add(jdbc.queryForObject("select storage_key from career_materials where id=?",String.class,cover));
+   }
    var upload=operations.latest(app);var dispatch=jdbc.queryForMap("select execution_authorization_id,approved_field_plan_id from provider_upload_operations where id=?",upload.id());Long authority=((Number)dispatch.get("execution_authorization_id")).longValue();
    var identity=new LinkedHashMap<String,Object>();identity.put("applicationId",app);identity.put("sessionId",session);identity.put("snapshotId",snapshot);identity.put("preparationApprovalId",approval);identity.put("executionAuthorizationId",authority);identity.put("approvedFieldPlanId",dispatch.get("approved_field_plan_id"));identity.put("planHash",approvals.status(app).approvedPlanHash());identity.put("applicationExecutionId",operation.id());identity.put("uploadOperationId",upload.id());identity.put("fields",fields.get(app,session).fields());identity.put("optionalExternalIds",List.of());
    identity.put("materials",jdbc.queryForList("select id as \"materialId\",material_type as \"materialType\",content_sha256 as sha256,case when id=? then '_systemfield_resume' else 'cover' end as \"externalId\" from career_materials where id in (?,?) order by id",resume,resume,cover));
    TestTransaction.flagForCommit();TestTransaction.end();input.println(browserJson.writeValueAsString(identity));
    assertThat(process.waitFor(90,java.util.concurrent.TimeUnit.SECONDS)).isTrue();assertThat(process.exitValue()).isZero();TestTransaction.start();entities.clear();
    assertThat(applicationExecutions.latest(app).state()).isEqualTo("CONFIRMED");assertThat(jdbc.queryForObject("select status from applications where id=?",String.class,app)).isEqualTo("APPLIED");assertThat(applicationBatches.get(batch.id()).progress().submitted()).isEqualTo(1);
-   assertThat(jdbc.queryForObject("select count(*) from application_human_review_tasks where application_id=?",Integer.class,app)).isZero();
+   assertThat(jdbc.queryForObject("select count(*) from application_human_review_tasks where application_id=? and state<>'RESOLVED'",Integer.class,app)).isZero();
    assertThat(jdbc.queryForObject("select count(*) from application_execution_operations where application_id=?",Integer.class,app)).isEqualTo(1);
    assertThat(jdbc.queryForObject("select count(*) from submission_attempt_results where application_id=?",Integer.class,app)).isEqualTo(1);
   }finally{process.destroyForcibly();if(!TestTransaction.isActive())TestTransaction.start();}
+ }
+ @Test void humanAuthorshipPolicyStopsDelegatedWritingBeforeInference(){
+  approvedQuestions(true,7,0);prepareMissingCoverLetterFixture();
+  jdbc.update("update application_writing_policy_evidence set writing_policy='USER_AUTHORED_REQUIRED' where application_id=?",app);
+  jdbc.update("delete from application_human_review_tasks where application_id=? and external_control_id='CAREEROS_PROVIDER_UPLOAD_AUTHORITY'",app);
+  var batch=applicationBatches.create(List.of(app),true,true,true);applicationBatches.start(batch.id());var claim=applicationBatches.claimNext(batch.id());assertThat(claim).isNotNull();
+  var boundary=applicationBatches.prepareOwnedWriting(batch.id(),claim.item().id(),new com.chengukargbo.careeros.batch.ApplicationBatchService.FieldAuthorityRequest(claim.claimToken()));
+  assertThat(boundary.kind()).isEqualTo("WRITING");assertThat(boundary.actionableUserWork()).isTrue();
+  assertThat(jdbc.queryForObject("select count(*) from writing_intelligence_steps where application_id=?",Integer.class,app)).isZero();
+  assertThat(jdbc.queryForObject("select count(*) from writing_artifacts a join writing_revisions r on r.id=a.writing_revision_id join writing_contents c on c.id=r.writing_content_id where c.application_id=?",Integer.class,app)).isZero();
+  assertThat(applicationExecutions.latest(app)).isNull();assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Integer.class,app)).isZero();
+ }
+ @Autowired com.chengukargbo.careeros.generation.ApplicationGenerationContextService generationContexts;
+ Long originalWritingResume;boolean writingProfileChanged;
+ @AfterEach void restoreWritingFixtureProfile(){if(!writingProfileChanged)return;
+  if(TestTransaction.isActive()){TestTransaction.flagForRollback();TestTransaction.end();}
+  new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(tx->jdbc.update("update applicant_profiles set default_resume_material_id=? where profile_key='PRIMARY' and default_resume_material_id=?",originalWritingResume,resume));
+  writingProfileChanged=false;TestTransaction.start();
+ }
+ void prepareMissingCoverLetterFixture(){
+  originalWritingResume=jdbc.queryForObject("select default_resume_material_id from applicant_profiles where profile_key='PRIMARY'",Long.class);writingProfileChanged=true;
+  jdbc.update("update applicant_profiles set default_resume_material_id=? where profile_key='PRIMARY'",resume);
+  jdbc.update("update career_materials set active=false where id=?",cover);
+  jdbc.update("delete from preparation_approval_items where approval_id in(select id from preparation_approvals where application_id=?)",app);jdbc.update("delete from preparation_approvals where application_id=?",app);
+  var structure=new com.chengukargbo.careeros.resume.StructuredResume(null,"I develop accessible web applications. I test form behavior and verify document attachments.",List.of(),List.of(),List.of(),List.of(),List.of());
+  var material=jdbc.queryForMap("select content_sha256,updated_at from career_materials where id=?",resume);
+  entities.persist(new com.chengukargbo.careeros.resume.ResumeExtraction(resume,(String)material.get("content_sha256"),jdbc.queryForObject("select updated_at from career_materials where id=?",OffsetDateTime.class,resume),"1.1",structure.summary(),browserJson.writeValueAsString(structure)));entities.flush();
+  generationContexts.recordOfficial(app,new com.chengukargbo.careeros.generation.OfficialJobPostingSource.Posting("https://jobs.ashbyhq.com/upload-fixture/requisition","https://jobs.ashbyhq.com/upload-fixture/requisition","Scoped upload fixture","Responsibilities\nBuild accessible remote software.\nRequirements\nTest form behavior."));
+  jdbc.update("insert into application_writing_policy_evidence(application_id,scope,writing_policy,evidence_hash,evidence_source,observed_at) values(?,'APPLICATION','AI_ALLOWED',repeat('f',64),'APPLICATION_NOTICE',now())",app);
+  doCallRealMethod().when(covers).current(eq(app),any(),anyLong());
+  var previous=plan;
+  when(plans.get(app)).thenAnswer(invocation->{
+   var selected=covers.current(app,"*/*",5_242_880);var all=previous.items().stream().map(item->!"UPLOAD_COVER_LETTER".equals(item.inputType())?item:new Item(item.kind(),item.externalId(),item.label(),true,item.inputType(),null,null,"APPLICATION_SELECTION",selected.ready()?ItemStatus.READY:ItemStatus.BLOCKED_AUTHORITY,!selected.ready(),null,selected.materialId(),selected.deliveryFilename(),selected.issue(),item.displayOrder())).toList();
+   return new Response(app,snapshot,previous.snapshotFingerprint(),all,new Summary(all.size(),all.size(),0,selected.ready()?all.size():all.size()-1,selected.ready()?0:1,0,0,selected.ready(),selected.ready()?List.of():List.of("Cover letter required")));
+  });entities.clear();
  }
  @Autowired com.chengukargbo.careeros.humanreview.SupervisedBrowserSessionService supervised;
  @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;

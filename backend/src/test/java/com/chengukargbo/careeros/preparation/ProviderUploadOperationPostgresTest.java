@@ -35,7 +35,7 @@ class ProviderUploadOperationPostgresTest {
  @Autowired PreparationExecutionService executions;@Autowired ApprovedFieldPlanService fields;@Autowired PreparationCompletionService completion;
  @Autowired MaterialUploadAuthorizationService uploads;@Autowired ResumeUploadExecutionService transfers;@Autowired MaterialUploadProviderVerificationService verifications;
  @Autowired jakarta.persistence.EntityManager entities;
- @MockitoBean AtsPreparationPlanService plans;@MockitoBean ApplicationCoverLetterSelectionService covers;
+ @MockitoBean AtsPreparationPlanService plans;@MockitoSpyBean ApplicationCoverLetterSelectionService covers;
  @MockitoBean com.chengukargbo.careeros.batch.LocalAnswerBatchContinuationService batches;
  @MockitoSpyBean SupervisedPreparationContinuationService continuation;
  Long app,job,target,session,snapshot,resume,cover,approval;List<String> keys=new ArrayList<>();boolean committed;

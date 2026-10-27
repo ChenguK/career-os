@@ -83,7 +83,10 @@ export class ProductionApplicationWorkflow {
     if(automatic){
       if(steps.has(boundary.kind))return {state:"FAILED",resultCode:"LOCAL_PREPARATION_STALLED",safeReason:"CareerOS could not advance the saved preparation checkpoint. No employer action was repeated."};
       steps.add(boundary.kind);
-      boundary=boundary.kind==="JOB_CONTEXT_CAPTURE"?await this.dependencies.client.continueJobContext(applicationId):await this.dependencies.client.prepareOwnedWork(applicationId);
+      if(boundary.kind==="JOB_CONTEXT_CAPTURE")boundary=await this.dependencies.client.continueJobContext(applicationId);
+      else try{boundary=claim?await this.dependencies.client.prepareBatchWriting(claim.batchId,claim.item.id,claim.claimToken):await this.dependencies.client.prepareOwnedWork(applicationId);}
+      catch{return {state:"WAITING_FOR_HUMAN",compactReason:"REVIEW",resultCode:"COVER_LETTER_WRITING_REVIEW_REQUIRED",safeReason:"CareerOS could not finish permitted writing. Review writing or restore the required evidence or configured provider before continuing."};}
+      if(boundary.kind==="WRITING"&&boundary.actionableUserWork)return {state:"WAITING_FOR_HUMAN",compactReason:"REVIEW",resultCode:boundary.resultCode,safeReason:boundary.safeReason};
       // Reconstruct execution readiness under the same claim. A local checkpoint is not new consent.
       if(claim)return this.prepareFields(applicationId,claim,steps);
     }

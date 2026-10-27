@@ -71,5 +71,41 @@ class BatchIndependencePostgresTest {
   var batch=batches.create(List.of(app),true);batches.start(batch.id());assertThat(batches.claimNext(batch.id()).item().applicationId()).isEqualTo(app);
   assertThatThrownBy(()->eligibility.requireEligible(app)).hasMessageContaining("verified job requirements");assertThat(jdbc.queryForObject("select count(*) from application_execution_operations where application_id=?",Long.class,app)).isZero();
  }
+ @Test void cancelledPrePreparationOwnerCanBeReleasedWithoutAuthorityOrHistoryLoss(){
+  Long app=application("https://fixture.example/stale/"+UUID.randomUUID());
+  var old=batches.create(List.of(app));batches.start(old.id());assertThat(batches.claimNext(old.id())).isNull();batches.cancel(old.id());
+  var original=jdbc.queryForList("select id,event_type,safe_message,occurred_at from application_batch_events where batch_id=? order by id",old.id());
+  var task=jdbc.queryForMap("select id,explanation,created_at from application_human_review_tasks where application_id=?",app);
+  assertThat(tracker.findByJobOpportunityId(jdbc.queryForObject("select job_opportunity_id from applications where id=?",Long.class,app)).nextBoundary().action().kind()).isEqualTo("START");
+  assertThat(batches.releaseObsoleteOwnership(app)).isEqualTo(1);
+  assertThat(batches.releaseObsoleteOwnership(app)).isZero();entities.flush();
+  assertThat(batches.get(old.id()).state()).isEqualTo("CANCELLED");
+  assertThat(batches.get(old.id()).items().getFirst().state()).isEqualTo("SKIPPED");
+  assertThat(jdbc.queryForList("select id,event_type,safe_message,occurred_at from application_batch_events where batch_id=? order by id",old.id()).subList(0,original.size())).isEqualTo(original);
+  assertThat(jdbc.queryForMap("select id,explanation,created_at from application_human_review_tasks where id=?",task.get("id"))).isEqualTo(task);
+  assertThat(jdbc.queryForObject("select state from application_human_review_tasks where id=?",String.class,task.get("id"))).isEqualTo("RESOLVED");
+  assertThat(jdbc.queryForObject("select count(*) from human_intervention_events where human_review_task_id=? and event_type='TASK_SUPERSEDED'",Integer.class,task.get("id"))).isEqualTo(1);
+  assertThat(jdbc.queryForObject("select count(*) from application_batch_events where batch_id=? and event_type like '%AUTHORIZED'",Integer.class,old.id())).isZero();
+  assertThat(jdbc.queryForObject("select status from applications where id=?",String.class,app)).isEqualTo("SAVED");
+  assertThat(batches.create(List.of(app),true,true).id()).isNotEqualTo(old.id());
+ }
+ @Test void activeOwnerIsNeverReleasedAsStale(){
+  Long app=application("https://fixture.example/active/"+UUID.randomUUID());var owner=batches.create(List.of(app));
+  assertThat(batches.releaseObsoleteOwnership(app)).isZero();
+  assertThat(tracker.findByJobOpportunityId(jdbc.queryForObject("select job_opportunity_id from applications where id=?",Long.class,app)).nextBoundary().action().kind()).isEqualTo("CONTINUE");
+  assertThatThrownBy(()->batches.create(List.of(app),true,true)).hasMessageContaining("unfinished batch");
+  assertThat(batches.get(owner.id()).items().getFirst().state()).isEqualTo("QUEUED");
+ }
+ @Test void terminalLifecycleSupersedesOldTasksOnceWithoutRewritingEvidence(){
+  Long app=application("https://fixture.example/terminal/"+UUID.randomUUID());
+  var task=humans.queue(app,null,com.chengukargbo.careeros.handoff.HumanActionRequest.Category.VERIFY_REQUIRED_MATERIAL,"Historical cover letter request","CAREEROS_COVER_LETTER_WRITING",null);entities.flush();
+  jdbc.update("update applications set status='REJECTED' where id=?",app);entities.clear();
+  var original=jdbc.queryForMap("select id,explanation,created_at from application_human_review_tasks where id=?",task.id());
+  assertThat(humans.classifyLegacy(app)).singleElement().satisfies(c->assertThat(c.category()).isEqualTo("A"));
+  assertThat(humans.supersedeObsoleteTasks(app)).isEqualTo(1);assertThat(humans.supersedeObsoleteTasks(app)).isZero();entities.flush();
+  assertThat(jdbc.queryForMap("select id,explanation,created_at from application_human_review_tasks where id=?",task.id())).isEqualTo(original);
+  assertThat(jdbc.queryForObject("select count(*) from human_intervention_events where human_review_task_id=? and event_type='TASK_SUPERSEDED'",Integer.class,task.id())).isEqualTo(1);
+  assertThat(jdbc.queryForObject("select status from applications where id=?",String.class,app)).isEqualTo("REJECTED");
+ }
  Long application(String url){Long company=jdbc.queryForObject("insert into companies(name) values(?) returning id",Long.class,"Synthetic batch "+UUID.randomUUID());Long job=jdbc.queryForObject("insert into job_opportunities(company_id,position_title,remote_type,salary_currency,priority,application_url,created_at,updated_at) values(?,'Synthetic batch role','REMOTE','USD',3,?,now(),now()) returning id",Long.class,company,url);return jdbc.queryForObject("insert into applications(job_opportunity_id,status,cover_letter_needed,created_at,updated_at) values(?,'SAVED',false,now(),now()) returning id",Long.class,job);}
 }

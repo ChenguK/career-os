@@ -13,7 +13,10 @@ execution are separate authority layers. See also
    evidence remains `UNKNOWN`.
 4. Provenance distinguishes user-authored, imported user-authored, AI-assisted,
    AI-generated, and historically unknown text.
-5. The applicant approves the exact response or writing revision.
+5. The applicant approves the exact response or writing revision, or CareerOS records
+   system approval of an eligible cover-letter revision under explicit delegated
+   writing authority after the
+   conservative checks below. System approval is not personal applicant review.
 6. Preparation approval freezes the current canonical plan, answers, selected
    materials, snapshot and integrity fingerprints.
 7. Application execution consent permits exact external interactions with that
@@ -32,18 +35,23 @@ distinct. Answering once never silently creates a globally reusable answer.
 Approved writing, revision history, PDF/DOCX artifacts, selection state, and
 content-integrity checks retain their established authority and lineage rules.
 
-## One execution approval, unchanged writing authority
+## Application authorization and exact execution scope
 
-For supported normal application execution, the final review's **Submit
-Application** action authorizes approved-answer restoration, exact selected-file
-upload, final submission and provider outcome verification. Internal restoration,
+The batch and individual **Start This Application** paths authorize supported
+preparation through verified submission once for the selected applications. Their
+disclosure includes automatic permitted writing. No routine final-review pause
+is added under valid full-execution scope. The existing standalone final review's
+**Submit Application** action also authorizes approved-answer restoration, exact
+selected-file upload, final submission and provider outcome verification. Internal restoration,
 upload and submission capabilities remain distinct, with separate single-use
 technical authorities and durable evidence. A second routine upload or submission
 approval is unnecessary for the unchanged disclosed scope.
 
-This consent does not authorize reanswering questions, contextual inference,
-regenerating a cover letter, modifying an approved revision, selecting a different
-file, or responding to a new employer question. Restoration reproduces an
+Exact execution-operation consent does not itself authorize reanswering questions,
+contextual inference, regenerating a cover letter, modifying an approved revision,
+selecting a different file, or responding to a new employer question. Delegated
+writing is a separately recorded part of the initial disclosed batch scope,
+completed before the immutable external execution scope is constructed. Restoration reproduces an
 approved answer; it is not editing or replacement authority. Human edits or newly
 required information must pass the existing canonical approval workflow and
 invalidate execution permission when the submitted scope changes.
@@ -58,6 +66,38 @@ the submission.
 Historical upload-only permissions and standalone submission approvals keep their
 original scopes. They are never retroactively expanded. Neither local preparation
 readiness nor approval of a writing revision grants employer submission authority.
+
+## Delegated writing preparation
+
+A new initial authorization must explicitly record `BATCH_WRITING_DELEGATED`
+with current full-execution consent. Earlier preparation or submission consent
+is never interpreted as writing delegation. The existing batch claim, ownership,
+pause, expiration, eligibility and prior-execution checks apply before writing
+and again before approval and material selection.
+
+Automatic completion is limited to a new, untouched cover-letter workspace with
+verified employer permission, an identity-matched official job observation,
+verified applicant context and no selected document to replace. Existing applicant
+text and previously generated drafts remain available for review; they are not
+silently replaced or adopted. Human-authorship requirements, unknown employer
+permission, and personal-review instructions stop automatic approval.
+
+The existing assisted writer, factual checks, current-evidence review, writing
+checks and document renderer are reused. Delegated approval additionally requires
+complete sentence-level coverage from current authoritative applicant evidence.
+A valid citation for a fragment cannot certify surrounding claims or personal
+judgment. Unsupported paraphrases, connecting assertions, unresolved critic or
+quality findings, and drafts needing a further revision require applicant review.
+This is deliberately narrower than general semantic entailment.
+
+Successful preparation records `SYSTEM_DELEGATED` approval against the exact
+writing revision and owning batch item, then generates and selects a PDF using
+the existing material service. Artifact lineage includes the approval source,
+revision and document hash. The writing task resolves through its existing
+lifecycle; the same authorized batch constructs the exact external execution
+scope and continues. No model fallback or provider switch is selected implicitly.
+A model or evidence failure becomes writing assistance, without upload or
+submission authority being created by the failure.
 
 ## Employer-form inspection and recovered preparation
 

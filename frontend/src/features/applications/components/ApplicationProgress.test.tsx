@@ -12,3 +12,10 @@ test('eligibility is a direct editor decision rather than technical failure or c
  render(<ApplicationProgress row={row} dirty={false} revision={0} onReview={review} onEditLink={vi.fn()} onRemove={vi.fn()}/>);
  expect(await screen.findByText('Not a match — Review required')).toBeVisible();expect(await screen.findByRole('button',{name:'Skip This Application'})).toBeVisible();expect(screen.getByRole('button',{name:'Review Job Requirements'})).toBeVisible();expect(screen.queryByRole('button',{name:'Review Needs You'})).not.toBeInTheDocument();expect(screen.queryByRole('button',{name:'Start This Application'})).not.toBeInTheDocument();expect(screen.queryByText('Failed')).not.toBeInTheDocument();expect(review).not.toHaveBeenCalled();
 });
+
+test('server start decision ignores a cancelled batch stale item and discloses writing delegation',async()=>{
+ const row={applicationId:9702,jobOpportunityId:8,status:'SAVED',applicationUrl:'https://fixture.example/application',nextBoundary:{kind:'PREPARATION_AUTHORITY',owner:'USER',actionableUserWork:false,compactStatus:'Start application',controllerType:'PREPARATION_APPROVAL',batchPolicy:'PAUSE',resultCode:'PREPARATION_APPROVAL_REQUIRED',action:{kind:'START',label:'Start This Application',batchId:null,reason:'Fresh scope required',freshAuthorization:true}}} as ApplicationTrackerRow;
+ vi.mocked(getApplicationTrackerRow).mockResolvedValue(row);
+ render(<ApplicationProgress row={row} dirty={false} revision={0} onReview={vi.fn()} onEditLink={vi.fn()} onRemove={vi.fn()}/>);
+ expect(await screen.findByRole('button',{name:'Start This Application'})).toBeEnabled();expect(screen.getByText(/automatically preparing and selecting evidence-supported writing/)).toBeVisible();expect(screen.queryByRole('button',{name:'Review Needs You'})).toBeNull();
+});
