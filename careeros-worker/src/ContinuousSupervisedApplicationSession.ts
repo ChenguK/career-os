@@ -88,7 +88,7 @@ export async function runContinuousSupervisedApplicationSession(o:ContinuousSess
       if(!complete(observed,o.requiredExternalIds,materials))throw new Error("Required application state changed after provider review");
       const afterChallenge=await challenge.inspectHumanChallenge(page);if(afterChallenge==="HUMAN_CHALLENGE_PRESENT")continue;
       if(afterChallenge==="HUMAN_CHALLENGE_STATE_INDETERMINATE")throw new Error("Human verification state is indeterminate");}}
-    await set("READY_FOR_HUMAN_FINAL_REVIEW");
+    if(o.holdForFinalReview!==false)await set("READY_FOR_HUMAN_FINAL_REVIEW");
     if(o.holdForFinalReview){const request=deriveHumanActionRequest({challengePresent:false,requiredMaterialNeedsHumanVerification:false,
       optionalMaterialNeedsHumanVerification:false,generatedNarrativeNeedsReview:!!o.generatedNarrativeNeedsReview,
       requiredFieldsNeedReview:true,finalReview:true});await o.onFinalReviewReady?.(page);for(;;){const action=await untimedHumanWait(o,request);

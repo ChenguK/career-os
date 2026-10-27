@@ -66,7 +66,7 @@ public class NeedsYouPacketService {
         boolean preparationReady=false;
         if(errors.isEmpty())try{preparationReady=finalizeLocal(applicationId);}catch(RuntimeException failure){errors.add(failure.getMessage());}
         reviews.reconcileQueue(applicationId);
-        String message=null;if(errors.isEmpty()&&workflow.get(applicationId).humanRequests().isEmpty()&&(!submitted.isEmpty()||preparationReady)&&continuation!=null)try{message=continuation.resume(batchIds);}catch(RuntimeException failure){errors.add("Preparation saved, but CareerOS could not confirm automatic continuation. Your saved work has not been lost.");}
+        String message=null;if(errors.isEmpty()&&workflow.get(applicationId).humanRequests().isEmpty()&&(!submitted.isEmpty()||preparationReady)&&continuation!=null)try{message=continuation.resumeForApplication(applicationId,batchIds);}catch(RuntimeException failure){errors.add("Preparation saved, but CareerOS could not confirm automatic continuation. Your saved work has not been lost.");}
         if(message==null&&errors.isEmpty())message="Preparation saved. Review the current preparation boundary below; upload and submission remain separately authorized.";
         return packet(applicationId,List.copyOf(errors),message);
     }

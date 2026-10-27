@@ -17,8 +17,8 @@ class NeedsYouPacketServiceTest {
   var continuation=mock(com.chengukargbo.careeros.batch.LocalAnswerBatchContinuationService.class);service.setContinuation(continuation);
   var before=workflow.get(1L);var after=new PreparationWorkflowDtos.RunView(1L,"Employer","Engineer",PreparationWorkflowDtos.WorkflowState.PREPARATION_NOT_STARTED,3,3,0,0,0,0,List.of(),false,false,PreparationWorkflowDtos.NextAction.NONE,List.of(),List.of(),List.of(),before.advanced());when(workflow.get(1L)).thenReturn(after);
   when(reviews.details(1L)).thenReturn(List.of());var task=new HumanReviewService.TaskView(91L,1L,108L,Category.VERIFY_REQUIRED_MATERIAL,"REVIEW","Résumé","PENDING",HumanReviewService.RESUME_SELECTION_CONTROL,4L,"LOCAL_MATERIAL");when(reviews.writingTasks(1L)).thenReturn(List.of(task));
-  var plan=mock(AtsPreparationPlanDtos.Response.class);var summary=mock(AtsPreparationPlanDtos.Summary.class);when(plan.summary()).thenReturn(summary);when(summary.automationReady()).thenReturn(true);when(plans.get(1L)).thenReturn(plan);when(continuation.resume(List.of(108L))).thenReturn("CareerOS resumed your batch");
-  var packet=service.submit(1L,new NeedsYouPacketService.Submit(List.of()));verify(reviews).resolveLocal(1L,91L);verify(continuation).resume(List.of(108L));assertThat(packet.continuationAccepted()).isTrue();
+  var plan=mock(AtsPreparationPlanDtos.Response.class);var summary=mock(AtsPreparationPlanDtos.Summary.class);when(plan.summary()).thenReturn(summary);when(summary.automationReady()).thenReturn(true);when(plans.get(1L)).thenReturn(plan);when(continuation.resumeForApplication(1L,List.of(108L))).thenReturn("CareerOS resumed your batch");
+  var packet=service.submit(1L,new NeedsYouPacketService.Submit(List.of()));verify(reviews).resolveLocal(1L,91L);verify(continuation).resumeForApplication(1L,List.of(108L));assertThat(packet.continuationAccepted()).isTrue();
  }
  private final HumanReviewService reviews=mock(HumanReviewService.class);private final ApplicationPreparationWorkflowService workflow=mock(ApplicationPreparationWorkflowService.class);private final AtsPreparationPlanService plans=mock(AtsPreparationPlanService.class);private final ObservedControlContractService controls=mock(ObservedControlContractService.class);private final QuestionAssistanceService assistance=mock(QuestionAssistanceService.class);private final SourceReferenceService sources=mock(SourceReferenceService.class);private final PreparationApprovalService approvals=mock(PreparationApprovalService.class);
  private final NeedsYouPacketService service=new NeedsYouPacketService(reviews,workflow,plans,controls,assistance,sources,approvals,new ObjectMapper());
@@ -45,9 +45,9 @@ class NeedsYouPacketServiceTest {
   when(reviews.details(1L)).thenAnswer(call->saved.get()?List.of():List.of(task));
   when(workflow.save(eq(1L),any())).thenAnswer(call->{saved.set(true);return after;});
   var plan=mock(AtsPreparationPlanDtos.Response.class);var summary=mock(AtsPreparationPlanDtos.Summary.class);when(plan.summary()).thenReturn(summary);when(plans.get(1L)).thenReturn(plan);
-  when(continuation.resume(List.of(108L))).thenReturn("Required questions complete. CareerOS resumed your batch.");
+  when(continuation.resumeForApplication(1L,List.of(108L))).thenReturn("Required questions complete. CareerOS resumed your batch.");
   var packet=service.submit(1L,new NeedsYouPacketService.Submit(List.of(new NeedsYouPacketService.Answer(11L,essential,null,List.of("yes-id"),false))));
-  verify(reviews).resolveLocal(1L,11L);verify(continuation).resume(List.of(108L));assertThat(packet.questionsComplete()).isTrue();assertThat(packet.continuationMessage()).contains("resumed");assertThat(packet.preparationApprovalId()).isNull();
+  verify(reviews).resolveLocal(1L,11L);verify(continuation).resumeForApplication(1L,List.of(108L));assertThat(packet.questionsComplete()).isTrue();assertThat(packet.continuationMessage()).contains("resumed");assertThat(packet.preparationApprovalId()).isNull();
  }
  @Test void numericNarrativeIsRejectedWithoutSavingOrResolvingTheAnswer(){when(controls.current(1L,principles)).thenReturn(new ObservedControlContractService.Control(principles,"How many years?","NUMBER",true,1,List.of()));var packet=service.submit(1L,new NeedsYouPacketService.Submit(List.of(new NeedsYouPacketService.Answer(10L,principles,"Learned six years ago and used it intermittently",List.of(),false))));assertThat(packet.errors()).singleElement().asString().contains("requires a number");verify(workflow,never()).save(anyLong(),any());verify(reviews,never()).resolveLocal(anyLong(),anyLong());}
  @Test void completedMaterialContinuesWithoutSubmittingAnotherQuestion(){
@@ -56,9 +56,9 @@ class NeedsYouPacketServiceTest {
   when(reviews.details(1L)).thenReturn(List.of(material));
   when(workflow.get(1L)).thenReturn(new PreparationWorkflowDtos.RunView(1L,"Employer","Engineer",PreparationWorkflowDtos.WorkflowState.WAITING_FOR_MATERIAL,3,2,0,0,1,0,List.of(),false,false,PreparationWorkflowDtos.NextAction.NONE,List.of(),List.of(),List.of(),null));
   var plan=mock(AtsPreparationPlanDtos.Response.class);var summary=mock(AtsPreparationPlanDtos.Summary.class);when(plan.summary()).thenReturn(summary);when(summary.automationReady()).thenReturn(true);when(plans.get(1L)).thenReturn(plan);
-  when(continuation.resume(List.of(108L))).thenReturn("CareerOS resumed your batch.");
+  when(continuation.resumeForApplication(1L,List.of(108L))).thenReturn("CareerOS resumed your batch.");
   var packet=service.submit(1L,new NeedsYouPacketService.Submit(List.of()));
-  verify(reviews).resolveLocal(1L,12L);verify(continuation).resume(List.of(108L));verify(workflow,never()).save(anyLong(),any());assertThat(packet.continuationAccepted()).isTrue();
+  verify(reviews).resolveLocal(1L,12L);verify(continuation).resumeForApplication(1L,List.of(108L));verify(workflow,never()).save(anyLong(),any());assertThat(packet.continuationAccepted()).isTrue();
  }
  @Test void absentMaterialDoesNotResumeAnEmptySubmission(){
   var continuation=mock(com.chengukargbo.careeros.batch.LocalAnswerBatchContinuationService.class);service.setContinuation(continuation);

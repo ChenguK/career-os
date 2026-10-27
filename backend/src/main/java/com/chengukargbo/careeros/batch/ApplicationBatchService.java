@@ -103,7 +103,7 @@ if(item.getState()==ApplicationBatchItem.State.WAITING_FOR_HUMAN&&"APPLICATION_U
   if(approval.status()==com.chengukargbo.careeros.preparation.PreparationApprovalDtos.Status.NONE)
    preparationApprovals.approve(item.getApplicationId(),new com.chengukargbo.careeros.preparation.PreparationApprovalDtos.ApproveRequest(approval.currentPlanHash(),true));
   var review=fullExecutions.review(item.getApplicationId());
-  if(!review.canAuthorize())return new ExecutionDispatch(true,null,null,review.blockers());
+  if(!review.canAuthorize())return new ExecutionDispatch(true,null,review.blockers().contains("The observed provider cannot currently execute verified final submission for this approved application.")?"UNSUPPORTED":null,review.blockers());
   // Existing full-execution service creates the root and delegates upload/submission checks.
   var operation=fullExecutions.authorize(item.getApplicationId(),new com.chengukargbo.careeros.preparation.ApplicationExecutionOperationService.Consent(review.scopeHash(),true));
   event(batchId,itemId,"ITEM_FULL_EXECUTION_AUTHORIZED",operation.id().toString());

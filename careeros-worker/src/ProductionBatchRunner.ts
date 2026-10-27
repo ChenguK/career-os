@@ -61,21 +61,34 @@ export class ProductionApplicationWorkflow {
     if (preparation.session?.state === "READY_FOR_REVIEW" || automation.state === "READY_FOR_REVIEW") return claim?this.prepareFields(applicationId,claim):review();
     return this.prepareFields(applicationId,claim);
   }
-  private async prepareFields(applicationId:number,claim?:BatchClaim):Promise<BatchItemOutcome>{
-    if((await this.dependencies.client.getPreparation(applicationId)).jobContextRequired)return this.local(applicationId);
+  private async prepareFields(applicationId:number,claim?:BatchClaim,steps=new Set<string>()):Promise<BatchItemOutcome>{
+    if((await this.dependencies.client.getPreparation(applicationId)).jobContextRequired)return this.local(applicationId,claim,steps);
     if(claim){
       const execution=await this.dependencies.client.batchExecuteApproved(claim.batchId,claim.item.id,claim.claimToken);
       if(execution.covered){
         if(execution.operationId)return {state:"READY_FOR_SUBMISSION",resultCode:"APPLICATION_EXECUTION_DISPATCHED",safeReason:"Authorized execution is processing; employer confirmation is still required"};
         // Use the authoritative boundary for missing facts, writing and materials.
-        const boundary=await this.local(applicationId);
+        if(execution.state==="UNSUPPORTED")return {state:"BLOCKED",resultCode:"PROVIDER_SUBMISSION_UNSUPPORTED",safeReason:execution.blockers.join(" ")};
+        const boundary=await this.local(applicationId,claim,steps);
+        if(boundary.resultCode==="APPLICATION_EXECUTION_DISPATCHED"||boundary.resultCode==="PROVIDER_SUBMISSION_UNSUPPORTED"||boundary.state==="FAILED")return boundary;
         if(boundary.state==="WAITING_FOR_HUMAN"&&boundary.resultCode!=="FINAL_REVIEW_REQUIRED")return boundary;
         return blocked(execution.blockers.join(" ")||"Current batch execution scope needs review");
       }
       const authority=await this.dependencies.client.batchApprovedFields(claim.batchId,claim.item.id,claim.claimToken);if(authority){await runApplication(applicationId,this.dependencies,authority);const prepared=await this.dependencies.client.getPreparation(applicationId);if(prepared.session?.state==="READY_FOR_REVIEW")return review();}}
-    return this.local(applicationId);
+    return this.local(applicationId,claim,steps);
   }
-  private async local(applicationId:number):Promise<BatchItemOutcome>{let boundary=await this.dependencies.client.getPreparationNextBoundary(applicationId);if(boundary.kind==="JOB_CONTEXT_CAPTURE")boundary=await this.dependencies.client.continueJobContext(applicationId);if(boundary.owner==="CAREEROS"&&boundary.kind==="WRITING_GENERATION")boundary=await this.dependencies.client.prepareOwnedWork(applicationId);return {state:boundary.actionableUserWork===false?"BLOCKED":boundary.kind==="SUBMISSION"?"READY_FOR_SUBMISSION":"WAITING_FOR_HUMAN",compactReason:boundary.compactReason,resultCode:boundary.resultCode,safeReason:boundary.safeReason};}
+  private async local(applicationId:number,claim?:BatchClaim,steps=new Set<string>()):Promise<BatchItemOutcome>{
+    let boundary=await this.dependencies.client.getPreparationNextBoundary(applicationId);
+    const automatic=boundary.kind==="JOB_CONTEXT_CAPTURE"||boundary.owner==="CAREEROS"&&boundary.kind==="WRITING_GENERATION";
+    if(automatic){
+      if(steps.has(boundary.kind))return {state:"FAILED",resultCode:"LOCAL_PREPARATION_STALLED",safeReason:"CareerOS could not advance the saved preparation checkpoint. No employer action was repeated."};
+      steps.add(boundary.kind);
+      boundary=boundary.kind==="JOB_CONTEXT_CAPTURE"?await this.dependencies.client.continueJobContext(applicationId):await this.dependencies.client.prepareOwnedWork(applicationId);
+      // Reconstruct execution readiness under the same claim. A local checkpoint is not new consent.
+      if(claim)return this.prepareFields(applicationId,claim,steps);
+    }
+    return {state:boundary.actionableUserWork===false?"BLOCKED":boundary.kind==="SUBMISSION"?"READY_FOR_SUBMISSION":"WAITING_FOR_HUMAN",compactReason:boundary.compactReason,resultCode:boundary.resultCode,safeReason:boundary.safeReason};
+  }
 }
 
 const ready = (): BatchItemOutcome => ({ state: "READY_FOR_SUBMISSION", resultCode: "READY_FOR_SUBMISSION", safeReason: "Application reached the submission authorization boundary" });

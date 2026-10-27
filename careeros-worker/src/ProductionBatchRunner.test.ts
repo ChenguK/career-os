@@ -9,6 +9,25 @@ function dependencies(client: Partial<CareerOsClient>): WorkerDependencies {
 }
 
 describe("production batch workflow", () => {
+  it("preserves a dispatch reached after local preparation instead of overwriting it with review",async()=>{
+    const client={getPreparation:vi.fn().mockResolvedValue({session:{state:"OBSERVED"}}),getAutomation:vi.fn().mockResolvedValue({state:"APPROVED_FOR_PREP"}),batchExecuteApproved:vi.fn().mockResolvedValueOnce({covered:true,operationId:null,blockers:["Materials not ready"]}).mockResolvedValue({covered:true,operationId:"root",state:"AUTHORIZED",blockers:[]}),getPreparationNextBoundary:vi.fn().mockResolvedValue({kind:"WRITING_GENERATION",owner:"CAREEROS"}),prepareOwnedWork:vi.fn().mockResolvedValue({kind:"FINAL_REVIEW",owner:"USER"})};
+    expect(await new ProductionApplicationWorkflow(dependencies(client)).process(8,{batchId:300,item:{id:2,applicationId:8},claimToken:"current"})).toMatchObject({state:"READY_FOR_SUBMISSION",resultCode:"APPLICATION_EXECUTION_DISPATCHED"});expect(client.batchExecuteApproved).toHaveBeenCalledTimes(2);expect(client.prepareOwnedWork).toHaveBeenCalledOnce();
+  });
+  it("does not turn unsupported submission capability into an applicant approval",async()=>{
+    const client={getPreparation:vi.fn().mockResolvedValue({session:{state:"OBSERVED"}}),getAutomation:vi.fn().mockResolvedValue({state:"APPROVED_FOR_PREP"}),batchExecuteApproved:vi.fn().mockResolvedValue({covered:true,state:"UNSUPPORTED",blockers:["Verified final submission is unavailable for this provider."]}),getPreparationNextBoundary:vi.fn()};
+    expect(await new ProductionApplicationWorkflow(dependencies(client)).process(8,{batchId:300,item:{id:2,applicationId:8},claimToken:"current"})).toMatchObject({state:"BLOCKED",resultCode:"PROVIDER_SUBMISSION_UNSUPPORTED"});expect(client.getPreparationNextBoundary).not.toHaveBeenCalled();
+  });
+  it("fails a stalled local checkpoint without repeating context capture or creating review",async()=>{
+    const boundary={kind:"JOB_CONTEXT_CAPTURE",owner:"CAREEROS",actionableUserWork:false};
+    const client={getPreparation:vi.fn().mockResolvedValue({session:{state:"OBSERVED"},jobContextRequired:true}),getAutomation:vi.fn().mockResolvedValue({state:"APPROVED_FOR_PREP"}),getPreparationNextBoundary:vi.fn().mockResolvedValue(boundary),continueJobContext:vi.fn().mockResolvedValue(boundary)};
+    expect(await new ProductionApplicationWorkflow(dependencies(client)).process(8,{batchId:300,item:{id:2,applicationId:8},claimToken:"current"})).toMatchObject({state:"FAILED",resultCode:"LOCAL_PREPARATION_STALLED"});expect(client.continueJobContext).toHaveBeenCalledOnce();
+  });
+  it("continues recovered job context into full execution using the same claim without review",async()=>{
+    let recovered=false;
+    const client={getPreparation:vi.fn().mockImplementation(async()=>({session:{state:"OBSERVED"},jobContextRequired:!recovered})),getAutomation:vi.fn().mockResolvedValue({state:"APPROVED_FOR_PREP"}),getPreparationNextBoundary:vi.fn().mockResolvedValue({kind:"JOB_CONTEXT_CAPTURE",owner:"CAREEROS"}),continueJobContext:vi.fn().mockImplementation(async()=>{recovered=true;return {kind:"FINAL_REVIEW",owner:"USER",actionableUserWork:true,resultCode:"FINAL_REVIEW_REQUIRED"};}),batchExecuteApproved:vi.fn().mockResolvedValue({covered:true,operationId:"fresh-root",state:"AUTHORIZED",blockers:[]})};
+    const claim={batchId:300,item:{id:2,applicationId:8},claimToken:"current"};
+    expect(await new ProductionApplicationWorkflow(dependencies(client)).process(8,claim)).toMatchObject({resultCode:"APPLICATION_EXECUTION_DISPATCHED"});expect(client.batchExecuteApproved).toHaveBeenCalledExactlyOnceWith(300,2,"current");
+  });
   it("delegates full batch consent to existing execution without a second preparation or review approval",async()=>{
     const client={getPreparation:vi.fn().mockResolvedValue({session:{id:10,state:"READY_FOR_REVIEW"}}),getAutomation:vi.fn().mockResolvedValue({state:"APPROVED_FOR_PREP"}),batchExecuteApproved:vi.fn().mockResolvedValue({covered:true,operationId:"root",state:"AUTHORIZED",blockers:[]}),batchApprovedFields:vi.fn()};
     const result=await new ProductionApplicationWorkflow(dependencies(client)).process(8,{batchId:300,item:{id:2,applicationId:8},claimToken:"current"});

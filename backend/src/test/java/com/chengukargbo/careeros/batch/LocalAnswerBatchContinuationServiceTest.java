@@ -5,6 +5,14 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class LocalAnswerBatchContinuationServiceTest {
+ @Test void legacyTaskWithoutBatchIdentityResumesOnlyItsApplicationsExistingOwner(){
+  var batches=mock(ApplicationBatchService.class);var processors=mock(ApplicationBatchProcessorService.class);var items=mock(ApplicationBatchItemRepository.class);var pending=mock(ApplicationBatchItem.class);when(pending.getState()).thenReturn(ApplicationBatchItem.State.WAITING_FOR_HUMAN);when(pending.getBatchId()).thenReturn(108L);when(items.findByApplicationId(7L)).thenReturn(List.of(pending));var batch=mock(ApplicationBatchDtos.Batch.class);when(batch.state()).thenReturn("PAUSED");when(batches.get(108L)).thenReturn(batch);
+  var service=new LocalAnswerBatchContinuationService(batches,processors);service.items(items);service.resumeForApplication(7L,List.of());verify(batches).resume(108L);verify(processors).launch(108L);verifyNoMoreInteractions(processors);verify(batches,never()).acceptSubmissionScope(anyLong());
+ }
+ @Test void completedLocalWorkIsReconciledWhileOtherBatchPeersAreRunningWithoutNewConsent(){
+  var batches=mock(ApplicationBatchService.class);var processors=mock(ApplicationBatchProcessorService.class);var view=mock(ApplicationBatchDtos.Batch.class);when(view.state()).thenReturn("RUNNING");when(batches.get(108L)).thenReturn(view);
+  new LocalAnswerBatchContinuationService(batches,processors).resume(List.of(108L));verify(batches).reconcile(108L);verify(processors).launch(108L);verify(batches,never()).acceptSubmissionScope(anyLong());verify(batches,never()).resume(anyLong());
+ }
  @Test void userPauseIntentSurvivesTheSafeBoundaryUntilExplicitResume(){var batch=new com.chengukargbo.careeros.humanreview.AutomationBatch();batch.start();batch.requestPause();batch.pause();assertThat(batch.isPauseRequested()).isTrue();batch.start();assertThat(batch.isPauseRequested()).isFalse();var automatic=new com.chengukargbo.careeros.humanreview.AutomationBatch();automatic.start();automatic.pause();assertThat(automatic.isPauseRequested()).isFalse();}
  @Test void automaticallyResumesOwningPausedBatchOnceWithoutGrantingProviderAuthority(){
   var batches=mock(ApplicationBatchService.class);var processors=mock(ApplicationBatchProcessorService.class);var view=mock(ApplicationBatchDtos.Batch.class);

@@ -22,6 +22,7 @@ import static com.chengukargbo.careeros.preparation.AtsPreparationPlanDtos.*;
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class WorkflowDryRunPostgresTest extends ProviderUploadOperationPostgresTest {
  @LocalServerPort int port;
+ @org.springframework.test.context.bean.override.mockito.MockitoBean com.chengukargbo.careeros.generation.AshbyJobPostingSource officialPostings;
  @Autowired GuardedSelectionPlanningService selectionPlanning;
  @Autowired ApplicationQuestionPlanSource source;
  @Autowired ObservedQuestionRepository observed;
@@ -42,11 +43,12 @@ class WorkflowDryRunPostgresTest extends ProviderUploadOperationPostgresTest {
  }
  void approvedQuestions(){approvedQuestions(false);}
  void approvedQuestions(boolean browser){approvedQuestions(browser,7);}
- void approvedQuestions(boolean browser,int applicationQuestions){
+ void approvedQuestions(boolean browser,int applicationQuestions){approvedQuestions(browser,applicationQuestions,3);}
+ void approvedQuestions(boolean browser,int applicationQuestions,int surveyQuestions){
   Long company=jdbc.queryForObject("insert into companies(name) values(?) returning id",Long.class,"Synthetic 176 "+UUID.randomUUID());jdbc.update("update job_opportunities set company_id=? where id=(select job_opportunity_id from applications where id=?)",company,app);entities.clear();
   var snapshotEntity=snapshots.findById(snapshot).orElseThrow();
   var all=new ArrayList<Item>();all.addAll(plan.items().stream().filter(i->i.kind()==ItemKind.UPLOAD||applicationQuestions==4&&i.externalId().equals("_systemfield_name")).toList());
-  for(int index=0;index<applicationQuestions+3;index++){
+  for(int index=0;index<applicationQuestions+surveyQuestions;index++){
    boolean survey=index>=applicationQuestions;String path=survey?"selection-"+index:(browser?"id:":"")+"answer-"+index;
    var context=new QuestionContext(survey?QuestionContext.FormClassification.SURVEY:QuestionContext.FormClassification.APPLICATION,"ASHBY","isolated-workflow-176",survey?"survey-"+index:"main","section","Synthetic",path,path,"SYNTHETIC_176_V1","VERIFIED");
    var q=new ObservedQuestion(snapshotEntity,context.canonicalIdentity(),"Synthetic question "+index,survey?QuestionEnums.AnswerType.SINGLE_SELECT:browser&&index==2?QuestionEnums.AnswerType.BOOLEAN:QuestionEnums.AnswerType.TEXT,!survey,true,index,Integer.toHexString(index+1).repeat(64));q.context(context);
@@ -64,7 +66,7 @@ class WorkflowDryRunPostgresTest extends ProviderUploadOperationPostgresTest {
   all.replaceAll(item->{if(item.selectionBinding()==null)return item;var q=persisted.getQuestions().stream().filter(v->v.getExternalQuestionId().equals(item.externalId())).findFirst().orElseThrow();return selectionPlanning.question(q,owned.stream().filter(v->v.externalId().equals(item.externalId())).findFirst().orElseThrow());});
   plan=new Response(app,snapshot,plan.snapshotFingerprint(),all,new Summary(12,12,0,12,0,0,0,true,List.of()));when(plans.get(app)).thenReturn(plan);
   approval=approvals.approve(app,new PreparationApprovalDtos.ApproveRequest(approvals.currentPlanHash(app),true)).approvalId();entities.flush();
-  assertThat(review.get(app).approved()).isEqualTo(applicationQuestions+3);
+  assertThat(review.get(app).approved()).isEqualTo(applicationQuestions+surveyQuestions);
   assertThat(decisions.get(app).state()).as(decisions.get(app).details().toString()).isEqualTo(ApplicationContinuationService.State.READY_FOR_AUTHORIZATION);
  }
  @org.junit.jupiter.params.ParameterizedTest @org.junit.jupiter.params.provider.ValueSource(booleans={false,true}) void currentAnswersContinueDespiteOldUploadAndUnsupportedOptionalSurveys(boolean prepareDocuments)throws Exception{runContinuationJourney(prepareDocuments,false);}
@@ -215,6 +217,28 @@ class WorkflowDryRunPostgresTest extends ProviderUploadOperationPostgresTest {
   }finally{process.destroyForcibly();if(!TestTransaction.isActive())TestTransaction.start();}
  }
 
+ @Test void autonomousProductionBatchReachesConfirmedSubmissionWithoutReview()throws Exception{
+  approvedQuestions(true,7,0);
+  jdbc.update("update job_opportunities set job_description='Responsibilities: Build synthetic remote software. Requirements: Verified fixture engineering experience.' where id=?",job);entities.clear();
+  jdbc.update("delete from application_human_review_tasks where application_id=? and external_control_id='CAREEROS_PROVIDER_UPLOAD_AUTHORITY'",app);
+  var batch=applicationBatches.create(List.of(app),true,true);applicationBatches.start(batch.id());
+  TestTransaction.flagForCommit();TestTransaction.end();
+  var directory=Path.of(System.getProperty("user.dir")).toAbsolutePath().getParent();
+  var process=new ProcessBuilder(System.getenv().getOrDefault("CAREEROS_WORKER_NODE","node"),directory.resolve("scripts/autonomous-production-journey.mjs").toString(),Integer.toString(port),app.toString(),batch.id().toString()).directory(directory.toFile()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+  try(var output=new BufferedReader(new InputStreamReader(process.getInputStream()));var input=new PrintWriter(process.getOutputStream(),true)){
+   String line=java.util.concurrent.CompletableFuture.supplyAsync(()->{try{return output.readLine();}catch(IOException e){throw new java.io.UncheckedIOException(e);}}).get(60,java.util.concurrent.TimeUnit.SECONDS);assertThat(line).isEqualTo("AUTHORIZED");
+   TestTransaction.start();entities.clear();var operation=applicationExecutions.latest(app);
+   var upload=operations.latest(app);var dispatch=jdbc.queryForMap("select execution_authorization_id,approved_field_plan_id from provider_upload_operations where id=?",upload.id());Long authority=((Number)dispatch.get("execution_authorization_id")).longValue();
+   var identity=new LinkedHashMap<String,Object>();identity.put("applicationId",app);identity.put("sessionId",session);identity.put("snapshotId",snapshot);identity.put("preparationApprovalId",approval);identity.put("executionAuthorizationId",authority);identity.put("approvedFieldPlanId",dispatch.get("approved_field_plan_id"));identity.put("planHash",approvals.status(app).approvedPlanHash());identity.put("applicationExecutionId",operation.id());identity.put("uploadOperationId",upload.id());identity.put("fields",fields.get(app,session).fields());identity.put("optionalExternalIds",List.of());
+   identity.put("materials",jdbc.queryForList("select id as \"materialId\",material_type as \"materialType\",content_sha256 as sha256,case when id=? then '_systemfield_resume' else 'cover' end as \"externalId\" from career_materials where id in (?,?) order by id",resume,resume,cover));
+   TestTransaction.flagForCommit();TestTransaction.end();input.println(browserJson.writeValueAsString(identity));
+   assertThat(process.waitFor(90,java.util.concurrent.TimeUnit.SECONDS)).isTrue();assertThat(process.exitValue()).isZero();TestTransaction.start();entities.clear();
+   assertThat(applicationExecutions.latest(app).state()).isEqualTo("CONFIRMED");assertThat(jdbc.queryForObject("select status from applications where id=?",String.class,app)).isEqualTo("APPLIED");assertThat(applicationBatches.get(batch.id()).progress().submitted()).isEqualTo(1);
+   assertThat(jdbc.queryForObject("select count(*) from application_human_review_tasks where application_id=?",Integer.class,app)).isZero();
+   assertThat(jdbc.queryForObject("select count(*) from application_execution_operations where application_id=?",Integer.class,app)).isEqualTo(1);
+   assertThat(jdbc.queryForObject("select count(*) from submission_attempt_results where application_id=?",Integer.class,app)).isEqualTo(1);
+  }finally{process.destroyForcibly();if(!TestTransaction.isActive())TestTransaction.start();}
+ }
  @Autowired com.chengukargbo.careeros.humanreview.SupervisedBrowserSessionService supervised;
  @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
  @Autowired PreparationNextBoundaryService nextBoundary;
