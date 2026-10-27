@@ -6,6 +6,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 class PreparationNextBoundaryServiceTest {
+ @Test void rejectedApplicationIsTerminalBeforeEligibilityAndUsesApplicantCapitalization(){
+  var service=new PreparationNextBoundaryService(mock(ApplicationPreparationWorkflowService.class),mock(AtsPreparationPlanService.class));var jdbc=mock(JdbcTemplate.class);service.setJdbc(jdbc);when(jdbc.queryForMap(anyString(),eq(8L))).thenReturn(java.util.Map.of("status","REJECTED"));
+  var authority=mock(PreparationAuthorityService.class);service.authority(authority);
+  assertThat(service.get(8L)).satisfies(b->{assertThat(b.kind()).isEqualTo("TERMINAL");assertThat(b.compactStatus()).isEqualTo("Rejected");assertThat(b.actionableUserWork()).isFalse();});verifyNoInteractions(authority);
+ }
  @Test void selectedDocumentsAreNotMisreportedAsMissingWhenProviderUploadStillNeedsAuthority(){var workflow=mock(ApplicationPreparationWorkflowService.class);var plans=mock(AtsPreparationPlanService.class);when(workflow.get(8L)).thenReturn(new PreparationWorkflowDtos.RunView(8L,"Employer","Engineer",PreparationWorkflowDtos.WorkflowState.WAITING_FOR_MATERIAL,8,8,0,0,2,0,List.of(),false,false,PreparationWorkflowDtos.NextAction.MATERIAL_UPLOAD_AUTHORIZATION_REQUIRED,List.of(),List.of(),List.of(),null));var item=new AtsPreparationPlanDtos.Item(AtsPreparationPlanDtos.ItemKind.UPLOAD,"resume","Resume",true,"UPLOAD_RESUME",null,null,"APPLICATION_SELECTION",AtsPreparationPlanDtos.ItemStatus.READY,false,null,1L,"resume.pdf",null,0);when(plans.get(8L)).thenReturn(new AtsPreparationPlanDtos.Response(8L,null,null,List.of(item),null));var boundary=new PreparationNextBoundaryService(workflow,plans).get(8L);assertThat(boundary.kind()).isEqualTo("MATERIAL_UPLOAD_AUTHORITY");assertThat(boundary.compactStatus()).isEqualTo("Needs You: Application Review");assertThat(boundary.owner()).isEqualTo("USER");assertThat(boundary.batchPolicy()).isEqualTo("PAUSE");}
  @Test void missingCoverLetterIsCareerOsOwnedUntilFirstDraftExists(){
   var workflow=mock(ApplicationPreparationWorkflowService.class);var plans=mock(AtsPreparationPlanService.class);var jdbc=mock(JdbcTemplate.class);

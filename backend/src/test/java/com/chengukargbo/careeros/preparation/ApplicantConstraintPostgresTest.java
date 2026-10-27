@@ -14,6 +14,24 @@ class ApplicantConstraintPostgresTest {
  @Autowired com.chengukargbo.careeros.applications.lock.ApplicationLockService locks;
  @Autowired ProviderUploadOperationService uploads;@Autowired ApplicationExecutionOperationService execution;
  @Autowired PreparationAuthorityService authority;@Autowired JdbcTemplate jdbc;@Autowired jakarta.persistence.EntityManager entities;
+ @Autowired com.chengukargbo.careeros.humanreview.HumanReviewTaskRepository reviewTasks;
+ @Autowired com.chengukargbo.careeros.humanreview.AutomationBatchRepository batchOwners;
+ @Test void cancelledLegacyConsentIsSupersededWithAuditButNoAuthorityOrCompletionReceipt(){
+  Long app=jdbc.queryForObject("select min(id) from applications where id not in (7,9354)",Long.class);
+  var owner=new com.chengukargbo.careeros.humanreview.AutomationBatch();owner.cancel();batchOwners.saveAndFlush(owner);
+  var task=reviewTasks.saveAndFlush(new com.chengukargbo.careeros.humanreview.HumanReviewTask(app,owner.getId(),com.chengukargbo.careeros.handoff.HumanActionRequest.Category.REVIEW_REQUIRED_FIELDS,"Original historical preparation-only request",com.chengukargbo.careeros.humanreview.HumanReviewService.PREPARATION_APPROVAL_CONTROL,null));
+  jdbc.update("insert into human_intervention_events(human_review_task_id,event_type,resulting_intervention_state,reason_code,safe_metadata_json) values(?,'LEGACY_FIXTURE','PENDING_USER','ORIGINAL','{}'::jsonb)",task.getId());
+  long operations=jdbc.queryForObject("select count(*) from application_execution_operations",Long.class);
+  var workflow=org.mockito.Mockito.mock(ApplicationPreparationWorkflowService.class);org.mockito.Mockito.when(workflow.get(app)).thenReturn(org.mockito.Mockito.mock(PreparationWorkflowDtos.RunView.class));
+  var service=new com.chengukargbo.careeros.humanreview.HumanReviewService(reviewTasks,batchOwners,applications,workflow);org.springframework.test.util.ReflectionTestUtils.invokeMethod(service,"setJdbc",jdbc);
+  service.reconcileQueue(app);service.reconcileQueue(app);entities.flush();
+  assertThat(task.getState()).isEqualTo(com.chengukargbo.careeros.humanreview.HumanReviewTask.State.RESOLVED);
+  assertThat(task.getExplanation()).isEqualTo("Original historical preparation-only request");
+  assertThat(jdbc.queryForObject("select count(*) from human_intervention_events where human_review_task_id=? and event_type='LEGACY_FIXTURE'",Long.class,task.getId())).isEqualTo(1);
+  assertThat(jdbc.queryForObject("select count(*) from human_intervention_events where human_review_task_id=? and event_type='TASK_SUPERSEDED'",Long.class,task.getId())).isEqualTo(1);
+  assertThat(service.completion(app,task.getId()).completed()).isFalse();
+  assertThat(jdbc.queryForObject("select count(*) from application_execution_operations",Long.class)).isEqualTo(operations);
+ }
  @Test void explicitAppConstraintReusesTaskJournalAndOverrideGrantsNoExecutionAuthority(){
   assertThat(jdbc.queryForObject("select current_database()",String.class)).isEqualTo("career_os_dry_run_continuation_repair");
   Long app=jdbc.queryForObject("select min(id) from applications where id not in (7,9354)",Long.class);
@@ -62,6 +80,12 @@ class ApplicantConstraintPostgresTest {
   assertThatThrownBy(()->execution.requireCurrent(app,java.util.UUID.randomUUID())).isInstanceOf(PreparationAuthorityService.EligibilityConflict.class);
   assertThat(jdbc.queryForObject("select count(*) from writing_intelligence_steps",Long.class)).isEqualTo(calls);assertThat(jdbc.queryForObject("select count(*) from application_execution_operations",Long.class)).isEqualTo(operations);
   assertThat(jdbc.queryForList("select id,state,checkpoint_snapshot_hash from application_preparation_sessions where application_id=? order by id",app)).isEqualTo(before);
+ }
+ @Test void promotingSameRemoteRuleToSearchScopePreservesExistingJobException(){
+  Long app=jdbc.queryForObject("select min(id) from applications where id not in (7,9354)",Long.class);officeJob(app);
+  authority.confirmRemoteConstraint(app);authority.decideConstraint(app,"OVERRIDE_THIS_APPLICATION");
+  assertThat(authority.constraint(app).state()).isEqualTo("APPLICATION_EXCEPTION");authority.confirmRemoteForJobSearch(app);
+  assertThat(authority.constraint(app).state()).isEqualTo("APPLICATION_EXCEPTION");assertThat(authority.constraint(app).blocked()).isFalse();
  }
  @Test void exceptionExpiresWhenVerifiedRequirementsChangeAndCannotChangeGlobalPreference(){
   Long app=jdbc.queryForObject("select min(id) from applications where id not in (7,9354)",Long.class);officeJob(app);String profile=jdbc.queryForObject("select md5(row_to_json(p)::text) from applicant_profiles p where profile_key='PRIMARY'",String.class);

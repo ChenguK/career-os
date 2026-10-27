@@ -41,7 +41,7 @@ public class PreparationAuthorityService {
         String fingerprint=contexts.currentJobFingerprint(app),text=job.getJobDescription();
         if((text==null||text.isBlank())&&fingerprint!=null)text=observations.findFirstByApplicationIdOrderByObservedAtDesc(app).filter(o->fingerprint.equals(o.getSourceFingerprint())).map(com.chengukargbo.careeros.generation.JobContextObservation::getFullText).orElse(null);
         String contextVersion=jobContextVersion(app);
-        var latest=decisions.getFirst();String version=contextVersion+":"+confirmed.get().get("id")+":"+latest.get("id");
+        var latest=decisions.stream().filter(d->app.equals(((Number)d.get("source_application_id")).longValue())&&!"REMOTE_ONLY_CONFIRMED".equals(d.get("reason_code"))).findFirst().orElse(decisions.getFirst());String version=contextVersion+":"+confirmed.get().get("id")+":"+latest.get("id");
         var cached=eligibilityCache.get(app);if(!forceReview&&cached!=null&&cached.version().equals(version))return cached.value();
         // A persisted conflict is reusable across restarts only for this exact context and decision version.
         var recorded=jdbc.queryForList("select e.safe_metadata_json::text as metadata from human_intervention_events e join application_human_review_tasks t on t.id=e.human_review_task_id where t.application_id=? and e.event_type='JOB_ELIGIBILITY_EVALUATED' and e.safe_metadata_json->>'version'=? order by e.id desc limit 1",app,version);
@@ -50,7 +50,7 @@ public class PreparationAuthorityService {
         if(value==null){
             var requirements=officeRequirements(text,job.getRemoteType());
             boolean overridden=false;
-            if("OVERRIDE_THIS_APPLICATION".equals(latest.get("reason_code")))try{var metadata=json.readTree(latest.get("metadata").toString());overridden=contextVersion.equals(metadata.path("jobContextVersion").asText())&&confirmed.get().get("id").toString().equals(metadata.path("constraintEventId").asText());}catch(Exception ignored){}
+            if("OVERRIDE_THIS_APPLICATION".equals(latest.get("reason_code")))try{var metadata=json.readTree(latest.get("metadata").toString());overridden=contextVersion.equals(metadata.path("jobContextVersion").asText())&&decisions.stream().anyMatch(d->"REMOTE_ONLY_CONFIRMED".equals(d.get("reason_code"))&&d.get("id").toString().equals(metadata.path("constraintEventId").asText()));}catch(Exception ignored){}
             boolean unknown=fingerprint==null&&requirements.isEmpty();
             boolean conflict=!requirements.isEmpty()&&!overridden;
             String message=conflict?String.join(" ",requirements)+" Your confirmed job requirement is remote work.":unknown?"CareerOS needs verified job requirements before it can prepare this application.":null;
@@ -71,7 +71,7 @@ public class PreparationAuthorityService {
         return List.copyOf(result);
     }
     /** Record only a genuine applicant decision boundary, using the existing task/event journal. */
-    @Transactional public Constraint evaluate(Long app){var value=constraint(app);if(value.version()==null||"REQUIREMENTS_UNAVAILABLE".equals(value.state()))return value;
+    @Transactional public Constraint evaluate(Long app){applications.lockForMaterialSelectionById(app);var value=constraint(app);if(value.version()==null||"REQUIREMENTS_UNAVAILABLE".equals(value.state()))return value;
         var fact=decisions(app).stream().filter(d->"REMOTE_ONLY_CONFIRMED".equals(d.get("reason_code"))).findFirst().orElseThrow();
         var pending=tasks.findByApplicationIdAndStateNotOrderByCreatedAtAsc(app,com.chengukargbo.careeros.humanreview.HumanReviewTask.State.RESOLVED).stream().filter(t->"CAREEROS_JOB_ELIGIBILITY".equals(t.getExternalControlId())).toList();
         var source=tasks.findById(((Number)fact.get("human_review_task_id")).longValue()).filter(t->app.equals(t.getApplicationId())).orElse(null);

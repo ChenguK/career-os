@@ -65,7 +65,8 @@ public class HumanReviewService {
         if(jdbc!=null&&Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from human_intervention_events where human_review_task_id=? and event_type='ACTIVITY_COMPLETED')",Boolean.class,taskId)))return new CompletionReceipt(true,"Your assistance was accepted and saved. CareerOS can continue this application.");
         return new CompletionReceipt(false,null);
     }
-    private void recordActivityCompletion(HumanReviewTask task,String reason){if(jdbc!=null)jdbc.update("insert into human_intervention_events(human_review_task_id,supervised_browser_session_id,event_type,previous_intervention_state,resulting_intervention_state,reason_code,safe_metadata_json,created_at) select id,supervised_browser_session_id,'ACTIVITY_COMPLETED',intervention_state,coalesce(intervention_state,'COMPLETED'),?, '{}'::jsonb,now() from application_human_review_tasks t where id=? and not exists(select 1 from human_intervention_events e where e.human_review_task_id=t.id and e.event_type='ACTIVITY_COMPLETED')",reason,task.getId());}
+    private void recordActivityCompletion(HumanReviewTask task,String reason){recordTaskEvent(task,reason,"ACTIVITY_COMPLETED");}
+    private void recordTaskEvent(HumanReviewTask task,String reason,String event){if(jdbc!=null)jdbc.update("insert into human_intervention_events(human_review_task_id,supervised_browser_session_id,event_type,previous_intervention_state,resulting_intervention_state,reason_code,safe_metadata_json,created_at) select id,supervised_browser_session_id,?,intervention_state,coalesce(intervention_state,'COMPLETED'),?, '{}'::jsonb,now() from application_human_review_tasks t where id=? and not exists(select 1 from human_intervention_events e where e.human_review_task_id=t.id and e.event_type=?)",event,reason,task.getId(),event);}
     public void feedback(Long app,Long taskId,String comment){
         owned(app,taskId);if(comment==null||comment.isBlank())return;if(comment.length()>4000)throw new BusinessValidationException("Keep the comment under 4,000 characters.");
         jdbc.update("insert into human_intervention_events(human_review_task_id,supervised_browser_session_id,event_type,previous_intervention_state,resulting_intervention_state,reason_code,safe_metadata_json,created_at) select id,supervised_browser_session_id,'APPLICANT_REVIEW_FEEDBACK',intervention_state,coalesce(intervention_state,'PENDING_USER'),'USER_COMMENT',jsonb_build_object('comment',cast(? as text),'source','APPLICANT'),now() from application_human_review_tasks t where id=? and not exists(select 1 from human_intervention_events e where e.human_review_task_id=t.id and e.event_type='APPLICANT_REVIEW_FEEDBACK' and e.safe_metadata_json->>'comment'=?)",comment.trim(),taskId,comment.trim());
@@ -78,7 +79,13 @@ public class HumanReviewService {
     public TaskView reconcileQueue(Long applicationId,Long owningBatchId){
         // Serialize task discovery/creation across simultaneously opened controllers.
         applications.lockForMaterialSelectionById(applicationId);
-        List<HumanReviewTask> current=new ArrayList<>(active(applicationId));var run=workflow.get(applicationId);
+        List<HumanReviewTask> current=new ArrayList<>(active(applicationId));
+        // A cancelled owner's consent request cannot authorize or resume a new run.
+        for(var task:current)if(PREPARATION_APPROVAL_CONTROL.equals(task.getExternalControlId())&&task.getBatchId()!=null&&batches.findById(task.getBatchId()).map(b->b.getStatus()==AutomationBatch.Status.CANCELLED).orElse(false)){
+            task.resolve();recordTaskEvent(task,"LEGACY_PREPARATION_APPROVAL_SUPERSEDED","TASK_SUPERSEDED");
+        }
+        current.removeIf(task->task.getState()==HumanReviewTask.State.RESOLVED);
+        var run=workflow.get(applicationId);
         var previous=tasks.findFirstByApplicationIdOrderByCreatedAtDescIdDesc(applicationId).orElse(null);
         Long batchId=owningBatchId!=null?owningBatchId:previous==null?null:previous.getBatchId(),sessionId=run.advanced()==null?null:run.advanced().sessionId();
         Set<String> existing=new HashSet<>();current.stream().map(HumanReviewTask::getExternalControlId).filter(Objects::nonNull).forEach(existing::add);

@@ -16,6 +16,13 @@ import com.chengukargbo.careeros.preparation.PreparationWorkflowDtos;
 
 @ExtendWith(MockitoExtension.class)
 class HumanReviewServiceTest {
+ @Test void cancelledBatchPreparationTaskIsSupersededWithoutGrantingAuthority(){
+  var task=new HumanReviewTask(9L,200L,Category.REVIEW_REQUIRED_FIELDS,"Legacy preparation",HumanReviewService.PREPARATION_APPROVAL_CONTROL,null);
+  var owner=mock(AutomationBatch.class);when(owner.getStatus()).thenReturn(AutomationBatch.Status.CANCELLED);when(batches.findById(200L)).thenReturn(Optional.of(owner));
+  when(tasks.findByApplicationIdAndStateNotOrderByCreatedAtAsc(9L,HumanReviewTask.State.RESOLVED)).thenReturn(List.of(task));
+  var run=mock(PreparationWorkflowDtos.RunView.class);when(workflow.get(9L)).thenReturn(run);
+  service.reconcileQueue(9L);assertThat(task.getState()).isEqualTo(HumanReviewTask.State.RESOLVED);verifyNoMoreInteractions(batches);verify(workflow).get(9L);
+ }
  @Test void resumeRequirementCreatesALocalTaskAfterTakingTheApplicationLock(){
   var run=mock(PreparationWorkflowDtos.RunView.class);when(run.waitingMaterialCount()).thenReturn(1);when(workflow.get(9L)).thenReturn(run);
   var plans=mock(com.chengukargbo.careeros.preparation.AtsPreparationPlanService.class);var response=mock(com.chengukargbo.careeros.preparation.AtsPreparationPlanDtos.Response.class);var item=mock(com.chengukargbo.careeros.preparation.AtsPreparationPlanDtos.Item.class);

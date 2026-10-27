@@ -1,3 +1,4 @@
+import {statusLabel} from "./applicationPresentation";
 import {
   type ApplicationBatch,
 } from "../api/applicationBatchesApi";
@@ -17,7 +18,7 @@ export default function ApplicationBatchPanel({ batch, onAction, onOpenHumanRevi
     <h2 id="active-batch-heading">Application Batch</h2>
     {waiting&&waiting.nextBoundary?.actionableUserWork!==false&&<p>{label?.company} {label?.role} · <button type="button" onClick={()=>onOpenHumanReview(waiting.applicationId,batch.id)}>Open Needs You</button></p>}
     <p role="status">{progress.processed} / {progress.total} processed • {progress.waitingForHuman} need you • {progress.queued} remaining</p>
-    <p>Status: {batch.state.replaceAll("_", " ")} {progress.running ? "• Processing one application" : ""}</p>
+    <p>Status: {statusLabel(batch.state)} {progress.running ? "• Processing one application" : ""}</p>
     <div>
       {batch.state === "RUNNING" && <button onClick={() => onAction("pause")}>Pause</button>}
       {batch.state === "PAUSED" && <button onClick={() => onAction("resume")}>Resume</button>}
@@ -25,6 +26,6 @@ export default function ApplicationBatchPanel({ batch, onAction, onOpenHumanRevi
         <button onClick={() => onAction("cancel")}>Cancel</button>}
     </div>
     <details><summary>Batch details</summary><ol>{batch.items.map(item =>
-      <li key={item.id}>Application {item.applicationId}: {item.nextBoundary?.compactStatus??(item.resultCode?.includes("COVER_LETTER_WRITING")?"WRITING / COVER LETTER":item.resultCode?.includes("GENERATION_PENDING")?"Preparing cover letter":item.resultCode?.includes("MATERIAL_SELECTION")?"MATERIAL":item.compactReason ?? item.state.replaceAll("_", " "))}</li>)}</ol></details>
+      <li key={item.id}>Application {item.applicationId}: {item.nextBoundary?.compactStatus??(item.resultCode?.includes("COVER_LETTER_WRITING")?"WRITING / COVER LETTER":item.resultCode?.includes("GENERATION_PENDING")?"Preparing cover letter":item.resultCode?.includes("MATERIAL_SELECTION")?"MATERIAL":statusLabel(item.compactReason ?? item.state))}</li>)}</ol></details>
   </section>;
 }
