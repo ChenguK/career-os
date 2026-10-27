@@ -19,6 +19,50 @@ describe("AshbyAdapter", () => {
     return page;
   }
 
+  it("uploads an exact cover-letter control through the production file capability", async () => {
+    const page = await fixture(`<form data-ashby-application-form><fieldset data-state="empty">
+      <input type="file" id="cover_letter" onchange="this.parentElement.dataset.state='uploaded'">
+      </fieldset></form>`);
+    const production = new AshbyAdapter({ uploadDiagnosticTimeoutMs: 500 });
+    expect(await production.inspectFileControl(page, "cover_letter")).toBe("EMPTY");
+    const upload = await production.prepareSingleFile(page, "cover_letter", {
+      name: "Approved.pdf", mimeType: "application/pdf", buffer: Buffer.from("fixture") });
+    expect(upload.result.interactionAttempted).toBe(true);
+    expect(await production.verifyPreparedFileIdentity(page, "cover_letter", {
+      filename: "Approved.pdf", bytes: 7, mime: "application/pdf" })).toBe(true);
+    expect(await production.inspectFileControl(page, "cover_letter")).toBe("EXISTING_FILE_PRESENT");
+    // The legacy résumé-only entry point remains restricted.
+    expect(await production.inspectResumeUploadControl(page, "cover_letter")).toBe("MISSING");
+    await page.close();
+  });
+
+  it("fails and stops subsequent fields when the employer rejects the filled text value", async () => {
+    const page = await fixture(`<input id="answer" oninput="this.value=''">
+      <input id="later" value="untouched">`);
+    const base = { source: "APPLICANT_PROFILE" as const, sourceRecordId: 1,
+      sourceVerifiedAt: "2026-08-18T10:00:00Z", canonicalKey: "name",
+      answerType: "TEXT" as const, textValue: "Approved", booleanValue: null, numberValue: null };
+    const results = await adapter.prepareFields(page, [
+      { ...base, id: 1, externalId: "answer" }, { ...base, id: 2, externalId: "later" }]);
+    expect(results.map(value => value.outcome)).toEqual(["FAILED", "SKIPPED"]);
+    expect(await page.locator('#later').inputValue()).toBe("untouched");
+    await page.close();
+  });
+
+  it("does not mistake selected file bytes for a completed or retained employer upload", async () => {
+    const page = await fixture(`<fieldset data-state="uploading"><input type="file" id="cover_letter"><button type="button">Upload</button></fieldset>`);
+    expect((await adapter.inspectMaterialRetention(page,"cover_letter")).outcome).toBe("INDETERMINATE");
+    await page.locator('#cover_letter').setInputFiles({name:"Approved.pdf",mimeType:"application/pdf",buffer:Buffer.from("fixture")});
+    expect((await adapter.inspectMaterialRetention(page,"cover_letter")).outcome).toBe("INDETERMINATE");
+    await page.locator('fieldset').evaluate(node=>{node.removeAttribute('data-state');node.querySelector('button')?.remove();});
+    expect((await adapter.inspectMaterialRetention(page,"cover_letter")).outcome).toBe("INDETERMINATE");
+    await page.locator('fieldset').evaluate(node=>{node.dataset.state='uploaded';});
+    expect((await adapter.inspectMaterialRetention(page,"cover_letter")).outcome).toBe("ATTACHED_VERIFIED");
+    await page.locator('fieldset').evaluate(node=>{node.hidden=true;});
+    expect((await adapter.inspectMaterialRetention(page,"cover_letter")).outcome).toBe("INDETERMINATE");
+    await page.close();
+  });
+
   it("owns CSS required markers by exact checkbox name for the four Turquoise questions",async()=>{
     const ids=["670a3ba1-90a9-4055-be41-c24e8e47e497","question_8004973006","question_8004974006","eb6310fc-9439-418a-bd78-75d4095d91c2"];
     const entries=ids.map((id,i)=>`<div class="ashby-application-form-field-entry"><label for="${id}" class="ashby-application-form-question-title cosmetic-${i}" data-needed="yes">Question ${i}</label><div><input name="${id}" type="checkbox"><button type="button">Yes</button><button type="button">No</button></div></div>`).join('');
@@ -715,7 +759,7 @@ describe("AshbyAdapter", () => {
     const locator = vi.fn((selector: string) => selector.includes("external-missing")
       ? { count: async () => 0 } : selector.includes("willing")
         ? { count: async () => 1, check, uncheck: vi.fn() }
-        : { count: async () => 1, fill });
+        : { count: async () => 1, fill, inputValue: async () => "Ada" });
     const page = { locator } as unknown as Page;
     const base = { source: "APPLICANT_PROFILE" as const, sourceRecordId: 1,
       sourceVerifiedAt: "2026-08-18T10:00:00Z" };

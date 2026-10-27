@@ -18,7 +18,7 @@ public class PreparationOwnedWorkService {
   if(eligibility!=null)eligibility.requireEligible(app);revalidate.run();humans.reconcileQueue(app);
   var task=humans.localWritingTask(app);var workspace=writing.open(app,task.id());
   var result=writing.completeDelegated(app,workspace.id(),revalidate,audit);
-  if(result.completed()){humans.resolveLocal(app,task.id());return boundaries.get(app);}
+  if(result.completed()){humans.resolveDelegatedWriting(app,task.id());return boundaries.get(app);}
   return new PreparationNextBoundaryService.Boundary("WRITING","REVIEW","COVER_LETTER_WRITING_REVIEW_REQUIRED",result.reason(),"USER",true,"Review writing","LOCAL_WRITING","PAUSE");
  }
  @Transactional public PreparationNextBoundaryService.Boundary prepare(Long app){

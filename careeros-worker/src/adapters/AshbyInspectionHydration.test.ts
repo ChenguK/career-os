@@ -222,6 +222,12 @@ it('supports a synthetic survey-only observation without classifying it as an ap
  const {classifiedQuestionIdentity}=await import('../QuestionContext.js');const page=await browser.newPage();
  const context={classification:'SURVEY' as const,provider:'ASHBY',jobKey:'fixture/job',sourceFormId:'survey-only',sectionId:'section:0',sectionLabel:'Synthetic survey',providerQuestionId:'survey_only',fieldId:'survey_only',observationVersion:'ASHBY_FORM_CLASSIFICATION_V1',confidence:'VERIFIED' as const};
  try{await page.setContent('<form data-ashby-application-form><div class="ashby-survey-form-container"><div class="ashby-application-form-field-entry" data-field-entry-id="entry" data-field-path="survey_only"><label for="survey_only">Synthetic question</label><input id="survey_only" name="survey_only" required></div></div></form>');const result=await new AshbyAdapter().collectObservation(page,[{context,canonicalId:classifiedQuestionIdentity(context),renderEntryId:'entry',required:true,visible:true,fieldType:'String'}]);expect(result.questions).toHaveLength(1);expect(result.questions[0].context?.classification).toBe('SURVEY');expect(result.questions[0].required).toBe(true);expect(result.materialRequirements).toHaveLength(0);
+ const production=new AshbyAdapter();const manifest=[{context,canonicalId:classifiedQuestionIdentity(context),renderEntryId:'entry',required:true,visible:true,fieldType:'String'}];
+ await expect(production.collectObservation(page)).rejects.toMatchObject({code:'ASHBY_SURVEY_CLASSIFICATION_UNSUPPORTED'});
+ await production.capabilities.readOnlyObservation!.collectClassifiedObservation!(page,manifest);
+ expect((await production.collectObservation(page)).questions).toEqual(result.questions);
+ const markup=await page.content();await page.goto('data:text/html,'+encodeURIComponent(markup));
+ await expect(production.collectObservation(page)).rejects.toMatchObject({code:'ASHBY_SURVEY_CLASSIFICATION_UNSUPPORTED'});
  await expect(new AshbyAdapter().collectObservation(page,[{context:{...context,classification:'UNKNOWN'},canonicalId:'unknown',renderEntryId:'entry',required:true,visible:true,fieldType:'String'}])).rejects.toMatchObject({code:'ASHBY_SURVEY_CLASSIFICATION_UNSUPPORTED'});
  }finally{await page.close();}
 });

@@ -9,7 +9,7 @@ const MAX_TIMELINE=64,MAX_MUTATION_CANDIDATES=20;
 let bindingSequence=0;
 
 export async function observeAshbyUploadCompletion(page:Page,input:Locator,
-  interaction:()=>Promise<void>,timeoutMs=ASHBY_UPLOAD_DIAGNOSTIC_TIMEOUT_MS):Promise<ResumeUploadDiagnostic>{
+  interaction:()=>Promise<void>,timeoutMs=ASHBY_UPLOAD_DIAGNOSTIC_TIMEOUT_MS,externalId="_systemfield_resume"):Promise<ResumeUploadDiagnostic>{
   const started=new WeakMap<Request,{sequence:number;at:number}>();
   const candidates=new Map<Request,{sequence:number;at:number;phase:AshbyMutationCandidate["phase"]}>();
   const network:UploadNetworkObservation[]=[];let sequence=0,pendingCount=0,interactionStarted=false;
@@ -33,7 +33,7 @@ export async function observeAshbyUploadCompletion(page:Page,input:Locator,
   const onRequest=(request:Request)=>{const operation=ashbyUploadOperation(request);
     if(operation==="ApiCreateFileUploadHandle"){handleSeen=true;handleRequests.add(request);}
     if(operation==="ApiSetFormValueToFile"){fileAssociationRecognized=true;fileAssociationRequests.add(request);
-      if(requestTargetsExternalId(request,"_systemfield_resume"))targetFieldCorrelated=true;}
+      if(requestTargetsExternalId(request,externalId))targetFieldCorrelated=true;}
     if(interactionStarted&&handleSeen&&operation===null&&isPotentialStorageMutation(request))transferRequests.set(request,{at:Date.now(),url:request.url(),state:"PENDING",status:null,durationMs:0});
     if(interactionStarted&&(operation!==null||isLikelyUploadRequest(request))
     &&sequence<MAX_RELEVANT_REQUESTS){started.set(request,{sequence:++sequence,at:Date.now()});pendingCount++;
@@ -47,7 +47,7 @@ export async function observeAshbyUploadCompletion(page:Page,input:Locator,
         uploadHandleCreated=evidence.handlePresent;uploadTargetPresent=evidence.targetPresent&&evidence.metadataPresent;
         uploadTargetUrl=evidence.targetUrl;}).catch(()=>{providerErrorsPresent=true;}));
     if(fileAssociationRequests.has(response.request()))classificationTasks.push(response.json()
-      .then(body=>{const evidence=classifyAssociationResponse(body,"_systemfield_resume");providerErrorsPresent||=evidence.errorsPresent;
+      .then(body=>{const evidence=classifyAssociationResponse(body,externalId);providerErrorsPresent||=evidence.errorsPresent;
         targetFieldCorrelated&&=evidence.targetCorrelated;fileValueAttached=evidence.typedFileAtTarget;})
       .catch(()=>undefined));
     if(value){started.delete(response.request());pendingCount--;

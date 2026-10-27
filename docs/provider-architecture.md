@@ -1211,6 +1211,33 @@ focus behavior remain shared; recovery content scrolls within that controller, w
 native controls, keyboard focus on the new activity, and no full job description or document
 manager in its completed preparation summary.
 
+### Native Ashby preparation verification
+
+The registered Ashby adapter fills fields by the frozen external control identity and
+reads back every text, numeric and Boolean value before reporting preparation success.
+A failed readback stops subsequent planned fields. The generic single-file capability
+accepts the exact authorized résumé or cover-letter input; the legacy résumé-only
+entry point remains restricted to the résumé field. Upload-response correlation uses
+the actual authorized field rather than assuming that every attachment is a résumé.
+
+A populated native file input proves selection, not employer attachment completion.
+Retention requires visible attachment completion, a matching displayed filename, or
+an employer remove/replace indicator, without pending/error state or a remaining
+upload action. Selected bytes without completion remain indeterminate and cannot
+justify an automatic repeat.
+
+Continuous preparation uses the same session-specific guarded observation loader as
+initial preparation before restoration or upload. Successfully classified metadata is
+retained only for its current page and URL; main-frame navigation invalidates it.
+Later compatibility checks still re-extract controls and compare the approved scope.
+This does not register a survey execution capability or relax inspection permissions.
+
+Batch outcome summaries join the existing batch delegation to its execution operation.
+A submitted item alone does not establish autonomous confirmation. Confirmed operations
+are distinguished by recorded applicant assistance; delegated writing completion uses a
+system-specific task reason and is not counted as applicant assistance. Unsupported,
+eligibility, authorization, technical-failure and uncertain outcomes remain separate.
+
 ### Guarded selection execution and survey participation
 
 The existing approved-field plan now carries optional `GUARDED_SELECTION_V1` bindings.

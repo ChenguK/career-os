@@ -124,6 +124,7 @@ public class HumanReviewService {
         return view(tasks.save(new HumanReviewTask(applicationId,batchId,Category.FINAL_APPLICATION_REVIEW,"Final review — confirm the prepared application is ready for a separately authorized submission",null,sessionId)));
     }
     public void resolveLocal(Long applicationId,Long taskId){var task=owned(applicationId,taskId);task.resolve();recordActivityCompletion(task,"LOCAL_ASSISTANCE_ACCEPTED");}
+    public void resolveDelegatedWriting(Long applicationId,Long taskId){var task=owned(applicationId,taskId);if(!COVER_LETTER_WRITING_CONTROL.equals(task.getExternalControlId()))throw new BusinessValidationException("Delegated writing completion requires its writing task");task.resolve();recordActivityCompletion(task,"SYSTEM_DELEGATED_WRITING_ACCEPTED");}
     public void beginUploadAuthority(Long app,List<Long> ids){ids.stream().map(id->owned(app,id)).filter(t->UPLOAD_AUTHORITY_CONTROL.equals(t.getExternalControlId())).forEach(HumanReviewTask::start);}
     public void completeUploadAuthority(Long app,List<Long> ids){ids.stream().map(id->owned(app,id)).filter(t->UPLOAD_AUTHORITY_CONTROL.equals(t.getExternalControlId())).forEach(HumanReviewTask::resolve);}
     public void resolveForManualSubmission(Long applicationId){active(applicationId).forEach(HumanReviewTask::resolve);}

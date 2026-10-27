@@ -1,3 +1,4 @@
+import {installReadOnlyRequestGuard} from "./providerFormInspectionWorker.js";
 import type {Browser,Page} from "playwright";
 import type {AtsAdapter,HumanChallengeState,RequiredStateVerification} from "./adapters/AtsAdapter.js";
 import {AtsAdapterRegistry} from "./adapters/AtsAdapterRegistry.js";
@@ -40,14 +41,28 @@ export interface ContinuousSessionOptions {
 export async function runContinuousSupervisedApplicationSession(o:ContinuousSessionOptions):Promise<ContinuousSessionOutcome>{
   const url=new URL(o.normalizedFormUrl),registry=new AtsAdapterRegistry(o.adapters),adapter=registry.resolve(url);
   const open=registry.capability(adapter,"observation");
+  const baseReadOnly=o.applicantLedCompletion?undefined:adapter.capabilities?.readOnlyObservation;
+  const readOnly=baseReadOnly?.inspectionSession?.(o.normalizedFormUrl)??baseReadOnly;
+  let inspected=false,inspectionBlocked=false;
   const executionCapabilities=o.applicantLedCompletion?undefined:{required:registry.capability(adapter,"requiredStateVerification"),challenge:registry.capability(adapter,"humanChallenge")};
   let browser:Browser|undefined,context:Awaited<ReturnType<Browser["newContext"]>>|undefined;
   let state:ContinuousSessionState="INITIALIZED",terminalWait=false;const set=async(next:ContinuousSessionState)=>{state=next;await o.onState?.(next);};
   try{browser=await o.launchHeadedBrowser();context=await browser.newContext();await context.route("**/*",async route=>{
     const request=route.request();if(request.isNavigationRequest()&&request.frame()===request.frame().page().mainFrame()){
       let allowed=false;try{allowed=adapter.canHandle(new URL(request.url()));}catch{/* deny */}if(!allowed){await route.abort("blockedbyclient");return;}}
-      await route.fallback();});const page=await context.newPage();await open.beforeObservationNavigation?.(page);await page.goto(url.toString(),{waitUntil:"domcontentloaded"});
-    if(!adapter.canHandle(new URL(page.url())))throw new Error("Supervised form redirected outside approved provider");await open.openApplicationForm(page);
+      await route.fallback();});
+    if(readOnly)await installReadOnlyRequestGuard(context,{...readOnly,
+      handleInspectionRequest:async route=>!inspected&&readOnly.handleInspectionRequest?readOnly.handleInspectionRequest(route):false},
+      o.normalizedFormUrl,(navigation,provider,evidence)=>{inspectionBlocked||=navigation||provider&&evidence?.hydration!=="NO";},undefined,()=>inspected);
+    const page=await context.newPage();await open.beforeObservationNavigation?.(page);
+    await page.goto(readOnly?readOnly.navigationUrl(o.normalizedFormUrl):url.toString(),{waitUntil:"domcontentloaded"});
+    if(!adapter.canHandle(new URL(page.url())))throw new Error("Supervised form redirected outside approved provider");
+    if(readOnly){
+      await readOnly.ensureApplicationView?.(page);await readOnly.awaitForm(page);
+      await readOnly.verifyInspectionRequests?.();await readOnly.collectObservation(page);
+      if(inspectionBlocked)throw new Error("Supervised form inspection was blocked");
+      inspected=true;
+    }else await open.openApplicationForm(page);
     await o.onProviderPageReady?.(page);
     await o.validateCurrentSurface?.(page);
     if(o.applicantLedCompletion){await set("HUMAN_FINALIZATION_READY");await o.onHumanFinalizationReady?.(page);await o.applicantLedCompletion(page);terminalWait=true;return {state,provider:adapter.provider,required:{controls:[],optionalUnansweredIds:[],finalizationState:"MISSING"},challenge:"HUMAN_CHALLENGE_STATE_INDETERMINATE",browserCount:1,contextCount:1,materialSatisfaction:"NOT_SATISFIED"};}

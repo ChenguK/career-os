@@ -61,7 +61,11 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
       awaitForm:(page,ids,report,maximumMs)=>this.awaitReadOnlyForm(page,ids,report,maximumMs),
       inspectIdentity:(page)=>this.inspectIdentity(page),
       collectObservation:(page)=>this.collectObservation(page),
-      collectClassifiedObservation:(page,fields)=>this.collectObservation(page,fields),
+      collectClassifiedObservation:async(page,fields)=>{
+        const observed=await this.collectObservation(page,fields);
+        this.rememberClassification(page,fields);
+        return observed;
+      },
       inspectEnvironment:async(page)=>{
         if(await page.locator('input[type="password"]').count()>0)return "SESSION_EXPIRED";
         return await this.inspectHumanChallenge(page)==="HUMAN_CHALLENGE_PRESENT"?"PROVIDER_CHALLENGE_REQUIRED":"AVAILABLE";
@@ -80,6 +84,15 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
     submission: this,
     humanAnswerCapture:this,
   };
+  private readonly classifications=new WeakMap<Page,{url:string;fields:ClassifiedField[]}>();
+  private readonly classifiedPages=new WeakSet<Page>();
+  private rememberClassification(page:Page,fields:ClassifiedField[]){
+    if(!this.classifiedPages.has(page)){
+      this.classifiedPages.add(page);
+      page.on('framenavigated',frame=>{if(frame===page.mainFrame())this.classifications.delete(page);});
+    }
+    this.classifications.set(page,{url:page.url(),fields:structuredClone(fields)});
+  }
   private readonly hydrationTimeoutMs: number;
   private readonly formOpenTimeoutMs: number;
   private readonly uploadDiagnosticTimeoutMs:number;
@@ -216,8 +229,9 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
     };
   }
 
-  async collectObservation(page: Page, progressOrFields:ClassifiedField[]|((phase:import('../ObservationFailure.js').ObservationPhase,controlCount?:number)=>Promise<void>)=[]): Promise<FormObservation> {
-    const classifiedFields=Array.isArray(progressOrFields)?progressOrFields:[];
+  async collectObservation(page: Page, progressOrFields?:ClassifiedField[]|((phase:import('../ObservationFailure.js').ObservationPhase,controlCount?:number)=>Promise<void>)): Promise<FormObservation> {
+    const saved=this.classifications.get(page);
+    const classifiedFields=Array.isArray(progressOrFields)?progressOrFields:saved?.url===page.url()?saved.fields:[];
     let result: { questions: ObservedQuestion[]; materialRequirements: FormObservation["materialRequirements"] };
     try {
       result = await page.evaluate(({ legacyRootSelector, productionRootSelector, classifiedFields }) => {
@@ -590,6 +604,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
           const value = field.answerType === "NUMBER"
             ? String(field.numberValue) : field.textValue ?? "";
           await locator.fill(value);
+          if (await locator.inputValue() !== value) throw new Error("Field readback mismatch");
         }
         results.push(result(field.id, "PREPARED", null, new Date().toISOString()));
       } catch {
@@ -602,6 +617,11 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
 
   async inspectResumeUploadControl(page:Page,externalId:string):Promise<"EMPTY"|"EXISTING_FILE_PRESENT"|"UNKNOWN"|"MISSING"|"AMBIGUOUS">{
     if(externalId!=="_systemfield_resume")return "MISSING";
+    return this.inspectFileControl(page,externalId);
+  }
+
+  async inspectFileControl(page:Page,externalId:string):Promise<"EMPTY"|"EXISTING_FILE_PRESENT"|"UNKNOWN"|"MISSING"|"AMBIGUOUS">{
+    if(!externalId.trim())return "MISSING";
     const locator=page.locator(`input[type="file"][id="${escapeUploadIdentity(externalId)}"],input[type="file"][name="${escapeUploadIdentity(externalId)}"]`);
     const count=await locator.count();if(count===0)return "MISSING";if(count>1)return "AMBIGUOUS";
     return locator.evaluate((element:HTMLInputElement)=>{
@@ -611,7 +631,6 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
     });
   }
 
-  inspectFileControl(page:Page,externalId:string){return this.inspectResumeUploadControl(page,externalId);}
 
   async inspectMaterialRetention(page:Page,externalId:string){
     const started=Date.now();
@@ -620,28 +639,36 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
     const count=await controls.count();
     if(count===0)return {outcome:"MISSING" as const,evidence:emptyRetention(0,Date.now()-started)};
     if(count>1)return {outcome:"AMBIGUOUS" as const,evidence:emptyRetention(Math.min(20,count),Date.now()-started)};
-    const evidence=await controls.evaluate((element:HTMLInputElement)=>{
+    const observed=await controls.evaluate((element:HTMLInputElement)=>{
       const scope=(element.closest('.ashby-application-form-field-entry, [data-upload-state],[data-state],[data-testid],fieldset')
         ??element.parentElement?.parentElement??element.parentElement) as HTMLElement|null;
       const nodes=scope?[scope,...Array.from(scope.querySelectorAll<HTMLElement>('[data-upload-state],[data-state],[data-status]'))]:[];
       const states=nodes.map(node=>`${node.dataset.uploadState??""} ${node.dataset.state??""} ${node.dataset.status??""}`).join(" ").toLowerCase();
-      const buttons=scope?Array.from(scope.querySelectorAll<HTMLElement>('button,[role="button"]')):[];
+      const buttons=scope?Array.from(scope.querySelectorAll<HTMLElement>('button,[role="button"]')).filter(node=>node.getClientRects().length>0&&getComputedStyle(node).visibility!=="hidden"):[];
       const action=(node:HTMLElement)=>`${node.dataset.action??""} ${node.dataset.testid??""} ${node.getAttribute("aria-label")??""}`.toLowerCase();
       const remove=buttons.some(node=>/(?:^|[-_ ])(remove|delete|clear)(?:[-_ ]|$)/.test(action(node)));
       const replace=buttons.some(node=>/(?:^|[-_ ])(replace|change)(?:[-_ ]|$)/.test(action(node)));
       const attachment=/(uploaded|attached|complete|success)/.test(states);
       const status=nodes.length>0||!!scope?.querySelector('[role="status"],[aria-live]');
       const typed=(element.files?.length??0)>0||element.value.length>0;
-      return {candidateCount:1,controlConnected:element.isConnected,controlEnabled:!element.disabled,
+      const pending=/(uploading|processing|progress|pending|error|failed|rejected)/.test(states)
+        ||!!scope?.querySelector('[role="progressbar"],[aria-busy="true"],[aria-invalid="true"]');
+      const additional=buttons.some(node=>node.getClientRects().length>0&&node.getAttribute('type')!=="submit"
+        &&/^(upload|attach|save|continue|confirm)$/i.test(node.innerText.trim()));
+      const filename=element.files?.length===1?element.files[0]?.name:null;
+      const filenameVisible=!!filename&&!!scope&&Array.from(scope.querySelectorAll<HTMLElement>('span,a,p,div'))
+        .some(node=>node.getClientRects().length>0&&getComputedStyle(node).visibility!=="hidden"&&node.innerText.trim()===filename);
+      return {pendingProviderState:pending||additional||!scope||scope.getClientRects().length===0||getComputedStyle(scope).visibility==="hidden",candidateCount:1,controlConnected:element.isConnected,controlEnabled:!element.disabled,
         rawControlNonEmpty:typed,attachmentIndicatorPresent:attachment,removeIndicatorPresent:remove,
         replaceIndicatorPresent:replace,statusIndicatorPresent:status,typedFileStatePresent:typed,
-        requirementSatisfied:typed||attachment||remove||replace,observationDurationMs:0};
+        requirementSatisfied:!!scope&&scope.getClientRects().length>0&&getComputedStyle(scope).visibility!=="hidden"&&!pending&&!additional&&(attachment||remove||replace||filenameVisible),observationDurationMs:0};
     });
+    const {pendingProviderState,...evidence}=observed;
     evidence.observationDurationMs=Math.min(60000,Date.now()-started);
     if(evidence.requirementSatisfied&&(evidence.rawControlNonEmpty||evidence.attachmentIndicatorPresent
       ||evidence.removeIndicatorPresent||evidence.replaceIndicatorPresent||evidence.typedFileStatePresent))
       return {outcome:"ATTACHED_VERIFIED" as const,evidence};
-    if(evidence.controlConnected&&evidence.controlEnabled&&!evidence.requirementSatisfied)
+    if(evidence.controlConnected&&evidence.controlEnabled&&!evidence.requirementSatisfied&&!evidence.rawControlNonEmpty&&!pendingProviderState)
       return {outcome:"NOT_RETAINED" as const,evidence};
     return {outcome:"INDETERMINATE" as const,evidence};
   }
@@ -774,7 +801,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
   private optionLocator(page:Page,id:string){const escaped=id.replace(/\\/g,"\\\\").replace(/"/g,'\\"');return page.locator(`input[data-option-id="${escaped}"], input[id="${escaped}"]`);}
 
   async prepareSingleFile(page:Page,externalId:string,payload:SingleFilePayload){
-    return this.prepareResumeUploadWithDiagnostic(page,externalId,payload);
+    return this.prepareFileWithDiagnostic(page,externalId,payload);
   }
 
   observeSingleFileInteraction(page:Page,input:import("playwright").Locator,interaction:()=>Promise<void>){
@@ -838,13 +865,18 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
     if(state!=="EMPTY")return this.legacyUnsafeResult(state);
     const locator=page.locator(`input[type="file"][id="${escapeUploadIdentity(externalId)}"],input[type="file"][name="${escapeUploadIdentity(externalId)}"]`);
     try{await locator.setInputFiles(payload);return {status:"INTERACTION_COMPLETED_PENDING_PROVIDER_VERIFICATION" as const,
-      interactionAttempted:true,safeMessage:"Resume file interaction completed; provider verification remains pending"};}
+      interactionAttempted:true,safeMessage:"Selected file interaction completed; provider verification remains pending"};}
     catch{return {status:"FAILED_PROVIDER" as const,interactionAttempted:true,
       safeMessage:"The provider did not complete the authorized file interaction"};}
   }
 
   async prepareResumeUploadWithDiagnostic(page:Page,externalId:string,payload:{name:string;mimeType:string;buffer:Buffer}){
-    const state=await this.inspectResumeUploadControl(page,externalId);
+    if(externalId!=="_systemfield_resume")return this.prepareFileWithDiagnostic(page,"",payload);
+    return this.prepareFileWithDiagnostic(page,externalId,payload);
+  }
+
+  private async prepareFileWithDiagnostic(page:Page,externalId:string,payload:SingleFilePayload){
+    const state=await this.inspectFileControl(page,externalId);
     if(state!=="EMPTY")return {result:this.legacyUnsafeResult(state),diagnostic:{
       outcome:"PROVIDER_STATE_INDETERMINATE" as const,network:[],widget:{candidateCount:state==="AMBIGUOUS"?2:state==="MISSING"?0:1,
         enabled:false,attachmentPresent:false,removeControlPresent:false,replaceControlPresent:false,
@@ -852,9 +884,9 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
         timedOut:false,observationDurationMs:0,pendingRequestCount:0}};
     const locator=page.locator(`input[type="file"][id="${escapeUploadIdentity(externalId)}"],input[type="file"][name="${escapeUploadIdentity(externalId)}"]`);
     try{const diagnostic=await observeAshbyUploadCompletion(page,locator,
-      ()=>locator.setInputFiles(payload),this.uploadDiagnosticTimeoutMs);
+      ()=>locator.setInputFiles(payload),this.uploadDiagnosticTimeoutMs,externalId);
       return {result:{status:"INTERACTION_COMPLETED_PENDING_PROVIDER_VERIFICATION" as const,
-        interactionAttempted:true,safeMessage:"Resume file interaction completed; provider verification remains pending"},diagnostic};}
+        interactionAttempted:true,safeMessage:"Selected file interaction completed; provider verification remains pending"},diagnostic};}
     catch{return {result:{status:"FAILED_PROVIDER" as const,interactionAttempted:true,
       safeMessage:"The provider did not complete the authorized file interaction"},diagnostic:{
         outcome:"PROVIDER_STATE_INDETERMINATE" as const,network:[],widget:{candidateCount:1,enabled:true,
@@ -866,7 +898,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
   private legacyUnsafeResult(state:"EMPTY"|"EXISTING_FILE_PRESENT"|"UNKNOWN"|"MISSING"|"AMBIGUOUS"){
     return {status:state==="MISSING"?"FAILED_MISSING":state==="AMBIGUOUS"?"FAILED_AMBIGUOUS":
       state==="EXISTING_FILE_PRESENT"?"FAILED_EXISTING_FILE":"FAILED_PROVIDER",interactionAttempted:false,
-      safeMessage:"The approved resume control was not safe for upload"} as const;
+      safeMessage:"The approved file control was not safe for upload"} as const;
   }
 }
 

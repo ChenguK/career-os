@@ -53,14 +53,15 @@ class WorkflowDryRunPostgresTest extends ProviderUploadOperationPostgresTest {
  void approvedQuestions(){approvedQuestions(false);}
  void approvedQuestions(boolean browser){approvedQuestions(browser,7);}
  void approvedQuestions(boolean browser,int applicationQuestions){approvedQuestions(browser,applicationQuestions,3);}
- void approvedQuestions(boolean browser,int applicationQuestions,int surveyQuestions){
+ void approvedQuestions(boolean browser,int applicationQuestions,int surveyQuestions){approvedQuestions(browser,applicationQuestions,surveyQuestions,false);}
+ void approvedQuestions(boolean browser,int applicationQuestions,int surveyQuestions,boolean productionAshby){
   Long company=jdbc.queryForObject("insert into companies(name) values(?) returning id",Long.class,"Synthetic 176 "+UUID.randomUUID());jdbc.update("update job_opportunities set company_id=? where id=(select job_opportunity_id from applications where id=?)",company,app);entities.clear();
   var snapshotEntity=snapshots.findById(snapshot).orElseThrow();
   var all=new ArrayList<Item>();all.addAll(plan.items().stream().filter(i->i.kind()==ItemKind.UPLOAD||applicationQuestions==4&&i.externalId().equals("_systemfield_name")).toList());
   for(int index=0;index<applicationQuestions+surveyQuestions;index++){
-   boolean survey=index>=applicationQuestions;String path=survey?"selection-"+index:(browser?"id:":"")+"answer-"+index;
+   boolean survey=index>=applicationQuestions;String path=survey?"selection-"+index:(browser&&!productionAshby?"id:":"")+"answer-"+index;
    var context=new QuestionContext(survey?QuestionContext.FormClassification.SURVEY:QuestionContext.FormClassification.APPLICATION,"ASHBY","isolated-workflow-176",survey?"survey-"+index:"main","section","Synthetic",path,path,"SYNTHETIC_176_V1","VERIFIED");
-   var q=new ObservedQuestion(snapshotEntity,context.canonicalIdentity(),"Synthetic question "+index,survey?QuestionEnums.AnswerType.SINGLE_SELECT:browser&&index==2?QuestionEnums.AnswerType.BOOLEAN:QuestionEnums.AnswerType.TEXT,!survey,true,index,Integer.toHexString(index+1).repeat(64));q.context(context);
+   var q=new ObservedQuestion(snapshotEntity,context.canonicalIdentity(),"Synthetic question "+index,survey?QuestionEnums.AnswerType.SINGLE_SELECT:browser&&index==2?QuestionEnums.AnswerType.BOOLEAN:QuestionEnums.AnswerType.TEXT,!survey,true,index,Integer.toHexString(index+1).repeat(64));if(!productionAshby)q.context(context);
    if(survey){q.add(new ObservedOption(q,"one","1","Synthetic choice",0,true));q.add(new ObservedOption(q,"two","2",browser?"Synthetic choice":"Other choice",1,true));}
    entities.persist(q);entities.flush();var owned=surveyQueue.reconcileObserved(app,q,null,survey?QuestionEnums.Classification.SENSITIVE:QuestionEnums.Classification.CONTEXTUAL,false);
    String answer=survey?"1":browser&&index==2?"true":"Synthetic approved "+index;
@@ -226,21 +227,30 @@ class WorkflowDryRunPostgresTest extends ProviderUploadOperationPostgresTest {
   }finally{process.destroyForcibly();if(!TestTransaction.isActive())TestTransaction.start();}
  }
 
- @org.junit.jupiter.params.ParameterizedTest @org.junit.jupiter.params.provider.ValueSource(booleans={false,true}) void autonomousProductionBatchReachesConfirmedSubmissionWithoutReview(boolean generateWriting)throws Exception{
-  approvedQuestions(true,7,0);
+ @org.junit.jupiter.params.ParameterizedTest @org.junit.jupiter.params.provider.ValueSource(booleans={false,true}) void autonomousProductionBatchReachesConfirmedSubmissionWithoutReview(boolean generateWriting)throws Exception{autonomousJourney(generateWriting,false);}
+ @org.junit.jupiter.params.ParameterizedTest @org.junit.jupiter.params.provider.ValueSource(booleans={false,true}) void registeredAshbyAdapterReachesConfirmedSubmission(boolean generateWriting)throws Exception{autonomousJourney(generateWriting,true);}
+ @Test void individualEditorReachesConfirmationWithRegisteredAshbyAdapter()throws Exception{autonomousJourney(false,true,true);}
+ void autonomousJourney(boolean generateWriting,boolean productionAshby)throws Exception{autonomousJourney(generateWriting,productionAshby,false);}
+ void autonomousJourney(boolean generateWriting,boolean productionAshby,boolean individual)throws Exception{
+  if(productionAshby){
+   jdbc.update("update job_opportunities set application_url='https://jobs.ashbyhq.com/careeros-fixture/requisition',normalized_application_url='https://jobs.ashbyhq.com/careeros-fixture/requisition' where id=?",job);
+   jdbc.update("update application_form_targets set normalized_form_url='https://jobs.ashbyhq.com/careeros-fixture/requisition',external_form_key='ashby:careeros-fixture:requisition' where id=?",target);entities.clear();
+  }
+  approvedQuestions(true,7,0,productionAshby);
   jdbc.update("update job_opportunities set job_description='Responsibilities: Build synthetic remote software. Requirements: Verified fixture engineering experience.' where id=?",job);entities.clear();
   jdbc.update("delete from application_human_review_tasks where application_id=? and external_control_id='CAREEROS_PROVIDER_UPLOAD_AUTHORITY'",app);
   if(generateWriting)prepareMissingCoverLetterFixture();
-  var batch=applicationBatches.create(List.of(app),true,true,generateWriting);applicationBatches.start(batch.id());
+  com.chengukargbo.careeros.batch.ApplicationBatchDtos.Batch batch=individual?null:applicationBatches.create(List.of(app),true,true,generateWriting);if(batch!=null)applicationBatches.start(batch.id());
   TestTransaction.flagForCommit();TestTransaction.end();
   var directory=Path.of(System.getProperty("user.dir")).toAbsolutePath().getParent();
-  var process=new ProcessBuilder(System.getenv().getOrDefault("CAREEROS_WORKER_NODE","node"),directory.resolve("scripts/autonomous-production-journey.mjs").toString(),Integer.toString(port),app.toString(),batch.id().toString()).directory(directory.toFile()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+  var process=new ProcessBuilder(System.getenv().getOrDefault("CAREEROS_WORKER_NODE","node"),directory.resolve(productionAshby?"scripts/ashby-production-journey.mjs":"scripts/autonomous-production-journey.mjs").toString(),Integer.toString(port),app.toString(),individual?"0":batch.id().toString()).directory(directory.toFile()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
   try(var output=new BufferedReader(new InputStreamReader(process.getInputStream()));var input=new PrintWriter(process.getOutputStream(),true)){
    String line=java.util.concurrent.CompletableFuture.supplyAsync(()->{try{return output.readLine();}catch(IOException e){throw new java.io.UncheckedIOException(e);}}).get(60,java.util.concurrent.TimeUnit.SECONDS);assertThat(line).isEqualTo("AUTHORIZED");
-   TestTransaction.start();entities.clear();var operation=applicationExecutions.latest(app);
+   TestTransaction.start();entities.clear();if(individual)batch=applicationBatches.get(jdbc.queryForObject("select batch_id from application_batch_items where application_id=?",Long.class,app));var operation=applicationExecutions.latest(app);
    if(generateWriting){
     var selected=covers.current(app,"*/*",5_242_880);assertThat(selected.ready()).isTrue();cover=selected.materialId();approval=approvals.status(app).approvalId();
     assertThat(jdbc.queryForObject("select count(*) from application_batch_events where batch_id=? and event_type='ITEM_WRITING_SYSTEM_APPROVAL'",Integer.class,batch.id())).isEqualTo(2);
+    assertThat(jdbc.queryForObject("select count(*) from human_intervention_events e join application_human_review_tasks t on t.id=e.human_review_task_id where t.application_id=? and e.event_type='ACTIVITY_COMPLETED' and e.reason_code='SYSTEM_DELEGATED_WRITING_ACCEPTED'",Integer.class,app)).isEqualTo(1);
     assertThat(jdbc.queryForObject("select generation_lineage_json from career_materials where id=?",String.class,cover)).contains("SYSTEM_DELEGATED");
     keys.add(jdbc.queryForObject("select storage_key from career_materials where id=?",String.class,cover));
    }
@@ -253,6 +263,7 @@ class WorkflowDryRunPostgresTest extends ProviderUploadOperationPostgresTest {
    assertThat(jdbc.queryForObject("select count(*) from application_human_review_tasks where application_id=? and state<>'RESOLVED'",Integer.class,app)).isZero();
    assertThat(jdbc.queryForObject("select count(*) from application_execution_operations where application_id=?",Integer.class,app)).isEqualTo(1);
    assertThat(jdbc.queryForObject("select count(*) from submission_attempt_results where application_id=?",Integer.class,app)).isEqualTo(1);
+   assertThat(applicationBatches.get(batch.id()).items().getFirst().outcomeCategory()).isEqualTo("CONFIRMED_AUTONOMOUS");
   }finally{process.destroyForcibly();if(!TestTransaction.isActive())TestTransaction.start();}
  }
  @Test void humanAuthorshipPolicyStopsDelegatedWritingBeforeInference(){
@@ -281,7 +292,8 @@ class WorkflowDryRunPostgresTest extends ProviderUploadOperationPostgresTest {
   var structure=new com.chengukargbo.careeros.resume.StructuredResume(null,"I develop accessible web applications. I test form behavior and verify document attachments.",List.of(),List.of(),List.of(),List.of(),List.of());
   var material=jdbc.queryForMap("select content_sha256,updated_at from career_materials where id=?",resume);
   entities.persist(new com.chengukargbo.careeros.resume.ResumeExtraction(resume,(String)material.get("content_sha256"),jdbc.queryForObject("select updated_at from career_materials where id=?",OffsetDateTime.class,resume),"1.1",structure.summary(),browserJson.writeValueAsString(structure)));entities.flush();
-  generationContexts.recordOfficial(app,new com.chengukargbo.careeros.generation.OfficialJobPostingSource.Posting("https://jobs.ashbyhq.com/upload-fixture/requisition","https://jobs.ashbyhq.com/upload-fixture/requisition","Scoped upload fixture","Responsibilities\nBuild accessible remote software.\nRequirements\nTest form behavior."));
+  var fixtureUrl=jdbc.queryForObject("select application_url from job_opportunities where id=?",String.class,job);
+  generationContexts.recordOfficial(app,new com.chengukargbo.careeros.generation.OfficialJobPostingSource.Posting(fixtureUrl,fixtureUrl,"Scoped upload fixture","Responsibilities\nBuild accessible remote software.\nRequirements\nTest form behavior."));
   jdbc.update("insert into application_writing_policy_evidence(application_id,scope,writing_policy,evidence_hash,evidence_source,observed_at) values(?,'APPLICATION','AI_ALLOWED',repeat('f',64),'APPLICATION_NOTICE',now())",app);
   doCallRealMethod().when(covers).current(eq(app),any(),anyLong());
   var previous=plan;

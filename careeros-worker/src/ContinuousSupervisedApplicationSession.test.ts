@@ -19,6 +19,23 @@ function fixture(challenges:HumanChallengeState[]=["NO_HUMAN_CHALLENGE"],unsatis
 }
 
 describe("continuous supervised application session",()=>{
+  it("uses the session-specific guarded loader before restoration in the existing browser",async()=>{
+    const f=fixture();const ensure=vi.fn(),awaitForm=vi.fn(),verify=vi.fn(),collect=vi.fn();
+    const adapter=f.options.adapters[0]!;
+    const readOnly={safetyContractVersion:"NON_APPLICATION_CHANGING_OBSERVATION_V1",navigationUrl:(url:string)=>url,equivalentDestination:(a:string,b:string)=>a===b,providerDataRequest:()=>true,inspectEnvironment:vi.fn(),inspectIdentity:vi.fn(),collectObservation:collect,awaitForm,ensureApplicationView:ensure,verifyInspectionRequests:verify};
+    const session=vi.fn().mockReturnValue(readOnly);
+    adapter.capabilities!.readOnlyObservation={...readOnly,inspectionSession:session} as never;
+    await runContinuousSupervisedApplicationSession(f.options);
+    expect(session).toHaveBeenCalledWith(f.options.normalizedFormUrl);
+    expect(ensure).toHaveBeenCalledOnce();expect(verify).toHaveBeenCalledOnce();
+    expect(collect.mock.invocationCallOrder[0]).toBeLessThan(f.restore.mock.invocationCallOrder[0]!);
+    expect(f.browser.newContext).toHaveBeenCalledOnce();
+  });
+  it("does not mutate when the guarded continuation loader fails",async()=>{
+    const f=fixture();f.options.adapters[0]!.capabilities!.readOnlyObservation={navigationUrl:(url:string)=>url,ensureApplicationView:vi.fn().mockRejectedValue(new Error("Hydration rejected"))} as never;
+    await expect(runContinuousSupervisedApplicationSession(f.options)).rejects.toThrow("Hydration rejected");
+    expect(f.restore).not.toHaveBeenCalled();expect(f.upload).not.toHaveBeenCalled();
+  });
   it("does not publish a human final-review state when full execution disables the hold",async()=>{const f=fixture();f.options.holdForFinalReview=false;const finalize=vi.fn();f.options.onReadyForFinalization=finalize;await runContinuousSupervisedApplicationSession(f.options);expect(f.states).not.toContain("READY_FOR_HUMAN_FINAL_REVIEW");expect(f.options.waitForContinue).not.toHaveBeenCalled();expect(finalize).toHaveBeenCalledOnce();});
   it("enters applicant-owned completion before restoration or upload and never claims prepared state",async()=>{const f=fixture();const owned=vi.fn(),transfer=vi.fn();f.options.applicantLedCompletion=owned;f.options.onHumanFinalizationReady=transfer;const result=await runContinuousSupervisedApplicationSession(f.options);expect(transfer).toHaveBeenCalledOnce();expect(owned).toHaveBeenCalledOnce();expect(f.restore).not.toHaveBeenCalled();expect(f.upload).not.toHaveBeenCalled();expect(f.inspect).not.toHaveBeenCalled();expect(result.materialSatisfaction).toBe('NOT_SATISFIED');expect(f.states).not.toContain('RESTORING_TEXT');});
   it("uses one browser/context, separate ordered grants, leaves optional fields untouched, and never submits",async()=>{const f=fixture();const result=await runContinuousSupervisedApplicationSession(f.options);
