@@ -1,3 +1,4 @@
+import {AshbyGuardedSelections} from './AshbyGuardedSelections.js';
 import type {ClassifiedField} from '../QuestionContext.js';
 import {ashbyInspectionSession} from "./AshbyInspectionSession.js";
 import {createHash} from "node:crypto";
@@ -75,6 +76,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
         return await control.count()===1&&await control.isVisible();
       },
     },
+    guardedSelections:new AshbyGuardedSelections(page=>{const saved=this.classifications.get(page);return saved?.url===page.url()?saved.fields:[];},true),
     fieldPreparation: this,
     singleFileUpload: this,
     providerVerification: this,
@@ -295,7 +297,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
           const candidates = owner.querySelectorAll<HTMLElement>(":scope > legend, :scope > [data-testid='field-label'], :scope > label.ashby-application-form-question-title, :scope > label:not([for])");
           for (const label of candidates) {
             const target = label.getAttribute("for");
-            if (!target || identities.includes(target)) labels.add(label);
+            if (!target || identities.includes(target) || binding(control)?.context.fieldId===target && label.closest("[data-field-entry-id]")===control.closest("[data-field-entry-id]")) labels.add(label);
           }
         }
         const nearest = control.closest<HTMLElement>('.ashby-application-form-field-entry, fieldset');
@@ -503,7 +505,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
             if (missingRadioValue && !optionLabel) throw new Error("ASHBY_UNSUPPORTED_LAYOUT");
             hasLabelDerivedRadioValue ||= missingRadioValue;
             return {
-              externalOptionId: input.dataset.optionId ?? (input.id || input.name),
+              externalOptionId: (()=>{const field=binding(input);return field?.context.classification==='SURVEY'&&field.fieldType==='ValueSelect'&&input.type==='radio'&&input.id===`${field.renderEntryId}-labeled-radio-${index}`&&field.renderEntryId.endsWith('_'+field.context.fieldId)&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}_/i.test(field.renderEntryId)?`${field.context.fieldId}-labeled-radio-${index}`:input.dataset.optionId??(input.id||input.name);})(),
               value: missingRadioValue ? optionLabel! : input.value,
               label: optionLabel ?? input.value,
               displayOrder: index,
@@ -695,6 +697,8 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
 
   async inspectRequiredState(page:Page,requiredIds:readonly string[],optionalIds:readonly string[]){
     const controls=[];for(const externalId of requiredIds){
+      const classified=this.classifications.get(page);const survey=classified?.url===page.url()?classified.fields.find(f=>f.canonicalId===externalId&&f.context.classification==='SURVEY'):undefined;
+      if(survey){const current=(await this.collectObservation(page)).questions.find(q=>q.externalQuestionId===externalId);const entry=page.locator(`[data-field-entry-id="${escapeUploadIdentity(survey.renderEntryId)}"][data-field-path="${escapeUploadIdentity(survey.context.fieldId)}"]`);const satisfied=!!current&&current.required&&current.answerType==='SINGLE_SELECT'&&await entry.count()===1&&await entry.locator('input[type="radio"]:checked').count()===1;controls.push({externalId,required:true,satisfied,kind:"FIELD" as const});continue;}
       if(externalId==="_systemfield_resume"||await page.locator(`input[type="file"][id="${escapeUploadIdentity(externalId)}"],input[type="file"][name="${escapeUploadIdentity(externalId)}"]`).count()>0){const retention=await this.inspectMaterialRetention(page,externalId);controls.push({externalId,required:true,satisfied:retention.outcome==="ATTACHED_VERIFIED",kind:"MATERIAL" as const});continue;}
       const locator=page.locator(buildAshbyExactIdentitySelector(externalId));const count=await locator.count();let satisfied=false;
       if(count===1)satisfied=await locator.evaluate((element:HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement)=>{

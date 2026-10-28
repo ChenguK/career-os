@@ -36,7 +36,7 @@ class ProviderUploadOperationPostgresTest {
  @Autowired MaterialUploadAuthorizationService uploads;@Autowired ResumeUploadExecutionService transfers;@Autowired MaterialUploadProviderVerificationService verifications;
  @Autowired jakarta.persistence.EntityManager entities;
  @MockitoBean AtsPreparationPlanService plans;@MockitoSpyBean ApplicationCoverLetterSelectionService covers;
- @MockitoBean com.chengukargbo.careeros.batch.LocalAnswerBatchContinuationService batches;
+ @MockitoSpyBean com.chengukargbo.careeros.batch.LocalAnswerBatchContinuationService batches;
  @MockitoSpyBean SupervisedPreparationContinuationService continuation;
  Long app,job,target,session,snapshot,resume,cover,approval;List<String> keys=new ArrayList<>();boolean committed;
  AtsPreparationPlanDtos.Response plan;
@@ -132,6 +132,8 @@ class ProviderUploadOperationPostgresTest {
  @Test void retryStartingReusesOnlyAnUnbegunUnchangedOperation(){var op=authorize();jdbc.update("update provider_upload_operations set state='FAILED' where id=?",op.id());assertThat(operations.latest(app).canRetryStart()).isTrue();var retry=operations.retryStart(app,op.id(),new ProviderUploadOperationService.Authorize(op.scopeHash(),true));assertThat(retry.id()).isEqualTo(op.id());assertThat(retry.state()).isEqualTo("AUTHORIZED");assertThat(jdbc.queryForObject("select count(*) from preparation_execution_authorizations where application_id=? and result='AUTHORIZED'",Long.class,app)).isEqualTo(1);}
  @Test void confirmedUploadsResumeTheirOwningBatchOnceOnlyAfterTheNextReturnChannelIsReady(){
   Long batch=jdbc.queryForObject("insert into automation_batches(status,human_availability_mode,created_at,updated_at) values('PAUSED','ASK_EACH_TIME',now(),now()) returning id",Long.class);
+  // This boundary fixture has no batch items; the full CSV journey exercises real resume.
+  doReturn("Fixture batch resumed").when(batches).resume(List.of(batch));
   jdbc.update("update application_human_review_tasks set batch_id=? where application_id=?",batch,app);
   var op=authorize();prepare(op);upload(op,resume,"PROVIDER_ACCEPTED");operations.reconcile(app,op.id());upload(op,cover,"PROVIDER_ACCEPTED");operations.reconcile(app,op.id());
   assertThatThrownBy(()->operations.handoff(app,op.id())).hasMessageContaining("not ready");

@@ -6,7 +6,7 @@ import org.springframework.stereotype.Service;
 import com.chengukargbo.careeros.questions.*;
 import static com.chengukargbo.careeros.preparation.AtsPreparationPlanDtos.*;
 
-/** No live Ashby contract is registered. Fixtures can exercise an explicit synthetic provider. */
+/** Provider contracts opt into exact canonical selections; unsupported controls remain blocked. */
 @Service
 public class GuardedSelectionPlanningService {
  private final List<GuardedSelectionProviderContract> providers;

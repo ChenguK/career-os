@@ -1025,8 +1025,8 @@ The existing compact 420 × 680 controller points to this review route and retai
 its current entry points and Return to CareerOS behavior. Unsupported surveys receive
 a concise applicant explanation; raw diagnostics remain outside the ordinary view.
 V9 retained source identities without an execution capability. The guarded selection
-architecture described below now extends the existing field plan; live Ashby survey
-execution remains unsupported until its exact contracts are verified. Local question
+architecture described below extends the existing field plan; only the verified rendered-radio
+contract is enabled for Ashby surveys. Local question
 approval grants no employer-side execution authority.
 No speculative survey payload, consent action, draft save or submission is added.
 Historical INDETERMINATE execution still requires separate reconciliation.
@@ -1084,8 +1084,9 @@ safety notice. Materials, complete job text and unresolved-question lists stay o
 this view. Evidence is disclosed on demand; Boolean controls never prefill from prose.
 The preparation action switches into the wizard within the current controller instead
 of opening an unfocused tab. Return to CareerOS retains its existing focus/fallback
-behavior. Local completion neither resumes execution nor authorizes submission;
-survey execution and historical INDETERMINATE protections remain in force. No new
+behavior. Local approval grants no new employer permission. A completed verified survey
+task can resume its owning batch under existing current authorization; historical
+INDETERMINATE protections remain in force. No new
 employer inspection, network permission or submission capability is introduced.
 
 Recovery's **Review Application** navigation reloads the existing compact controller
@@ -1104,7 +1105,8 @@ It distinguishes incomplete local preparation, final review, supported recovery,
 authorization readiness, authorized processing, uncertain outcomes, verified submission
 and unsupported states. Required local approval and material readiness do not establish
 historical nonexecution or employer execution support. Optional unfilled questions do
-not become required. Survey approval remains local while survey execution is unsupported.
+not become required. Survey approval remains local and execution additionally requires a
+verified control contract and current application authorization.
 
 Historical reconciliation takes precedence over new authorization after local work is
 complete. Only the existing `canAcknowledgeRecovery` evidence check enables Resolve
@@ -1230,7 +1232,7 @@ Continuous preparation uses the same session-specific guarded observation loader
 initial preparation before restoration or upload. Successfully classified metadata is
 retained only for its current page and URL; main-frame navigation invalidates it.
 Later compatibility checks still re-extract controls and compare the approved scope.
-This does not register a survey execution capability or relax inspection permissions.
+Classification alone grants no survey execution authority and does not relax inspection permissions.
 
 Batch outcome summaries join the existing batch delegation to its execution operation.
 A submitted item alone does not establish autonomous confirmation. Confirmed operations
@@ -1259,13 +1261,22 @@ not a standalone preparation or legacy restoration shortcut. No second worker or
 engine is introduced.
 
 Providers must opt into `GuardedSelectionProviderContract` on the backend and an explicit
-verified `guardedSelections` adapter capability on the worker. No live provider selection
-contract is registered at present. The capability declares supported types and explicit skip
+verified `guardedSelections` adapter capability on the worker. Ashby registers the narrow
+`ASHBY_RENDERED_RADIO_V2` SINGLE_SELECT contract described below. The capability declares supported types and explicit skip
 semantics. Synthetic contracts exercise SINGLE_SELECT; unknown types, conditional fields,
 hidden/inactive controls, missing or ambiguous identities and unsupported skips fail closed.
 Optional unanswered questions are not approved skips. An approved skip binds to the current
 question fingerprint, requires independently verified provider skip semantics, and verifies
 that no employer value exists; it never clears an existing selection.
+
+Completing the canonical survey wizard triggers the existing Needs You reconciliation.
+Only the exact current-session task with an approved or deliberately skipped question,
+matching fingerprint and a current READY guarded selection binding is completed. Its
+activity receipt is preserved. The existing local-answer continuation resumes only owning
+batches, retaining pause policy and all execution checks; it creates no new applicant
+permission and does not renew expired scope. Unsupported controls, changed questions,
+stale sessions and unapproved answers remain unresolved. Ordinary GET progress reads do
+not complete tasks or resume execution.
 
 Ashby Yes/No preparation and captured-answer restoration recognize the provider's visible
 `data-option=yes/no` buttons within the exact field entry. The worker clicks the approved
@@ -1274,8 +1285,8 @@ Conflicting state, duplicate options, unavailable controls, submit-capable nativ
 buttons and changed widget structure stop preparation. Hidden checkbox assignment is not
 used as a substitute for the visible interaction.
 
-The unregistered Ashby selection candidate also supports scoped radio groups in controlled
-fixtures. It preserves the approved option ID/value while resolving a current rendered ID.
+The legacy, unverified Ashby selection candidate also supports scoped radio groups in controlled
+fixtures; production uses the narrower rendered-radio contract described below. It preserves the approved option ID/value while resolving a current rendered ID.
 Ephemeral prefixes may differ only under the exact provider field/ordinal ID grammar,
 unchanged complete ordered values and labels, a single group name and the verified
 form/section/field manifest. Labels alone cannot authorize a mapping. Post-action readback
@@ -1334,13 +1345,32 @@ not establish that the provider returned every expected form or prove a position
 contract. An exact live option widget mapping and optional-skip participation contract are also
 not established for the saved Turquoise Health form.
 
-`AshbyGuardedSelections` therefore remains an UNVERIFIED, unregistered candidate, with no
-configuration flag to enable it. Controlled native-select fixtures require form, section,
-field-entry/path and exact option attributes; these fixture attributes are not claimed to
-exist on the live employer form. Live radio/searchable widgets, missing form/section correlation,
-conditional behavior and aggregate optional-skip participation remain unsupported for Ashby. Fixture success
-is not live-provider certification. The three locally approved optional SINGLE_SELECT questions
-in saved snapshot 10469 are structural context only; no answers or employer controls changed.
+`AshbyGuardedSelections` registers `ASHBY_RENDERED_RADIO_V2` for classified native
+survey radio groups. Read-only public inspection of the [Turquoise Health Brand Designer
+form](https://jobs.ashbyhq.com/turquoise-health/2bdb55b3-a515-467f-83db-9a16a10db814/application)
+established the rendered structure: `.ashby-survey-form-container`, an inner application
+container and section containers, exact `data-field-entry-id`/`data-field-path`, a radio
+fieldset, a question title and associated option labels. The inspected inputs have a shared
+render-entry name and IDs ending in `_<field>-labeled-radio-<ordinal>`. They have no explicit
+value attribute, so exact associated labels supply their values. No applicant controls were
+changed during inspection.
+
+Source-form identity comes from the verified hydration classification, never a fabricated
+DOM source-form attribute. Execution matches every rendered field entry in that survey to
+the current manifest and checks its section, question wording, requiredness, group name,
+complete ordered labels/values, enabled visibility and unique option identity. Stable option
+IDs retain the field and ordinal while excluding only the verified ephemeral render UUID.
+A changed label, option, section, conditional marker, mixed widget, missing manifest or
+navigation invalidates execution before selection. Exact checked-state readback follows
+interaction. Optional approved skips require an empty group and never clear an existing value.
+
+Optional and required radio answers use the existing approved-field, restoration, upload,
+and submission path under current full-application authorization. Application confirmation
+uses the existing visible receipt rules; separate survey transport receipts are not certified.
+Searchable dropdowns, multiselects, conditional widgets and
+unverified radio structures remain unsupported. Legacy native-select fixture primitives stay
+UNVERIFIED and are not a production dropdown capability. Historical records and the locally
+approved answers in snapshot 10469 are unchanged.
 
 Submission contracts carry expected form participation derived from the approved snapshot.
 Structured per-form receipts require exact verified form identities; positional/count-only
@@ -1358,8 +1388,8 @@ the exact selected filename rendered in its upload widget, with no pending actio
 progress or error. A native file input value alone is only file selection. Transport
 observations remain supplementary evidence; they are not required for visible completion.
 
-Live survey execution remains blocked by these contract gaps, the separate historical
-reconciliation requirement and the need for current explicit applicant authorization. No
+Survey controls outside the verified rendered-radio contract remain blocked. Historical
+restrictions and current explicit applicant authorization apply independently. No
 employer contact is needed to exercise controlled fixtures or inspect saved client evidence.
 
 ### Canonical selections and automatic local recovery

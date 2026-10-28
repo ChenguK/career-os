@@ -46,7 +46,37 @@ public class NeedsYouPacketService {
         this.plans=plans;this.controls=controls;this.assistance=assistance;this.sources=sources;
         this.approvals=approvals;this.json=json;}
 
-    public Packet reconcile(Long applicationId){if(jobContexts!=null)jobContexts.ensure(applicationId);reviews.reconcileQueue(applicationId);return packet(applicationId,List.of(),null);}
+    public synchronized Packet reconcile(Long applicationId){
+        if(jobContexts!=null)jobContexts.ensure(applicationId);
+        reviews.reconcileQueue(applicationId);
+        String message=completeReviewedSelections(applicationId);
+        return packet(applicationId,List.of(),message);
+    }
+    private String completeReviewedSelections(Long applicationId){
+        if(questionReview==null)return null;
+        var surveyTasks=reviews.writingTasks(applicationId).stream().filter(task->task.category()==com.chengukargbo.careeros.handoff.HumanActionRequest.Category.REVIEW_GENERATED_WRITTEN_RESPONSE&&task.externalControlId()!=null&&task.externalControlId().startsWith("survey:")).toList();
+        if(surveyTasks.isEmpty())return null;
+        var reviewed=questionReview.get(applicationId);
+        var current=plans.get(applicationId);
+        var run=workflow.get(applicationId);
+        if(run.advanced()==null||!Objects.equals(current.snapshotId(),run.advanced().snapshotId()))return null;
+        var owners=new LinkedHashSet<Long>();boolean completed=false;
+        // Read durable tasks: the applicant projection can hide a just-completed question.
+        for(var task:surveyTasks){
+            String id=task.externalControlId();
+            if(!Objects.equals(task.preparationSessionId(),run.advanced().sessionId()))continue;
+            var answers=reviewed.items().stream().filter(q->id.equals(q.externalId())&&Set.of("APPROVED","SKIPPED").contains(q.state())).toList();
+            var items=current.items().stream().filter(i->id.equals(i.externalId())&&i.status()==AtsPreparationPlanDtos.ItemStatus.READY&&i.selectionBinding()!=null).toList();
+            if(answers.size()!=1||items.size()!=1)continue;
+            var binding=items.getFirst().selectionBinding();binding.validate();
+            if(!id.equals(binding.canonicalId())||!Objects.equals(current.snapshotFingerprint(),binding.formFingerprint())||!answers.getFirst().fingerprint().equals(binding.questionFingerprint())||!Objects.equals("SKIPPED".equals(answers.getFirst().state()),"SKIP".equals(binding.disposition())))continue;
+            reviews.resolveLocal(applicationId,task.id());completed=true;if(task.batchId()!=null)owners.add(task.batchId());
+        }
+        if(!completed)return null;
+        reviews.reconcileQueue(applicationId);
+        if(continuation!=null&&workflow.get(applicationId).humanRequests().isEmpty())return continuation.resumeForApplication(applicationId,List.copyOf(owners));
+        return "Your survey answer is saved. CareerOS will check the remaining application requirements before continuing.";
+    }
     public Packet current(Long applicationId){return packet(applicationId,List.of(),null,false);}
 
     public synchronized Packet submit(Long applicationId,Submit request){List<String> errors=new ArrayList<>();
@@ -87,7 +117,7 @@ public class NeedsYouPacketService {
                 "The employer form has not been identified. Return to the application editor to check progress and available retry options.",
                 null,false,selections==null?null:selections.current(applicationId,"application/pdf",com.chengukargbo.careeros.materials.HumanCoverLetterService.MAXIMUM_BYTES),List.of(),null,null);
 
-        if(java.util.stream.Stream.concat(run.humanRequests().stream(),run.optionalRequests().stream()).anyMatch(r->r.requirementId().startsWith("survey:")))continuationMessage="Review employer survey answers in Application questions. Survey approval is local only; employer-side execution remains unavailable.";
+        if(continuationMessage==null&&java.util.stream.Stream.concat(run.humanRequests().stream(),run.optionalRequests().stream()).anyMatch(r->r.requirementId().startsWith("survey:")))continuationMessage="Review employer survey answers in Application questions. CareerOS can continue only with a verified control and current application authorization.";
         Map<String,PreparationWorkflowDtos.HumanRequest> requests=new LinkedHashMap<>();run.humanRequests().forEach(item->requests.put(item.requirementId(),item));run.optionalRequests().forEach(item->requests.put(item.requirementId(),item));
         for(var task:reviews.details(applicationId)){String id=task.externalControlId();if(id==null)continue;
             if(HumanReviewService.RESUME_SELECTION_CONTROL.equals(id))continue;
