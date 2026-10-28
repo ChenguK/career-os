@@ -49,6 +49,7 @@ interface AshbyAdapterOptions {
 
 export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
   readonly provider = "ASHBY";
+  private readonly verifiedAttachmentNames=new WeakMap<Page,{url:string;fields:Map<string,string>}>();
   readonly capabilities: AtsCapabilities = {
     observation: this,
     readOnlyObservation: {
@@ -599,6 +600,12 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
         continue;
       }
       try {
+        const matches=await locator.evaluate((element,approved)=>{
+          if(!(element instanceof HTMLInputElement||element instanceof HTMLTextAreaElement)||element.disabled||element.getClientRects().length===0||getComputedStyle(element).visibility==="hidden")return false;
+          if(approved.answerType==="BOOLEAN")return element instanceof HTMLInputElement&&element.type==="checkbox"&&element.checked===approved.booleanValue;
+          return element.value===(approved.answerType==="NUMBER"?String(approved.numberValue):approved.textValue??"");
+        },field);
+        if(matches){results.push(result(field.id,"PREPARED","Approved value already present and verified",new Date().toISOString()));continue;}
         if (field.answerType === "BOOLEAN") {
           if(await prepareAshbyVisibleBoolean(locator,field.booleanValue)===null) { if (field.booleanValue) await locator.check(); else await locator.uncheck(); }
           if(await locator.isChecked()!==field.booleanValue)throw new Error("Boolean readback mismatch");
@@ -634,56 +641,78 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
   }
 
 
-  async inspectMaterialRetention(page:Page,externalId:string){
+  async inspectMaterialRetention(page:Page,externalId:string,expectedFilename?:string){
+    const saved=this.verifiedAttachmentNames.get(page);if(saved?.url===page.url())expectedFilename??=saved.fields.get(externalId);
     const started=Date.now();
 
     const controls=page.locator(`input[type="file"][id="${escapeUploadIdentity(externalId)}"],input[type="file"][name="${escapeUploadIdentity(externalId)}"]`);
     const count=await controls.count();
     if(count===0)return {outcome:"MISSING" as const,evidence:emptyRetention(0,Date.now()-started)};
     if(count>1)return {outcome:"AMBIGUOUS" as const,evidence:emptyRetention(Math.min(20,count),Date.now()-started)};
-    const observed=await controls.evaluate((element:HTMLInputElement)=>{
+    const observed=await controls.evaluate((element:HTMLInputElement,expectedFilename)=>{
       const scope=(element.closest('.ashby-application-form-field-entry, [data-upload-state],[data-state],[data-testid],fieldset')
         ??element.parentElement?.parentElement??element.parentElement) as HTMLElement|null;
       const nodes=scope?[scope,...Array.from(scope.querySelectorAll<HTMLElement>('[data-upload-state],[data-state],[data-status]'))]:[];
       const states=nodes.map(node=>`${node.dataset.uploadState??""} ${node.dataset.state??""} ${node.dataset.status??""}`).join(" ").toLowerCase();
       const buttons=scope?Array.from(scope.querySelectorAll<HTMLElement>('button,[role="button"]')).filter(node=>node.getClientRects().length>0&&getComputedStyle(node).visibility!=="hidden"):[];
-      const action=(node:HTMLElement)=>`${node.dataset.action??""} ${node.dataset.testid??""} ${node.getAttribute("aria-label")??""}`.toLowerCase();
+      const action=(node:HTMLElement)=>`${node.dataset.action??""} ${node.dataset.testid??""} ${node.getAttribute("aria-label")??""} ${node.innerText.trim()}`.toLowerCase();
       const remove=buttons.some(node=>/(?:^|[-_ ])(remove|delete|clear)(?:[-_ ]|$)/.test(action(node)));
       const replace=buttons.some(node=>/(?:^|[-_ ])(replace|change)(?:[-_ ]|$)/.test(action(node)));
       const attachment=/(uploaded|attached|complete|success)/.test(states);
       const status=nodes.length>0||!!scope?.querySelector('[role="status"],[aria-live]');
       const typed=(element.files?.length??0)>0||element.value.length>0;
-      const pending=/(uploading|processing|progress|pending|error|failed|rejected)/.test(states)
+      const visibleFailure=/(error|failed|rejected)/.test(states)||!!scope&&Array.from(scope.querySelectorAll<HTMLElement>('[role="alert"],[aria-invalid="true"]')).some(node=>node.getClientRects().length>0&&getComputedStyle(node).visibility!=="hidden"&&/(invalid|reject|failed|too large|unsupported)/i.test(node.innerText));
+      const uploadPending=/(uploading|processing|progress|pending)/.test(states)||!!scope?.querySelector('[role="progressbar"],[aria-busy="true"]');
+      const pending=visibleFailure||uploadPending
         ||!!scope?.querySelector('[role="progressbar"],[aria-busy="true"],[aria-invalid="true"]');
-      const additional=buttons.some(node=>node.getClientRects().length>0&&node.getAttribute('type')!=="submit"
-        &&/^(upload|attach|save|continue|confirm)$/i.test(node.innerText.trim()));
-      const filename=element.files?.length===1?element.files[0]?.name:null;
+      const additional=buttons.some(node=>{
+        if(element.hidden&&!node.dataset.action&&/^upload file$/i.test(node.innerText.trim()))return false;
+        return node.getAttribute('type')!=="submit"&&/(?:^|[\s_-])(upload|attach|save|continue|confirm)(?:[\s_-]|$)/i.test(action(node));
+      });
+      const filename=expectedFilename??(element.files?.length===1?element.files[0]?.name:null);
       const filenameVisible=!!filename&&!!scope&&Array.from(scope.querySelectorAll<HTMLElement>('span,a,p,div'))
         .some(node=>node.getClientRects().length>0&&getComputedStyle(node).visibility!=="hidden"&&node.innerText.trim()===filename);
-      return {pendingProviderState:pending||additional||!scope||scope.getClientRects().length===0||getComputedStyle(scope).visibility==="hidden",candidateCount:1,controlConnected:element.isConnected,controlEnabled:!element.disabled,
-        rawControlNonEmpty:typed,attachmentIndicatorPresent:attachment,removeIndicatorPresent:remove,
+      const visibleNames=new Set(scope?Array.from(scope.querySelectorAll<HTMLElement>('[data-filename],[data-file-name],.filename,span,a,p,div'))
+        .filter(node=>node.getClientRects().length>0&&getComputedStyle(node).visibility!=="hidden")
+        .map(node=>node.dataset.filename??node.dataset.fileName??node.innerText.trim())
+        .filter(name=>/^[^\r\n]{1,240}\.[a-z0-9]{1,10}$/i.test(name)):[]);
+      const ambiguousFilename=visibleNames.size>1;
+      const otherFileVisible=!!scope&&Array.from(scope.querySelectorAll<HTMLElement>('[data-filename],[data-file-name],.filename,span,a,p,div'))
+        .some(node=>node.getClientRects().length>0&&getComputedStyle(node).visibility!=="hidden"&&
+          (!!node.dataset.filename||!!node.dataset.fileName||/^[^\r\n]{1,240}\.[a-z0-9]{1,10}$/i.test(node.innerText.trim())));
+      return {visibleFilenames:Array.from(visibleNames).slice(0,4),visibleFailure,uploadPending,pendingProviderState:pending||additional||ambiguousFilename||otherFileVisible&&!!filename&&!filenameVisible||!scope||scope.getClientRects().length===0||getComputedStyle(scope).visibility==="hidden",candidateCount:1,controlConnected:element.isConnected,controlEnabled:!element.disabled,
+        rawControlNonEmpty:typed,attachmentIndicatorPresent:attachment||filenameVisible||otherFileVisible,removeIndicatorPresent:remove,
         replaceIndicatorPresent:replace,statusIndicatorPresent:status,typedFileStatePresent:typed,
-        requirementSatisfied:!!scope&&scope.getClientRects().length>0&&getComputedStyle(scope).visibility!=="hidden"&&!pending&&!additional&&(attachment||remove||replace||filenameVisible),observationDurationMs:0};
-    });
-    const {pendingProviderState,...evidence}=observed;
+        requirementSatisfied:!!scope&&scope.querySelectorAll('input[type="file"]').length===1&&scope.getClientRects().length>0&&getComputedStyle(scope).visibility!=="hidden"&&!pending&&!additional&&!ambiguousFilename&&(!otherFileVisible||!filename||filenameVisible)&&(attachment||remove||replace||filenameVisible),observationDurationMs:0};
+    },expectedFilename);
+    const {pendingProviderState,visibleFailure,uploadPending,visibleFilenames,...evidence}=observed;
     evidence.observationDurationMs=Math.min(60000,Date.now()-started);
     if(evidence.requirementSatisfied&&(evidence.rawControlNonEmpty||evidence.attachmentIndicatorPresent
       ||evidence.removeIndicatorPresent||evidence.replaceIndicatorPresent||evidence.typedFileStatePresent))
-      return {outcome:"ATTACHED_VERIFIED" as const,evidence};
+      return {visibleFilenames,attachmentState:"VISIBLY_ATTACHED" as const,outcome:"ATTACHED_VERIFIED" as const,evidence};
     if(evidence.controlConnected&&evidence.controlEnabled&&!evidence.requirementSatisfied&&!evidence.rawControlNonEmpty&&!pendingProviderState)
-      return {outcome:"NOT_RETAINED" as const,evidence};
-    return {outcome:"INDETERMINATE" as const,evidence};
+      return {visibleFilenames,attachmentState:"CLEARLY_ABSENT" as const,outcome:"NOT_RETAINED" as const,evidence};
+    return {visibleFilenames,attachmentState:visibleFailure?"VISIBLE_FAILURE" as const:uploadPending?"UPLOAD_PENDING" as const:evidence.typedFileStatePresent?"SELECTED_LOCALLY" as const:"UNCERTAIN" as const,outcome:"INDETERMINATE" as const,evidence};
   }
 
-  async verifyPreparedFileIdentity(page:Page,externalId:string,expected:{filename:string;bytes:number;mime:string}){
+  /** Correlates the authorized local file with visible field evidence; does not attest employer-stored bytes. */
+  async verifyPreparedFileIdentity(page:Page,externalId:string,expected:{filename:string;bytes:number;mime:string;sha256?:string}){
     const file=page.locator(`input[type="file"][id="${escapeUploadIdentity(externalId)}"],input[type="file"][name="${escapeUploadIdentity(externalId)}"]`);
     if(await file.count()!==1)return false;
-    if((await this.inspectMaterialRetention(page,externalId)).outcome!=="ATTACHED_VERIFIED")return false;
-    return file.evaluate((element:HTMLInputElement,expected)=>{
-      if(element.files?.length)return element.files.length===1&&element.files[0]!.name===expected.filename&&element.files[0]!.size===expected.bytes&&element.files[0]!.type===expected.mime;
+    if((await this.inspectMaterialRetention(page,externalId,expected.filename)).outcome!=="ATTACHED_VERIFIED")return false;
+    const verified=await file.evaluate(async(element:HTMLInputElement,expected)=>{
+      if(element.files?.length){
+        if(element.files.length!==1||element.files[0]!.name!==expected.filename||element.files[0]!.size!==expected.bytes||element.files[0]!.type!==expected.mime)return false;
+        if(expected.sha256){const digest=await crypto.subtle.digest('SHA-256',await element.files[0]!.arrayBuffer());return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('')===expected.sha256;}
+        return true;
+      }
       const scope=element.closest('.ashby-application-form-field-entry,[data-upload-state],[data-state],fieldset')??element.parentElement;
-      return !!scope&&Array.from(scope.querySelectorAll<HTMLElement>('[data-filename], [data-file-name], span, p, a')).some(node=>node.dataset.filename===expected.filename||node.dataset.fileName===expected.filename||node.textContent?.trim()===expected.filename);
+      return !!scope&&scope.querySelectorAll('input[type="file"]').length===1&&Array.from(scope.querySelectorAll<HTMLElement>('[data-filename], [data-file-name], span, p, a')).some(node=>
+        node.getClientRects().length>0&&getComputedStyle(node).visibility!=="hidden"&&
+        (node.dataset.filename===expected.filename||node.dataset.fileName===expected.filename||node.innerText.trim()===expected.filename));
     },expected).catch(()=>false);
+    if(verified){let saved=this.verifiedAttachmentNames.get(page);if(!saved||saved.url!==page.url()){saved={url:page.url(),fields:new Map()};this.verifiedAttachmentNames.set(page,saved);}saved.fields.set(externalId,expected.filename);}
+    return verified;
   }
 
   async inspectHumanChallenge(page:Page){
@@ -831,6 +860,10 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
     const seen=new Set<string>();
     for(let index=0;index<await required.count();index++){
       const candidate=required.nth(index);if(!await candidate.isVisible().catch(()=>false)||await candidate.isDisabled().catch(()=>false))continue;
+      if(await candidate.getAttribute('type')==='file'){
+        const id=await candidate.getAttribute('id')??await candidate.getAttribute('name');
+        if(id&&(await this.inspectMaterialRetention(page,id)).outcome==='ATTACHED_VERIFIED')continue;
+      }
       const detail=await candidate.evaluate((element:Element)=>{const input=element as HTMLInputElement;
         const externalId=element.getAttribute("id")||element.getAttribute("name")||element.getAttribute("data-field-id")||element.getAttribute("data-testid")||"";
         const scope=(element.closest('.ashby-application-form-field-entry, [data-upload-state],[data-state],[data-testid],fieldset')??element.parentElement) as HTMLElement|null;

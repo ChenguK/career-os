@@ -14,6 +14,7 @@ export interface ContinuousSessionOutcome {state:ContinuousSessionState;provider
 export interface MaterialSatisfaction {externalId:string;state:MaterialSatisfactionState}
 export interface ContinuousSessionOptions {
   normalizedFormUrl:string;adapters:readonly AtsAdapter[];launchHeadedBrowser:()=>Promise<Browser>;
+  reuseExistingPage?:boolean;
   requiredExternalIds:readonly string[];optionalExternalIds:readonly string[];
   executeTextRestoration:(page:Page)=>Promise<void>;executeSingleFileUpload:(page:Page)=>Promise<void|MaterialSatisfaction|MaterialSatisfaction[]>;
   waitForContinue:(message:string,signal:AbortSignal)=>Promise<"CONTINUE"|"CANCEL">;
@@ -47,15 +48,16 @@ export async function runContinuousSupervisedApplicationSession(o:ContinuousSess
   const executionCapabilities=o.applicantLedCompletion?undefined:{required:registry.capability(adapter,"requiredStateVerification"),challenge:registry.capability(adapter,"humanChallenge")};
   let browser:Browser|undefined,context:Awaited<ReturnType<Browser["newContext"]>>|undefined;
   let state:ContinuousSessionState="INITIALIZED",terminalWait=false;const set=async(next:ContinuousSessionState)=>{state=next;await o.onState?.(next);};
-  try{browser=await o.launchHeadedBrowser();context=await browser.newContext();await context.route("**/*",async route=>{
+  try{browser=await o.launchHeadedBrowser();context=o.reuseExistingPage?browser.contexts()[0]??await browser.newContext():await browser.newContext();await context.route("**/*",async route=>{
     const request=route.request();if(request.isNavigationRequest()&&request.frame()===request.frame().page().mainFrame()){
       let allowed=false;try{allowed=adapter.canHandle(new URL(request.url()));}catch{/* deny */}if(!allowed){await route.abort("blockedbyclient");return;}}
       await route.fallback();});
     if(readOnly)await installReadOnlyRequestGuard(context,{...readOnly,
       handleInspectionRequest:async route=>!inspected&&readOnly.handleInspectionRequest?readOnly.handleInspectionRequest(route):false},
       o.normalizedFormUrl,(navigation,provider,evidence)=>{inspectionBlocked||=navigation||provider&&evidence?.hydration!=="NO";},undefined,()=>inspected);
-    const page=await context.newPage();await open.beforeObservationNavigation?.(page);
-    await page.goto(readOnly?readOnly.navigationUrl(o.normalizedFormUrl):url.toString(),{waitUntil:"domcontentloaded"});
+    const retained=o.reuseExistingPage?context.pages().find(p=>!p.isClosed()&&(readOnly?.equivalentDestination(p.url(),o.normalizedFormUrl)??p.url()===o.normalizedFormUrl)):undefined;
+    const page=retained??await context.newPage();await open.beforeObservationNavigation?.(page);
+    if(!retained)await page.goto(readOnly?readOnly.navigationUrl(o.normalizedFormUrl):url.toString(),{waitUntil:"domcontentloaded"});
     if(!adapter.canHandle(new URL(page.url())))throw new Error("Supervised form redirected outside approved provider");
     if(readOnly){
       await readOnly.ensureApplicationView?.(page);await readOnly.awaitForm(page);

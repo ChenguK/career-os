@@ -18,7 +18,7 @@ import com.chengukargbo.careeros.automation.ApplicationAutomationService;
 @Service
 public class ProviderUploadOperationService {
     @org.springframework.beans.factory.annotation.Autowired private PreparationAuthorityService eligibility;
-    public record ClaimContext(Long executionAuthorizationId,Long approvedFieldPlanId,String claimProtocol) {}
+    public record ClaimContext(Long executionAuthorizationId,Long approvedFieldPlanId,String claimProtocol,Long workerPid) {public ClaimContext(Long executionAuthorizationId,Long approvedFieldPlanId,String claimProtocol){this(executionAuthorizationId,approvedFieldPlanId,claimProtocol,null);}}
     public record Authorize(@NotBlank String expectedScopeHash,@AssertTrue boolean acknowledged) {}
     public record Operation(UUID id,String state,String scopeHash,String message,OffsetDateTime expiresAt,boolean canRetryStart,ProviderUploadReadinessService.Assessment scope) {}
     private final JdbcTemplate jdbc;private final ApplicationRepository applications;
@@ -96,7 +96,13 @@ public class ProviderUploadOperationService {
         return view(row(app,id,false));
     });}
     @Transactional public Operation claim(Long app,UUID id){return claim(app,id,null);}
-    @Transactional public Operation claim(Long app,UUID id,ClaimContext context){var value=row(app,id,true);requireScope(app,value);
+    @Transactional public Operation claim(Long app,UUID id,ClaimContext context){var value=row(app,id,true);
+        if(context!=null&&"APPLICATION_EXECUTION_RECOVERY_V1".equals(context.claimProtocol())){
+            if(value.get("application_execution_operation_id")==null||!"CONFIRMED".equals(value.get("state"))||!Objects.equals(context.executionAuthorizationId(),((Number)value.get("execution_authorization_id")).longValue())||!Objects.equals(context.approvedFieldPlanId(),((Number)value.get("approved_field_plan_id")).longValue()))throw error("Recovery dispatch identity does not match verified uploads.");
+            applicationExecutions.recoverUploads(app,(UUID)value.get("application_execution_operation_id"),context.workerPid());requireScope(app,value);
+            update(id,"RUNNING","Checking current attachments under the original application permission.");return view(row(app,id,false));
+        }
+        requireScope(app,value);
         if(value.get("application_execution_operation_id")!=null&&(context==null||!"APPLICATION_EXECUTION_CLAIM_V1".equals(context.claimProtocol())))throw error("A full application worker must present its current dispatch identity.");
         if(context!=null&&(!Objects.equals(context.executionAuthorizationId(),((Number)value.get("execution_authorization_id")).longValue())||!Objects.equals(context.approvedFieldPlanId(),((Number)value.get("approved_field_plan_id")).longValue())))throw error("Worker dispatch identity is stale. It will not acquire execution ownership.");
         if(value.get("application_execution_operation_id")!=null&&!Boolean.TRUE.equals(jdbc.queryForObject("select begun_at is null and expires_at>now() and result='AUTHORIZED' from preparation_execution_authorizations where id=?",Boolean.class,value.get("execution_authorization_id"))))throw error("Technical dispatch authorization expired or began already. Refresh the unchanged operation before execution.");
@@ -105,6 +111,10 @@ public class ProviderUploadOperationService {
     @Transactional public void requireMaterial(Long app,UUID id,Long approvalId,Long materialId){var value=row(app,id,true);requireScope(app,value);
         if(!Set.of("RUNNING","UPLOAD_ATTEMPTED").contains(value.get("state"))||!expiry(value).isAfter(OffsetDateTime.now())||!Objects.equals(((Number)value.get("preparation_approval_id")).longValue(),approvalId))throw error("Upload operation is not current.");
         if((value.get("application_execution_operation_id")==null?readiness.get(app):readiness.getFull(app)).documents().stream().noneMatch(d->Objects.equals(d.materialId(),materialId)&&d.verified()))throw error("Document is outside the applicant's upload scope.");}
+    @Transactional(readOnly=true) public boolean permitsVisibleAbsenceRecovery(Long app,UUID id,Long resultId){
+        var operation=row(app,id,false);if(operation.get("application_execution_operation_id")==null)return false;requireScope(app,operation);
+        return Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from material_upload_results r join material_upload_authorizations a on a.id=r.authorization_id join material_upload_retention_verifications v on v.upload_result_id=r.id where r.id=? and a.provider_upload_operation_id=? and v.id=(select latest.id from material_upload_retention_verifications latest where latest.upload_result_id=r.id order by latest.observed_at desc,latest.id desc limit 1) and v.outcome='NOT_RETAINED' and v.control_connected and v.control_enabled and v.created_at>=(select max(e.occurred_at) from application_execution_events e where e.operation_id=? and e.stage='RECOVERY_STARTED'))",Boolean.class,resultId,id,operation.get("application_execution_operation_id")));
+    }
     @Transactional(readOnly=true) public String deliveryFilename(Long app,UUID id,Long material){try{var scope=new tools.jackson.databind.ObjectMapper().readTree(row(app,id,false).get("scope_json").toString());for(var document:scope.get("documents"))if(document.get("materialId").asLong()==material)return document.get("filename").asString();throw error("Document is outside upload scope");}catch(BusinessValidationException failure){throw failure;}catch(Exception failure){throw error("Stored upload disclosure is unavailable");}}
     @Transactional public void attempted(Long app,UUID id){var value=row(app,id,true);requireScope(app,value);if(!Set.of("RUNNING","UPLOAD_ATTEMPTED").contains(value.get("state")))throw error("Upload operation cannot begin another interaction.");update(id,"UPLOAD_ATTEMPTED","Employer upload was attempted. Provider confirmation is required; nothing was submitted.");}
     @Transactional public Operation reconcile(Long app,UUID id){var value=row(app,id,true);

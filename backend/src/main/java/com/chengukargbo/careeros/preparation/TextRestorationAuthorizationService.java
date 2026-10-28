@@ -18,6 +18,7 @@ import com.chengukargbo.careeros.preparation.PreparationEnums.SessionState;
 @Service @Transactional
 public class TextRestorationAuthorizationService {
     @org.springframework.beans.factory.annotation.Autowired private PreparationAuthorityService eligibility;
+    @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy private ApplicationExecutionOperationService applicationExecutions;
     static final Duration AUTHORIZATION_LIFETIME=Duration.ofMinutes(15);
     /** Avoid beginning supervised work with authority that is predictably about to expire. */
     @Value("${careeros.restoration.minimum-safe-lifetime:PT2M}")
@@ -94,7 +95,7 @@ public class TextRestorationAuthorizationService {
         if(existing!=null){
             if(existing.getRevokedAt()!=null)throw error("Compatible text restoration authorization is revoked; fresh user authority is required");
             if(existing.getConsumedAt()!=null){
-                if(recoveryOwner==null&&!historicalContinuation.permitsFreshRestorationSuccessor(applicationId,session.getId(),snapshot.getId(),approval.getId(),plan.getId()))
+                if(recoveryOwner==null&&!applicationExecutions.recovering(applicationId,session.getId(),approval.getId(),plan.getId())&&!historicalContinuation.permitsFreshRestorationSuccessor(applicationId,session.getId(),snapshot.getId(),approval.getId(),plan.getId()))
                     throw error("Compatible text restoration authorization is consumed; fresh user authority is required");
             }else{
                 if(existing.getExpiresAt().isAfter(issued.plus(minimumSafeLifetime)))return response(existing);

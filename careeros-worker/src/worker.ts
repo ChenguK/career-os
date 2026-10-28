@@ -21,6 +21,7 @@ export interface WorkerDependencies {
   /** Injection-only compatibility for tests; production uses the lazy factory. */
   adapters?: AtsAdapter[];
   launchBrowser?: () => Promise<Browser>;
+  reuseExistingPage?:boolean;
   /** Retain the existing execution page after verified fields, without upload authority. */
   onApprovedFieldsPrepared?: (page:import('playwright').Page,contract:import('./domain.js').PreparationExecutionContract)=>Promise<void>;
 }
@@ -48,7 +49,7 @@ export async function runMaterialRetentionVerification(applicationId:number,depe
     await capability.openApplicationForm(page);const observation=await capability.inspectMaterialRetention(page,contract.externalId);
     const observedAt=new Date().toISOString();const verificationKey=createHash("sha256")
       .update(JSON.stringify({applicationId,resultId:identity.resultId,observedAt,...observation})).digest("hex");
-    await dependencies.client.recordMaterialRetention(applicationId,identity.resultId,{verificationKey,observedAt,...observation});
+    await dependencies.client.recordMaterialRetention(applicationId,identity.resultId,{verificationKey,observedAt,outcome:observation.outcome,evidence:observation.evidence});
     return adapter.provider;
   }finally{await context?.close();await browser?.close();}
 }
@@ -491,7 +492,10 @@ function providerFailureCode(error: unknown): string | null {
 }
 
 export function defaultDependencies(baseUrl: string): WorkerDependencies {
+  const endpoint=process.env.CAREEROS_BROWSER_CDP_URL;
+  if(endpoint){const url=new URL(endpoint);if(url.protocol!=="http:"||url.hostname!=="127.0.0.1"||url.username||url.password||!url.port||url.pathname!=="/"||url.search||url.hash)throw new Error("Owned browser connection must use a local endpoint");}
   return {
+    ...(endpoint?{launchBrowser:()=>chromium.connectOverCDP(endpoint),reuseExistingPage:true}:{}),
     client: new CareerOsClient(baseUrl),
     // Specialized adapters precede the standards-based fallback.
     createAdapters: () => [new AshbyAdapter(),new GreenhouseAdapter(),new CorporateToolsAdapter(),new GenericHtmlAdapter()],

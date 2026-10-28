@@ -8,6 +8,9 @@ import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 
 @Service @Transactional
 public class MaterialUploadRetentionVerificationService {
+    @org.springframework.beans.factory.annotation.Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
+    @org.springframework.beans.factory.annotation.Autowired private com.chengukargbo.careeros.humanreview.HumanInterventionService interventions;
+    @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy private ApplicationExecutionOperationService executions;
     private final MaterialUploadResultRepository results;private final MaterialUploadAuthorizationRepository authorizations;
     private final MaterialUploadProviderVerificationRepository providerVerifications;
     private final MaterialUploadRetentionVerificationRepository retentions;
@@ -38,8 +41,13 @@ public class MaterialUploadRetentionVerificationService {
         var existing=retentions.findByVerificationKey(request.verificationKey()).orElse(null);
         if(existing!=null){if(!same(existing,resultId,request))throw error("Retention verification idempotency conflict");return response(existing);}
         var outcome=parse(request.outcome());validateEvidence(outcome,request.evidence());
-        return response(retentions.saveAndFlush(new MaterialUploadRetentionVerification(result,authorization,original,
-            outcome,request.verificationKey(),request.observedAt(),request.evidence())));
+        var saved=retentions.saveAndFlush(new MaterialUploadRetentionVerification(result,authorization,original,
+            outcome,request.verificationKey(),request.observedAt(),request.evidence()));
+        if(outcome==MaterialUploadRetentionVerification.Outcome.ATTACHED_VERIFIED&&jdbc!=null&&authorization.getProviderUploadOperationId()!=null){
+            var pending=jdbc.queryForList("select t.id,x.id as root_id from application_human_review_tasks t join supervised_browser_sessions b on b.id=t.supervised_browser_session_id join provider_upload_operations o on o.id=? join application_execution_operations x on x.id=o.application_execution_operation_id where t.application_id=? and t.preparation_session_id=? and t.external_control_id=? and t.boundary_key='FINAL_REVIEW:RETAINED_BROWSER' and t.intervention_state='HAND_BACK_REQUESTED' and t.state<>'RESOLVED' and b.ended_at is null and x.state='UPLOADING_DOCUMENTS' and exists(select 1 from application_execution_events e where e.operation_id=x.id and e.stage='RECOVERY_STARTED')",authorization.getProviderUploadOperationId(),applicationId,result.getSessionId(),"CAREEROS_ATTACHMENT_CHECK:"+result.getExternalId());
+            for(var task:pending){executions.requireCurrent(applicationId,(java.util.UUID)task.get("root_id"));interventions.completeAfterProviderVerification(applicationId,((Number)task.get("id")).longValue());}
+        }
+        return response(saved);
     }
 
     @Transactional(readOnly=true) public Status status(Long applicationId,Long resultId){

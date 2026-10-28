@@ -225,7 +225,8 @@ export interface MaterialRetentionEvidence {candidateCount:number;controlConnect
   rawControlNonEmpty:boolean;attachmentIndicatorPresent:boolean;removeIndicatorPresent:boolean;
   replaceIndicatorPresent:boolean;statusIndicatorPresent:boolean;typedFileStatePresent:boolean;
   requirementSatisfied:boolean;observationDurationMs:number;}
-export interface MaterialRetentionObservation {outcome:MaterialRetentionOutcome;evidence:MaterialRetentionEvidence;}
+export type AttachmentState="SELECTED_LOCALLY"|"UPLOAD_PENDING"|"VISIBLY_ATTACHED"|"VISIBLE_FAILURE"|"CLEARLY_ABSENT"|"UNCERTAIN";
+export interface MaterialRetentionObservation {attachmentState?:AttachmentState;visibleFilenames?:string[];outcome:MaterialRetentionOutcome;evidence:MaterialRetentionEvidence;}
 export interface MaterialRetentionContract {applicationId:number;sessionId:number;snapshotId:number;resultId:number;
   authorizationId:number;providerVerificationId:number;materialId:number;provider:string;normalizedFormUrl:string;
   externalId:string;expectedControlType:"FILE";readOnly:true;materialFetchAuthorized:false;uploadAuthorized:false;

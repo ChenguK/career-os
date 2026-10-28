@@ -247,17 +247,46 @@ structure do not by themselves invalidate stable semantic identities.
 The controller explains the exception and preserves canonical content and
 external evidence. Changed content requires its existing approval workflow and
 fresh execution authority; the original permission is never broadened. Startup
-recovery reuses the same operation only when the delegated worker was neither
-acknowledged nor begun, the scope remains unchanged, and consent is unexpired.
-Expired sessions, partial transfers, acknowledged crashes, and unknown outcomes
-require reconciliation. Confirmed files are never blindly transferred again.
+recovery preserves the original operation, batch ownership, approval, preparation
+claim and authorization expiry. An unbegun dispatch can use its existing safe-start
+retry. An acknowledged worker can also recover a persisted `UPLOADS_VERIFIED`
+checkpoint when all disclosed uploads were confirmed, no submission authority was
+issued, no other worker owns the application, and the original consent and frozen
+scope remain valid. Historical indeterminate submissions are never cleared by this
+path. The owning launcher reuses its existing exit callback and dispatch mechanism;
+recovery dispatches are bounded by the operation's existing event journal.
 
-Status reconciliation reads durable evidence. It is not an implicit browser
-restart or provider replay. An unknown submission outcome blocks another submit
-interaction. If provider/session durability cannot establish a safe continuation,
-CareerOS leaves the exception open rather than reconstructing an unverified state.
-A safe startup retry is available; automatic continuation after confirmed partial
-uploads or a lost provider browser is not assumed.
+Attachment observation distinguishes local selection, pending upload, visible
+attachment, visible failure, clear absence and uncertainty. Adapters interpret the
+provider UI; orchestration consumes normalized evidence. For Ashby, a visible
+expected filename in its unique field can establish attachment completion without
+a separate Upload button. Change/Remove controls remain valid completion signals.
+Hidden labels, outstanding upload actions, errors, ambiguous fields and pending
+state cannot establish completion. Frozen local versions and hashes identify the
+authorized documents; neither a filename nor a local hash certifies employer storage.
+When selected bytes remain in the browser, their local digest can be compared with
+the authorized digest. Indistinguishable retained filenames with different local
+hashes require assistance.
+
+Recovery inspects the current form through the guarded loader and validates its
+employer, job and field identities. A surviving, explicitly owned loopback browser
+connection can reuse the matching page. Otherwise the worker safely reopens the
+form; saved upload observations alone do not establish persistence. Currently
+verified attachments are reused without another transfer. A clearly empty unique
+field may receive a new single-use attachment attempt under the unchanged full
+consent only after a fresh, operation-linked absence observation. The earlier
+transfer and its consumed authority remain intact. Pending, rejected or ambiguous
+attachments use the existing retained-browser Needs You and handback lifecycle.
+
+Required attachments and all selected optional attachments must be verified before
+final validation. Application-specific confirmation additionally establishes that
+the employer's required-field workflow accepted the form; it does not prove optional
+attachment inclusion or private stored bytes. Recovery continues through the same
+final validation and single-use submission boundary without routine applicant
+approval. Expired/revoked consent, changed scope, unavailable provider capabilities,
+any issued submission authority and uncertain or confirmed submission stop this
+upload-recovery path. Status reconciliation remains a local evidence read and never
+silently starts browser recovery or repeats Submit.
 
 ## Explicit employer-form inspection and structural diagnostics
 
@@ -1191,8 +1220,11 @@ No-change is not execution permission. A subsequent adopted inspection and renew
 of that inspected snapshot are required before the historical blocker can be excluded from
 new-operation readiness. Any later evidence invalidates that clearance until re-reviewed.
 Expired permissions and consumed grants cannot be replayed; current scope, compatibility,
-provider capabilities and fresh explicit applicant authorization still apply. Survey execution
-remains unsupported. No historical safety declaration is reconstructed retroactively.
+provider capabilities and fresh explicit applicant authorization still apply. Historical
+reconciliation grants no survey capability; execution requires currently verified adapter
+support. No historical safety declaration is reconstructed retroactively. These historical
+no-change rules do not convert current-operation attachment recovery into a finding that
+an earlier uncertain employer interaction had no effect.
 
 ### Global workflow action and blocking-state rules
 

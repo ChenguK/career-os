@@ -1,3 +1,4 @@
+import {createHash} from "node:crypto";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -61,6 +62,71 @@ describe("AshbyAdapter", () => {
     await page.locator('fieldset').evaluate(node=>{node.hidden=true;});
     expect((await adapter.inspectMaterialRetention(page,"cover_letter")).outcome).toBe("INDETERMINATE");
     await page.close();
+  });
+
+  it("recognizes a retained filename with a plain Change control after the file input was reset", async () => {
+    const page = await fixture(`<fieldset><input type="file" id="cover_letter"><span>Approved.pdf</span><button type="button">Change</button></fieldset>`);
+    expect((await adapter.inspectMaterialRetention(page, "cover_letter")).outcome).toBe("ATTACHED_VERIFIED");
+    expect(await adapter.verifyPreparedFileIdentity(page, "cover_letter", {filename:"Approved.pdf",bytes:3,mime:"application/pdf"})).toBe(true);
+    await page.close();
+  });
+
+  it("does not verify a hidden expected filename beside a different visible attachment", async () => {
+    const page = await fixture(`<fieldset data-state="uploaded"><input type="file" id="cover_letter"><span hidden>Approved.pdf</span><span>Other.pdf</span><button type="button">Change</button></fieldset>`);
+    expect(await adapter.verifyPreparedFileIdentity(page, "cover_letter", {filename:"Approved.pdf",bytes:3,mime:"application/pdf"})).toBe(false);
+    await page.close();
+  });
+
+  it("refuses an attachment name shared by multiple file fields in one unassociated section", async () => {
+    const page = await fixture(`<fieldset data-state="uploaded"><input type="file" id="cover_letter"><input type="file" id="resume"><span>Approved.pdf</span><button type="button">Change</button></fieldset>`);
+    expect(await adapter.verifyPreparedFileIdentity(page, "cover_letter", {filename:"Approved.pdf",bytes:3,mime:"application/pdf"})).toBe(false);
+    await page.close();
+  });
+
+  it("accepts a field-specific visible expected filename without requiring an Upload button", async () => {
+    const page = await fixture(`<fieldset><input type="file" id="cover_letter"><span>Approved.pdf</span></fieldset>`);
+    expect(await adapter.verifyPreparedFileIdentity(page, "cover_letter", {filename:"Approved.pdf",bytes:3,mime:"application/pdf"})).toBe(true);
+    await page.close();
+  });
+
+  it("reuses an approved value without firing another employer input interaction",async()=>{
+    const page=await fixture(`<input id="answer" value="Approved" oninput="document.body.dataset.changed='yes'">`);
+    const results=await adapter.prepareFields(page,[{id:1,externalId:"answer",canonicalKey:"name",answerType:"TEXT",textValue:"Approved",booleanValue:null,numberValue:null,source:"APPLICANT_PROFILE",sourceRecordId:1,sourceVerifiedAt:"2026-10-28T10:00:00Z"}]);
+    expect(results[0]?.outcome).toBe("PREPARED");expect(await page.locator('body').getAttribute('data-changed')).toBeNull();await page.close();
+  });
+
+  it.each([["uploading","UPLOAD_PENDING"],["failed","VISIBLE_FAILURE"],["empty","CLEARLY_ABSENT"]])("classifies browser attachment state %s",async(state,expected)=>{
+    const page=await fixture(`<fieldset data-state="${state}"><input type="file" id="cover_letter"></fieldset>`);
+    expect((await adapter.inspectMaterialRetention(page,"cover_letter")).attachmentState).toBe(expected);await page.close();
+  });
+  it("distinguishes different local documents sharing the same filename and byte count",async()=>{
+    const page=await fixture(`<fieldset data-state="uploaded"><input type="file" id="cover_letter"><span>Same.pdf</span></fieldset>`);
+    await page.locator('#cover_letter').setInputFiles({name:"Same.pdf",mimeType:"application/pdf",buffer:Buffer.from("BBB")});
+    expect(await adapter.verifyPreparedFileIdentity(page,"cover_letter",{filename:"Same.pdf",bytes:3,mime:"application/pdf",sha256:createHash('sha256').update('AAA').digest('hex')})).toBe(false);
+    expect(await adapter.verifyPreparedFileIdentity(page,"cover_letter",{filename:"Same.pdf",bytes:3,mime:"application/pdf",sha256:createHash('sha256').update('BBB').digest('hex')})).toBe(true);await page.close();
+  });
+
+  it("uses current filename-only attachment evidence for required and final checks without caching success",async()=>{
+    const page=await fixture(`<form data-ashby-application-form><fieldset><input type="file" required id="cover_letter"><span>Approved.pdf</span></fieldset><div class="ashby-application-form-submit-button"><button type="button">Submit Application</button></div></form>`);
+    expect(await adapter.verifyPreparedFileIdentity(page,"cover_letter",{filename:"Approved.pdf",bytes:3,mime:"application/pdf"})).toBe(true);
+    expect((await adapter.inspectRequiredState(page,["cover_letter"],[])).controls[0]?.satisfied).toBe(true);
+    expect(await adapter.inspectSubmissionControl(page,"ashby:public-applicant-submit")).toBe("READY");
+    await page.locator('fieldset').evaluate(node=>node.dataset.state='failed');
+    expect((await adapter.inspectRequiredState(page,["cover_letter"],[])).controls[0]?.satisfied).toBe(false);
+    expect(await adapter.inspectSubmissionControl(page,"ashby:public-applicant-submit")).not.toBe("READY");await page.close();
+  });
+
+  it("does not confuse a visible filename with completion of a separate Upload document action",async()=>{
+    const page=await fixture(`<fieldset><input type="file" id="cover_letter"><span>Approved.pdf</span><button type="button">Upload document</button></fieldset>`);
+    expect(await adapter.verifyPreparedFileIdentity(page,"cover_letter",{filename:"Approved.pdf",bytes:3,mime:"application/pdf"})).toBe(false);await page.close();
+  });
+
+  it("does not classify a different visible filename as a clearly empty field",async()=>{
+    const page=await fixture(`<fieldset><input type="file" id="cover_letter"><span>Other.pdf</span></fieldset>`);
+    expect((await adapter.inspectMaterialRetention(page,"cover_letter","Approved.pdf")).outcome).toBe("INDETERMINATE");
+    expect(await adapter.verifyPreparedFileIdentity(page,"cover_letter",{filename:"Approved.pdf",bytes:3,mime:"application/pdf"})).toBe(false);
+    await page.locator('#cover_letter').setInputFiles({name:"Approved.pdf",mimeType:"application/pdf",buffer:Buffer.from("pdf")});await page.locator('fieldset').evaluate(node=>node.dataset.state='uploaded');
+    expect(await adapter.verifyPreparedFileIdentity(page,"cover_letter",{filename:"Approved.pdf",bytes:3,mime:"application/pdf"})).toBe(false);await page.close();
   });
 
   it("owns CSS required markers by exact checkbox name for the four Turquoise questions",async()=>{
@@ -759,7 +825,7 @@ describe("AshbyAdapter", () => {
     const locator = vi.fn((selector: string) => selector.includes("external-missing")
       ? { count: async () => 0 } : selector.includes("willing")
         ? { count: async () => 1, check, uncheck: vi.fn() }
-        : { count: async () => 1, fill, inputValue: async () => "Ada" });
+        : { count: async () => 1, fill, inputValue: async () => "Ada",evaluate:vi.fn().mockResolvedValue(false) });
     const page = { locator } as unknown as Page;
     const base = { source: "APPLICANT_PROFILE" as const, sourceRecordId: 1,
       sourceVerifiedAt: "2026-08-18T10:00:00Z" };

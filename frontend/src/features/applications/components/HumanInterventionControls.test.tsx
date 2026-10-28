@@ -17,3 +17,14 @@ it("shows only Hand Back when the live CAPTCHA session is ready",async()=>{vi.mo
 it("shows a concise checking state after hand back",async()=>{vi.mocked(getHumanInterventionDecision).mockResolvedValue({...recovery,interventionState:"HAND_BACK_REQUESTED",lifecycleOpaqueId:"live"});render(<HumanInterventionControls applicationId={2517} task={task}/>);expect(await screen.findByText("CareerOS is checking the application after your CAPTCHA.")).toBeVisible();expect(screen.getByLabelText("Checking application")).toBeVisible();expect(screen.queryByText(/No new run/)).not.toBeInTheDocument();});
 it("shows truthful completion without CAPTCHA instructions",async()=>{vi.mocked(getHumanInterventionDecision).mockResolvedValue({...recovery,interventionState:"COMPLETED",challengeCompletionVerified:"YES"});render(<HumanInterventionControls applicationId={2517} task={task}/>);expect(await screen.findByRole("heading",{name:"Activity complete"})).toBeVisible();expect(screen.getByText(/CAPTCHA completed. CareerOS can continue preparing this application./)).toBeVisible();expect(screen.queryByText(/Complete the provider CAPTCHA/)).not.toBeInTheDocument();});
 });
+
+it("provides attachment handback without a second application approval",async()=>{
+ const attachment={...task,compactStatus:"REVIEW" as const,externalControlId:"CAREEROS_ATTACHMENT_CHECK:resume",explanation:"Check attachment: Resume.pdf. The employer still shows an upload in progress."};
+ const live={...recovery,interventionState:"USER_IN_CONTROL" as const,lifecycleOpaqueId:"live",lifecycleActive:true,browserOwnershipAvailable:true,sameBrowserResumeAvailable:true,recoveryRequired:false,recoverEligible:false,continueAllowed:true};
+ vi.mocked(getHumanInterventionDecision).mockResolvedValue(live);vi.mocked(humanInterventionAction).mockResolvedValue({...live,interventionState:"HAND_BACK_REQUESTED"});
+ render(<HumanInterventionControls applicationId={2517} task={attachment}/>);expect(await screen.findByRole('heading',{name:'Check attachment'})).toBeVisible();expect(screen.getByText(attachment.explanation)).toBeVisible();await userEvent.click(screen.getByRole('button',{name:'Hand Back'}));expect(commandSupervisedBrowserSession).toHaveBeenCalledWith('live',2517,410,'hand-back');expect(screen.queryByText(/Authorize|Complete the CAPTCHA/)).toBeNull();
+});
+it("reports attachment verification without claiming application submission",async()=>{
+ vi.mocked(getHumanInterventionDecision).mockResolvedValue({...recovery,interventionState:"COMPLETED"});render(<HumanInterventionControls applicationId={2517} task={{...task,externalControlId:'CAREEROS_ATTACHMENT_CHECK:resume'}}/>);
+ expect(await screen.findByText('Your attachment was checked. CareerOS can continue this application.')).toBeVisible();expect(screen.queryByText(/submitted successfully|CAPTCHA completed/)).toBeNull();
+});

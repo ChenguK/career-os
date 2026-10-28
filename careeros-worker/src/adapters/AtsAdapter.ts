@@ -103,8 +103,8 @@ export interface ProviderVerificationCapability {
 }
 export interface MaterialRetentionVerificationCapability {
   openApplicationForm(page:Page):Promise<void>;
-  inspectMaterialRetention(page:Page,externalId:string):Promise<MaterialRetentionObservation>;
-  verifyPreparedFileIdentity?(page:Page,externalId:string,expected:{filename:string;bytes:number;mime:string}):Promise<boolean>;
+  inspectMaterialRetention(page:Page,externalId:string,expectedFilename?:string):Promise<MaterialRetentionObservation>;
+  verifyPreparedFileIdentity?(page:Page,externalId:string,expected:{filename:string;bytes:number;mime:string;sha256?:string}):Promise<boolean>;
 }
 export type HumanChallengeState="NO_HUMAN_CHALLENGE"|"HUMAN_CHALLENGE_PRESENT"|
   "HUMAN_CHALLENGE_CLEARED"|"HUMAN_CHALLENGE_STATE_INDETERMINATE";

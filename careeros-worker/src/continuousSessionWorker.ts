@@ -16,7 +16,7 @@ import {assertApprovedProviderSurface,assertUploadAccepts} from "./ApprovedField
 
 export interface ContinuousExecutionIdentity {sessionId:number;snapshotId:number;preparationApprovalId:number;
   executionAuthorizationId:number;approvedFieldPlanId:number;materials:readonly {materialId:number;materialType:"RESUME"|"COVER_LETTER";externalId:string}[];planHash:string;
-  optionalExternalIds:readonly string[];uploadOperationId?:string;applicationExecutionId?:string;recovery?:{dispatchId:string;workerId:string;supervisedBrowserSessionId:string}}
+  optionalExternalIds:readonly string[];postUploadRecovery?:boolean;uploadOperationId?:string;applicationExecutionId?:string;recovery?:{dispatchId:string;workerId:string;supervisedBrowserSessionId:string}}
 
 export async function runContinuousSupervisedPreparation(applicationId:number,deps:WorkerDependencies,id:ContinuousExecutionIdentity,submission?:SubmissionExecutionContract,reconstructionOnly=false){
   if(id.applicationExecutionId&&!id.uploadOperationId)throw new Error("Full execution requires its delegated upload authority");
@@ -33,19 +33,20 @@ export async function runContinuousSupervisedPreparation(applicationId:number,de
   // Completed-review reconstruction preserves the immutable execution lineage, but it is
   // not a retry of that terminal attempt. Fresh text-restoration and material-upload
   // authorities below own every new provider mutation, just as a recovery dispatch does.
-  const eligibility=id.recovery||reconstructionOnly?undefined:await deps.client.getPreparationContinuationEligibility(applicationId,id.executionAuthorizationId);
+  const eligibility=id.recovery||id.postUploadRecovery||reconstructionOnly?undefined:await deps.client.getPreparationContinuationEligibility(applicationId,id.executionAuthorizationId);
   if(eligibility&&(!eligibility.eligible||eligibility.attemptId!==attemptId))throw new Error(`Preparation continuation is ineligible: ${eligibility.reasonCode??"UNKNOWN"}`);
   const ownsTerminal=eligibility?.anchorMode==="ACTIVE_EXECUTION";
+  const finishesRecoveredAttempt=!!id.postUploadRecovery&&!evidence.attempt.terminalStatus;
   try{
     const outcome=await runContinuousSupervisedPreparationInternal(applicationId,deps,id,attemptId,ownsTerminal,submission,reconstructionOnly);
-    if(ownsTerminal){
+    if(ownsTerminal||finishesRecoveredAttempt){
       await deps.client.markPreparationLocalExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"EXECUTION_COMPLETION");
       await deps.client.finishPreparationExecutionAttempt(applicationId,id.executionAuthorizationId,attemptId,"COMPLETED",null);
     }
     return outcome;
   }catch(error){
     if(id.uploadOperationId)try{await deps.client.recordProviderFormDiagnostic(applicationId,id.uploadOperationId,attemptId,boundedFormFailure(error,"FINAL_FORM_VALIDATION"));}catch{/* Terminal failure remains recorded independently. */}
-    if(ownsTerminal){
+    if(ownsTerminal||finishesRecoveredAttempt){
       try{await deps.client.finishPreparationExecutionAttempt(applicationId,id.executionAuthorizationId,attemptId,
         "FAILED_AFTER_MUTATION","SUPERVISED_CONTINUATION_FAILED","EXECUTION_COMPLETION","SUPERVISED_CONTINUATION_FAILED");}
       catch{/* Preserve the original bounded continuation failure. */}
@@ -57,6 +58,9 @@ export async function runContinuousSupervisedPreparation(applicationId:number,de
 async function runContinuousSupervisedPreparationInternal(applicationId:number,deps:WorkerDependencies,id:ContinuousExecutionIdentity,
   attemptId:number,tracksExecution:boolean,submission?:SubmissionExecutionContract,reconstructionOnly=false){
   const requiresCompanion=!id.applicationExecutionId&&!submission;
+  if(id.postUploadRecovery&&!id.applicationExecutionId)throw new Error("Attachment recovery requires the original full application operation");
+  const recoveredDocuments=id.postUploadRecovery?await deps.client.applicationExecutionRecoveryDocuments(applicationId,id.applicationExecutionId!):[];
+  if(id.postUploadRecovery&&(recoveredDocuments.length!==id.materials.length||id.materials.some(m=>!recoveredDocuments.some(d=>d.materialId===m.materialId&&d.externalId===m.externalId))))throw new Error("Saved attachment evidence does not match the authorized documents");
   const recoveryStep=async<T>(stage:string,work:()=>Promise<T>)=>{try{return await work();}catch(error){if(id.recovery)throw new RecoveryStageFailure(stage,error);throw error;}};
   if(id.recovery)await recoveryStep("ACKNOWLEDGE_DISPATCH",()=>deps.client.acknowledgeRecoveryDispatch(id.recovery!.dispatchId,id.recovery!.workerId));
   const questions=await recoveryStep("LOAD_QUESTIONS",()=>deps.client.getSnapshotQuestions(applicationId,id.snapshotId));
@@ -80,7 +84,7 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
   const sameDestination=(url:string)=>adapter.capabilities?.readOnlyObservation?.equivalentDestination(url,restorationContract.normalizedFormUrl)??url===restorationContract.normalizedFormUrl;
   const restoredBaseline=new Map<string,string>();
   const uploadAuthorizationIds:number[]=[];
-  const uploadedDocuments:{externalId:string;filename:string;bytes:number;mime:string}[]=[];
+  const uploadedDocuments:{externalId:string;filename:string;bytes:number;mime:string;sha256?:string}[]=[];
   const captureCurrentAnswers=async(page:Page,current:readonly ObservedQuestionRecord[],baseline:ReadonlyMap<string,string>)=>{
     const bindings=restorationContract.items.filter(i=>i.selectionBinding);const ids=new Set(bindings.map(i=>i.externalId));
     const values=await registry.capability(adapter,"humanAnswerCapture").captureApplicationAnswers(page,current.filter(q=>!ids.has(q.externalQuestionId)),baseline);
@@ -88,7 +92,7 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
     return values;
   };
   const executionStage=async(stage:string)=>{if(id.applicationExecutionId)await deps.client.applicationExecutionStage(applicationId,id.applicationExecutionId,stage);};
-  const outcome=await runContinuousSupervisedApplicationSession({normalizedFormUrl:restorationContract.normalizedFormUrl,adapters,
+  const outcome=await runContinuousSupervisedApplicationSession({reuseExistingPage:deps.reuseExistingPage,normalizedFormUrl:restorationContract.normalizedFormUrl,adapters,
     launchHeadedBrowser:async()=>{if(requiresCompanion)await awaitSupervisedController(deps,applicationId,supervised.sessionId,true);return (deps.launchBrowser??(()=>chromium.launch({headless:false})))();},
     requiredExternalIds:[...questions.filter(question=>question.active&&question.required).map(question=>question.externalQuestionId),...id.materials.map(item=>item.externalId)],optionalExternalIds:[...new Set([...id.optionalExternalIds,...questions.filter(question=>question.active&&!question.required).map(question=>question.externalQuestionId)])],
     executeTextRestoration:async(page:Page)=>{if(requiresCompanion)await awaitSupervisedController(deps,applicationId,supervised.sessionId);await executionStage("RESTORING_ANSWERS");if(id.recovery&&!recoveryBoundaryRecorded){await deps.client.heartbeatRecoveryDispatch(id.recovery.dispatchId,id.recovery.workerId);await deps.client.beginRecoveryProviderInteraction(id.recovery.dispatchId,id.recovery.workerId);recoveryBoundaryRecorded=true;}const begun=await deps.client.beginTextRestoration(applicationId,id.sessionId,restoration.id);
@@ -112,7 +116,31 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
         outcome:result&&result.outcome!=="PREPARED"?result.outcome==="SKIPPED"?"SKIPPED_AFTER_ABORT":"FAILED_SETTING":"RESTORED",safeReason:result?.safeMessage??null};}));
       if(id.recovery)await deps.client.markRecoveryPhase(id.recovery.dispatchId,id.recovery.workerId,"TEXT_RESTORATION_COMPLETED");
       },
-    executeSingleFileUpload:async(page:Page)=>{if(requiresCompanion)await awaitSupervisedController(deps,applicationId,supervised.sessionId);await executionStage("UPLOADING_DOCUMENTS");if(tracksExecution)await deps.client.markPreparationLocalExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"MATERIAL_UPLOAD");const satisfactions=[];for(const material of id.materials){const authorization=await deps.client.authorizeResumeUpload(applicationId,{sessionId:id.sessionId,
+    executeSingleFileUpload:async(page:Page)=>{if(requiresCompanion)await awaitSupervisedController(deps,applicationId,supervised.sessionId);await executionStage("UPLOADING_DOCUMENTS");if(tracksExecution)await deps.client.markPreparationLocalExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"MATERIAL_UPLOAD");const satisfactions=[];for(const material of id.materials){
+      const previous=recoveredDocuments.find(d=>d.materialId===material.materialId&&d.externalId===material.externalId);
+      if(previous){
+        const retention=registry.capability(adapter,"materialRetentionVerification");
+        let retries=0;
+        for(;;){
+          await executionStage("UPLOADING_DOCUMENTS");
+          const current=await retention.inspectMaterialRetention(page,material.externalId,previous.filename);
+          const duplicateName=recoveredDocuments.some(d=>d.materialId!==previous.materialId&&d.filename===previous.filename&&d.sha256!==previous.sha256);
+          const matches=!duplicateName&&!!retention.verifyPreparedFileIdentity&&await retention.verifyPreparedFileIdentity(page,material.externalId,previous);
+          const observedAt=new Date().toISOString();
+          const outcome=matches?"ATTACHED_VERIFIED":current.outcome==="ATTACHED_VERIFIED"?"INDETERMINATE":current.outcome;
+          await deps.client.recordMaterialRetention(applicationId,previous.resultId,{outcome,evidence:current.evidence,observedAt,verificationKey:createHash('sha256').update(JSON.stringify({root:id.applicationExecutionId,result:previous.resultId,observedAt,outcome,evidence:current.evidence})).digest('hex')});
+          if(matches){uploadedDocuments.push({...previous,externalId:material.externalId});satisfactions.push({externalId:material.externalId,state:"VERIFIED_ATTACHED" as const});break;}
+          if(current.outcome==="NOT_RETAINED"&&await upload.inspectFileControl(page,material.externalId)==="EMPTY")break;
+          if(current.attachmentState==="UPLOAD_PENDING"&&retries++<5){await new Promise(resolve=>setTimeout(resolve,500));continue;}
+          const visible=current.attachmentState==="UPLOAD_PENDING"?"The employer still shows an upload in progress.":current.attachmentState==="VISIBLE_FAILURE"?"The employer shows an upload error.":duplicateName?"The selected documents have indistinguishable filenames. Return to CareerOS and edit the materials to give them distinct names; the changed selection will need current approval.":current.visibleFilenames?.length?`The employer displays ${current.visibleFilenames.map(name=>`“${name}”`).join(', ')} in this field. The expected attachment cannot be reliably identified.`:"The expected attachment cannot be reliably identified in its field.";
+          finalReviewTask=await deps.client.queueRetainedBrowserFinalReview(applicationId,id.sessionId,supervised.sessionId,undefined,`Check attachment: ${previous.filename}. ${visible} In the open employer browser, check this document's field and resolve the upload or attachment issue, then choose Hand Back. Do not submit while CareerOS is checking attachments.`,`CAREEROS_ATTACHMENT_CHECK:${material.externalId}`);
+          await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"WAITING_FOR_HUMAN");await deps.client.markHumanInterventionReturnChannelReady(applicationId,finalReviewTask.id);
+          const command=await waitForCareerOsCommand(deps,supervised.sessionId,()=>page);if(command==="CANCEL")throw new Error("Attachment review was paused or cancelled; no submission occurred");
+          await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"ACTIVE");finalReviewTask=undefined;retries=0;
+        }
+        if(satisfactions.some(item=>item.externalId===material.externalId))continue;
+      }
+      const authorization=await deps.client.authorizeResumeUpload(applicationId,{sessionId:id.sessionId,
       snapshotId:id.snapshotId,preparationApprovalId:id.preparationApprovalId,executionAuthorizationId:id.executionAuthorizationId,
       approvedFieldPlanId:id.approvedFieldPlanId,careerMaterialId:material.materialId,expectedPlanHash:id.planHash,acknowledged:true,recoveryDispatchId:id.recovery?.dispatchId,providerUploadOperationId:id.uploadOperationId});
       uploadAuthorizationIds.push(authorization.authorizationId);const contract=await deps.client.getResumeUploadContract(applicationId,id.sessionId,authorization.authorizationId);
@@ -132,13 +160,13 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
       if(tracksExecution)await deps.client.markPreparationLocalExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"PROVIDER_VERIFICATION");
       if(tracksExecution)await deps.client.markPreparationExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"PROVIDER_VERIFICATION_COMPLETED");
       if(attempt.diagnostic.triggerBoundary)await deps.client.recordResumeUploadTriggerDiagnostic(applicationId,persisted.resultId,triggerDiagnosticRequest(persisted.resultId,attempt.diagnostic));
-      if(id.uploadOperationId){const operation=await deps.client.providerUploadOperation(applicationId,id.uploadOperationId,"reconcile");if(operation.state==="INDETERMINATE"||operation.state==="FAILED")throw new Error(operation.message);}
+      if(id.uploadOperationId&&!id.postUploadRecovery){const operation=await deps.client.providerUploadOperation(applicationId,id.uploadOperationId,"reconcile");if(operation.state==="INDETERMINATE"||operation.state==="FAILED")throw new Error(operation.message);}
       const satisfaction=evaluateMaterialSatisfaction(true,attempt,contract.maximumUploadInteractions);
       if(satisfaction==="NOT_SATISFIED")throw new Error("Required material upload did not satisfy policy");
       if(tracksExecution)await deps.client.markPreparationExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"MATERIAL_INTERACTION_COMPLETED");
       if(id.applicationExecutionId&&satisfaction!=="VERIFIED_ATTACHED")throw new Error("Full application execution requires confirmed document uploads");
-      uploadedDocuments.push({externalId:contract.externalId,filename:contract.materialFilename,bytes:contract.materialSize,mime:contract.materialMimeType});
-      satisfactions.push({externalId:contract.externalId,state:satisfaction});}await executionStage("UPLOADS_VERIFIED");return satisfactions;},
+      uploadedDocuments.push({externalId:contract.externalId,filename:contract.materialFilename,bytes:contract.materialSize,mime:contract.materialMimeType,sha256:createHash("sha256").update(bytes).digest("hex")});
+      satisfactions.push({externalId:contract.externalId,state:satisfaction});}if(id.postUploadRecovery&&id.uploadOperationId)await deps.client.providerUploadOperation(applicationId,id.uploadOperationId,"reconcile");await executionStage("UPLOADS_VERIFIED");return satisfactions;},
     onProviderPageReady:async page=>{providerPage=page;await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"ACTIVE");},
     validateCurrentSurface:async page=>{if(!sameDestination((await observation.inspectIdentity(page)).normalizedFormUrl))throw new FormCompatibilityError(formDiagnostic("FORM_DESTINATION_CHANGED","FINAL_FORM_VALIDATION"));assertApprovedSurface(await observation.collectObservation(page),questions,id.materials,restorationContract.items.map(item=>item.externalId));await executionStage("FORM_INSPECTED");},
     humanFinalizationRequest:async()=>adapter.executionMode==="HUMAN_FINALIZATION",

@@ -240,7 +240,8 @@ public class MaterialUploadAuthorizationService {
         var prior=uploadResults.findByApplicationIdOrderByOccurredAtDescIdDesc(applicationId).stream()
             .filter(r->Objects.equals(r.getSessionId(),session.getId())&&Objects.equals(r.getSnapshotId(),snapshot.getId())
                 &&Objects.equals(r.getMaterialId(),material.getId())&&Objects.equals(r.getExternalId(),requirement.getExternalFieldId())).findFirst();
-        if(request!=null&&request.recoveryDispatchId()==null&&prior.isPresent()&&recoveryAssessments.findByUploadResult_Id(prior.get().getId())
+        if(request!=null&&request.recoveryDispatchId()==null&&prior.isPresent()
+            &&!(request.providerUploadOperationId()!=null&&uploadOperations.permitsVisibleAbsenceRecovery(applicationId,request.providerUploadOperationId(),prior.get().getId()))&&recoveryAssessments.findByUploadResult_Id(prior.get().getId())
             .map(a->a.getDisposition()!=MaterialVerificationRecoveryAssessment.Disposition.FRESH_AUTHORITY_REQUIRED).orElse(true))
             throw ineligible("FRESH_AUTHORITY_NOT_PERMITTED","Prior material interaction does not permit fresh authority");
         return new Validated(application,session,snapshot,approval,approvalItem,execution,plan,material,requirement,target,provider);
