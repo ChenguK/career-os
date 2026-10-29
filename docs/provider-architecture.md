@@ -1728,3 +1728,44 @@ independently of Needs You or preparation computation. Selection, employer uploa
 submission evidence remain separate. Context recovery grants no provider execution
 capability; final submission requires the provider's independently verified adapter
 and submission policy.
+
+### URL-only job intake
+
+The tracker’s Add Job by URL action calls `/api/jobs/url-intake`. The shared
+`OfficialJobPostingSource` port supplies read-only discovery before an application
+exists. Ashby uses its existing official-posting source; hosted Greenhouse and
+Lever provide public posting adapters through that same port. This does not add
+Lever application execution or grant preparation/submission authority.
+
+Discovery uses GET-only official endpoints on a fixed hostname allowlist, public
+DNS-address checks, HTTPS certificate verification, time/response-size bounds and
+no redirect following. Credentials, private/local destinations and custom ports
+are rejected. Unknown sites are not fetched: the generic form observer requires
+an existing scoped preparation session and is not a URL-intake permission bypass.
+Authentication restrictions, malformed data and unavailable postings return a
+retryable applicant result; no placeholder job is fabricated.
+
+Provider job identity unifies posting/application suffixes, tracking queries, and
+Greenhouse hosted aliases. A short transaction serializes matching URL intake and
+reuses canonical Job/Application services. New records start Saved/Not Approved.
+Existing application statuses, documents, authorization and applicant corrections
+are preserved. Reobserved official text is appended through the existing context
+observation store without triggering execution or reopening historical work.
+
+Verified structured fields populate the canonical job. Missing compensation stays
+null; an unspecified arrangement stays UNKNOWN. Ashby `isRemote` alone is not used
+because it also covers hybrid work. Employer HTML sections remain in the saved
+plain-text description, including required/preferred qualifications and benefits.
+The existing remote-only eligibility policy evaluates new records and preserves
+search-wide requirements and application exceptions. Geographic/work-authorization
+facts remain available in employer text; intake does not claim they have all been
+resolved or infer them from headquarters. Eligibility coverage is not a blanket
+certification of applicant eligibility.
+
+The existing editor remains the correction workspace. Official source text,
+URL, timestamp and fingerprint remain separate from applicant corrections.
+Duplicate intake preserves existing canonical values rather than overwriting
+applicant information with a new extraction. Controlled headed tracker tests use
+real canonical services with isolated public-source responses for all three
+providers; they do not establish compatibility with every hosted, embedded or
+authentication-protected job source.

@@ -34,6 +34,7 @@ import ApplicationForm from "../components/ApplicationForm";
 import ApplicationList from "../components/ApplicationList";
 import ManualSubmissionDialog from "../components/ManualSubmissionDialog";
 import ImportJobsPanel from "../components/ImportJobsPanel";
+import AddJobByUrl from "../components/AddJobByUrl";
 import TrackerRecordEditor from "../components/TrackerRecordEditor";
 import type {
   Application,
@@ -702,6 +703,7 @@ export default function ApplicationsPage() {
         {exportError && <p role="alert">{exportError}</p>}
       </header>
 
+      <AddJobByUrl onSaved={()=>Promise.all([loadTracker(trackerQuery),loadApplications(),loadJobs(),loadCompanies()]).then(()=>undefined)} onOpen={async jobId=>{setEditingRecord(await getApplicationTrackerRow(jobId));setCreatingForJobId(null);}}/>
       {isImportOpen && (
         <ImportJobsPanel
           onClose={() => setIsImportOpen(false)}
