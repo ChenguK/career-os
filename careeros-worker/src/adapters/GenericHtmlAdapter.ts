@@ -57,9 +57,14 @@ export class GenericHtmlAdapter implements AtsAdapter {
         "input:not([type=hidden]):not([type=submit]),textarea,select"));
       const identity = (control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement) =>
         control.id ? `id:${control.id}` : control.name ? `name:${control.name}` : null;
-      const label = (control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement) =>
-        control.getAttribute("aria-label")?.trim() || (control.id
-          ? form.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(control.id)}"]`)?.textContent?.trim() : null);
+      const label = (control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement) => {
+        const clean=(value:string)=>value.replace(/[\s*✱]+$/u,"").trim();
+        const referenced=control.getAttribute("aria-labelledby")?.trim().split(/\s+/);
+        if(referenced?.length){const nodes=referenced.map(id=>document.getElementById(id));if(nodes.every(Boolean)){const value=clean(nodes.map(n=>n!.textContent??"").join(" "));if(value)return value;}}
+        const aria=control.getAttribute("aria-label");if(aria?.trim())return clean(aria);
+        const labels=[...control.labels??[]].map(native=>{const copy=native.cloneNode(true) as HTMLElement;copy.querySelectorAll('input,textarea,select,button,script,style').forEach(e=>e.remove());return clean(copy.textContent??"");}).filter(Boolean);
+        const unique=[...new Set(labels)];return unique.length===1?unique[0]:null;
+      };
       const questions: FormObservation["questions"] = [];
       const materialRequirements: FormObservation["materialRequirements"] = [];
       controls.forEach((control, displayOrder) => {
