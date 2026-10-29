@@ -21,4 +21,6 @@ class QuestionReviewProfileReuseTest {
  @Test void explicitBlockIsPreserved(){when(saved.status()).thenReturn(Status.BLOCKED);assertThat(service.get(1L).items()).hasSize(1);assertThat(service.get(1L).items().getFirst().state()).isEqualTo("BLOCKED");}
  @Test void sensitiveItemIsPreserved(){when(saved.classification()).thenReturn(Classification.SENSITIVE);assertThat(service.get(1L).items()).hasSize(1);}
  @Test void surveyStillRequiresExactQuestionReview(){var context=mock(QuestionContext.class);when(context.survey()).thenReturn(true);when(q.getContext()).thenReturn(context);assertThat(service.get(1L).items()).hasSize(1);}
+ @Test void changedQuestionMustRemainForReview(){when(saved.observedFingerprint()).thenReturn("older");assertThat(service.get(1L).items()).hasSize(1);assertThat(service.get(1L).items().getFirst().state()).isEqualTo("CHANGED");}
+ @Test void unverifiedClassificationRemainsBlocked(){var context=mock(QuestionContext.class);when(context.classification()).thenReturn(QuestionContext.FormClassification.UNKNOWN);when(q.getContext()).thenReturn(context);assertThat(service.get(1L).items()).hasSize(1);assertThat(service.get(1L).items().getFirst().state()).isEqualTo("BLOCKED");}
 }

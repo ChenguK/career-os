@@ -36,9 +36,9 @@ public class QuestionReviewService {
    boolean survey=q.getContext()!=null&&q.getContext().survey();
    // An unresolved queue row is not a reason to ask for an unchanged verified
    // profile fact again. Preserve explicit answers, drafts, sensitive items and blocks.
-   if(!survey&&planned!=null&&planned.status()==AtsPreparationPlanDtos.ItemStatus.READY
+   if(!survey&&(q.getContext()==null||q.getContext().classification()==QuestionContext.FormClassification.APPLICATION)&&planned!=null&&planned.status()==AtsPreparationPlanDtos.ItemStatus.READY
       &&planned.authoritySource()!=null&&Set.of("VERIFIED_APPLICANT_PROFILE","DERIVED_VERIFIED_VALUE","APPROVED_ANSWER").contains(planned.authoritySource())
-      &&(saved==null||saved.status()!=Status.BLOCKED&&saved.classification()!=Classification.SENSITIVE&&saved.approvedAnswer()==null&&saved.proposedAnswer()==null))continue;
+      &&(saved==null||Objects.equals(saved.observedFingerprint(),q.getQuestionFingerprint())&&saved.status()!=Status.BLOCKED&&saved.classification()!=Classification.SENSITIVE&&saved.approvedAnswer()==null&&saved.proposedAnswer()==null))continue;
    // Keep reviewed items in the sequence, including approved/skipped work, without pulling in profile fields.
    if(!survey&&(saved==null||saved.observedFingerprint()==null)&&(!q.isRequired()||planned==null||planned.status()==AtsPreparationPlanDtos.ItemStatus.READY))continue;
    String state="UNANSWERED",answer=null;
