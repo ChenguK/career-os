@@ -106,7 +106,7 @@ class MaterialUploadProviderPoliciesTest {
         assertThat(registry.authorize(context(AtsType.UNKNOWN,"https://careers.example.test/jobs/42",
             "generic:careers.example.test:42","id:resume-control")).provider()).isEqualTo("GENERIC_HTML");
         assertThat(registry.authorize(context(AtsType.GREENHOUSE,"https://boards.greenhouse.io/acme/jobs/42",
-            "greenhouse:acme:42","name:resume")).provider()).isEqualTo("GREENHOUSE");
+            "greenhouse:42","name:resume")).provider()).isEqualTo("GREENHOUSE");
         assertThatThrownBy(()->registry.authorize(context(AtsType.UNKNOWN,"https://careers.example.test/jobs/42",
             "other:careers.example.test:42","id:resume-control"))).hasMessageContaining("does not support");
     }

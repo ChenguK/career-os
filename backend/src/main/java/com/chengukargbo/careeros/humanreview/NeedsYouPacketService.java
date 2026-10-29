@@ -33,6 +33,8 @@ public class NeedsYouPacketService {
     private ApplicationContinuationService applicationContinuation;
     @org.springframework.beans.factory.annotation.Autowired void setApplicationContinuation(ApplicationContinuationService value){applicationContinuation=value;}
     private QuestionReviewService questionReview;
+    private FormObservationService observations;
+    @org.springframework.beans.factory.annotation.Autowired void setObservations(FormObservationService value){observations=value;}
     @org.springframework.beans.factory.annotation.Autowired void setQuestionReview(QuestionReviewService value){questionReview=value;}
     @org.springframework.beans.factory.annotation.Autowired void setBoundaries(PreparationNextBoundaryService value){boundaries=value;}
     @org.springframework.beans.factory.annotation.Autowired void setSelections(com.chengukargbo.careeros.writing.ApplicationCoverLetterSelectionService value){selections=value;}
@@ -49,33 +51,45 @@ public class NeedsYouPacketService {
     public synchronized Packet reconcile(Long applicationId){
         if(jobContexts!=null)jobContexts.ensure(applicationId);
         reviews.reconcileQueue(applicationId);
-        String message=completeReviewedSelections(applicationId);
+        String message=completeReviewedQuestions(applicationId);
         return packet(applicationId,List.of(),message);
     }
-    private String completeReviewedSelections(Long applicationId){
+    private String completeReviewedQuestions(Long applicationId){
         if(questionReview==null)return null;
-        var surveyTasks=reviews.writingTasks(applicationId).stream().filter(task->task.category()==com.chengukargbo.careeros.handoff.HumanActionRequest.Category.REVIEW_GENERATED_WRITTEN_RESPONSE&&task.externalControlId()!=null&&task.externalControlId().startsWith("survey:")).toList();
-        if(surveyTasks.isEmpty())return null;
+        var questionTasks=reviews.writingTasks(applicationId).stream().filter(task->task.category()==com.chengukargbo.careeros.handoff.HumanActionRequest.Category.REVIEW_GENERATED_WRITTEN_RESPONSE&&task.externalControlId()!=null).toList();
+        if(questionTasks.isEmpty())return null;
         var reviewed=questionReview.get(applicationId);
         var current=plans.get(applicationId);
         var run=workflow.get(applicationId);
         if(run.advanced()==null||!Objects.equals(current.snapshotId(),run.advanced().snapshotId()))return null;
         var owners=new LinkedHashSet<Long>();boolean completed=false;
         // Read durable tasks: the applicant projection can hide a just-completed question.
-        for(var task:surveyTasks){
+        for(var task:questionTasks){
             String id=task.externalControlId();
             if(!Objects.equals(task.preparationSessionId(),run.advanced().sessionId()))continue;
             var answers=reviewed.items().stream().filter(q->id.equals(q.externalId())&&Set.of("APPROVED","SKIPPED").contains(q.state())).toList();
-            var items=current.items().stream().filter(i->id.equals(i.externalId())&&i.status()==AtsPreparationPlanDtos.ItemStatus.READY&&i.selectionBinding()!=null).toList();
+            var items=current.items().stream().filter(i->id.equals(i.externalId())&&i.status()==AtsPreparationPlanDtos.ItemStatus.READY).toList();
             if(answers.size()!=1||items.size()!=1)continue;
-            var binding=items.getFirst().selectionBinding();binding.validate();
-            if(!id.equals(binding.canonicalId())||!Objects.equals(current.snapshotFingerprint(),binding.formFingerprint())||!answers.getFirst().fingerprint().equals(binding.questionFingerprint())||!Objects.equals("SKIPPED".equals(answers.getFirst().state()),"SKIP".equals(binding.disposition())))continue;
+            var binding=items.getFirst().selectionBinding();
+            if(binding!=null){binding.validate();
+                if(!id.equals(binding.canonicalId())||!Objects.equals(current.snapshotFingerprint(),binding.formFingerprint())||!answers.getFirst().fingerprint().equals(binding.questionFingerprint())||!Objects.equals("SKIPPED".equals(answers.getFirst().state()),"SKIP".equals(binding.disposition())))continue;
+            }else{
+                // Ordinary canonical questions use the same completion path. Recognition
+                // resolves local work only; the owning batch still validates execution consent.
+                var answer=answers.getFirst();var item=items.getFirst();
+                if(observations==null||!"APPROVED".equals(answer.state())||!Set.of("TEXT","NUMBER","BOOLEAN").contains(item.inputType())
+                    ||!item.inputType().equals(answer.answerType().name())||!Objects.equals(item.safeValue(),answer.answer()))continue;
+                var exact=observations.snapshotQuestions(applicationId,current.snapshotId()).stream().filter(q->q.active()&&id.equals(q.externalQuestionId())
+                    &&q.fingerprint().equals(answer.fingerprint())&&q.answerType()==answer.answerType()&&q.required()==answer.required()
+                    &&q.questionText().equals(answer.questionText())).toList();
+                if(exact.size()!=1)continue;
+            }
             reviews.resolveLocal(applicationId,task.id());completed=true;if(task.batchId()!=null)owners.add(task.batchId());
         }
         if(!completed)return null;
         reviews.reconcileQueue(applicationId);
         if(continuation!=null&&workflow.get(applicationId).humanRequests().isEmpty())return continuation.resumeForApplication(applicationId,List.copyOf(owners));
-        return "Your survey answer is saved. CareerOS will check the remaining application requirements before continuing.";
+        return "Your answer is saved. CareerOS will check the remaining application requirements before continuing.";
     }
     public Packet current(Long applicationId){return packet(applicationId,List.of(),null,false);}
 

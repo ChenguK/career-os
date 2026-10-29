@@ -48,7 +48,10 @@ describe("provider capability architecture", () => {
     expect(greenhouse.capabilities.observation).toBe(greenhouse);
     expect(greenhouse.capabilities.fieldPreparation).toBe(greenhouse);
     expect(greenhouse.capabilities.singleFileUpload).toBe(greenhouse);
-    expect(greenhouse.capabilities.submission).toBeUndefined();
+    expect(greenhouse.capabilities.submission).toBe(greenhouse);
+    expect(greenhouse.capabilities.materialRetentionVerification).toBe(greenhouse);
+    expect(greenhouse.capabilities.requiredStateVerification).toBe(greenhouse);
+    expect(greenhouse.capabilities.readOnlyObservation).toBeUndefined();
   });
 
   it("composes explicitly compatible native capabilities without blind fallback", () => {

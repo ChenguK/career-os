@@ -12,6 +12,20 @@ import tools.jackson.databind.ObjectMapper;
 
 class NeedsYouPacketServiceTest {
  @org.junit.jupiter.params.ParameterizedTest
+ @org.junit.jupiter.params.provider.ValueSource(strings={"exact","changed fingerprint","changed snapshot","stale session","unapproved","changed value","unsupported","changed type"})
+ void canonicalScalarReviewResumesOnlyItsMatchingCurrentTask(String condition){
+  String id="id:availability",fingerprint="a".repeat(64);var type=com.chengukargbo.careeros.questions.QuestionEnums.AnswerType.BOOLEAN;
+  var item=new AtsPreparationPlanDtos.Item(AtsPreparationPlanDtos.ItemKind.QUESTION,id,"Availability",true,"BOOLEAN",null,null,"APPLICATION_APPROVED_ANSWER",condition.equals("unsupported")?AtsPreparationPlanDtos.ItemStatus.UNSUPPORTED:AtsPreparationPlanDtos.ItemStatus.READY,false,condition.equals("changed value")?"false":"true",null,null,null,0);
+  var plan=mock(AtsPreparationPlanDtos.Response.class);when(plan.items()).thenReturn(List.of(item));when(plan.snapshotId()).thenReturn(condition.equals("changed snapshot")?6L:5L);when(plans.get(1L)).thenReturn(plan);
+  var questionReview=mock(QuestionReviewService.class);service.setQuestionReview(questionReview);var question=new QuestionReviewService.Item(id,fingerprint,1L,"Availability",type,true,null,List.of(),condition.equals("unapproved")?"DRAFT":"APPROVED","true",null);when(questionReview.get(1L)).thenReturn(new QuestionReviewService.Packet(1L,"Employer","Role",List.of(question),1,0,0,false));
+  var observations=mock(FormObservationService.class);service.setObservations(observations);when(observations.snapshotQuestions(1L,5L)).thenReturn(List.of(new ObservationDtos.QuestionResponse(1L,5L,id,"Availability",condition.equals("changed type")?com.chengukargbo.careeros.questions.QuestionEnums.AnswerType.TEXT:type,true,"application",true,0,condition.equals("changed fingerprint")?"b".repeat(64):fingerprint,List.of())));
+  var task=new HumanReviewService.TaskView(91L,1L,108L,Category.REVIEW_GENERATED_WRITTEN_RESPONSE,"QUESTION","Availability","PENDING",id,condition.equals("stale session")?5L:4L,"APPLICANT_QUESTION");when(reviews.writingTasks(1L)).thenReturn(List.of(task));when(reviews.details(1L)).thenReturn(List.of());
+  var before=workflow.get(1L);when(workflow.get(1L)).thenReturn(new PreparationWorkflowDtos.RunView(1L,"Employer","Role",PreparationWorkflowDtos.WorkflowState.PREPARATION_NOT_STARTED,1,1,0,0,0,0,List.of(),false,false,PreparationWorkflowDtos.NextAction.NONE,List.of(),List.of(),List.of(),before.advanced()));
+  var continuation=mock(com.chengukargbo.careeros.batch.LocalAnswerBatchContinuationService.class);service.setContinuation(continuation);service.reconcile(1L);
+  if(condition.equals("exact")){verify(reviews).resolveLocal(1L,91L);verify(continuation).resumeForApplication(1L,List.of(108L));}else{verify(reviews,never()).resolveLocal(anyLong(),anyLong());verifyNoInteractions(continuation);}
+  verify(approvals,never()).approve(anyLong(),any());verify(workflow,never()).save(anyLong(),any());
+ }
+ @org.junit.jupiter.params.ParameterizedTest
  @org.junit.jupiter.params.provider.ValueSource(strings={"exact","unsupported","changed question","changed form","changed snapshot","stale session","unapproved"})
  void reconcilesOnlyCurrentVerifiedReviewedSurveyTask(String condition){
   var context=new com.chengukargbo.careeros.questions.QuestionContext(com.chengukargbo.careeros.questions.QuestionContext.FormClassification.SURVEY,"ASHBY","fixture/11111111-1111-4111-8111-111111111111","survey","section:0","","gender","gender","ASHBY_FORM_CLASSIFICATION_V1","VERIFIED");

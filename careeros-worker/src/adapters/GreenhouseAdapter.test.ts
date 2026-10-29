@@ -16,7 +16,7 @@ describe("Greenhouse adapter foundation",()=>{
     expect(adapter.canHandle(new URL("https://user:secret@boards.greenhouse.io/acme/jobs/12345"))).toBe(false);
   });
 
-  it("reuses native HTML observation, preparation, and upload without exposing submission",async()=>{
+  it("reuses native HTML observation, preparation, and upload with explicit provider execution capabilities",async()=>{
     const page=await browser.newPage();
     await page.setContent(`<form><label for="first_name">First name</label><input id="first_name" required>
       <label for="resume">Resume</label><input id="resume" name="resume" type="file" required>
@@ -25,8 +25,8 @@ describe("Greenhouse adapter foundation",()=>{
     // setContent retains about:blank, so identity uses a sanitized page-shaped fixture below.
     const identityPage={url:()=>"https://boards.greenhouse.io/acme/jobs/12345"} as Parameters<typeof adapter.inspectIdentity>[0];
     expect(await adapter.inspectIdentity(identityPage)).toMatchObject({externalRequisitionId:"12345",externalFormKey:"greenhouse:12345"});
-    expect(declaredCapabilities(adapter)).toEqual(new Set(["OBSERVATION","FIELD_PREPARATION","SINGLE_FILE_UPLOAD"]));
-    expect(adapter.capabilities.submission).toBeUndefined();
+    expect(declaredCapabilities(adapter)).toEqual(new Set(["OBSERVATION","FIELD_PREPARATION","SINGLE_FILE_UPLOAD","MATERIAL_RETENTION_VERIFICATION","REQUIRED_STATE_VERIFICATION","HUMAN_CHALLENGE","HUMAN_ANSWER_CAPTURE","SUBMISSION"]));
+    expect(adapter.capabilities.submission?.submissionSupported).toBe(true);
     await page.close();
   });
 });
@@ -57,7 +57,7 @@ describe("Greenhouse application-form discovery",()=>{
       expect(await page.evaluate(()=>scrollY)).toBe(0);
       expect(await page.locator("#first_name").inputValue()).toBe("");
       expect(await page.locator("#resume").evaluate((e:HTMLInputElement)=>e.files?.length)).toBe(0);
-      expect(adapter.capabilities.submission).toBeUndefined();
+      expect(adapter.capabilities.submission?.submissionSupported).toBe(true);
     }finally{await page.close();}
   },20000);
   it("captures posting context without applicant form values",async()=>{

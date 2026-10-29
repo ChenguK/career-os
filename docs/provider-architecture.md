@@ -370,10 +370,50 @@ outcomes. Exact final file verification handles résumé and cover-letter contro
 Provider payloads, cookies, tokens, and raw responses are not persisted as generic
 audit evidence.
 
-Greenhouse hosted forms currently compose native observation, preparation, and
-single-file upload capabilities. Their submission capability is absent. The
-employer-credential Job Board API is not an applicant-side execution path. Generic
-HTML also omits submission without a deterministic provider acceptance contract.
+Greenhouse's hosted-form adapter supplies observation, approved native-field
+preparation and readback, attachment verification, required-state checks, human
+challenge detection, and bounded submission. Its backend submission policy binds
+one interaction to the hosted job URL and matching `greenhouse:<job-id>` form key.
+The employer slug remains bound by the full normalized destination URL. Both
+individual and batch execution delegate to the existing full-operation engine;
+Greenhouse has no separate execution or recovery service.
+
+Supported fields are native text/email/telephone/URL/number inputs, standalone
+checkboxes and exact native single-select options. Required React comboboxes,
+radio groups, grouped checkboxes and multiselect execution remain unsupported.
+An unanswered optional combobox can remain empty; recognizing it does not grant
+selection support. Unknown options and changed question identities stop execution.
+Consent and certifications require their existing explicit approved answer authority.
+
+The hosted `.file-upload` group and its `aria-labelledby` identity associate each
+résumé or cover letter with its field. Greenhouse removes its file input after
+completion, so the surviving visible filename and Remove control establish the
+applicant-facing attachment state. Hidden names, an input associated with another
+field, progress, errors, or outstanding attachment actions cannot establish success.
+Local document hashes still identify authorized bytes; visible evidence does not
+certify private employer storage. Separate Choose File → Upload variants are not
+declared supported without a verified completion contract.
+
+Submission requires the unique application-form control, matching form destination,
+current approved field values, verified selected attachments and no visible errors
+or challenge. Confirmation requires navigation after the single interaction to the
+same employer/job `/confirmation` route, visible `.confirmation__content` and a
+backlink to that exact job. A generic success message, validation response or lost
+response is insufficient. Existing operation journals preserve uncertainty and block
+resubmission. The same post-upload recovery gate rechecks retained attachments or
+permits new narrow transfer authority only after a fresh clear-absence observation.
+Automatic restart recovery requires that verified-upload checkpoint. An interruption
+after field preparation but before verified uploads does not authorize blind replay.
+
+These bindings were characterized through read-only public hosted forms at
+[iCapital](https://job-boards.greenhouse.io/icapitalnetwork/jobs/4362736002) and
+[Praxis](https://job-boards.greenhouse.io/praxis/jobs/4496233008), plus Greenhouse's
+public client and confirmation route modules. Controlled employer fixtures exercise
+the registered production adapter; no live upload or submission is implied by that
+coverage. Embedded, localized and other unverified layouts remain outside the
+verified submission profile. The employer-credential Job Board API is not an
+applicant-side execution path. Generic HTML also omits submission without a
+deterministic provider acceptance contract.
 The full-operation review remains blocked for unsupported answer or document
 types without an exact execution path. Supported selected optional documents
 are included in the same disclosure, transfer scope and final verification;
@@ -1685,5 +1725,6 @@ share the context-recovery lock.
 
 Cover-letter selection in the application editor uses the writing selection projection
 independently of Needs You or preparation computation. Selection, employer upload and
-submission evidence remain separate. Context recovery does not add Greenhouse final
-submission support.
+submission evidence remain separate. Context recovery grants no provider execution
+capability; final submission requires the provider's independently verified adapter
+and submission policy.
