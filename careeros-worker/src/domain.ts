@@ -15,7 +15,16 @@ export interface ObservedOption {
   displayOrder: number;
 }
 
+export interface ApplicantFieldEvidence {
+  scopeLabel?: string | null;
+  accessibleLabel: string | null;
+  inputName: string | null;
+  inputId: string | null;
+  inputType: string | null;
+  autocomplete: string | null;
+}
 export interface ObservedQuestion {
+  fieldEvidence?: ApplicantFieldEvidence;
   context?:QuestionContext;
   availability?: "AVAILABLE"|"HIDDEN"|"DISABLED";
   externalQuestionId: string;

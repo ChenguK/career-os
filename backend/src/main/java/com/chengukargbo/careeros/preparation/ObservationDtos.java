@@ -17,8 +17,9 @@ public final class ObservationDtos {
     public enum Availability {AVAILABLE,HIDDEN,DISABLED}
     public record QuestionInput(
         String externalQuestionId, String questionText, AnswerType answerType,
-        boolean required, String pageKey, int displayOrder, List<OptionInput> options, Availability availability, QuestionContext context
+        boolean required, String pageKey, int displayOrder, List<OptionInput> options, Availability availability, QuestionContext context, ApplicantFieldEvidence fieldEvidence
     ) {
+        public QuestionInput(String id,String text,AnswerType type,boolean required,String page,int order,List<OptionInput> options,Availability availability,QuestionContext context){this(id,text,type,required,page,order,options,availability,context,null);}
         public QuestionInput(String id,String text,AnswerType type,boolean required,String page,int order,List<OptionInput> options,Availability availability){this(id,text,type,required,page,order,options,availability,null);}
         public QuestionInput(String id,String text,AnswerType type,boolean required,String page,int order,List<OptionInput> options){this(id,text,type,required,page,order,options,null);}
         public QuestionInput(String externalQuestionId, String questionText,
@@ -128,8 +129,9 @@ public final class ObservationDtos {
         Long id, Long snapshotId, String externalQuestionId,
         String questionText, AnswerType answerType, boolean required, String pageKey,
         boolean active, int displayOrder, String fingerprint,
-        List<OptionResponse> options, QuestionContext context
+        List<OptionResponse> options, QuestionContext context, ApplicantFieldEvidence fieldEvidence
     ) {
+        public QuestionResponse(Long id,Long snapshotId,String externalQuestionId,String text,AnswerType type,boolean required,String page,boolean active,int order,String fingerprint,List<OptionResponse> options,QuestionContext context){this(id,snapshotId,externalQuestionId,text,type,required,page,active,order,fingerprint,options,context,null);}
         public QuestionResponse(Long id,Long snapshotId,String externalQuestionId,String text,AnswerType type,boolean required,String page,boolean active,int order,String fingerprint,List<OptionResponse> options){this(id,snapshotId,externalQuestionId,text,type,required,page,active,order,fingerprint,options,null);}
         static QuestionResponse from(ObservedQuestion question) {
             return new QuestionResponse(
@@ -138,7 +140,7 @@ public final class ObservationDtos {
                 question.getAnswerType(), question.isRequired(), question.getPageKey(),
                 question.isActive(), question.getDisplayOrder(),
                 question.getQuestionFingerprint(), question.getOptions().stream()
-                    .map(OptionResponse::from).toList(),question.getContext()
+                    .map(OptionResponse::from).toList(),question.getContext(),question.getFieldEvidence()
             );
         }
     }

@@ -29,6 +29,50 @@ recovery decisions, and verified lifecycle transitions. Provider adapters own
 form inspection, exact field identities, upload protocols, submission controls,
 and interpretation of provider acknowledgments.
 
+## Shared applicant facts and question resolution
+
+Adapters extract employer wording, native label associations, input names and IDs,
+control types, autocomplete tokens and provider question context. They do not own
+applicant profiles or decide answer authority. `ApplicantFactSemanticResolver`
+normalizes this evidence; `ApplicantFactResolutionService` connects it to the
+existing `PreparationAuthorityService`, canonical question mappings and question
+workspace. Preparation plans and effective question readiness consult this shared
+contract before creating applicant tasks. CSV/XLSX, URL intake and manual job editing
+continue to create the same canonical Job/Application records.
+
+Current verified profile information supplies ordinary identity, contact, location
+and professional-link facts. Legal identity is not inferred from a display name;
+missing middle names, street addresses and dialing-code facts are not manufactured.
+A current, owned, digest-bound résumé can supply a singular, provenance-bearing
+education credential or one explicitly current employer/title. Multiple credentials
+or current roles remain unresolved. Dates, experience durations, skills and contextual
+stories are not invented from loosely related résumé text or historic answers.
+Explicitly approved numeric experience answers can supply an exact question identity;
+CareerOS does not derive durations from prose, skills or employment-date arithmetic.
+Conditional reusable answers require equivalent complete saved wording; jurisdiction,
+time reference and sponsorship conditions cannot be discarded. Motivation, narrative
+and voluntary-disclosure intent cannot acquire cross-employer fact authority.
+Existing application-specific approvals and writing policies remain separate.
+
+New native control evidence is stored beside immutable observation rows, included
+in new observation fingerprints and returned with the observation. Legacy rows and
+fingerprints are not rewritten. Automatic reconciliation uses existing machine-source
+mapping history (`ADAPTER`, not applicant confirmation), preserves authored answers,
+drafts, explicit blocks, revoked mappings and survey boundaries, and resolves only
+current-session fact tasks with persisted source/snapshot evidence. Repeated local
+reconciliation does not create duplicate questions or grant execution permission.
+The existing owning-batch continuation revalidates authorization after assistance.
+
+Ready facts disappear from the unanswered-question wizard and have a separate
+saved-information count; they are not counted as newly manually approved answers.
+Future resolutions read current verified authority. Frozen approval values and prior
+application records retain their historical scope; material drift still invalidates
+execution approval. Selected documents remain distinct from verified employer uploads.
+Native select observations retain stable option identity/value pairs. Generic HTML
+verifies those pairs during preparation; Ashby reuses its existing exact-option
+restoration helper for ordinary native selects, checks readback and stops on changed
+form structure. Surveys and custom controls retain their separate guarded contracts.
+
 ## Applicant authorization and technical capabilities
 
 The normal supported workflow is **Prepare → Review → Submit → Verify**.

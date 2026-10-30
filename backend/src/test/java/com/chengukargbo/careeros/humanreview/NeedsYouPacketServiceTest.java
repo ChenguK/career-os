@@ -108,6 +108,15 @@ class NeedsYouPacketServiceTest {
   for(String choice:List.of("true","false"))service.submit(1L,new NeedsYouPacketService.Submit(List.of(new NeedsYouPacketService.Answer(11L,essential,null,List.of(choice),false))));
   var request=ArgumentCaptor.forClass(PreparationWorkflowDtos.SaveResponseRequest.class);verify(workflow,times(2)).save(eq(1L),request.capture());assertThat(request.getAllValues()).extracting(PreparationWorkflowDtos.SaveResponseRequest::answer).containsExactly("true","false");
  }
+ @org.junit.jupiter.params.ParameterizedTest @org.junit.jupiter.params.provider.ValueSource(booleans={true,false})
+ void automaticFactCompletionResumesOnlyAnOwningBatchWithCurrentRecordedEvidence(boolean currentEvidence){
+  var before=workflow.get(1L);when(workflow.get(1L)).thenReturn(new PreparationWorkflowDtos.RunView(1L,"Employer","Engineer",PreparationWorkflowDtos.WorkflowState.PREPARATION_NOT_STARTED,1,1,0,0,0,0,List.of(),false,false,PreparationWorkflowDtos.NextAction.NONE,List.of(),List.of(),List.of(),before.advanced()));
+  var task=new HumanReviewService.TaskView(91L,1L,108L,Category.REVIEW_GENERATED_WRITTEN_RESPONSE,"QUESTION","Phone","PENDING","name:phone",4L,"APPLICANT_QUESTION");when(reviews.writingTasks(1L)).thenReturn(List.of(task),List.of());when(reviews.details(1L)).thenReturn(List.of());
+  var plan=mock(AtsPreparationPlanDtos.Response.class);when(plan.summary()).thenReturn(mock(AtsPreparationPlanDtos.Summary.class));when(plan.snapshotFingerprint()).thenReturn("current");when(plans.get(1L)).thenReturn(plan);when(reviews.currentFactResolution(1L,91L,"current")).thenReturn(currentEvidence);
+  var continuation=mock(com.chengukargbo.careeros.batch.LocalAnswerBatchContinuationService.class);service.setContinuation(continuation);service.reconcile(1L);
+  if(currentEvidence)verify(continuation).resumeForApplication(1L,List.of(108L));else verifyNoInteractions(continuation);
+  verify(approvals,never()).approve(anyLong(),any());verify(workflow,never()).save(anyLong(),any());
+ }
  private HumanReviewService.TaskView task(Long id,String external,String kind){return new HumanReviewService.TaskView(id,1L,null,Category.REVIEW_GENERATED_WRITTEN_RESPONSE,"QUESTION",external,"PENDING",external,4L,kind);}
  private SourceReferenceService.Packet refs(Long task,String kind){return new SourceReferenceService.Packet(1L,task,"",false,List.of(new SourceReferenceService.Reference(kind,"Source","Fact","https://example.test",null,"b".repeat(64),null,null,null,null)));}
 }

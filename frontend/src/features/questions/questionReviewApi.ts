@@ -5,7 +5,7 @@ export interface ReviewItem {
  context:QuestionContext|null;options:{value:string;label:string}[];
  state:'UNANSWERED'|'DRAFT'|'APPROVED'|'CHANGED'|'SKIPPED'|'BLOCKED';answer:string|null;reason:string;
 }
-export interface ReviewPacket {applicationId:number;company:string|null;role:string;items:ReviewItem[];approved:number;skipped:number;unresolved:number;historicalUncertain:boolean;}
+export interface ReviewPacket {applicationId:number;company:string|null;role:string;items:ReviewItem[];approved:number;skipped:number;unresolved:number;historicalUncertain:boolean;automaticallyResolved?:number;}
 const base=(app:number)=>`/api/applications/${app}/question-review`;
 export const getQuestionReview=(app:number)=>apiRequest<ReviewPacket>(base(app),{cache:"no-store"});
 const write=(app:number,item:ReviewItem,action:string,answer?:string)=>apiRequest<Question|ReviewPacket>(`${base(app)}/${action}`,{method:action==='answer'?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({externalId:item.externalId,expectedFingerprint:item.fingerprint,answer})});

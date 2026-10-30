@@ -9,7 +9,7 @@ import com.chengukargbo.careeros.profile.*;
 @Service
 @Transactional(readOnly = true)
 public class PreparationAuthorityService {
-    public enum Source { VERIFIED_APPLICANT_PROFILE, DERIVED_VERIFIED_VALUE, APPROVED_ANSWER, APPLICATION_APPROVED_ANSWER, NO_TRUSTED_ANSWER, CONFLICTING_VERIFIED_VALUES }
+    public enum Source { VERIFIED_APPLICANT_PROFILE, DERIVED_VERIFIED_VALUE, APPROVED_ANSWER, APPLICATION_APPROVED_ANSWER, VERIFIED_RESUME, NO_TRUSTED_ANSWER, CONFLICTING_VERIFIED_VALUES }
     public record Authority(Source source,boolean available,String safeValue) {}
     private final ApplicantProfileRepository profiles; private final ApprovedAnswerService answers;
     public PreparationAuthorityService(ApplicantProfileRepository profiles,ApprovedAnswerService answers){this.profiles=profiles;this.answers=answers;}
@@ -116,13 +116,46 @@ public class PreparationAuthorityService {
         jdbc.update("insert into human_intervention_events(human_review_task_id,event_type,resulting_intervention_state,reason_code,safe_metadata_json) values(?,'APPLICANT_CONSTRAINT_DECISION',?,?,cast(? as jsonb))",task,decision.equals("REMOTE_ONLY_CONFIRMED")?"PENDING_USER":"COMPLETED",decision,json.writeValueAsString(metadata));
     }
     public Authority resolve(String key){if(key==null)return none();List<Authority> candidates=new ArrayList<>();ApplicantProfile p=profiles.findByProfileKey(ApplicantProfile.PRIMARY_PROFILE_KEY).orElse(null);if(p!=null&&p.isVerified()){String value=profileValue(p,key);if(value!=null)candidates.add(new Authority(key.equals("full_name")?Source.DERIVED_VERIFIED_VALUE:Source.VERIFIED_APPLICANT_PROFILE,true,bounded(value)));}answers.findAll().stream().filter(a->a.canonicalKey().equals(key)&&a.effectiveReusable()).map(a->new Authority(Source.APPROVED_ANSWER,true,bounded(display(a.resolvedTextValue(),a.resolvedBooleanValue(),a.resolvedNumberValue(),a.resolvedCurrency())))).filter(a->a.safeValue()!=null).forEach(candidates::add);if(candidates.stream().map(a->comparable(key,a.safeValue())).distinct().count()>1)return new Authority(Source.CONFLICTING_VERIFIED_VALUES,false,null);return candidates.stream().findFirst().orElseGet(this::none);}
+    /** Conditional answers require full question equivalence, not just a reusable key. */
+    public Authority resolve(String key,String questionText){
+        if(key==null)return none();
+        var words=new HashSet<>(Arrays.asList(ApplicantFactSemanticResolver.normalize(questionText).split(" ")));
+        if(Set.of("consent","agree","agreement","certify","certification","attest","attestation","acknowledge","acknowledgment","acknowledgement","declare","declaration").stream().anyMatch(words::contains))return none();
+        if(UNIVERSAL.contains(key))return resolve(key);
+        var intent=new com.chengukargbo.careeros.narratives.ApplicationWritingSemantics.IntentClassifier().classify(questionText).intent();
+        switch(intent){
+            case EMPLOYER_INTEREST,ROLE_INTEREST,QUALIFICATION,EXPERIENCE_EXAMPLE,TECHNICAL_EXPLANATION,VALUES_ALIGNMENT,CAREER_MOTIVATION,OTHER_NARRATIVE,DEMOGRAPHIC_OR_VOLUNTARY_DISCLOSURE -> {return none();}
+            default -> { /* Conditional factual answers still require exact saved wording below. */ }
+        }
+        var matching=answers.findAll().stream().filter(a->key.equals(a.canonicalKey())&&a.effectiveReusable())
+            .filter(a->ApplicantFactSemanticResolver.normalize(a.representativeQuestion()).equals(ApplicantFactSemanticResolver.normalize(questionText)))
+            .map(a->display(a.resolvedTextValue(),a.resolvedBooleanValue(),a.resolvedNumberValue(),a.resolvedCurrency()))
+            .filter(Objects::nonNull).distinct().toList();
+        return matching.size()>1?new Authority(Source.CONFLICTING_VERIFIED_VALUES,false,null):matching.size()==1?new Authority(Source.APPROVED_ANSWER,true,matching.getFirst()):none();
+    }
+    /** Only exact, explicitly reusable conditional facts; never prose-derived duration or fresh consent. */
+    public Optional<String> conditionalKey(String wording,com.chengukargbo.careeros.questions.QuestionEnums.AnswerType type){
+        String normalized=ApplicantFactSemanticResolver.normalize(wording);
+        if(normalized.matches(".*(criminal|convict|disability|veteran|gender|ethnic|consent|agree|certify|salary|relocat).*"))return Optional.empty();
+        boolean duration=normalized.matches(".*(?:years|months).*(?:experience|worked|working|used|using).*");
+        boolean jurisdiction=normalized.matches(".*(?:united states|canada|united kingdom|usa|u s|uk).*");
+        var keys=answers.findAll().stream().filter(a->a.effectiveReusable()&&ApplicantFactSemanticResolver.normalize(a.representativeQuestion()).equals(normalized))
+            .filter(a->a.answerType()!=null&&(a.answerType().name().equals(type.name())||type==com.chengukargbo.careeros.questions.QuestionEnums.AnswerType.TEXT&&a.answerType()==com.chengukargbo.careeros.answers.AnswerType.NUMBER))
+            .filter(a->duration&&a.answerType()==com.chengukargbo.careeros.answers.AnswerType.NUMBER&&a.resolvedNumberValue()!=null&&a.resolvedNumberValue().signum()>=0&&(type==com.chengukargbo.careeros.questions.QuestionEnums.AnswerType.TEXT||type==com.chengukargbo.careeros.questions.QuestionEnums.AnswerType.NUMBER)
+                ||jurisdiction&&Set.of("work_authorization","sponsorship_required").contains(a.canonicalKey())
+                    &&Set.of(com.chengukargbo.careeros.questions.QuestionEnums.AnswerType.BOOLEAN,com.chengukargbo.careeros.questions.QuestionEnums.AnswerType.SINGLE_SELECT,com.chengukargbo.careeros.questions.QuestionEnums.AnswerType.TEXT).contains(type))
+            .map(com.chengukargbo.careeros.answers.dto.ApprovedAnswerResponse::canonicalKey).distinct().toList();
+        return keys.size()==1?Optional.of(keys.getFirst()):Optional.empty();
+    }
+    private static final Set<String> UNIVERSAL=Set.of("first_name","last_name","full_name","preferred_name","email","phone","city","state_region","country","postal_code","portfolio_url","github_url","linkedin_url");
+    public String profileVersion(){return profiles.findByProfileKey(ApplicantProfile.PRIMARY_PROFILE_KEY).filter(ApplicantProfile::isVerified).map(p->p.getId()+":"+p.getLastVerifiedAt()).orElse(null);}
     private String comparable(String key,String value){if("phone".equals(key)){String digits=value.replaceAll("[^0-9]","");return digits.length()==11&&digits.startsWith("1")?digits.substring(1):digits;}return value.trim().replaceAll("/$","");}
     public Authority applicationApproved(String value){return value==null||value.isBlank()?none():new Authority(Source.APPLICATION_APPROVED_ANSWER,true,value);}
     private Authority none(){return new Authority(Source.NO_TRUSTED_ANSWER,false,null);}
     private String profileValue(ApplicantProfile p,String key){return switch(key){case "full_name"->ApplicantProfileNameResolver.fullName(p.getFirstName(),p.getLastName());case "first_name"->text(p.getFirstName());case "last_name"->text(p.getLastName());case "preferred_name"->text(p.getPreferredName());case "email"->text(p.getEmail());case "phone"->text(p.getPhone());case "city"->text(p.getCity());case "state_region"->text(p.getStateRegion());case "country"->text(p.getCountry());case "postal_code"->text(p.getPostalCode());case "portfolio_url"->text(p.getPortfolioUrl());case "github_url"->text(p.getGithubUrl());case "linkedin_url"->text(p.getLinkedinUrl());case "willing_to_relocate"->p.getWillingToRelocate()==null?null:p.getWillingToRelocate()?"Yes":"No";case "willing_to_travel"->p.getWillingToTravel()==null?null:p.getWillingToTravel()?"Yes":"No";case "salary_expectation"->p.getMinimumSalary()==null?null:p.getMinimumSalary().toPlainString()+(p.getSalaryCurrency()==null?"":" "+p.getSalaryCurrency());default->null;};}
     private String text(String value){return value==null||value.isBlank()?null:value;}
     private String display(String text,Boolean bool,java.math.BigDecimal number,String currency){if(text!=null)return text;if(bool!=null)return bool?"Yes":"No";return number==null?null:number.toPlainString()+(currency==null?"":" "+currency);}
-    private String bounded(String value){return value==null?null:value.length()<=500?value:value.substring(0,500);}
+    private String bounded(String value){return value==null?null:value.length()<=10000?value:null;}
 }
 
 @org.springframework.web.bind.annotation.RestController

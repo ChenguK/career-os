@@ -50,8 +50,15 @@ public class NeedsYouPacketService {
 
     public synchronized Packet reconcile(Long applicationId){
         if(jobContexts!=null)jobContexts.ensure(applicationId);
+        var before=reviews.writingTasks(applicationId);
         reviews.reconcileQueue(applicationId);
         String message=completeReviewedQuestions(applicationId);
+        if(message==null&&continuation!=null&&workflow.get(applicationId).humanRequests().isEmpty()){
+            var remaining=reviews.writingTasks(applicationId).stream().map(HumanReviewService.TaskView::id).collect(java.util.stream.Collectors.toSet());
+            String fingerprint=plans.get(applicationId).snapshotFingerprint();
+            var owners=before.stream().filter(t->t.category()==com.chengukargbo.careeros.handoff.HumanActionRequest.Category.REVIEW_GENERATED_WRITTEN_RESPONSE&&t.externalControlId()!=null&&!remaining.contains(t.id())&&reviews.currentFactResolution(applicationId,t.id(),fingerprint)).map(HumanReviewService.TaskView::batchId).filter(Objects::nonNull).distinct().toList();
+            if(!owners.isEmpty())message=continuation.resumeForApplication(applicationId,owners);
+        }
         return packet(applicationId,List.of(),message);
     }
     private String completeReviewedQuestions(Long applicationId){

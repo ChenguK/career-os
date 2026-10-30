@@ -67,7 +67,8 @@ public class HumanReviewService {
         return new CompletionReceipt(false,null);
     }
     private void recordActivityCompletion(HumanReviewTask task,String reason){recordTaskEvent(task,reason,"ACTIVITY_COMPLETED");}
-    private void recordTaskEvent(HumanReviewTask task,String reason,String event){if(jdbc!=null)jdbc.update("insert into human_intervention_events(human_review_task_id,supervised_browser_session_id,event_type,previous_intervention_state,resulting_intervention_state,reason_code,safe_metadata_json,created_at) select id,supervised_browser_session_id,?,intervention_state,coalesce(intervention_state,'COMPLETED'),?, '{}'::jsonb,now() from application_human_review_tasks t where id=? and not exists(select 1 from human_intervention_events e where e.human_review_task_id=t.id and e.event_type=?)",event,reason,task.getId(),event);}
+    private void recordTaskEvent(HumanReviewTask task,String reason,String event){recordTaskEvent(task,reason,event,"{}");}
+    private void recordTaskEvent(HumanReviewTask task,String reason,String event,String metadata){if(jdbc!=null)jdbc.update("insert into human_intervention_events(human_review_task_id,supervised_browser_session_id,event_type,previous_intervention_state,resulting_intervention_state,reason_code,safe_metadata_json,created_at) select id,supervised_browser_session_id,?,intervention_state,coalesce(intervention_state,'COMPLETED'),?, cast(? as jsonb),now() from application_human_review_tasks t where id=? and not exists(select 1 from human_intervention_events e where e.human_review_task_id=t.id and e.event_type=?)",event,reason,metadata,task.getId(),event);}
     public void feedback(Long app,Long taskId,String comment){
         owned(app,taskId);if(comment==null||comment.isBlank())return;if(comment.length()>4000)throw new BusinessValidationException("Keep the comment under 4,000 characters.");
         jdbc.update("insert into human_intervention_events(human_review_task_id,supervised_browser_session_id,event_type,previous_intervention_state,resulting_intervention_state,reason_code,safe_metadata_json,created_at) select id,supervised_browser_session_id,'APPLICANT_REVIEW_FEEDBACK',intervention_state,coalesce(intervention_state,'PENDING_USER'),'USER_COMMENT',jsonb_build_object('comment',cast(? as text),'source','APPLICANT'),now() from application_human_review_tasks t where id=? and not exists(select 1 from human_intervention_events e where e.human_review_task_id=t.id and e.event_type='APPLICANT_REVIEW_FEEDBACK' and e.safe_metadata_json->>'comment'=?)",comment.trim(),taskId,comment.trim());
@@ -88,6 +89,8 @@ public class HumanReviewService {
         applications.lockForMaterialSelectionById(app);var obsolete=classifyLegacy(app).stream().filter(c->c.category().equals("A")).map(LegacyTaskClassification::taskId).collect(java.util.stream.Collectors.toSet());
         int count=0;for(var task:tasks.findByApplicationIdAndStateNotOrderByCreatedAtAsc(app,HumanReviewTask.State.RESOLVED))if(obsolete.contains(task.getId())){task.resolve();recordTaskEvent(task,"LEGACY_TASK_NO_LONGER_ACTIONABLE","TASK_SUPERSEDED");count++;}return count;
     }
+    private com.chengukargbo.careeros.preparation.ApplicantFactResolutionService applicantFacts;
+    @org.springframework.beans.factory.annotation.Autowired void applicantFacts(com.chengukargbo.careeros.preparation.ApplicantFactResolutionService value){applicantFacts=value;}
     public TaskView reconcileQueue(Long applicationId){
         return reconcileQueue(applicationId,null);
     }
@@ -95,6 +98,7 @@ public class HumanReviewService {
         // Serialize task discovery/creation across simultaneously opened controllers.
         supersedeObsoleteTasks(applicationId);
         if(!Set.of("SAVED","PREPARING").contains(applications.findById(applicationId).orElseThrow().getStatus().name()))return null;
+        if(applicantFacts!=null)applicantFacts.reconcile(applicationId);
         List<HumanReviewTask> current=new ArrayList<>(active(applicationId));
         // A cancelled owner's consent request cannot authorize or resume a new run.
         for(var task:current)if(PREPARATION_APPROVAL_CONTROL.equals(task.getExternalControlId())&&task.getBatchId()!=null&&batches.findById(task.getBatchId()).map(b->b.getStatus()==AutomationBatch.Status.CANCELLED).orElse(false)){
@@ -102,6 +106,15 @@ public class HumanReviewService {
         }
         current.removeIf(task->task.getState()==HumanReviewTask.State.RESOLVED);
         var run=workflow.get(applicationId);
+        if(applicantFacts!=null&&run.advanced()!=null){
+            var resolved=applicantFacts.get(applicationId).stream().filter(f->!f.requiresHumanConfirmation()).collect(java.util.stream.Collectors.toMap(com.chengukargbo.careeros.preparation.ApplicantFactResolutionService.Resolution::externalId,f->f));
+            var currentPlan=preparationPlans==null?null:preparationPlans.get(applicationId);
+            for(var task:current)if(task.getCategory()==Category.REVIEW_GENERATED_WRITTEN_RESPONSE&&Objects.equals(task.getPreparationSessionId(),run.advanced().sessionId())&&resolved.containsKey(task.getExternalControlId())&&currentPlan!=null&&Objects.equals(currentPlan.snapshotId(),run.advanced().snapshotId())&&currentPlan.items().stream().anyMatch(i->Objects.equals(i.externalId(),task.getExternalControlId())&&i.status()==com.chengukargbo.careeros.preparation.AtsPreparationPlanDtos.ItemStatus.READY&&Set.of("VERIFIED_APPLICANT_PROFILE","DERIVED_VERIFIED_VALUE","VERIFIED_RESUME","APPROVED_ANSWER").contains(i.authoritySource()))){
+                task.resolve();
+                {var fact=resolved.get(task.getExternalControlId());var metadata=new java.util.LinkedHashMap<String,Object>();metadata.put("source",fact.authoritySource());metadata.put("canonicalKey",fact.canonicalKey());metadata.put("mappingEvidence",fact.mappingEvidence());metadata.put("snapshotFingerprint",currentPlan.snapshotFingerprint());metadata.put("profileVersion",applicantFacts.profileVersion());recordTaskEvent(task,"CURRENT_VERIFIED_APPLICANT_FACT","SYSTEM_FACT_RESOLVED",new tools.jackson.databind.ObjectMapper().writeValueAsString(metadata));}
+            }
+            current.removeIf(t->t.getState()==HumanReviewTask.State.RESOLVED);
+        }
         var previous=tasks.findFirstByApplicationIdOrderByCreatedAtDescIdDesc(applicationId).orElse(null);
         Long batchId=owningBatchId!=null?owningBatchId:previous==null?null:previous.getBatchId(),sessionId=run.advanced()==null?null:run.advanced().sessionId();
         Set<String> existing=new HashSet<>();current.stream().map(HumanReviewTask::getExternalControlId).filter(Objects::nonNull).forEach(existing::add);
@@ -122,6 +135,9 @@ public class HumanReviewService {
         if(!current.isEmpty())return view(ordered(current).getFirst());
         if(run.state()!=WorkflowState.READY_FOR_REVIEW)return null;
         return view(tasks.save(new HumanReviewTask(applicationId,batchId,Category.FINAL_APPLICATION_REVIEW,"Final review — confirm the prepared application is ready for a separately authorized submission",null,sessionId)));
+    }
+    @Transactional(readOnly=true) public boolean currentFactResolution(Long app,Long task,String fingerprint){
+        return jdbc!=null&&Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from human_intervention_events e join application_human_review_tasks t on t.id=e.human_review_task_id where t.application_id=? and t.id=? and t.state='RESOLVED' and e.event_type='SYSTEM_FACT_RESOLVED' and e.safe_metadata_json->>'snapshotFingerprint'=?)",Boolean.class,app,task,fingerprint));
     }
     public void resolveLocal(Long applicationId,Long taskId){var task=owned(applicationId,taskId);task.resolve();recordActivityCompletion(task,"LOCAL_ASSISTANCE_ACCEPTED");}
     public void resolveDelegatedWriting(Long applicationId,Long taskId){var task=owned(applicationId,taskId);if(!COVER_LETTER_WRITING_CONTROL.equals(task.getExternalControlId()))throw new BusinessValidationException("Delegated writing completion requires its writing task");task.resolve();recordActivityCompletion(task,"SYSTEM_DELEGATED_WRITING_ACCEPTED");}

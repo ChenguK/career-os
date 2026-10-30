@@ -33,7 +33,7 @@ class ApplicationQuestionEffectiveStateServiceTest {
 
     @Test void approvedAnswerAuthorityRemainsDistinct() {
         ApplicationQuestion question = question("years_experience", true);
-        when(authority.resolve("years_experience")).thenReturn(authority(
+        when(authority.resolve("years_experience","Sanitized question")).thenReturn(authority(
             PreparationAuthorityService.Source.APPROVED_ANSWER, true));
 
         assertThat(service.assess(question)).satisfies(result -> {
@@ -61,7 +61,7 @@ class ApplicationQuestionEffectiveStateServiceTest {
 
     @Test void missingAuthorityAndContextualUnmappedQuestionsRemainUnresolved() {
         ApplicationQuestion mapped = question("email", true);
-        when(authority.resolve("email")).thenReturn(authority(
+        when(authority.resolve("email","Sanitized question")).thenReturn(authority(
             PreparationAuthorityService.Source.NO_TRUSTED_ANSWER, false));
         assertThat(service.assess(mapped)).satisfies(result -> {
             assertThat(result.readiness()).isEqualTo(EffectiveReadiness.UNRESOLVED);
@@ -69,7 +69,7 @@ class ApplicationQuestionEffectiveStateServiceTest {
         });
 
         ApplicationQuestion contextual = question(null, false);
-        when(authority.resolve(null)).thenReturn(authority(
+        when(authority.resolve(null,"Sanitized question")).thenReturn(authority(
             PreparationAuthorityService.Source.NO_TRUSTED_ANSWER, false));
         assertThat(service.assess(contextual)).satisfies(result -> {
             assertThat(result.mappingState()).isEqualTo(MappingState.UNCONFIRMED);
@@ -80,7 +80,7 @@ class ApplicationQuestionEffectiveStateServiceTest {
 
     private void assertReady(String key, PreparationAuthorityService.Source source) {
         ApplicationQuestion question = question(key, true);
-        when(authority.resolve(key)).thenReturn(authority(source, true));
+        when(authority.resolve(key,"Sanitized question")).thenReturn(authority(source, true));
 
         assertThat(service.assess(question)).satisfies(result -> {
             assertThat(result.mappingState()).isEqualTo(MappingState.CONFIRMED);

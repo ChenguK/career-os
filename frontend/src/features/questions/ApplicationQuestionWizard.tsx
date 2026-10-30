@@ -31,6 +31,7 @@ export default function ApplicationQuestionWizard({applicationId,initial,onChang
  const summary=<p role="status">{packet.approved} of {packet.items.length} approved{packet.skipped?` · ${packet.skipped} optional skipped`:''} · {packet.unresolved} need review</p>;
  return <section className="question-review-wizard" aria-label="Application question review">
   <header>{showEmployer&&<><h1>{packet.company}</h1><p>{packet.role}</p></>}<h2 ref={heading} tabIndex={-1}>Current Step: Application Questions</h2>{summary}</header>
+  {(packet.automaticallyResolved??0)>0&&<p>{packet.automaticallyResolved} answers ready from your saved information. No new approval needed.</p>}
   {packet.historicalUncertain&&<p className="review-safety">Earlier employer outcome uncertain. Local review does not authorize execution.</p>}
   {current?<article key={key(current)}>
    <p className="review-position">Question {(index??0)+1} of {packet.items.length} · {current.context?.classification==='SURVEY'?'Employer survey':'Application'} · {current.required?'Required':'Optional'}</p>

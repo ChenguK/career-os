@@ -23,14 +23,18 @@ public class ApplicationQuestionEffectiveStateService {
         this.mappings = mappings;
     }
 
+    private com.chengukargbo.careeros.preparation.ApplicantFactResolutionService facts;
+    @org.springframework.beans.factory.annotation.Autowired void applicantFacts(@org.springframework.context.annotation.Lazy com.chengukargbo.careeros.preparation.ApplicantFactResolutionService value){facts=value;}
     public Assessment assess(ApplicationQuestion question) {
         MappingState mappingState = mappings.state(
             question.getApplication().getId(), question.getExternalQuestionKey());
         boolean survey=question.getQuestionContext()!=null&&question.getQuestionContext().survey();
         PreparationAuthorityService.Authority resolved = question.getStatus() == Status.APPROVED
             ? authority.applicationApproved(question.getApprovedAnswer())
-            : authority.resolve(survey?null:question.getCanonicalQuestionKey());
+            : facts!=null&&question.getObservedFingerprint()!=null?facts.resolveCurrent(question.getApplication().getId(),question.getExternalQuestionKey(),survey?null:question.getCanonicalQuestionKey(),question.getObservedFingerprint()):authority.resolve(survey?null:question.getCanonicalQuestionKey(),question.getQuestionText());
         boolean ready = question.getStatus() != Status.BLOCKED
+            && mappingState!=MappingState.REVOKED && mappingState!=MappingState.INTENTIONALLY_UNMAPPED
+            && (question.getQuestionContext()==null||question.getQuestionContext().classification()!=QuestionContext.FormClassification.UNKNOWN)
             && (!survey||Boolean.TRUE.equals(question.getObservedActive()))
             && (question.getStatus() == Status.APPROVED
                 || (!survey&&question.getCanonicalQuestionKey() != null && resolved.available()));

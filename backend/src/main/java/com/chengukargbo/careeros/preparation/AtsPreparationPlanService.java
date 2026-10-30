@@ -14,6 +14,8 @@ import com.chengukargbo.careeros.questions.QuestionEnums.*;
 @Service
 @Transactional
 public class AtsPreparationPlanService {
+    private ApplicantFactResolutionService facts;
+    @org.springframework.beans.factory.annotation.Autowired void applicantFacts(ApplicantFactResolutionService value){facts=value;}
     private final ApplicantFactSemanticResolver semanticFacts=new ApplicantFactSemanticResolver();
     private final ApplicationRepository applications;private final FormObservationSnapshotRepository snapshots;
     private final ObservedQuestionRepository observed;private final ObservedMaterialRequirementRepository materials;
@@ -29,12 +31,15 @@ public class AtsPreparationPlanService {
         if(observed.getContext()!=null&&observed.getContext().survey())return selections.question(observed,owned);
         String exact=exactCanonical(observed);String key=owned!=null&&owned.canonicalKey()!=null?owned.canonicalKey():mapping==null?exact:mapping.getCanonicalQuestionKey();
         MappingState mappingState=mapping==null?(exact==null?MappingState.UNCONFIRMED:MappingState.CONFIRMED):mapping.getMappingState();
+        if(owned!=null&&owned.approvedAnswer()!=null&&owned.canonicalKey()==null){key=null;mappingState=MappingState.UNCONFIRMED;}
         var applicationResponse=applicationResponses.resolve(observed.getSnapshot().getFormTarget().getApplication().getId(),observed);
-        PreparationAuthorityService.Authority auth=applicationResponse.available()?authority.applicationApproved(applicationResponse.value()):owned!=null&&owned.approvedAnswer()!=null?authority.applicationApproved(owned.approvedAnswer()):authority.resolve(key);
+        PreparationAuthorityService.Authority auth=applicationResponse.available()?authority.applicationApproved(applicationResponse.value()):owned!=null&&owned.approvedAnswer()!=null?authority.applicationApproved(owned.approvedAnswer()):facts==null?authority.resolve(key):facts.resolve(observed,key);
         ItemStatus status;String explanation;
         if(owned!=null&&owned.status()==Status.BLOCKED){status=ItemStatus.NEEDS_ANSWER;explanation="Application-specific answer is explicitly blocked.";}
+        else if(observed.getContext()!=null&&observed.getContext().classification()==QuestionContext.FormClassification.UNKNOWN){status=ItemStatus.NEEDS_ANSWER;explanation="The question scope needs review.";}
         else if(applicationResponse.available()){status=ItemStatus.READY;explanation="An approved application-specific response is available for this exact provider control.";}
         else if(owned!=null&&owned.approvedAnswer()!=null){status=ItemStatus.READY;explanation="An approved Application Answer is available for this exact control.";}
+        else if(owned!=null&&(owned.classification()==Classification.SENSITIVE||owned.status()==Status.ANSWERED)){status=ItemStatus.NEEDS_ANSWER;explanation="Your application-specific choice or saved draft still needs review.";}
         else if(mappingState==MappingState.INTENTIONALLY_UNMAPPED){status=ItemStatus.INTENTIONALLY_UNMAPPED;explanation=observed.isRequired()?"Required ATS input was intentionally left unmapped and still needs a supported answer path.":"Optional ATS input was intentionally left unmapped.";}
         else if(key==null||mappingState==MappingState.UNCONFIRMED||mappingState==MappingState.REVOKED){
             if(contextual(observed.getQuestionText())){status=ItemStatus.UNSUPPORTED;explanation="This contextual provider question requires manual review.";}
@@ -59,5 +64,5 @@ public class AtsPreparationPlanService {
     private Item material(Long applicationId,ObservedMaterialRequirement m){boolean required=m.isRequired()||materialAuthority.effectiveRequired(m);var auth=materialAuthority.authority(applicationId,m);ItemStatus status=auth.available()?ItemStatus.READY:m.getMaterialType()==PreparationEnums.MaterialType.RESUME||required?ItemStatus.BLOCKED_AUTHORITY:ItemStatus.UNSUPPORTED;if(!required&&!auth.available())status=ItemStatus.OPTIONAL_UNRESOLVED;String explanation=auth.available()?(m.getMaterialType()==PreparationEnums.MaterialType.COVER_LETTER?"Selected cover-letter document is ready; no provider upload has occurred.":"Approved internal artifact reference is available; no upload has occurred."):required?"Required upload has no approved internal artifact.":"Optional upload has no approved internal artifact.";return new Item(ItemKind.UPLOAD,m.getExternalFieldId(),m.getFieldLabel(),required,"UPLOAD_"+m.getMaterialType().name(),null,null,auth.source(),status,required&&!auth.available(),null,auth.materialId(),auth.displayName(),explanation,m.getDisplayOrder());}
     private String semanticText(String value){return java.text.Normalizer.normalize(Objects.toString(value,""),java.text.Normalizer.Form.NFKC).replaceAll("\\s*\\*+\\s*$","").replaceAll("\\s+"," ").trim().replaceAll(":$","").toLowerCase(Locale.ROOT);}
     private boolean contextual(String text){String value=text==null?"":text.toLowerCase(Locale.ROOT);return value.contains("work authorization")||value.contains("authorized to work")||value.contains("sponsor")||value.contains("relocat")||value.contains("onsite")||value.contains("office");}
-    private String exactCanonical(ObservedQuestion question){var mapping=semanticFacts.resolve(question.getQuestionText(),question.getAnswerType());if(!mapping.requiresHumanConfirmation())return mapping.canonicalKey();String id=question.getExternalQuestionId();if("_systemfield_name".equals(id))return "full_name";if("_systemfield_email".equals(id))return "email";return null;}
+    private String exactCanonical(ObservedQuestion question){var mapping=facts==null?semanticFacts.resolve(question.getQuestionText(),question.getAnswerType(),question.getExternalQuestionId(),question.getFieldEvidence()):facts.identify(question);return mapping.requiresHumanConfirmation()?null:mapping.canonicalKey();}
 }

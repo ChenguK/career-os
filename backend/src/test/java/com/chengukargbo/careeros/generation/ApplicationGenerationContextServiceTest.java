@@ -38,4 +38,13 @@ class ApplicationGenerationContextServiceTest {
   assertThat(recovered.getBoundedContextJson()).isEqualTo(saved.getValue().getBoundedContextJson());
   verify(observations,times(1)).save(any());
  }
+ @Test void newWritingUsesCanonicalContactAuthorityAndPreservesOriginalResume(){
+  var service=new ApplicationGenerationContextService(mock(ApplicationRepository.class),mock(ApplicantProfileRepository.class),mock(ApprovedAnswerRepository.class),mock(ResumeExtractionService.class),new GenerationWritingPolicy(),mock(JobContextObservationRepository.class),new ObjectMapper());
+  var authority=mock(com.chengukargbo.careeros.preparation.PreparationAuthorityService.class);service.eligibility(authority);
+  when(authority.resolve(anyString())).thenReturn(new com.chengukargbo.careeros.preparation.PreparationAuthorityService.Authority(com.chengukargbo.careeros.preparation.PreparationAuthorityService.Source.NO_TRUSTED_ANSWER,false,null));
+  when(authority.resolve("email")).thenReturn(new com.chengukargbo.careeros.preparation.PreparationAuthorityService.Authority(com.chengukargbo.careeros.preparation.PreparationAuthorityService.Source.VERIFIED_APPLICANT_PROFILE,true,"current@example.invalid"));
+  var original=new StructuredResume(new StructuredResume.Contact("Prior name","prior@example.invalid","prior phone","prior location",List.of("https://prior.invalid"),new StructuredResume.Provenance(1,2,"Contact")),"Unchanged verified summary",List.of(),List.of(),List.of(),List.of(),List.of());
+  var current=service.canonicalContact(original);assertThat(current.contact().email()).isEqualTo("current@example.invalid");assertThat(current.contact().phone()).isNull();assertThat(current.summary()).isEqualTo(original.summary());assertThat(original.contact().email()).isEqualTo("prior@example.invalid");
+  when(authority.resolve("email")).thenReturn(new com.chengukargbo.careeros.preparation.PreparationAuthorityService.Authority(com.chengukargbo.careeros.preparation.PreparationAuthorityService.Source.CONFLICTING_VERIFIED_VALUES,false,null));assertThatThrownBy(()->service.canonicalContact(original)).hasMessageContaining("Conflicting verified");
+ }
 }

@@ -81,7 +81,12 @@ export class GenericHtmlAdapter implements AtsAdapter {
           : input === "checkbox" ? "BOOLEAN" : input === "radio" ? "SINGLE_SELECT"
             : input === "number" ? "NUMBER" : "TEXT";
         questions.push({ externalQuestionId: externalId, questionText: label(control) ?? externalId,
-          answerType, required: control.required, pageKey: "application", displayOrder, options: [] });
+          answerType, required: control.required, pageKey: "application", displayOrder, options: control instanceof HTMLSelectElement
+            ? [...control.options].filter(option=>option.value&&!option.disabled&&!option.hidden&&!(option.parentElement instanceof HTMLOptGroupElement&&option.parentElement.disabled))
+              .map((option,order)=>({externalOptionId:option.id?`id:${option.id}`:`${externalId}:value:${option.value}`,value:option.value,label:option.label,displayOrder:order})) : [],
+          fieldEvidence: {accessibleLabel:label(control)??null,inputName:control.name||null,inputId:control.id||null,
+            inputType:control instanceof HTMLSelectElement?'select':control instanceof HTMLTextAreaElement?'textarea':control.type,
+            autocomplete:control.getAttribute('autocomplete'),scopeLabel:control.closest('fieldset')?.querySelector(':scope > legend')?.textContent?.trim()||null} });
       });
       return { questions, materialRequirements };
     });

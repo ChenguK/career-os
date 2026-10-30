@@ -4,6 +4,17 @@ Provider observation, application-writing meaning, approved content, and externa
 execution are separate authority layers. See also
 [ATS provider architecture](provider-architecture.md).
 
+## Canonical applicant context
+
+New writing context uses the same current verified contact authority as application
+form preparation. It does not substitute older résumé contact text for missing or
+conflicting current profile facts. Professional content still comes from the existing
+current, owned, digest-bound résumé extraction and approved answer evidence; degree
+names, dates and experience claims are not rewritten. Historical documents remain
+unchanged. Ordinary fact resolution is not delegated writing authority, personal
+review, upload permission or submission authorization. Employer-specific narrative
+responses continue through the existing application-scoped writing and evidence checks.
+
 ## Content authority
 
 1. Provider adapters observe bounded controls and employer/application/question

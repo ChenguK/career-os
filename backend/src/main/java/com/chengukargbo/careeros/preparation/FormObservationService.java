@@ -43,6 +43,9 @@ public class FormObservationService {
         this.urls = urls;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private ApplicantFactResolutionService applicantFacts;
+
     // Internal adapter contract. No HTTP write endpoint is exposed.
     public SnapshotResponse reconcile(Long applicationId, SnapshotInput input) {
         return reconcile(applicationId, null, input);
@@ -68,6 +71,11 @@ public class FormObservationService {
             }
         }
         List<QuestionSpec> incoming = normalize(input);
+        Map<String,ApplicantFieldEvidence> evidence=new TreeMap<>();
+        for(var question:input.questions())if(question.fieldEvidence()!=null){
+            try{question.fieldEvidence().validate();}catch(IllegalArgumentException invalid){throw new BusinessValidationException(invalid.getMessage());}
+            evidence.put(question.externalQuestionId().trim(),question.fieldEvidence());
+        }
         List<MaterialRequirementSpec> incomingMaterials = normalizeMaterials(input);
         String customContract = CustomObservationContracts.validateAndSerialize(input);
         FormObservationSnapshot previous = snapshots
@@ -92,6 +100,7 @@ public class FormObservationService {
         String snapshotHash = hash(target.getNormalizedFormUrl(),
             Objects.toString(target.getExternalRequisitionId(), ""),
             Objects.toString(target.getExternalFormKey(), ""), fingerprint(complete), incomingMaterials.toString());
+        if(!evidence.isEmpty())snapshotHash=hash(snapshotHash,new tools.jackson.databind.ObjectMapper().writeValueAsString(evidence));
         if (customContract != null) snapshotHash = hash(snapshotHash, customContract);
         FormObservationSnapshot snapshot = new FormObservationSnapshot(
             target, preparationSession, sequence, snapshotHash
@@ -103,9 +112,10 @@ public class FormObservationService {
             ObservedQuestion question = new ObservedQuestion(
                 snapshot, spec.externalId(), spec.text(), spec.answerType(),
                 spec.required(), spec.pageKey(), spec.active(), spec.displayOrder(),
-                questionFingerprint(spec, reconciledOptions)
+                evidence.containsKey(spec.externalId())?hash(questionFingerprint(spec,reconciledOptions),new tools.jackson.databind.ObjectMapper().writeValueAsString(evidence.get(spec.externalId()))):questionFingerprint(spec, reconciledOptions)
             );
             question.context(spec.context());
+            question.fieldEvidence(evidence.get(spec.externalId()));
             reconciledOptions.forEach(option -> question.add(new ObservedOption(
                 question, option.externalId(), option.value(), option.label(),
                 option.displayOrder(), option.active()
@@ -122,6 +132,7 @@ public class FormObservationService {
         try {
             var saved=snapshots.saveAndFlush(snapshot);
             if(questionQueue!=null)for(var question:saved.getQuestions())if(question.getContext()!=null&&question.getContext().survey()){if(question.isActive())questionQueue.reconcileObserved(applicationId,question,null,com.chengukargbo.careeros.questions.QuestionEnums.Classification.SENSITIVE,false);else questionQueue.retireObserved(applicationId,question);}
+            if(applicantFacts!=null)applicantFacts.reconcile(applicationId);
             return SnapshotResponse.from(saved);
         } catch (RuntimeException primary) {
             throw SnapshotPersistenceFailure.flush(primary, snapshot.getId()!=null,

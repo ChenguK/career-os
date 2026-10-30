@@ -36,6 +36,11 @@ public class ObservedQuestion {
     @OrderBy("displayOrder ASC, externalOptionId ASC")
     private List<ObservedOption> options = new ArrayList<>();
 
+    @OneToOne(mappedBy="question",cascade=CascadeType.ALL,fetch=FetchType.LAZY)
+    private ObservedQuestionFieldEvidence fieldEvidence;
+    public ApplicantFieldEvidence getFieldEvidence(){return fieldEvidence==null?null:fieldEvidence.value();}
+    void fieldEvidence(ApplicantFieldEvidence evidence){if(evidence!=null)fieldEvidence=new ObservedQuestionFieldEvidence(this,evidence);}
+
     protected ObservedQuestion() {}
 
     ObservedQuestion(FormObservationSnapshot snapshot, String externalQuestionId,

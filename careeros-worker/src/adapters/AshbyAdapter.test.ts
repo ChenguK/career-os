@@ -379,6 +379,7 @@ describe("AshbyAdapter", () => {
     const observation = await adapter.collectObservation(page);
     expect(observation.questions).toEqual([{
       externalQuestionId: "travel", questionText: "Can you travel?", answerType: "BOOLEAN",
+      fieldEvidence:{accessibleLabel:"Can you travel?",inputName:"travel",inputId:null,inputType:"checkbox",autocomplete:null,scopeLabel:null},
       required: true, pageKey: "application", displayOrder: 0,
       options: [
         { externalOptionId: "true", value: "Yes", label: "Yes", displayOrder: 0 },
@@ -404,6 +405,7 @@ describe("AshbyAdapter", () => {
 
     expect(observation.questions).toEqual([{
       externalQuestionId: "authorized", questionText: "Are you authorized?",
+      fieldEvidence:{accessibleLabel:"Are you authorized?",inputName:"authorized",inputId:"authorized-yes",inputType:"radio",autocomplete:null,scopeLabel:"Are you authorized?"},
       answerType: "SINGLE_SELECT", required: false, pageKey: "application", displayOrder: 0,
       options: [
         { externalOptionId: "provider-yes", value: "Yes", label: "Yes", displayOrder: 0 },
@@ -581,6 +583,7 @@ describe("AshbyAdapter", () => {
     const observation = await adapter.collectObservation(page);
     expect(observation.questions).toEqual([{
       externalQuestionId: "custom_location", questionText: "Sanitized question",
+      fieldEvidence:{accessibleLabel:"Sanitized question",inputName:null,inputId:null,inputType:"text",autocomplete:null,scopeLabel:null},
       answerType: "SINGLE_SELECT", required, pageKey: "application",
       displayOrder: 0, options: [],
     }]);
@@ -597,6 +600,7 @@ describe("AshbyAdapter", () => {
     </form>`);
     expect((await adapter.collectObservation(page)).questions).toEqual([{
       externalQuestionId: "owner_is_entry", questionText: "Sanitized question",
+      fieldEvidence:{accessibleLabel:"Sanitized question",inputName:null,inputId:null,inputType:"text",autocomplete:null,scopeLabel:null},
       answerType: "SINGLE_SELECT", required: true, pageKey: "application",
       displayOrder: 0, options: [],
     }]);
@@ -631,6 +635,7 @@ describe("AshbyAdapter", () => {
     </form>`);
     expect((await adapter.collectObservation(page)).questions).toEqual([{
       externalQuestionId: "provider_select", questionText: "Sanitized question",
+      fieldEvidence:{accessibleLabel:"Sanitized question",inputName:null,inputId:null,inputType:"text",autocomplete:null,scopeLabel:null},
       answerType: "SINGLE_SELECT", required: false, pageKey: "application",
       displayOrder: 0, options: [],
     }]);
@@ -1190,4 +1195,10 @@ describe("AshbyAdapter", () => {
   it("does not inspect unrelated provider controls when there are no captured answers to restore",async()=>{
     await expect(adapter.restoreApplicationAnswers({} as Page,[],[])).resolves.toBeUndefined();
   });
+});
+
+// Ordinary native selections retain the existing exact-option contract; survey execution stays guarded.
+describe('canonical native applicant facts',()=>{
+ let browser:Browser;beforeAll(async()=>{browser=await chromium.launch();});afterAll(async()=>browser.close());
+ it.each(['valid','wrong identity','duplicate value','conditional change'])('prepares a country only for a unique approved native option: %s',async mode=>{const page=await browser.newPage();try{await page.setContent(`<form data-ashby-application-form><label for="country">Country</label><select id="country" required><option value="">Choose</option><option id="usa" value="US">United States</option>${mode==='duplicate value'?'<option id="other" value="US">Other</option>':''}</select></form>`);const adapter=new AshbyAdapter();const observed=await adapter.collectObservation(page);const option=observed.questions[0]!.options[0]!;if(mode==='conditional change')await page.locator('#country').evaluate(e=>e.addEventListener('change',()=>e.insertAdjacentHTML('afterend','<label for=changed>New requirement</label><input id=changed required>')));const results=await adapter.prepareFields(page,[{id:194,externalId:'country',canonicalKey:'country',answerType:'SINGLE_SELECT',textValue:JSON.stringify({externalOptionId:mode==='wrong identity'?'wrong':option.externalOptionId,value:'US'}),booleanValue:null,numberValue:null,source:'PREPARATION_APPROVAL',sourceRecordId:194,sourceVerifiedAt:'2026-10-30T00:00:00Z'}]);expect(results[0]?.outcome).toBe(mode==='valid'?'PREPARED':'FAILED');expect(await page.locator('#country').inputValue()).toBe(mode==='valid'||mode==='conditional change'?'US':'');}finally{await page.close();}});
 });
