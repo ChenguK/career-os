@@ -5,8 +5,8 @@ import {afterEach,beforeEach,describe,it,expect,vi} from 'vitest';
 import ApplicantClarification from './ApplicantClarification';
 import type {ReviewItem} from './questionReviewApi';
 import type {ClarificationDecision} from './applicantClarificationApi';
-import {getClarification,suggestClarification,confirmClarification} from './applicantClarificationApi';
-vi.mock('./applicantClarificationApi',()=>({getClarification:vi.fn(),suggestClarification:vi.fn(),confirmClarification:vi.fn()}));
+import {getClarification,suggestClarification,confirmClarification,suggestContextualAnswer} from './applicantClarificationApi';
+vi.mock('./applicantClarificationApi',()=>({getClarification:vi.fn(),suggestClarification:vi.fn(),confirmClarification:vi.fn(),suggestContextualAnswer:vi.fn()}));
 const item:ReviewItem={externalId:'javascript',fingerprint:'current',questionId:12,questionText:'How many years of professional experience do you have with JavaScript?',answerType:'NUMBER',required:true,context:null,options:[],state:'UNANSWERED',answer:null,reason:''};
 const decision:ClarificationDecision={kind:'MISSING_FACT',topic:'JavaScript',prompt:'How many years of professional experience do you have with JavaScript?',known:['Résumé project: a website lists JavaScript. Duration is unverified.'],missing:['Professional duration'],narrative:false,aiAllowed:true,writingAvailable:true,parentQuestionId:'skills-parent',knowledgeId:null,experience:null,engagements:[]};
 const completed=vi.fn(),pending=vi.fn();
@@ -25,4 +25,22 @@ describe('shared applicant clarification',()=>{
  it('does not ask to confirm unchanged saved facts again',async()=>{vi.mocked(getClarification).mockResolvedValue({...decision,narrative:true});vi.mocked(suggestClarification).mockResolvedValue({knowledgeId:70,text:'I used JavaScript professionally.',message:'Your saved facts remain confirmed.',generated:true,provider:'CONTROLLED',model:'fixture',requiresFactConfirmation:false});render(<Harness/>);const user=await details();await user.click(screen.getByRole('button',{name:'Generate suggested answer'}));await screen.findByText('Your saved facts remain confirmed.');expect(screen.queryByRole('checkbox',{name:/I confirm these experience facts/})).not.toBeInTheDocument();await user.click(screen.getByRole('button',{name:'Approve Answer & Continue'}));await waitFor(()=>expect(confirmClarification).toHaveBeenCalledWith(42,item,70,'I used JavaScript professionally.',false));});
  it('can format a numeric answer with only a duration and no invented employment context',async()=>{render(<Harness/>);const user=userEvent.setup();await screen.findByRole('spinbutton',{name:'Experience duration'});await user.type(screen.getByRole('spinbutton',{name:'Experience duration'}),'3');await user.click(screen.getByRole('button',{name:'Use these details'}));await waitFor(()=>expect(suggestClarification).toHaveBeenCalledWith(42,expect.objectContaining({duration:3,context:null,organization:null,workDescription:''})));});
  it('keeps unsupported browser interaction outside factual clarification',async()=>{vi.mocked(getClarification).mockResolvedValue({...decision,topic:null,kind:'BROWSER_INTERACTION'});render(<Harness/>);await waitFor(()=>expect(getClarification).toHaveBeenCalled());expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();expect(suggestClarification).not.toHaveBeenCalled();});
+ it('shows approved zero and relevant personal projects without asking for reapproval',async()=>{
+  vi.mocked(getClarification).mockResolvedValue({...decision,topic:'React',summary:{requestedCategory:'PROFESSIONAL',requestedValue:'0',format:'DURATION',supporting:[{id:'project1',kind:'APPLICANT_PROJECT',text:'Personal React project: DevCommands API uses React. Verified project responsibilities.'}],narrativeAvailable:false,explanation:'Keep the confirmed numeric value. Additional context cannot be entered here.'}});
+  render(<ApplicantClarification applicationId={42} item={{...item,state:'APPROVED',answer:'0'}} answer="0" onDraft={vi.fn()} onConfirmed={completed} onPending={pending}/>);
+  await screen.findByText('0 years — confirmed by applicant.');expect(screen.getByText(/DevCommands API/)).toBeInTheDocument();expect(screen.getByText('Verified project responsibilities.')).not.toBeVisible();expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();expect(screen.queryByRole('button',{name:'Suggest contextual answer'})).not.toBeInTheDocument();expect(confirmClarification).not.toHaveBeenCalled();expect(suggestContextualAnswer).not.toHaveBeenCalled();
+ });
+ it('offers optional contextual writing only under an explicit explanation contract',async()=>{
+  vi.mocked(getClarification).mockResolvedValue({...decision,topic:'React',summary:{requestedCategory:'PROFESSIONAL',requestedValue:'0',format:'EXPLANATION',supporting:[],narrativeAvailable:true,explanation:'The employer permits explanation.'}});
+  vi.mocked(suggestContextualAnswer).mockResolvedValue({knowledgeId:0,text:'I have 0 years of professional React experience. I built a personal React project.',message:'Optional suggested wording.',generated:true,provider:'CONTROLLED',model:'fixture',requiresFactConfirmation:false});
+  const edited=vi.fn();render(<ApplicantClarification applicationId={42} item={{...item,state:'APPROVED',answer:'0'}} answer="0" onDraft={edited} onConfirmed={completed} onPending={pending}/>);
+  const user=userEvent.setup();await user.click(await screen.findByRole('button',{name:'Suggest contextual answer'}));await screen.findByText('Optional suggested wording.');expect(edited).toHaveBeenCalledWith(expect.stringContaining('0 years'));expect(confirmClarification).not.toHaveBeenCalled();expect(screen.queryByRole('checkbox',{name:/I confirm/})).not.toBeInTheDocument();
+ });
+ it('does not replace an approved answer when contextual writing is rejected or unavailable',async()=>{
+  vi.mocked(getClarification).mockResolvedValue({...decision,summary:{requestedCategory:'PROFESSIONAL',requestedValue:'0',format:'EXPLANATION',supporting:[],narrativeAvailable:true,explanation:'Explanation permitted.'}});
+  vi.mocked(suggestContextualAnswer).mockResolvedValue({knowledgeId:0,text:'',message:'Suggested wording rejected. Your approved answer is unchanged.',generated:false,provider:null,model:null,requiresFactConfirmation:false});
+  const edited=vi.fn();render(<ApplicantClarification applicationId={42} item={{...item,state:'APPROVED',answer:'0'}} answer="0" onDraft={edited} onConfirmed={completed} onPending={pending}/>);
+  await userEvent.click(await screen.findByRole('button',{name:'Suggest contextual answer'}));await screen.findByText(/wording rejected/);expect(edited).not.toHaveBeenCalled();expect(confirmClarification).not.toHaveBeenCalled();
+ });
+
 });

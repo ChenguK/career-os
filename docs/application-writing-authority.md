@@ -209,6 +209,28 @@ paraphrases can still require manual editing. Missing providers, rate limits and
 interrupted writing preserve clarification proposals and the existing inference
 journal. No automatic provider switch or employer execution follows generation.
 
+Experience summaries keep the requested factual value separate from supporting
+projects and other verified work contexts. Professional, total hands-on,
+commercial/production and project questions are different scopes. Category-specific
+durations do not establish a combined total. Open-source, bootcamp and independent
+learning contexts remain distinct in the existing knowledge records.
+
+`ExperienceAnswerFormat` interprets the saved question, instructions, placeholder,
+input type, choices and length limit. A text input alone does not authorize prose.
+Duration questions retain their literal value; exact choices use the existing
+option resolver. Explicit explanation requests can use relevant project evidence
+through the existing writer and grounding checks. Ambiguous or incompatible
+formats retain the literal answer. Browser execution still validates the actual
+control and employer result separately.
+
+Approved answers show relevant context without creating tasks or changing their
+approval. Optional contextual suggestions do not create applicant facts and require
+only the existing answer-edit approval when adopted. They do not change documents,
+submission authority or historical answers. A legacy zero-duration record with
+personal supporting context can retain zero professional-answer authority only
+when its bound, unchanged approved employer question independently establishes
+that professional scope; the personal context itself is never reclassified.
+
 The Grok adapter uses xAI's structured chat-completion endpoint through the existing
 writing-provider interface. Select `careeros.intelligence.provider=GROK` explicitly
 and configure `careeros.intelligence.grok.api-key` and `.model` through the existing

@@ -68,5 +68,21 @@ class WritingIntelligenceTest {
   assertThat(packet.evidence()).noneMatch(e->e.text().contains("3 years"));
   assertThat(packet.evidence().stream().map(Evidence::id).toList()).doesNotHaveDuplicates();verifyNoInteractions(provider);
  }
+
+ @Test void personalDurationCannotBeReclassifiedAsProfessionalEvenWhenBothNumbersAppearInEvidence(){
+  var evidence=List.of(new Evidence("professional","APPLICANT_PROFESSIONAL_DURATION","I have 0 years of professional experience with React."),new Evidence("project","APPLICANT_PROJECT","I have 3 years of personal React project experience."));
+  String text="I have 0 years of professional experience with React. I have 3 years of professional React experience.";
+  var packet=new Request(Capability.ANSWER_WRITER,"Describe React experience","TEXT",evidence,List.of(),"",null,List.of());
+  var draft=new Result(text,"",List.of("professional"),List.of(new Claim(evidence.getFirst().text(),"professional",evidence.getFirst().text())),List.of(),false);
+  assertThat(new WritingEvidenceVerifier().verify(packet,draft).findings()).anyMatch(f->f.contains("differs from"));
+ }
+ @Test void authorizedCoverLetterContextIncludesPersonalProjectsWithoutInventingProfessionalDuration(){
+  var ctx=mock(ApplicationGenerationContextService.class);var project=new StructuredResume.Project("DevCommands API","A personal React project.",null,null,List.of("React"),List.of(),new StructuredResume.Provenance(1,2,"Personal Projects"));
+  var resume=new StructuredResume(null,null,List.of(),List.of(),List.of(),List.of(project),List.of());
+  when(ctx.build(7L,null,"Cover Letter")).thenReturn(new ApplicationGenerationContext(7L,1L,null,3L,"digest",resume,List.of(),"jobdigest",new ApplicationGenerationContext.BoundedJobContext("Fixture","Engineer",List.of("React"),List.of(),List.of(),List.of()),"Concise",List.of(),"",true,true));
+  var packet=service(mock(WritingIntelligenceProvider.class),ctx).evidenceRequest(7L,"Cover Letter","DOCUMENT",Capability.COVER_LETTER_WRITER,null,null);
+  assertThat(packet.evidence()).anyMatch(e->e.kind().equals("APPLICANT_PROJECT")&&e.text().contains("personal React project"));
+  assertThat(packet.evidence()).noneMatch(e->e.kind().equals("APPLICANT_PROFESSIONAL_DURATION"));
+ }
  private WritingIntelligenceService service(WritingIntelligenceProvider p,ApplicationGenerationContextService ctx){var k=mock(ApplicantKnowledgeService.class);var styles=mock(WritingStyleService.class);when(styles.selected(null)).thenReturn(List.of());var jdbc=mock(JdbcTemplate.class);return new WritingIntelligenceService(List.of(p),"TEST",ctx,k,styles,new WritingEvidenceVerifier(),jdbc,json);}
 }

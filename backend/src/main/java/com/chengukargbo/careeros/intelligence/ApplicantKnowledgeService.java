@@ -13,7 +13,7 @@ import tools.jackson.databind.ObjectMapper;
 public class ApplicantKnowledgeService {
  public enum Kind { SKILL, CAREER_STORY }
  public enum Disposition { PROPOSED, APPROVED, SKIPPED }
- public enum ExperienceContext { PROFESSIONAL_UNSPECIFIED, UNSPECIFIED_EXPERIENCE, PAID_EMPLOYMENT, PAID_FREELANCE_CONTRACT, UNPAID_PROFESSIONAL, PERSONAL_PROJECT, TRAINING_COURSEWORK, VOLUNTEER, UNVERIFIED_RESUME_INFERENCE }
+ public enum ExperienceContext { PROFESSIONAL_UNSPECIFIED, UNSPECIFIED_EXPERIENCE, PAID_EMPLOYMENT, PAID_FREELANCE_CONTRACT, UNPAID_PROFESSIONAL, PERSONAL_PROJECT, OPEN_SOURCE, BOOTCAMP_PROJECT, INDEPENDENT_LEARNING, HANDS_ON_TOTAL, COMMERCIAL_PRODUCTION, TRAINING_COURSEWORK, VOLUNTEER, UNVERIFIED_RESUME_INFERENCE }
  public record Experience(java.math.BigDecimal duration,String unit,boolean approximate,ExperienceContext context,
    String organization,String workDescription,java.time.LocalDate startDate,java.time.LocalDate endDate,
    String scope,Long engagementRevisionId,String evidenceSource,String verificationStatus,String verifiedAt,

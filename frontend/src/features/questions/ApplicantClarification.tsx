@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react';
 import type {ReviewItem,ReviewPacket} from './questionReviewApi';
-import {getClarification,suggestClarification,confirmClarification,type ClarificationDecision,type ClarificationSuggestion,type ExperienceContext} from './applicantClarificationApi';
+import {getClarification,suggestClarification,confirmClarification,suggestContextualAnswer,type ClarificationDecision,type ClarificationSuggestion,type ExperienceContext} from './applicantClarificationApi';
 
 const contexts:{value:ExperienceContext;label:string}[]=[
  {value:'PROFESSIONAL_UNSPECIFIED',label:'Professional experience; details not specified'},
@@ -9,6 +9,11 @@ const contexts:{value:ExperienceContext;label:string}[]=[
  {value:'PAID_FREELANCE_CONTRACT',label:'Paid freelance or contract work'},
  {value:'UNPAID_PROFESSIONAL',label:'Unpaid professional engagement'},
  {value:'PERSONAL_PROJECT',label:'Personal project'},
+ {value:'OPEN_SOURCE',label:'Open-source contributions'},
+ {value:'BOOTCAMP_PROJECT',label:'Bootcamp projects'},
+ {value:'INDEPENDENT_LEARNING',label:'Independent learning'},
+ {value:'HANDS_ON_TOTAL',label:'Total hands-on experience'},
+ {value:'COMMERCIAL_PRODUCTION',label:'Commercial or production experience'},
  {value:'TRAINING_COURSEWORK',label:'Training or coursework'},
  {value:'VOLUNTEER',label:'Volunteer experience'},
 ];
@@ -17,15 +22,31 @@ export default function ApplicantClarification({applicationId,item,answer,onDraf
  const externalId=item.externalId,fingerprint=item.fingerprint;
  const [decision,setDecision]=useState<ClarificationDecision|null>(null),[duration,setDuration]=useState(''),[context,setContext]=useState<ExperienceContext|''>('');
  const [approximate,setApproximate]=useState(true),[description,setDescription]=useState(''),[organization,setOrganization]=useState(''),[engagement,setEngagement]=useState('');
+ const [contextMessage,setContextMessage]=useState('');
  const [suggestion,setSuggestion]=useState<ClarificationSuggestion|null>(null),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
  useEffect(()=>{let active=true;Promise.resolve(getClarification(applicationId,{externalId,fingerprint})).then(value=>{if(!active||!value)return;setDecision(value);if(value.experience){setDuration(String(value.experience.duration));setContext(value.experience.context);setApproximate(value.experience.approximate);setDescription(value.experience.workDescription??'');setOrganization(value.experience.organization??'');setEngagement(value.experience.engagementRevisionId?String(value.experience.engagementRevisionId):'');}}).catch(()=>{if(active)setDecision(null);});return()=>{active=false;};},[applicationId,externalId,fingerprint]);
  useEffect(()=>{onPending(busy||!!suggestion);return()=>onPending(false);},[busy,suggestion,onPending]);
  useEffect(()=>()=>onUnsaved?.(false),[onUnsaved]);
  function changed(){onUnsaved?.(true);setSuggestion(null);setConfirmed(false);setError('');}
  async function suggest(){if(!decision||!duration.trim())return;setBusy(true);setError('');try{const value=await suggestClarification(applicationId,{externalId:item.externalId,expectedFingerprint:item.fingerprint,duration:Number(duration),unit:decision.experience?.unit??(/months/i.test(item.questionText)?'MONTHS':'YEARS'),approximate,context:context||null,organization:organization||null,workDescription:description,scope:decision.experience?.scope??'GLOBAL',startDate:decision.experience?.startDate??null,endDate:decision.experience?.endDate??null,engagementRevisionId:engagement?Number(engagement):null,parentRevisionId:decision.knowledgeId});setSuggestion(value);onUnsaved?.(false);onDraft(value.text);setConfirmed(false);}catch(reason){setError(reason instanceof Error?reason.message:'Your clarification could not be saved. Your entries remain here.');}finally{setBusy(false);}}
- async function confirm(){if(!suggestion||(suggestion.requiresFactConfirmation!==false&&!confirmed))return;setBusy(true);setError('');try{const packet=await (suggestion.requiresFactConfirmation===false?confirmClarification(applicationId,item,suggestion.knowledgeId,answer,false):confirmClarification(applicationId,item,suggestion.knowledgeId,answer));setSuggestion(null);onPending(false);onConfirmed(packet);}catch(reason){setError(reason instanceof Error?reason.message:'The facts and answer could not be confirmed.');}finally{setBusy(false);}}
- if(!decision?.topic||['BROWSER_INTERACTION','EXPLICIT_DISCLOSURE','UNCLEAR'].includes(decision.kind)||item.state==='APPROVED')return null;
+ async function confirm(){if(!suggestion||suggestion.knowledgeId===null||(suggestion.requiresFactConfirmation!==false&&!confirmed))return;setBusy(true);setError('');try{const packet=await (suggestion.requiresFactConfirmation===false?confirmClarification(applicationId,item,suggestion.knowledgeId,answer,false):confirmClarification(applicationId,item,suggestion.knowledgeId,answer));setSuggestion(null);onPending(false);onConfirmed(packet);}catch(reason){setError(reason instanceof Error?reason.message:'The facts and answer could not be confirmed.');}finally{setBusy(false);}}
+ async function enrich(){setBusy(true);setError('');try{const result=await suggestContextualAnswer(applicationId,item);setContextMessage(result.message);if(result.text)onDraft(result.text);}catch(reason){setError(reason instanceof Error?reason.message:'Suggested wording is unavailable. Your approved answer is unchanged.');}finally{setBusy(false);}}
+ if(!decision?.topic||['BROWSER_INTERACTION','EXPLICIT_DISCLOSURE','UNCLEAR'].includes(decision.kind))return null;
+ const summary=decision.summary;
+ const showClarification=item.state!=='APPROVED'&&!summary?.narrativeAvailable&&summary?.requestedCategory!=='PROJECT';
  return <section aria-label="Clarify your experience">
+  {summary&&<section aria-label="Experience summary">
+   <h4>{summary.requestedCategory==='PROFESSIONAL'?'Professional experience':summary.requestedCategory==='COMMERCIAL'?'Commercial or production experience':summary.requestedCategory==='PROJECT'?'Project experience':'Total hands-on experience'}</h4>
+   {summary.requestedValue!==null&&<p>{summary.requestedValue} {/months/i.test(item.questionText)?'months':'years'} — confirmed by applicant.</p>}
+   {summary.supporting.length>0&&<><h4>Other relevant experience</h4><ul>{summary.supporting.map(e=>{
+    const boundary=e.kind==='APPLICANT_PROJECT'?e.text.indexOf('. '):-1;
+    return <li key={e.id}>{boundary<0?e.text:<>{e.text.slice(0,boundary+1)}<details><summary>Project details</summary><p>{e.text.slice(boundary+2)}</p></details></>}</li>;
+   })}</ul><p>Project use does not establish paid employment or a professional duration.</p></>}
+   <p>{summary.explanation}</p>
+   {summary.narrativeAvailable&&<button type="button" disabled={busy} onClick={()=>void enrich()}>{busy?'Preparing wording…':'Suggest contextual answer'}</button>}
+   {contextMessage&&<p role="status">{contextMessage}</p>}
+  </section>}
+  {showClarification&&<>
   {decision.known.length>0&&<><h4>What CareerOS already knows</h4><ul>{decision.known.map(value=><li key={value}>{value}</li>)}</ul></>}
   <h4>{decision.prompt}</h4>
   <p>Confirm your own duration. CareerOS will not calculate it from project dates or add overlapping engagements together.</p>
@@ -41,6 +62,7 @@ export default function ApplicantClarification({applicationId,item,answer,onDraf
    <button type="button" disabled={!duration.trim()} onClick={()=>void suggest()}>{busy?'Preparing answer…':decision.narrative&&decision.aiAllowed?'Generate suggested answer':'Use these details'}</button>
   </fieldset>
   {suggestion&&<><p role="status">{suggestion.message}</p><p>Review or edit “Your answer” below.</p>{suggestion.requiresFactConfirmation!==false&&<label><input type="checkbox" checked={confirmed} onChange={event=>setConfirmed(event.target.checked)}/>I confirm these experience facts are accurate and may be reused for compatible questions.</label>}<button type="button" disabled={busy||(suggestion.requiresFactConfirmation!==false&&!confirmed)||!answer.trim()} onClick={()=>void confirm()}>{suggestion.requiresFactConfirmation===false?'Approve Answer & Continue':'Confirm facts & Save & Continue'}</button><button type="button" disabled={busy} onClick={()=>{setSuggestion(null);setConfirmed(false);onDraft('');}}>Reject suggested answer</button></>}
+  </>}
   {error&&<p role="alert">{error}</p>}
  </section>;
 }

@@ -21,7 +21,7 @@ public class PreparationAuthorityService {
         if(parsed.isEmpty()||parsed.get().narrative())return none();
         var question=parsed.get();
         var values=(knowledge==null?java.util.List.<com.chengukargbo.careeros.intelligence.ApplicantKnowledgeService.View>of():knowledge.approvedFor(ExperienceQuestion.topicKey(question.topic()))).stream()
-            .filter(v->v.meaning().experience()!=null).filter(v->{var e=v.meaning().experience();return "APPLICANT_CONFIRMED".equals(e.verificationStatus())&&"GLOBAL".equals(e.scope())&&(!question.professional()||e.professional())&&(question.usage()||e.durationIn(question.unit())!=null);}).toList();
+            .filter(v->v.meaning().experience()!=null).filter(v->{var e=v.meaning().experience();return "APPLICANT_CONFIRMED".equals(e.verificationStatus())&&"GLOBAL".equals(e.scope())&&(ExperienceQuestion.compatible(wording,e)||confirmedZeroProfessionalAnswer(question,e))&&(question.usage()||e.durationIn(question.unit())!=null);}).toList();
         if(values.isEmpty()){
             var legacy=conditionalKey(wording,type);
             if(legacy.isPresent())return answers.findAll().stream().filter(a->a.effectiveReusable()&&legacy.get().equals(a.canonicalKey())&&a.answerType()==com.chengukargbo.careeros.answers.AnswerType.NUMBER&&a.resolvedNumberValue()!=null&&a.resolvedNumberValue().signum()>=0&&ApplicantFactSemanticResolver.normalize(a.representativeQuestion()).equals(ApplicantFactSemanticResolver.normalize(wording))).map(a->new Authority(Source.APPROVED_ANSWER,true,a.resolvedNumberValue().stripTrailingZeros().toPlainString())).findFirst().orElseGet(this::none);
@@ -30,6 +30,16 @@ public class PreparationAuthorityService {
         if(values.size()!=1)return new Authority(Source.CONFLICTING_VERIFIED_VALUES,false,null);
         var record=values.getFirst();String duration=question.usage()?Boolean.toString(record.meaning().experience().duration().signum()>0):record.meaning().experience().durationIn(question.unit()).stripTrailingZeros().toPlainString();
         return new Authority(Source.VERIFIED_APPLICANT_KNOWLEDGE,true,duration,List.of(new FactComponent("experience_duration",duration,Source.VERIFIED_APPLICANT_KNOWLEDGE.name(),"KNOWLEDGE:"+record.id())));
+    }
+    /** Compatibility for an earlier zero answer whose supporting context was stored as personal.
+     * The approved employer answer proves zero professional years; the personal context is not reclassified.
+     */
+    private boolean confirmedZeroProfessionalAnswer(ExperienceQuestion question,com.chengukargbo.careeros.intelligence.ApplicantKnowledgeService.Experience experience) {
+        if(jdbc==null||question.usage()||question.category()!=ExperienceQuestion.Category.PROFESSIONAL||experience.duration().signum()!=0||experience.applicationId()==null||experience.externalQuestionId()==null||!answerHash("0").equals(experience.approvedAnswerHash()))return false;
+        var source=jdbc.queryForList("select question_text,approved_answer from application_questions where application_id=? and external_question_key=? and status='APPROVED' and observed_fingerprint=?",experience.applicationId(),experience.externalQuestionId(),experience.questionFingerprint());
+        if(source.size()!=1||!"0".equals(source.getFirst().get("approved_answer")))return false;
+        return ExperienceQuestion.parse((String)source.getFirst().get("question_text"),com.chengukargbo.careeros.questions.QuestionEnums.AnswerType.TEXT)
+            .map(original->original.category()==ExperienceQuestion.Category.PROFESSIONAL&&ExperienceQuestion.topicKey(original.topic()).equals(ExperienceQuestion.topicKey(question.topic()))).orElse(false);
     }
     public static String answerHash(String answer){try{return HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(Objects.toString(answer,"").strip().getBytes(java.nio.charset.StandardCharsets.UTF_8)));}catch(java.security.NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}}
     public boolean staleExperienceAnswer(Long app,String external,String wording,String answer){
