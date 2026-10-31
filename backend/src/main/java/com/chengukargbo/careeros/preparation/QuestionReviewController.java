@@ -8,6 +8,12 @@ import com.chengukargbo.careeros.questions.QuestionDtos;
 @RequestMapping("/api/applications/{applicationId}/question-review")
 public class QuestionReviewController {
  private final QuestionReviewService service;
+ private ApplicantClarificationService clarification;
+ @org.springframework.beans.factory.annotation.Autowired void clarification(ApplicantClarificationService value){clarification=value;}
+ @GetMapping("/clarification") public ApplicantClarificationService.Decision clarification(@PathVariable Long applicationId,@RequestParam String externalId,@RequestParam String expectedFingerprint){return clarification.get(applicationId,externalId,expectedFingerprint);}
+ @PostMapping("/clarification/draft") public ApplicantClarificationService.Suggested draft(@PathVariable Long applicationId,@RequestBody ApplicantClarificationService.Input input){return clarification.suggest(applicationId,input);}
+ @PostMapping("/clarification/confirm") public QuestionReviewService.Packet confirm(@PathVariable Long applicationId,@RequestBody ApplicantClarificationService.Confirmation input){return clarification.confirm(applicationId,input);}
+
  public QuestionReviewController(QuestionReviewService service){this.service=service;}
  @GetMapping public QuestionReviewService.Packet get(@PathVariable Long applicationId){return service.get(applicationId);}
  @PutMapping("/answer") public QuestionDtos.QuestionResponse save(@PathVariable Long applicationId,@Valid @RequestBody QuestionReviewService.Write request){return service.save(applicationId,request);}

@@ -42,5 +42,31 @@ class WritingIntelligenceTest {
   var service=service(provider,context);service.authority(authority);
   assertThatThrownBy(()->service.coverLetter(7L,"Cover Letter",null)).hasMessageContaining("Remote-only");verifyNoInteractions(context,provider);
  }
+ @Test void clarifiedWritingResumesSavedFirstDraftWithoutGeneratingItAgain(){
+  var p=mock(WritingIntelligenceProvider.class);when(p.id()).thenReturn("TEST");when(p.model()).thenReturn("fixture");when(p.available()).thenReturn(true);
+  String text="I have 3 years of professional experience with JavaScript.";
+  var evidence=List.of(new Evidence("duration","APPLICANT_PROFESSIONAL_DURATION",text));
+  var request=new Request(Capability.ANSWER_WRITER,"Describe your professional experience with JavaScript","TEXT",evidence,List.of(),"Use the supplied facts",null,List.of());
+  var first=new Result(text,"Preserved draft",List.of("duration"),List.of(new Claim(text,"duration",text)),List.of(),false);
+  var steps=mock(WritingIntelligenceStepService.class);var invocation=UUID.randomUUID();when(steps.pending(7L,Capability.ANSWER_WRITER)).thenReturn(new WritingIntelligenceStepService.Saved(invocation,"TEST","fixture",request,first,null,null));
+  when(p.generate(any())).thenReturn(first);var service=service(p,mock(ApplicationGenerationContextService.class));service.setSteps(steps);
+  assertThat(service.clarifiedAnswer(7L,request.question(),"TEXT",evidence,"Use the supplied facts").text()).isEqualTo(text);
+  verify(p,times(1)).generate(argThat(r->r.capability()==Capability.WRITING_CRITIC));
+ }
+ @Test void correctedStructuredFactsExcludeOldOriginalLanguageAndDuplicateTopicEvidence(){
+  var ctx=mock(ApplicationGenerationContextService.class);var resume=new StructuredResume(null,null,List.of(new StructuredResume.Skill("JavaScript",null,null)),List.of(),List.of(),List.of(),List.of());
+  String question="Describe your professional experience with JavaScript";
+  when(ctx.build(7L,null,question)).thenReturn(new ApplicationGenerationContext(7L,1L,null,3L,"digest",resume,List.of(),"jobdigest",new ApplicationGenerationContext.BoundedJobContext("Fixture","Engineer",List.of("JavaScript"),List.of(),List.of(),List.of()),"Concise",List.of(),"",true,true));
+  var provider=mock(WritingIntelligenceProvider.class);var service=service(provider,ctx);
+  var knowledge=(ApplicantKnowledgeService)org.springframework.test.util.ReflectionTestUtils.getField(service,"knowledge");
+  var experience=new ApplicantKnowledgeService.Experience(new java.math.BigDecimal("5"),"YEARS",true,ApplicantKnowledgeService.ExperienceContext.PAID_FREELANCE_CONTRACT,"Client","Built a website.",null,null,"GLOBAL",null,"APPLICANT_SUPPLIED_FIELDS","APPLICANT_CONFIRMED","2026-10-31T00:00:00Z",7L,"javascript","fingerprint",null);
+  var meaning=new ApplicantKnowledgeService.Meaning(null,null,null,null,null,List.of(),List.of(),List.of(),null,List.of(),experience);
+  var view=new ApplicantKnowledgeService.View(22L,"javascript","SKILL","Previously stated 3 years; preserved original language.",meaning,"APPROVED",21L,null,null,null,null,"APPLICANT_SUPPLIED_FIELDS");
+  when(knowledge.approvedFor(anyString())).thenReturn(List.of(view));
+  var packet=service.evidenceRequest(7L,question,"TEXT",Capability.ANSWER_WRITER,null,null);
+  assertThat(packet.evidence()).anyMatch(e->e.kind().equals("APPLICANT_PROFESSIONAL_DURATION")&&e.text().contains("5 years"));
+  assertThat(packet.evidence()).noneMatch(e->e.text().contains("3 years"));
+  assertThat(packet.evidence().stream().map(Evidence::id).toList()).doesNotHaveDuplicates();verifyNoInteractions(provider);
+ }
  private WritingIntelligenceService service(WritingIntelligenceProvider p,ApplicationGenerationContextService ctx){var k=mock(ApplicantKnowledgeService.class);var styles=mock(WritingStyleService.class);when(styles.selected(null)).thenReturn(List.of());var jdbc=mock(JdbcTemplate.class);return new WritingIntelligenceService(List.of(p),"TEST",ctx,k,styles,new WritingEvidenceVerifier(),jdbc,json);}
 }

@@ -44,7 +44,7 @@ public class QuestionReviewService {
    // An unresolved queue row is not a reason to ask for an unchanged verified
    // profile fact again. Preserve explicit answers, drafts, sensitive items and blocks.
    if(!survey&&(q.getContext()==null||q.getContext().classification()==QuestionContext.FormClassification.APPLICATION)&&planned!=null&&planned.status()==AtsPreparationPlanDtos.ItemStatus.READY
-      &&planned.authoritySource()!=null&&Set.of("VERIFIED_APPLICANT_PROFILE","DERIVED_VERIFIED_VALUE","VERIFIED_RESUME","APPROVED_ANSWER").contains(planned.authoritySource())
+      &&planned.authoritySource()!=null&&Set.of("VERIFIED_APPLICANT_PROFILE","DERIVED_VERIFIED_VALUE","VERIFIED_RESUME","VERIFIED_APPLICANT_KNOWLEDGE","APPROVED_ANSWER").contains(planned.authoritySource())
       &&(saved==null||Objects.equals(saved.observedFingerprint(),q.getQuestionFingerprint())&&saved.status()!=Status.BLOCKED&&saved.classification()!=Classification.SENSITIVE&&saved.approvedAnswer()==null&&(saved.proposedAnswer()==null||saved.status()==Status.NEEDS_REVIEW&&saved.approvedAnswerId()!=null&&saved.approvedAnswerId()>0&&saved.answeredAt()==null))){automaticallyResolved++;continue;}
    // Keep reviewed items in the sequence, including approved/skipped work, without pulling in profile fields.
    if(!survey&&(saved==null||saved.observedFingerprint()==null)&&(!q.isRequired()||planned==null||planned.status()==AtsPreparationPlanDtos.ItemStatus.READY))continue;
@@ -53,6 +53,7 @@ public class QuestionReviewService {
    if(saved!=null){
     if(saved.status()==Status.BLOCKED||q.getContext()!=null&&q.getContext().classification()==QuestionContext.FormClassification.UNKNOWN)state="BLOCKED";
     else if(!current)state="CHANGED";
+    else if(saved.status()==Status.APPROVED&&facts!=null&&facts.staleExperienceAnswer(app,q,saved.approvedAnswer())){state="CHANGED";answer=saved.approvedAnswer();}
     else if(saved.status()==Status.APPROVED){answer=QuestionReviewValues.valid(q,saved.approvedAnswer(),true);state=answer==null?"CHANGED":"APPROVED";}
     else if(queue.reviewSkipped(saved.id(),q.getQuestionFingerprint())){state="SKIPPED";answer=QuestionReviewValues.valid(q,saved.proposedAnswer(),false);}
     else if(saved.proposedAnswer()!=null){answer=QuestionReviewValues.valid(q,saved.proposedAnswer(),false);state=answer==null?"CHANGED":"DRAFT";}

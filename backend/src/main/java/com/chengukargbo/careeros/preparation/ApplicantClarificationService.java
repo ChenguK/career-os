@@ -1,0 +1,199 @@
+package com.chengukargbo.careeros.preparation;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.*;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import com.chengukargbo.careeros.common.exception.BusinessValidationException;
+import com.chengukargbo.careeros.intelligence.*;
+import com.chengukargbo.careeros.intelligence.ApplicantKnowledgeService.*;
+import com.chengukargbo.careeros.questions.QuestionEnums.*;
+import com.chengukargbo.careeros.humanreview.QuestionAssistanceService;
+import com.chengukargbo.careeros.narratives.ApplicationWritingPolicyService;
+
+/** Clarifies applicant information inside the existing question workflow. No browser authority. */
+@Service
+@Transactional
+public class ApplicantClarificationService {
+    public enum Kind { ANSWER_KNOWN, MISSING_FACT, WRITTEN_EXPLANATION, APPLICANT_DECISION, EXPLICIT_DISCLOSURE, BROWSER_INTERACTION, UNCLEAR }
+    public record Engagement(Long id,String description) {}
+    public record Decision(Kind kind,String topic,String prompt,List<String> known,List<String> missing,
+        boolean narrative,boolean aiAllowed,boolean writingAvailable,String parentQuestionId,
+        Long knowledgeId,Experience experience,List<Engagement> engagements) {}
+    public record Input(String externalId,String expectedFingerprint,BigDecimal duration,String unit,boolean approximate,
+        ExperienceContext context,String organization,String workDescription,LocalDate startDate,LocalDate endDate,
+        String scope,Long engagementRevisionId,Long parentRevisionId) {}
+    public record Suggested(Long knowledgeId,String text,String message,boolean generated,String provider,String model,boolean requiresFactConfirmation) {
+        public Suggested(Long id,String text,String message,boolean generated,String provider,String model){this(id,text,message,generated,provider,model,true);}
+    }
+    public record Confirmation(String externalId,String expectedFingerprint,Long knowledgeId,String answer,boolean factsConfirmed) {}
+    private com.chengukargbo.careeros.questions.QuestionAnswerHistoryService answerHistory;
+    @org.springframework.beans.factory.annotation.Autowired void answerHistory(com.chengukargbo.careeros.questions.QuestionAnswerHistoryService value){answerHistory=value;}
+    private final ApplicantFactResolutionService facts;
+    private final ApplicantKnowledgeService knowledge;
+    private final WritingIntelligenceService writing;
+    private final com.chengukargbo.careeros.generation.ApplicantResumeContextResolver resumeContexts;
+    private final com.chengukargbo.careeros.resume.ResumeExtractionService resumeExtractions;
+    private final ApplicationWritingPolicyService policies;
+    private final QuestionReviewService review;
+    private final com.chengukargbo.careeros.applications.ApplicationRepository applications;
+
+    public ApplicantClarificationService(ApplicantFactResolutionService facts,ApplicantKnowledgeService knowledge,
+        WritingIntelligenceService writing,com.chengukargbo.careeros.generation.ApplicantResumeContextResolver resumeContexts,com.chengukargbo.careeros.resume.ResumeExtractionService resumeExtractions,ApplicationWritingPolicyService policies,
+        QuestionReviewService review,com.chengukargbo.careeros.applications.ApplicationRepository applications){
+        this.facts=facts;this.knowledge=knowledge;this.writing=writing;this.resumeContexts=resumeContexts;this.resumeExtractions=resumeExtractions;this.policies=policies;this.review=review;this.applications=applications;
+    }
+    @Transactional(readOnly=true)
+    public Decision get(Long app,String externalId,String fingerprint){
+        var q=current(app,externalId,fingerprint);
+        String instruction=instruction(q);
+        boolean ai=QuestionAssistanceService.classify(instruction)==QuestionAssistanceService.Mode.FULL_AI_ASSISTANCE
+            &&!policies.resolve(app,externalId).policy().name().matches(".*(?:HUMAN|USER_AUTHORED|PROHIBITED).*");
+        if(q.getContext()!=null&&q.getContext().classification()!=com.chengukargbo.careeros.questions.QuestionContext.FormClassification.APPLICATION)
+            return decision(Kind.EXPLICIT_DISCLOSURE,null,"Choose your own response to this disclosure.",ai,q);
+        if(q.getFieldEvidence()!=null&&q.getFieldEvidence().requiresStructuredSelection())return decision(Kind.BROWSER_INTERACTION,null,"The saved answer requires a verified employer selection, not another factual answer.",false,q);
+        var parsed=ExperienceQuestion.parse(q.getQuestionText(),q.getAnswerType());
+        if(parsed.isPresent()){
+            var question=parsed.get();String topic=ExperienceQuestion.topicKey(question.topic());
+            var relevantKnowledge=knowledge.approvedFor(topic);
+            var saved=relevantKnowledge.stream().filter(v->compatible(v,question)).toList();
+            View value=saved.size()==1?saved.getFirst():null;
+            if(question.usage()&&value==null)return decision(Kind.APPLICANT_DECISION,null,"Confirm whether you have used this technology professionally.",false,q);
+            var pending=knowledge.history().stream().filter(v->v.disposition().equals("PROPOSED")&&knowledge.history().stream().noneMatch(child->Objects.equals(child.parentRevisionId(),v.id()))&&sameQuestion(v,app,q)).reduce((a,b)->b).orElse(null);
+            var shown=pending!=null?pending:value;
+            List<String> known=new ArrayList<>();
+            if(value!=null)known.add("Applicant-confirmed "+value.meaning().experience().duration().stripTrailingZeros().toPlainString()+" "+value.meaning().experience().unit().toLowerCase(Locale.ROOT)+" — "+value.meaning().experience().context().name().toLowerCase(Locale.ROOT).replace('_',' '));
+            relevantKnowledge.stream().filter(v->v.meaning().experience()!=null&&!compatible(v,question)&&"APPLICANT_CONFIRMED".equals(v.meaning().experience().verificationStatus())).limit(3).forEach(v->{var e=v.meaning().experience();known.add("Saved account: "+e.duration().stripTrailingZeros().toPlainString()+" "+e.unit().toLowerCase(Locale.ROOT)+" — "+e.context().name().toLowerCase(Locale.ROOT).replace('_',' ')+". This does not establish the requested duration or scope.");});
+            known.addAll(relevantResume(app,q,question.topic()));
+            return new Decision(value!=null&&!question.narrative()?Kind.ANSWER_KNOWN:question.narrative()?Kind.WRITTEN_EXPLANATION:Kind.MISSING_FACT,
+                question.topic(),"How many "+question.unit().toLowerCase(Locale.ROOT)+" of "+(question.professional()?"professional ":"")+"experience do you have with "+question.topic()+"?",
+                List.copyOf(known),value==null?List.of("Your explicitly confirmed duration and experience context."):List.of(),question.narrative(),ai,writing.available(),
+                parent(q),shown==null?null:shown.id(),shown==null?null:displayExperience(question,shown.meaning().experience()),engagements());
+        }
+        var mapping=facts.identify(q);
+        if(!mapping.requiresHumanConfirmation()&&facts.resolve(q,mapping.canonicalKey()).available())return decision(Kind.ANSWER_KNOWN,null,"CareerOS already has this verified answer.",ai,q);
+        if(q.getQuestionText().matches("(?:name|id):.*")||q.getQuestionText().equals("Question text could not be identified."))return decision(Kind.UNCLEAR,null,"Refresh the employer form before answering an unidentified question.",false,q);
+        String text=ApplicantFactSemanticResolver.normalize(q.getQuestionText());
+        Kind kind=text.matches(".*\\b(consent|certify|attest|disability|veteran|criminal|gender|ethnic|authorization|sponsorship)\\b.*")?Kind.EXPLICIT_DISCLOSURE:
+            com.chengukargbo.careeros.humanreview.SourceReferenceService.applicantAvailabilityQuestion(q.getQuestionText())||text.matches(".*\\b(willing|prefer|relocate)\\b.*")?Kind.APPLICANT_DECISION:Kind.MISSING_FACT;
+        return decision(kind,null,kind==Kind.APPLICANT_DECISION?"Confirm your own decision; CareerOS will not infer consent or availability.":"Supply the information requested by this employer.",ai,q);
+    }
+    private boolean sameExperience(Experience a,Experience b){return a.durationIn(b.unit())!=null&&a.durationIn(b.unit()).compareTo(b.duration())==0&&a.approximate()==b.approximate()&&a.context()==b.context()&&Objects.equals(a.organization(),b.organization())&&Objects.equals(a.workDescription(),b.workDescription())&&Objects.equals(a.startDate(),b.startDate())&&Objects.equals(a.endDate(),b.endDate())&&Objects.equals(a.scope(),b.scope())&&Objects.equals(a.engagementRevisionId(),b.engagementRevisionId());}
+    private Experience displayExperience(ExperienceQuestion q,Experience e){
+        var duration=e.durationIn(q.unit());if(duration==null)return e;
+        return new Experience(duration,q.unit(),e.approximate(),e.context(),e.organization(),e.workDescription(),e.startDate(),e.endDate(),e.scope(),e.engagementRevisionId(),e.evidenceSource(),e.verificationStatus(),e.verifiedAt(),e.applicationId(),e.externalQuestionId(),e.questionFingerprint(),e.approvedAnswerHash());
+    }
+    private Decision decision(Kind kind,String topic,String prompt,boolean ai,ObservedQuestion q){return new Decision(kind,topic,prompt,List.of(),List.of(),false,ai,false,parent(q),null,null,List.of());}
+    private String parent(ObservedQuestion q){return q.getFieldEvidence()==null?null:q.getFieldEvidence().parentQuestionId();}
+    private boolean compatible(View v,ExperienceQuestion q){var e=v.meaning().experience();return e!=null&&"APPLICANT_CONFIRMED".equals(e.verificationStatus())&&"GLOBAL".equals(e.scope())&&(q.usage()||e.durationIn(q.unit())!=null)&&(!q.professional()||e.professional());}
+    private List<Engagement> engagements(){return knowledge.history().stream().filter(v->v.kind().equals("CAREER_STORY")&&v.disposition().equals("APPROVED")&&v.meaning().usageContexts().contains("EXPERIENCE_ENGAGEMENT")).filter(v->knowledge.approvedFor(v.topic()).stream().anyMatch(a->a.id().equals(v.id()))).map(v->new Engagement(v.id(),v.originalLanguage())).toList();}
+    private boolean sameQuestion(View v,Long app,ObservedQuestion q){var e=v.meaning().experience();return e!=null&&Objects.equals(e.applicationId(),app)&&Objects.equals(e.externalQuestionId(),q.getExternalQuestionId())&&Objects.equals(e.questionFingerprint(),q.getQuestionFingerprint());}
+    private String instruction(ObservedQuestion q){return q.getQuestionText()+" "+(q.getFieldEvidence()==null?"":Objects.toString(q.getFieldEvidence().instructions(),""));}
+    private List<String> relevantResume(Long app,ObservedQuestion q,String topic){
+        try{
+            var material=resumeContexts.resolve(applications.findById(app).orElseThrow());
+            var resume=resumeExtractions.requireStructure(material.getId());String key=ExperienceQuestion.topicKey(topic);
+            return resume.projects().stream().filter(p->p.provenance()!=null&&p.technologies().stream().anyMatch(t->ExperienceQuestion.topicKey(t).equals(key)))
+                .limit(3).map(p->"Résumé project: "+p.name()+" lists "+topic+". Professional duration is not established by this mention.").toList();
+        }catch(BusinessValidationException unavailable){return List.of();}
+    }
+    public Suggested suggest(Long app,Input input){
+        requireActive(app);
+        var q=current(app,input.externalId(),input.expectedFingerprint());
+        var question=ExperienceQuestion.parse(q.getQuestionText(),q.getAnswerType()).orElseThrow(()->error("This question requires its existing answer or explicit-choice workflow."));
+        var decision=get(app,input.externalId(),input.expectedFingerprint());
+        if(decision.kind()==Kind.BROWSER_INTERACTION||decision.kind()==Kind.EXPLICIT_DISCLOSURE)throw error("This control cannot use experience clarification.");
+        if(input.duration()==null||!question.unit().equals(input.unit()))throw error("Supply the requested duration and unit.");
+        // An answer to an explicit professional-duration question confirms that scope,
+        // without inventing paid employment, a client or any supporting engagement.
+        ExperienceContext context=input.context()!=null?input.context():question.professional()?ExperienceContext.PROFESSIONAL_UNSPECIFIED:ExperienceContext.UNSPECIFIED_EXPERIENCE;
+        String description=Objects.toString(input.workDescription(),"").strip();
+        if(input.engagementRevisionId()!=null){var engagement=engagements().stream().filter(e->e.id().equals(input.engagementRevisionId())).findFirst().orElseThrow(()->error("The saved engagement is unavailable."));var savedContext=knowledge.history().stream().filter(v->v.id().equals(engagement.id())).findFirst().orElseThrow().meaning().usageContexts().stream().filter(value->value.startsWith("CONTEXT:")).findFirst().orElse(null);
+            if(savedContext!=null&&!savedContext.equals("CONTEXT:"+context.name()))throw error("The saved engagement has a different work context. Correct that engagement or describe a different one; CareerOS will not turn personal work into professional experience.");
+            if(description.isBlank())description=engagement.description();}
+        var experience=new Experience(input.duration(),input.unit(),input.approximate(),context,input.organization(),description,input.startDate(),input.endDate(),Objects.toString(input.scope(),"GLOBAL"),input.engagementRevisionId(),null,null,null,app,input.externalId(),input.expectedFingerprint(),null);
+        if(question.professional()&&!experience.professional()&&input.duration().signum()>0)throw error("Personal projects, training and volunteer work cannot be recorded as professional duration. Enter only the professional duration requested, or edit the employer answer yourself.");
+        String topic=ExperienceQuestion.topicKey(question.topic());
+        Long parent=input.parentRevisionId();
+        if(parent!=null&&knowledge.history().stream().noneMatch(v->v.id().equals(parent)&&v.topic().equals(topic)))throw error("The saved experience version changed. Reload before correcting it.");
+        String original="Applicant stated "+input.duration().toPlainString()+" "+input.unit().toLowerCase(Locale.ROOT)+" with "+question.topic()+"; context: "+context+". "+description;
+        var meaning=new Meaning(null,null,null,null,null,List.of(),List.of(),List.of(),null,List.of(),experience);
+        // Identical attempts reuse the existing proposal. No duplicate verified facts or answers.
+        View verified=knowledge.approvedFor(topic).stream().filter(v->v.meaning().experience()!=null&&sameExperience(v.meaning().experience(),experience)).findFirst().orElse(null);
+        View proposal=verified!=null?verified:knowledge.history().stream().filter(v->v.disposition().equals("PROPOSED")&&v.topic().equals(topic)&&sameQuestion(v,app,q)&&v.originalLanguage().equals(original)&&Objects.equals(v.parentRevisionId(),parent)&&Objects.equals(v.meaning().experience().organization(),input.organization())&&Objects.equals(v.meaning().experience().scope(),experience.scope())&&v.meaning().experience().approximate()==input.approximate()&&Objects.equals(v.meaning().experience().startDate(),input.startDate())&&Objects.equals(v.meaning().experience().endDate(),input.endDate())&&Objects.equals(v.meaning().experience().engagementRevisionId(),input.engagementRevisionId())).reduce((a,b)->b).orElse(null);
+        if(proposal==null)proposal=knowledge.save(new ApplicantKnowledgeService.Input(topic,ApplicantKnowledgeService.Kind.SKILL,original,meaning,Disposition.PROPOSED,parent,null));
+        if(!question.narrative())return new Suggested(proposal.id(),formatValue(q,question,proposal.meaning().experience()),"Duration formatted for the employer control. No LLM or employer interaction was needed. Confirming saves this fact and your application answer.",false,null,null,!proposal.disposition().equals("APPROVED"));
+        if(!decision.aiAllowed())return new Suggested(proposal.id(),"","Your clarification is saved locally. Write this answer yourself; the employer requires human-authored writing.",false,null,null,!proposal.disposition().equals("APPROVED"));
+        var evidence=evidence(question,proposal.meaning().experience());
+        try{
+            var draft=writing.clarifiedAnswer(app,q.getQuestionText(),q.getAnswerType().name(),evidence,instruction(q));
+            if(!draft.factuality().passed()||!boundedClaims(draft.text(),evidence)||!fits(q,draft.text()))return new Suggested(proposal.id(),"","Your clarification is saved. The suggested writing could not be grounded in your facts and was rejected. Write or edit your own response.",false,draft.provider(),draft.model(),!proposal.disposition().equals("APPROVED"));
+            return new Suggested(proposal.id(),draft.text(),proposal.disposition().equals("APPROVED")?"Suggested wording requires your review. Your saved facts remain confirmed; only this answer needs approval.":"Suggested wording requires your review. Your facts are not verified until you confirm them.",true,draft.provider(),draft.model(),!proposal.disposition().equals("APPROVED"));
+        }catch(WritingIntelligenceProvider.Failure unavailable){return new Suggested(proposal.id(),"","Your clarification is saved locally. Assisted writing is unavailable or paused. You can write your answer below; no provider switch or automatic retry occurred.",false,null,null,!proposal.disposition().equals("APPROVED"));}
+    }
+    private List<WritingIntelligenceProvider.Evidence> evidence(ExperienceQuestion q,Experience e){
+        String duration="I have "+(e.approximate()?"approximately ":"")+e.duration().stripTrailingZeros().toPlainString()+" "+e.unit().toLowerCase(Locale.ROOT)+" of "+(q.professional()?"professional ":"")+"experience with "+q.topic()+".";
+        List<WritingIntelligenceProvider.Evidence> result=new ArrayList<>();result.add(new WritingIntelligenceProvider.Evidence("CLARIFIED:DURATION","APPLICANT_PROFESSIONAL_DURATION",duration));
+        if(e.workDescription()!=null&&!e.workDescription().isBlank())result.add(new WritingIntelligenceProvider.Evidence("CLARIFIED:WORK","APPLICANT_CONFIRMED_CONTEXT",e.workDescription()));
+        result.add(new WritingIntelligenceProvider.Evidence("CLARIFIED:CONTEXT","APPLICANT_EXPERIENCE_CONTEXT",e.context().name().replace('_',' ')+(e.organization()==null?"":" at "+e.organization())));
+        return List.copyOf(result);
+    }
+    private boolean boundedClaims(String text,List<WritingIntelligenceProvider.Evidence> evidence){
+        Set<String> words=new HashSet<>(Arrays.asList(ApplicantFactSemanticResolver.normalize(evidence.stream().map(WritingIntelligenceProvider.Evidence::text).reduce("",(a,b)->a+" "+b)).split(" ")));
+        words.addAll(Set.of("and","the","a","an","in","on","of","to","for","including","my","i","have","with","at","as","this","that","it","is","was","were","has","been"));
+        return Arrays.stream(ApplicantFactSemanticResolver.normalize(text).split(" ")).allMatch(words::contains);
+    }
+    public QuestionReviewService.Packet confirm(Long app,Confirmation input){
+        requireActive(app);
+        var q=current(app,input.externalId(),input.expectedFingerprint());
+        var proposal=knowledge.history().stream().filter(v->Objects.equals(v.id(),input.knowledgeId())&&(sameQuestion(v,app,q)||v.disposition().equals("APPROVED")&&ExperienceQuestion.parse(q.getQuestionText(),q.getAnswerType()).map(topic->v.topic().equals(ExperienceQuestion.topicKey(topic.topic()))&&compatible(v,topic)&&knowledge.approvedFor(v.topic()).stream().anyMatch(a->a.id().equals(v.id()))).orElse(false))).findFirst().orElseThrow(()->error("This clarification belongs to another question or earlier form version."));
+        var activeIds=knowledge.approvedFor(proposal.topic()).stream().map(View::id).collect(java.util.stream.Collectors.toSet());
+        var previousConfirmation=knowledge.history().stream().filter(v->Objects.equals(v.parentRevisionId(),proposal.id())&&v.disposition().equals("APPROVED")).findFirst().orElse(null);
+        if(proposal.disposition().equals("APPROVED")&&!activeIds.contains(proposal.id())||previousConfirmation!=null&&!activeIds.contains(previousConfirmation.id()))throw error("The saved experience fact changed. Reload before approving this answer.");
+        if(!input.factsConfirmed()&&!proposal.disposition().equals("APPROVED"))throw error("Confirm the factual duration and experience context before saving.");
+        if(!Set.of("PROPOSED","APPROVED").contains(proposal.disposition()))throw error("This clarification is unavailable.");
+        var question=ExperienceQuestion.parse(q.getQuestionText(),q.getAnswerType()).orElseThrow(()->error("The question meaning changed."));
+        if(!question.narrative()&&!Objects.equals(QuestionReviewValues.valid(q,input.answer(),false),formatValue(q,question,proposal.meaning().experience())))throw error("The answer must match the duration you confirmed.");
+        if(!fits(q,input.answer()))throw error("Your answer exceeds the employer control’s observed length limit.");
+        var write=new QuestionReviewService.Write(input.externalId(),input.expectedFingerprint(),input.answer());
+        review.save(app,write);review.approve(app,write);
+        Long confirmedKnowledgeId=knowledge.history().stream().filter(v->Objects.equals(v.parentRevisionId(),proposal.id())&&v.disposition().equals("APPROVED")).map(View::id).findFirst().orElse(proposal.id());
+        if(proposal.disposition().equals("PROPOSED")&&knowledge.history().stream().noneMatch(v->Objects.equals(v.parentRevisionId(),proposal.id())&&v.disposition().equals("APPROVED"))){
+            var m=proposal.meaning();var e=m.experience();
+            Long engagement=retainEngagement(proposal,e);
+            var bound=new Experience(e.duration(),e.unit(),e.approximate(),e.context(),e.organization(),e.workDescription(),e.startDate(),e.endDate(),e.scope(),engagement,e.evidenceSource(),e.verificationStatus(),e.verifiedAt(),app,input.externalId(),input.expectedFingerprint(),PreparationAuthorityService.answerHash(input.answer()));
+            var confirmed=new Meaning(m.firstUseTimeframe(),m.approximateDuration(),m.professionalDuration(),m.frequency(),m.recency(),m.usageContexts(),m.supportingProjects(),m.supportingEmployment(),m.training(),m.interpretations(),bound);
+            confirmedKnowledgeId=knowledge.save(new ApplicantKnowledgeService.Input(proposal.topic(),ApplicantKnowledgeService.Kind.SKILL,proposal.originalLanguage(),confirmed,Disposition.APPROVED,proposal.id(),null)).id();
+        }
+        answerHistory.bindKnowledge(app,input.externalId(),confirmedKnowledgeId,input.expectedFingerprint(),PreparationAuthorityService.answerHash(input.answer()));
+        // Existing controller reconciliation/handback resumes the original owning operation.
+        return review.get(app);
+    }
+    private Long retainEngagement(View proposal,Experience e){
+        if(e.engagementRevisionId()!=null||e.workDescription()==null||e.workDescription().isBlank())return e.engagementRevisionId();
+        String description=e.context().name().replace('_',' ')+(e.organization()==null?"":" at "+e.organization())+": "+e.workDescription();
+        String topic="engagement_"+PreparationAuthorityService.answerHash(description+"|"+e.scope()+"|"+e.startDate()+"|"+e.endDate()).substring(0,40);
+        var saved=knowledge.approvedFor(topic);if(saved.size()==1)return saved.getFirst().id();
+        var meaning=new Meaning(null,null,null,null,null,List.of("EXPERIENCE_ENGAGEMENT","CONTEXT:"+e.context().name()),List.of(),List.of(),null,List.of());
+        return knowledge.save(new ApplicantKnowledgeService.Input(topic,ApplicantKnowledgeService.Kind.CAREER_STORY,description,meaning,Disposition.APPROVED,null,null)).id();
+    }
+    private String formatValue(ObservedQuestion q,ExperienceQuestion question,Experience e){
+        String scalar=question.usage()?Boolean.toString(e.duration().signum()>0):e.durationIn(question.unit()).stripTrailingZeros().toPlainString();
+        if(q.getAnswerType()!=AnswerType.SINGLE_SELECT)return scalar;
+        var labels=new HashSet<>(List.of(scalar,scalar+" "+question.unit().toLowerCase(Locale.ROOT),scalar+" "+(question.unit().equals("YEARS")?"year":"month")));
+        if(question.usage())labels.add(e.duration().signum()>0?"yes":"no");
+        var choices=q.getOptions().stream().filter(ObservedOption::isActive).filter(o->labels.contains(o.getOptionLabel().strip().toLowerCase(Locale.ROOT))||labels.contains(o.getOptionValue())).toList();
+        if(choices.size()!=1)throw error("The confirmed fact does not match one exact employer option. Review the current choices; CareerOS will not guess a range.");
+        return choices.getFirst().getOptionValue();
+    }
+    private boolean fits(ObservedQuestion q,String answer){return answer!=null&&answer.length()<=10000&&(q.getFieldEvidence()==null||q.getFieldEvidence().maxLength()==null||answer.length()<=q.getFieldEvidence().maxLength());}
+    private void requireActive(Long app){var application=applications.lockForMaterialSelectionById(app).orElseThrow();if(!Set.of("SAVED","PREPARING").contains(application.getStatus().name()))throw error("This application's submitted or historical answers are preserved. Update reusable facts for future active applications instead.");}
+    private ObservedQuestion current(Long app,String id,String fingerprint){
+        var q=facts.currentQuestion(app,id).orElseThrow(()->error("This question is no longer active."));
+        if(!Objects.equals(q.getQuestionFingerprint(),fingerprint))throw error("The employer question changed. Reload before confirming facts.");
+        if(q.getContext()!=null&&q.getContext().classification()==com.chengukargbo.careeros.questions.QuestionContext.FormClassification.UNKNOWN)throw error("Refresh the unclear employer form before answering.");
+        return q;
+    }
+    private BusinessValidationException error(String message){return new BusinessValidationException(message);}
+}

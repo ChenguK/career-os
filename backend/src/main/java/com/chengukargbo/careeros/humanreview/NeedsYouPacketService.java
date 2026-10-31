@@ -84,8 +84,12 @@ public class NeedsYouPacketService {
                 // Ordinary canonical questions use the same completion path. Recognition
                 // resolves local work only; the owning batch still validates execution consent.
                 var answer=answers.getFirst();var item=items.getFirst();
-                if(observations==null||!"APPROVED".equals(answer.state())||!Set.of("TEXT","NUMBER","BOOLEAN").contains(item.inputType())
-                    ||!item.inputType().equals(answer.answerType().name())||!Objects.equals(item.safeValue(),answer.answer()))continue;
+                if(observations==null||!"APPROVED".equals(answer.state())||!Set.of("TEXT","NUMBER","BOOLEAN","SINGLE_SELECT").contains(item.inputType())
+                    ||!item.inputType().equals(answer.answerType().name()))continue;
+                if("SINGLE_SELECT".equals(item.inputType())){
+                    var selected=controls.approvedSelection(applicationId,id,answer.answer());
+                    if(selected==null||!selected.available()||!Objects.equals(selected.executableValue(),item.safeValue()))continue;
+                }else if(!Objects.equals(item.safeValue(),answer.answer()))continue;
                 var exact=observations.snapshotQuestions(applicationId,current.snapshotId()).stream().filter(q->q.active()&&id.equals(q.externalQuestionId())
                     &&q.fingerprint().equals(answer.fingerprint())&&q.answerType()==answer.answerType()&&q.required()==answer.required()
                     &&q.questionText().equals(answer.questionText())).toList();

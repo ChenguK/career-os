@@ -81,7 +81,7 @@ public class SourceReferenceService {
   out.add(new Reference(kind,title,original,"Career Material "+view.careerMaterialId(),view.careerMaterialId(),view.materialDigest(),view.id(),view.schemaVersion(),start,end));
  }
  /** Availability is an applicant decision, not a fact inferred from employer or résumé evidence. */
- static boolean applicantAvailabilityQuestion(String question){
+ public static boolean applicantAvailabilityQuestion(String question){
   String text=com.chengukargbo.careeros.preparation.ApplicantFactSemanticResolver.normalize(question);
   Set<String> words=new HashSet<>(Arrays.asList(text.split(" ")));
   if(Set.of("essential","principle","principles","value","values").stream().anyMatch(words::contains))return false;

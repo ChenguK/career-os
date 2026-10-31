@@ -169,3 +169,51 @@ persisted approved answers and selected document bytes, retained applicant revie
 verified test submission. Browser readback and upload acknowledgment validate execution;
 they do not create or broaden writing authority. Synthetic provider receipts and scripted
 applicant commands do not establish live provider support or resolve historical uncertainty.
+
+## Applicant experience clarification
+
+The application question wizard uses the shared `ApplicantClarificationService` to
+separate missing facts, written explanations, applicant decisions, explicit
+disclosures, unclear questions and browser interaction. Known facts use the
+existing preparation authority; a known answer does not establish that its
+employer control has been populated or verified.
+
+Experience details extend `ApplicantKnowledgeService.Meaning` in the existing
+append-only knowledge revision store. A proposal retains the applicant's original
+language, explicit duration/unit, approximation, actual work context, optional
+organization, description, verified dates, scope and engagement reference.
+Confirmation creates an applicant-confirmed revision and separately approves the
+application answer through `QuestionReviewService`. Model output never confirms a
+fact. Unchanged confirmed facts do not require another fact confirmation for a new
+written answer. Immutable answer-history provenance binds that answer to its
+knowledge revision without creating a synthetic Needs You task. Paid employment, paid freelance/contract work and explicitly characterized
+unpaid professional engagements are distinct from personal projects, training,
+volunteering and unverified résumé inference. A numeric professional-duration
+question requires only the explicitly confirmed duration; paid status, employer
+and project details remain unspecified unless the applicant supplies them.
+Dates and overlapping engagements
+are never summed to infer professional years.
+
+Compatible current, global, unambiguous duration facts are reusable without new
+approval. Exact unit conversion, explicit professional-use Boolean answers and
+exact supported native options are supported; ranges and ambiguous answers are
+not guessed. Corrections append revisions. An older unsubmitted answer linked to
+corrected experience loses preparation readiness; submitted records and historical
+answers are retained.
+
+Duration-only controls use deterministic values. Narrative requests may invoke the
+configured `WritingIntelligenceService` with bounded factual evidence. Employer
+human-authorship restrictions prohibit generated wording. Existing factuality
+checks plus a conservative vocabulary bound reject unsupported drafts; legitimate
+paraphrases can still require manual editing. Missing providers, rate limits and
+interrupted writing preserve clarification proposals and the existing inference
+journal. No automatic provider switch or employer execution follows generation.
+
+The Grok adapter uses xAI's structured chat-completion endpoint through the existing
+writing-provider interface. Select `careeros.intelligence.provider=GROK` explicitly
+and configure `careeros.intelligence.grok.api-key` and `.model` through the existing
+secret/configuration mechanism. No credentials belong in browser state, source or
+logs. Controlled transport tests verify serialization, parsing, model identity and
+failure behavior; they do not establish live account/model availability. Groq and
+Grok remain separate provider choices. Unsupported Grok writing capabilities fail
+before network contact.

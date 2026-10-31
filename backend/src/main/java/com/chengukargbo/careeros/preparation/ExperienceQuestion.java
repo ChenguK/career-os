@@ -1,0 +1,42 @@
+package com.chengukargbo.careeros.preparation;
+
+import java.util.*;
+import java.util.regex.Pattern;
+import com.chengukargbo.careeros.questions.QuestionEnums.AnswerType;
+
+/** Conservative, provider-neutral interpretation of an explicitly named experience topic. */
+public record ExperienceQuestion(String topic, String unit, boolean narrative, boolean professional, boolean usage) {
+    public ExperienceQuestion(String topic,String unit,boolean narrative,boolean professional){this(topic,unit,narrative,professional,false);}
+    public static Optional<ExperienceQuestion> parse(String question, AnswerType type) {
+        if(type!=AnswerType.TEXT && type!=AnswerType.NUMBER && type!=AnswerType.SINGLE_SELECT && type!=AnswerType.BOOLEAN)return Optional.empty();
+        String text=Objects.toString(question, "").strip().replaceAll("\\s*\\*+\\s*$", "");
+        String normalized=ApplicantFactSemanticResolver.normalize(text);
+        if(normalized.matches(".*\\b(consent|certify|attest|disability|veteran|criminal|salary|willing|available)\\b.*"))return Optional.empty();
+        if(normalized.matches(".*\\b(?:years)\\b.*\\b(?:months)\\b.*")||normalized.matches(".*\\b(?:months)\\b.*\\b(?:years)\\b.*"))return Optional.empty();
+        boolean duration=normalized.matches(".*(?:how many|number of|approximately how many).*\\b(years|months)\\b.*experience.*");
+        boolean narrative=normalized.matches("(?:please )?(?:describe|explain|tell us about|summarize).*experience.*");
+        boolean usage=normalized.matches("(?:have you (?:ever )?used|do you have professional experience with).*professionally.*")||normalized.matches("do you have professional experience with.*");
+        duration=duration||normalized.matches("(?:years|months) of (?:professional )?experience (?:with|using|in) .*");
+        if(!duration&&!narrative&&!usage)return Optional.empty();
+        if(type==AnswerType.NUMBER&&narrative)return Optional.empty();
+        if((type==AnswerType.BOOLEAN&&!usage)||(type==AnswerType.SINGLE_SELECT&&narrative))return Optional.empty();
+        String topic=null;
+        var grouped=Pattern.compile("[—–]\\s*([^—–]+)$").matcher(text);
+        if(grouped.find())topic=grouped.group(1);
+        else {
+            var named=Pattern.compile("(?i)\\b(?:with|using|in)\\s+([a-z][a-z0-9+#. /-]{0,100})[?.]?$",Pattern.CASE_INSENSITIVE).matcher(text);
+            if(named.find())topic=named.group(1);
+        }
+        if(topic==null&&duration){var named=Pattern.compile("(?i)(?:how many |number of |approximately how many )?(?:years|months) of (?:professional )?(.+?) (?:professional )?experience(?: do you have)?[?.]?$").matcher(text);if(named.find())topic=named.group(1);}
+        if(topic==null&&narrative){var named=Pattern.compile("(?i)^(?:please )?(?:describe|explain|summarize|tell us about) (?:your )?(?:(?:professional|relevant|technical) )*(.+?) (?:professional )?experience[?.]?$").matcher(text);if(named.find())topic=named.group(1);}
+        if(topic==null&&usage){var used=Pattern.compile("(?i)have you (?:ever )?used (.+?) professionally[?.]?$ ".strip()).matcher(text);if(used.find())topic=used.group(1);}
+        if(topic==null)return Optional.empty();
+        topic=topic.replaceAll("(?i) professionally[?.]?$", "").replaceAll("[?.:]+$", "").strip();
+        if(topic.isBlank()||Set.of("professional","relevant","your","the","this","our","work","technical").contains(topic.toLowerCase(Locale.ROOT))||topic.matches("(?i).*(?:\\band\\b|\\bor\\b|/|,|\\bthe following\\b).*"))return Optional.empty();
+        return Optional.of(new ExperienceQuestion(topic,normalized.contains("months")?"MONTHS":"YEARS",narrative,normalized.contains("professional"),usage));
+    }
+    public static String topicKey(String value) {
+        String key=Objects.toString(value, "").toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9+#.]", "");
+        return switch(key){case "js"->"javascript";case "ts"->"typescript";case "react.js","reactjs"->"react";default->key;};
+    }
+}

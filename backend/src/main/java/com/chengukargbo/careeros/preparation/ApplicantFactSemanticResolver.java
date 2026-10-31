@@ -10,7 +10,7 @@ public class ApplicantFactSemanticResolver {
     public enum Identity {
         FIRST_NAME,LAST_NAME,FULL_NAME,PREFERRED_NAME,EMAIL,PHONE,LINKEDIN_URL,GITHUB_URL,
         PORTFOLIO_URL,CITY_STATE,CITY_STATE_ABBREVIATION,CITY_STATE_COUNTRY,CITY,STATE_REGION,POSTAL_CODE,COUNTRY,EDUCATION_CREDENTIAL,CURRENT_EMPLOYER,CURRENT_JOB_TITLE,
-        WORK_AUTHORIZATION,SPONSORSHIP_REQUIRED,CONDITIONAL_APPROVED_FACT
+        WORK_AUTHORIZATION,SPONSORSHIP_REQUIRED,CONDITIONAL_APPROVED_FACT,EXPERIENCE_DURATION
     }
     public record Mapping(Identity identity,String canonicalKey,double confidence,String evidence,boolean requiresHumanConfirmation) {}
     private static final Set<String> WRAPPER=Set.of("what","which","is","are","your","you","please","provide","enter","the","a","an","of","to","for","do","live","in","current","primary","personal");
@@ -63,9 +63,9 @@ public class ApplicantFactSemanticResolver {
             String nativeName=evidence.inputName()==null?null:TECHNICAL.get(evidence.inputName());
             if(nativeName!=null&&!Objects.equals(mapping.canonicalKey(),grammar(nativeName,AnswerType.TEXT).canonicalKey()))return ambiguous("Label conflicts with native input identity");
             String type=Objects.toString(evidence.inputType(),"text");
-            boolean conditionalChoice=Set.of(Identity.WORK_AUTHORIZATION,Identity.SPONSORSHIP_REQUIRED).contains(mapping.identity())
+            boolean conditionalChoice=Set.of(Identity.WORK_AUTHORIZATION,Identity.SPONSORSHIP_REQUIRED,Identity.EXPERIENCE_DURATION).contains(mapping.identity())
                 &&(type.equals("checkbox")&&answerType==AnswerType.BOOLEAN||type.equals("radio")&&answerType==AnswerType.SINGLE_SELECT);
-            if(!Set.of("text","email","tel","url","textarea","select").contains(type)&&!conditionalChoice)return ambiguous("Incompatible native control type");
+            if(!Set.of("text","email","tel","url","textarea","select","number").contains(type)&&!conditionalChoice)return ambiguous("Incompatible native control type");
             if(type.equals("email")&&mapping.identity()!=Identity.EMAIL||type.equals("tel")&&mapping.identity()!=Identity.PHONE)return ambiguous("Label conflicts with native input type");
             if(evidence.autocomplete()!=null&&AUTOCOMPLETE.containsKey(evidence.autocomplete())){
                 var auto=grammar(AUTOCOMPLETE.get(evidence.autocomplete()),AnswerType.TEXT);
@@ -76,6 +76,8 @@ public class ApplicantFactSemanticResolver {
     }
     private Mapping grammar(String label,AnswerType type){
         String normalized=normalize(label);
+        var experience=ExperienceQuestion.parse(label,type);
+        if(experience.isPresent()&&!experience.get().narrative())return new Mapping(Identity.EXPERIENCE_DURATION,"experience_duration",1.0,"Explicit technology-duration question; no inferred elapsed time",false);
         if(type==AnswerType.TEXT||type==AnswerType.SINGLE_SELECT){
             if(normalized.matches("(?:your |current )?(?:location|city (?:and )?state(?: region)?|city and state region)"))return exact(Identity.CITY_STATE,normalized);
             if(normalized.matches("(?:your |current )?city (?:and )?state (?:abbreviation|abbreviated|code)"))return exact(Identity.CITY_STATE_ABBREVIATION,normalized);

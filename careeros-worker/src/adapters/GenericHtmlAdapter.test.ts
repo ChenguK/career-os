@@ -110,3 +110,13 @@ it('separates current-location label from dropdown status and refuses unverified
  const adapter=new GenericHtmlAdapter();const observed=await adapter.collectObservation(page);expect(observed.questions[0].questionText).toBe('Current location');expect(observed.questions[0].fieldEvidence?.interactionKind).toBe('AUTOCOMPLETE');
  const result=await adapter.prepareFields(page,[{id:1,externalId:'id:location-input',canonicalKey:'city_state',answerType:'TEXT',textValue:'Reading, Pennsylvania',booleanValue:null,numberValue:null,source:'PREPARATION_APPROVAL',sourceRecordId:1,sourceVerifiedAt:'2026-10-30T00:00:00Z'}]);expect(result[0].outcome).toBe('FAILED');expect(await page.locator('#location-input').inputValue()).toBe('');await page.close();
 });
+
+it('preserves the actual employer length limit without treating a text field as an essay',async()=>{
+ const page=await browser.newPage();
+ try{
+  await page.setContent('<form><label for="javascript">How many years of professional experience do you have with JavaScript?</label><input id="javascript" maxlength="4"><label for="explanation">Describe your professional JavaScript experience</label><textarea id="explanation" maxlength="500"></textarea></form>');
+  const observed=await new GenericHtmlAdapter().collectObservation(page);
+  expect(observed.questions.map(q=>q.fieldEvidence?.maxLength)).toEqual([4,500]);
+  expect(observed.questions.map(q=>q.answerType)).toEqual(['TEXT','TEXT']);
+ }finally{await page.close();}
+});

@@ -32,7 +32,13 @@ public class WritingIntelligenceService {
  private WritingIntelligenceProvider provider(){return providers.stream().filter(p->p.id().equalsIgnoreCase(configured)).findFirst().filter(WritingIntelligenceProvider::available).orElseThrow(()->new Failure("PROVIDER_UNAVAILABLE","Assisted generation is unavailable for the configured provider. Retry after configuration, explicitly choose a basic draft, or write your own."));}
  public Draft coverLetter(Long app,String instruction,String style){return write(app,instruction,"DOCUMENT",Capability.COVER_LETTER_WRITER,style,null);}
  public Draft freshCoverLetter(Long app,String instruction,String style){return write(app,instruction,"DOCUMENT",Capability.COVER_LETTER_WRITER,style,null,true);}
- public Draft answer(Long app,Long questionId,String style){var rows=jdbc.queryForList("SELECT question_text,answer_type,approved_answer FROM application_questions WHERE id=? AND application_id=?",questionId,app);if(rows.size()!=1)throw new Failure("QUESTION_UNAVAILABLE","The employer question is unavailable");var q=rows.getFirst();return write(app,(String)q.get("question_text"),(String)q.get("answer_type"),Capability.ANSWER_WRITER,style,(String)q.get("approved_answer"));}
+ public Draft answer(Long app,Long questionId,String style){
+  var rows=jdbc.queryForList("SELECT question_text,answer_type,approved_answer,external_question_key FROM application_questions WHERE id=? AND application_id=?",questionId,app);
+  if(rows.size()!=1)throw new Failure("QUESTION_UNAVAILABLE","The employer question is unavailable");
+  var q=rows.getFirst();String original=(String)q.get("approved_answer");
+  if(authority!=null&&authority.staleExperienceAnswer(app,(String)q.get("external_question_key"),(String)q.get("question_text"),original))original=null;
+  return write(app,(String)q.get("question_text"),(String)q.get("answer_type"),Capability.ANSWER_WRITER,style,original);
+ }
  private synchronized Draft write(Long app,String question,String type,Capability capability,String style,String original){
   return write(app,question,type,capability,style,original,false);
  }
@@ -55,12 +61,37 @@ public class WritingIntelligenceService {
   for(int i=0;i<resume.projects().size();i++)evidence.add(new Evidence("RESUME:"+context.resumeMaterialId()+":PROJECT:"+i,"APPLICANT_PROJECT",json.writeValueAsString(resume.projects().get(i))));
   evidence.add(new Evidence("RESUME:"+context.resumeMaterialId()+":SKILLS","APPLICANT_SKILLS",json.writeValueAsString(resume.skills())));
   evidence.add(new Evidence("JOB:"+context.jobContextFingerprint(),"AUTHORITATIVE_JOB_CONTEXT",json.writeValueAsString(context.jobContext())));
-  for(String topic:context.jobContext().technologies())for(var v:knowledge.approvedFor(topic)){
-   evidence.add(new Evidence("KNOWLEDGE:"+v.id(),"APPLICANT_APPROVED_KNOWLEDGE",v.originalLanguage()));
-   if(v.meaning().professionalDuration()!=null&&!v.meaning().professionalDuration().isBlank())evidence.add(new Evidence("KNOWLEDGE:"+v.id()+":PROFESSIONAL","APPLICANT_PROFESSIONAL_DURATION",v.meaning().professionalDuration()));
+  var topics=new LinkedHashSet<>(context.jobContext().technologies());
+  com.chengukargbo.careeros.preparation.ExperienceQuestion.parse(question,com.chengukargbo.careeros.questions.QuestionEnums.AnswerType.TEXT).ifPresent(q->topics.add(com.chengukargbo.careeros.preparation.ExperienceQuestion.topicKey(q.topic())));
+  Set<Long> includedKnowledge=new HashSet<>();
+  for(String topic:topics)for(var v:knowledge.approvedFor(topic)){
+   if(!includedKnowledge.add(v.id()))continue;
+   if(v.meaning().experience()==null)evidence.add(new Evidence("KNOWLEDGE:"+v.id(),"APPLICANT_APPROVED_KNOWLEDGE",v.originalLanguage()));
+   var experience=v.meaning().experience();
+   if(experience!=null&&"APPLICANT_CONFIRMED".equals(experience.verificationStatus())&&"GLOBAL".equals(experience.scope())){
+    String duration=experience.duration().stripTrailingZeros().toPlainString()+" "+experience.unit().toLowerCase(java.util.Locale.ROOT)+" of "+experience.context().name().toLowerCase(java.util.Locale.ROOT).replace('_',' ')+" experience with "+v.topic();
+    evidence.add(new Evidence("KNOWLEDGE:"+v.id()+":VERIFIED_DURATION",experience.professional()?"APPLICANT_PROFESSIONAL_DURATION":"APPLICANT_EXPERIENCE_DURATION",duration));
+    if(experience.workDescription()!=null&&!experience.workDescription().isBlank())evidence.add(new Evidence("KNOWLEDGE:"+v.id()+":WORK","APPLICANT_CONFIRMED_CONTEXT",experience.workDescription()));
+   }
+   if(v.meaning().experience()==null&&v.meaning().professionalDuration()!=null&&!v.meaning().professionalDuration().isBlank())evidence.add(new Evidence("KNOWLEDGE:"+v.id()+":PROFESSIONAL","APPLICANT_PROFESSIONAL_DURATION",v.meaning().professionalDuration()));
   }
   if(original!=null&&!original.isBlank())evidence.add(new Evidence("APPLICATION:"+app+":CURRENT_ANSWER","APPLICANT_APPROVED_APPLICATION_ANSWER",original));
   return new Request(capability,question,type,List.copyOf(evidence),styles.selected(style),context.coverLetterInstructions(),null,List.of());
+ }
+ public Draft clarifiedAnswer(Long app,String question,String controlType,List<Evidence> evidence,String instructions){
+  if(authority!=null)authority.requireEligible(app);
+  var policy=new WritingInstructionClassifier().classify(question+" "+Objects.toString(instructions,"")).policy();
+  if(policy==WritingContent.AiPolicy.AI_PROHIBITED)throw new Failure("AI_PROHIBITED","Write this answer yourself; the employer requires human-authored writing.");
+  if(!"TEXT".equals(controlType)||evidence.isEmpty()||evidence.size()>20)throw new Failure("INTELLIGENCE_CAPABILITY_UNSUPPORTED","This control requires a factual value, not generated prose.");
+  Request request=new Request(Capability.ANSWER_WRITER,question,controlType,List.copyOf(evidence),List.of(),instructions,null,List.of());
+  var selected=provider();
+  var saved=steps==null?null:steps.pending(app,Capability.ANSWER_WRITER);
+  if(saved!=null){
+   if(!request.equals(saved.request())||!selected.id().equals(saved.provider())||!selected.model().equals(saved.model()))throw new Failure("WRITING_CONTEXT_CHANGED","An unfinished draft belongs to earlier evidence or another question. Review saved writing progress before starting another request.");
+   return finish(app,saved.invocation(),selected,request,saved.first(),saved.critic(),saved.revision(),policy);
+  }
+  UUID invocation=UUID.randomUUID();
+  return finish(app,invocation,selected,request,infer(app,invocation,"FIRST_DRAFT",selected,request),null,null,policy);
  }
  public Result suggest(Long app,UUID invocation,Request request){return infer(app,invocation,"SEMANTIC_SUGGESTIONS",provider(),request);}
  private Draft finish(Long app,UUID invocation,WritingIntelligenceProvider provider,Request request,Result first,Result savedCritic,Result savedRevision,WritingContent.AiPolicy policy){

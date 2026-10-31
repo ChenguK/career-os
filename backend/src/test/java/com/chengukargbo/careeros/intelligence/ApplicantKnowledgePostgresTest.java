@@ -17,4 +17,19 @@ class ApplicantKnowledgePostgresTest {
   service.save(new ApplicantKnowledgeService.Input("Fixture motivation",ApplicantKnowledgeService.Kind.CAREER_STORY,"",null,ApplicantKnowledgeService.Disposition.SKIPPED,null,null));
   assertThat(service.approvedFor("Fixture motivation")).isEmpty();
  }
+ @Test void anExplicitWithdrawalRetiresApprovalButAProposalDoesNot(){
+  var first=service.save(new ApplicantKnowledgeService.Input("Fixture withdrawal",ApplicantKnowledgeService.Kind.SKILL,"An approved account",null,ApplicantKnowledgeService.Disposition.APPROVED,null,null));
+  var proposal=service.save(new ApplicantKnowledgeService.Input("Fixture withdrawal",ApplicantKnowledgeService.Kind.SKILL,"An unconfirmed correction",null,ApplicantKnowledgeService.Disposition.PROPOSED,first.id(),null));
+  assertThat(service.approvedFor("Fixture withdrawal")).singleElement().satisfies(v->assertThat(v.id()).isEqualTo(first.id()));
+  service.save(new ApplicantKnowledgeService.Input("Fixture withdrawal",ApplicantKnowledgeService.Kind.SKILL,"",null,ApplicantKnowledgeService.Disposition.SKIPPED,proposal.id(),null));
+  assertThat(service.approvedFor("Fixture withdrawal")).isEmpty();
+ }
+
+ @Test void retainingAnUnverifiedInferenceDoesNotVerifyItsDuration(){
+  var experience=new ApplicantKnowledgeService.Experience(new java.math.BigDecimal("3"),"YEARS",true,ApplicantKnowledgeService.ExperienceContext.UNVERIFIED_RESUME_INFERENCE,null,"A résumé inference",null,null,"GLOBAL",null,null,null,null,null,null,null,null);
+  var meaning=new ApplicantKnowledgeService.Meaning(null,null,null,null,null,List.of(),List.of(),List.of(),null,List.of(),experience);
+  var value=service.save(new ApplicantKnowledgeService.Input("Fixture inference",ApplicantKnowledgeService.Kind.SKILL,"Retained as an unverified inference, not professional duration.",meaning,ApplicantKnowledgeService.Disposition.APPROVED,null,null));
+  assertThat(value.meaning().experience().verificationStatus()).isEqualTo("UNVERIFIED");assertThat(value.meaning().experience().verifiedAt()).isNull();
+ }
+
 }

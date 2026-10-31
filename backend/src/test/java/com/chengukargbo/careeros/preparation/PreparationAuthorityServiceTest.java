@@ -39,4 +39,10 @@ class PreparationAuthorityServiceTest {
     }
     @Test void anExplicitApplicationDeclarationCannotBeReplacedByAReusableEligibilityFact(){var answer=mock(ApprovedAnswerResponse.class);when(answer.canonicalKey()).thenReturn("work_authorization");when(answer.effectiveReusable()).thenReturn(true);when(answer.representativeQuestion()).thenReturn("Do you attest that you are authorized to work in the United States?");when(answer.resolvedBooleanValue()).thenReturn(true);when(answers.findAll()).thenReturn(List.of(answer));assertThat(service.resolve("work_authorization",answer.representativeQuestion()).available()).isFalse();assertThat(service.applicationApproved("true").available()).isTrue();}
     private ApplicantProfile profile(String first,String last){return new ApplicantProfile(first,last,null,"ada@example.com",null,null,null,null,null,null,null,null,null,RemoteType.UNKNOWN,null,"USD",null,null);}
+    @Test void recognizedExperienceGrammarPreservesAnExactLegacyApprovedNumericAnswer(){
+        var answer=mock(ApprovedAnswerResponse.class);when(answer.canonicalKey()).thenReturn("javascript_years");when(answer.effectiveReusable()).thenReturn(true);when(answer.answerType()).thenReturn(com.chengukargbo.careeros.answers.AnswerType.NUMBER);when(answer.representativeQuestion()).thenReturn("How many years of professional experience do you have with JavaScript?");when(answer.resolvedNumberValue()).thenReturn(new java.math.BigDecimal("3"));when(answers.findAll()).thenReturn(List.of(answer));
+        assertThat(service.resolve("experience_duration",answer.representativeQuestion()).safeValue()).isEqualTo("3");
+        assertThat(service.resolve("experience_duration","How many years of professional experience do you have with Python?").available()).isFalse();
+    }
+
 }

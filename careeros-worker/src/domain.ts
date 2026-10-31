@@ -16,6 +16,7 @@ export interface ObservedOption {
 }
 
 export interface ApplicantFieldEvidence {
+  maxLength?:number|null;
   parentQuestionId?:string|null;
   conditionalControlId?:string|null;
   placeholder?:string|null;

@@ -39,6 +39,13 @@ public class ApplicantFactResolutionService {
         if(!ordinary(q)||q.getFieldEvidence()!=null&&q.getFieldEvidence().requiresStructuredSelection())return authority.resolve((String)null);
         if(key!=null&&Set.of("first_name","last_name","full_name","preferred_name","email","phone","city_state","city_state_abbreviation","city_state_country","city","state_region","country","postal_code","portfolio_url","github_url","linkedin_url","education_credential","current_employer","current_job_title").contains(key)&&!Objects.equals(key,identify(q).canonicalKey()))return authority.resolve((String)null);
         var value=authority.resolve(key,q.getQuestionText());
+        if("experience_duration".equals(key)&&value.available()&&q.getAnswerType()==AnswerType.SINGLE_SELECT&&!options.resolve(q,value.safeValue()).available()){
+            var parsed=ExperienceQuestion.parse(q.getQuestionText(),q.getAnswerType());
+            if(parsed.isPresent()){
+                String candidate=value.safeValue()+" "+parsed.get().unit().toLowerCase(Locale.ROOT);
+                if(options.resolve(q,candidate).available())value=new PreparationAuthorityService.Authority(value.source(),true,candidate,value.components());
+            }
+        }
         if(value.available()&&!valid(key,value.safeValue()))return authority.resolve((String)null);
         if(!Set.of("education_credential","current_employer","current_job_title").contains(Objects.toString(key,""))||value.available()||value.source()==PreparationAuthorityService.Source.CONFLICTING_VERIFIED_VALUES||resumeContexts==null)return value;
         // Only an exact, singular, current, digest-bound credential. Never rank, rewrite or infer a degree.
@@ -96,6 +103,7 @@ public class ApplicantFactResolutionService {
                 &&saved.approvedAnswer()==null&&saved.proposedAnswer()==null;
         }).orElse(false);
     }
+    public boolean staleExperienceAnswer(Long app,ObservedQuestion question,String answer){return authority.staleExperienceAnswer(app,question.getExternalQuestionId(),question.getQuestionText(),answer);}
     public String profileVersion(){return authority.profileVersion();}
     public PreparationAuthorityService.Authority resolveCurrent(Long app,String externalId,String key,String fingerprint){
         return current(app).stream().filter(q->Objects.equals(q.getExternalQuestionId(),externalId)&&Objects.equals(q.getQuestionFingerprint(),fingerprint)).findFirst().map(q->{var value=resolve(q,key);return controlReady(q,value)?value:authority.resolve((String)null);}).orElseGet(()->authority.resolve((String)null));

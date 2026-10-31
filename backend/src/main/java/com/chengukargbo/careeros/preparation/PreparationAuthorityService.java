@@ -9,10 +9,44 @@ import com.chengukargbo.careeros.profile.*;
 @Service
 @Transactional(readOnly = true)
 public class PreparationAuthorityService {
-    public enum Source { VERIFIED_APPLICANT_PROFILE, DERIVED_VERIFIED_VALUE, APPROVED_ANSWER, APPLICATION_APPROVED_ANSWER, VERIFIED_RESUME, NO_TRUSTED_ANSWER, CONFLICTING_VERIFIED_VALUES }
+    public enum Source { VERIFIED_APPLICANT_PROFILE, DERIVED_VERIFIED_VALUE, APPROVED_ANSWER, APPLICATION_APPROVED_ANSWER, VERIFIED_RESUME, VERIFIED_APPLICANT_KNOWLEDGE, NO_TRUSTED_ANSWER, CONFLICTING_VERIFIED_VALUES }
     public record FactComponent(String canonicalKey,String value,String authoritySource,String profileVersion) {}
     public record Authority(Source source,boolean available,String safeValue,List<FactComponent> components) {
         public Authority(Source source,boolean available,String value){this(source,available,value,List.of());}
+    }
+    private com.chengukargbo.careeros.intelligence.ApplicantKnowledgeService knowledge;
+    @org.springframework.beans.factory.annotation.Autowired void knowledge(com.chengukargbo.careeros.intelligence.ApplicantKnowledgeService value){knowledge=value;}
+    public Authority experience(String wording,com.chengukargbo.careeros.questions.QuestionEnums.AnswerType type){
+        var parsed=ExperienceQuestion.parse(wording,type);
+        if(parsed.isEmpty()||parsed.get().narrative())return none();
+        var question=parsed.get();
+        var values=(knowledge==null?java.util.List.<com.chengukargbo.careeros.intelligence.ApplicantKnowledgeService.View>of():knowledge.approvedFor(ExperienceQuestion.topicKey(question.topic()))).stream()
+            .filter(v->v.meaning().experience()!=null).filter(v->{var e=v.meaning().experience();return "APPLICANT_CONFIRMED".equals(e.verificationStatus())&&"GLOBAL".equals(e.scope())&&(!question.professional()||e.professional())&&(question.usage()||e.durationIn(question.unit())!=null);}).toList();
+        if(values.isEmpty()){
+            var legacy=conditionalKey(wording,type);
+            if(legacy.isPresent())return answers.findAll().stream().filter(a->a.effectiveReusable()&&legacy.get().equals(a.canonicalKey())&&a.answerType()==com.chengukargbo.careeros.answers.AnswerType.NUMBER&&a.resolvedNumberValue()!=null&&a.resolvedNumberValue().signum()>=0&&ApplicantFactSemanticResolver.normalize(a.representativeQuestion()).equals(ApplicantFactSemanticResolver.normalize(wording))).map(a->new Authority(Source.APPROVED_ANSWER,true,a.resolvedNumberValue().stripTrailingZeros().toPlainString())).findFirst().orElseGet(this::none);
+            return none();
+        }
+        if(values.size()!=1)return new Authority(Source.CONFLICTING_VERIFIED_VALUES,false,null);
+        var record=values.getFirst();String duration=question.usage()?Boolean.toString(record.meaning().experience().duration().signum()>0):record.meaning().experience().durationIn(question.unit()).stripTrailingZeros().toPlainString();
+        return new Authority(Source.VERIFIED_APPLICANT_KNOWLEDGE,true,duration,List.of(new FactComponent("experience_duration",duration,Source.VERIFIED_APPLICANT_KNOWLEDGE.name(),"KNOWLEDGE:"+record.id())));
+    }
+    public static String answerHash(String answer){try{return HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(Objects.toString(answer,"").strip().getBytes(java.nio.charset.StandardCharsets.UTF_8)));}catch(java.security.NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}}
+    public boolean staleExperienceAnswer(Long app,String external,String wording,String answer){
+        if(knowledge==null||answer==null)return false;
+        if(applications!=null&&applications.findById(app).map(a->!Set.of("SAVED","PREPARING").contains(a.getStatus().name())).orElse(true))return false;
+        var parsed=ExperienceQuestion.parse(wording,com.chengukargbo.careeros.questions.QuestionEnums.AnswerType.TEXT);
+        if(parsed.isEmpty())return false;
+        String topic=ExperienceQuestion.topicKey(parsed.get().topic());
+        var current=knowledge.approvedFor(topic);
+        Set<Long> bound=new HashSet<>();
+        if(jdbc!=null)for(String provenance:jdbc.queryForList("select h.provenance from application_question_answer_history h join application_questions q on q.id=h.application_question_id where q.application_id=? and q.external_question_key=? and h.answer_status='APPROVED' and h.provenance like '{%'",String.class,app,external))try{
+            var binding=json.readTree(provenance);
+            if("APPLICANT_KNOWLEDGE_BINDING".equals(binding.path("kind").asText())&&answerHash(answer).equals(binding.path("answerHash").asText()))bound.add(binding.path("knowledgeRevisionId").asLong());
+        }catch(Exception malformed){/* Historical free-form provenance is not answer authority. */}
+        return knowledge.history().stream().filter(v->v.topic().equals(topic)&&v.disposition().equals("APPROVED")&&v.meaning().experience()!=null)
+            .filter(v->{var e=v.meaning().experience();return bound.contains(v.id())||Objects.equals(e.applicationId(),app)&&Objects.equals(e.externalQuestionId(),external)&&Objects.equals(e.approvedAnswerHash(),answerHash(answer));})
+            .anyMatch(v->current.stream().noneMatch(c->c.meaning().experience()!=null&&Objects.equals(c.meaning().experience().duration(),v.meaning().experience().duration())&&Objects.equals(c.meaning().experience().context(),v.meaning().experience().context())&&Objects.equals(c.meaning().experience().workDescription(),v.meaning().experience().workDescription())&&Objects.equals(c.meaning().experience().unit(),v.meaning().experience().unit())&&Objects.equals(c.meaning().experience().organization(),v.meaning().experience().organization())&&Objects.equals(c.meaning().experience().scope(),v.meaning().experience().scope())));
     }
     private final ApplicantProfileRepository profiles; private final ApprovedAnswerService answers;
     public PreparationAuthorityService(ApplicantProfileRepository profiles,ApprovedAnswerService answers){this.profiles=profiles;this.answers=answers;}
@@ -122,6 +156,7 @@ public class PreparationAuthorityService {
     /** Conditional answers require full question equivalence, not just a reusable key. */
     public Authority resolve(String key,String questionText){
         if(key==null)return none();
+        if(key.equals("experience_duration"))return experience(questionText,com.chengukargbo.careeros.questions.QuestionEnums.AnswerType.TEXT);
         var words=new HashSet<>(Arrays.asList(ApplicantFactSemanticResolver.normalize(questionText).split(" ")));
         if(Set.of("consent","agree","agreement","certify","certification","attest","attestation","acknowledge","acknowledgment","acknowledgement","declare","declaration").stream().anyMatch(words::contains))return none();
         if(UNIVERSAL.contains(key)||Set.of("city_state","city_state_abbreviation","city_state_country").contains(key))return resolve(key);
