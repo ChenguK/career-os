@@ -46,6 +46,7 @@ public class SourceReferenceService {
   String question=instruction.contains("QUESTION: ")?instruction.substring(instruction.indexOf("QUESTION: ")+10).split(" \\| EMPLOYER_INSTRUCTION:",2)[0]:instruction;
   var observed=facts==null?null:facts.currentQuestion(applicationId,task.getExternalControlId()).orElse(null);
   if(observed!=null)question=observed.getQuestionText();
+  if(applicantAvailabilityQuestion(question))return new Packet(applicationId,taskId,question,allAiAssistanceProhibited,List.of());
   var meaning=observed==null?new com.chengukargbo.careeros.preparation.ApplicantFactSemanticResolver().resolve(question,com.chengukargbo.careeros.questions.QuestionEnums.AnswerType.TEXT):facts.identify(observed);
   if(!meaning.requiresHumanConfirmation()||ApplicantEvidenceRetriever.factualOrOpaque(question)){
    List<Reference> factual=new ArrayList<>();
@@ -64,7 +65,7 @@ public class SourceReferenceService {
   String normalized=(question+" "+instruction).toLowerCase(Locale.ROOT);
   if(companyReferences!=null&&(normalized.contains("principle")||normalized.contains("value")||normalized.contains("cover letter")))for(var ref:normalized.contains("cover letter")?companyReferences.findByApplicationIdOrderByIdAsc(applicationId):companyReferences.findByApplicationIdAndCategoryOrderByIdAsc(applicationId,"COMPANY_PRINCIPLE"))references.add(new Reference(ref.getCategory(),ref.getTitle(),ref.getFactualText(),ref.getSourceIdentity(),null,ref.getSourceFingerprint(),null,null,null,null));
   if(generationContexts!=null&&(normalized.contains("essential")||normalized.contains("schedule")||normalized.contains("hours")||normalized.contains("cover letter"))){var context=generationContexts.build(applicationId,null,instruction);String source=jobSource(applicationId,app.getJobOpportunity().getApplicationUrl());for(String fact:context.jobContext().responsibilities())references.add(new Reference("JOB_FUNCTION","Verified core job function",fact,source,null,context.jobContextFingerprint(),null,null,null,null));for(String fact:context.jobContext().qualifications())references.add(new Reference("JOB_QUALIFICATION","Verified job qualification",fact,source,null,context.jobContextFingerprint(),null,null,null,null));}
-  boolean employerContextQuestion=normalized.contains("principle")||normalized.contains("value")||normalized.contains("essential")||normalized.contains("schedule")||normalized.contains("hours");
+  boolean employerContextQuestion=requiresEmployerContext(question);
   // Fixed source order, no personalized argument selection. Principles may show original applicant evidence separately without asserting a match.
   if(normalized.contains("principle")||normalized.contains("value")||normalized.contains("cover letter")){for(var role:structure.employment())add(references,"RESUME_EMPLOYMENT","Original résumé employment entry",role.provenance(),stored,extraction);for(var project:structure.projects())add(references,"RESUME_PROJECT","Original résumé project",project.provenance(),stored,extraction);}
   else if(!employerContextQuestion)for(var match:new ApplicantEvidenceRetriever().retrieve(question,structure))add(references,match.kind(),match.title(),match.provenance(),stored,extraction);
@@ -78,6 +79,20 @@ public class SourceReferenceService {
   if(start<1||end<start||end>lines.length)throw new BusinessValidationException("Reference provenance is out of bounds");
   String original=String.join("\n",Arrays.copyOfRange(lines,start-1,end));
   out.add(new Reference(kind,title,original,"Career Material "+view.careerMaterialId(),view.careerMaterialId(),view.materialDigest(),view.id(),view.schemaVersion(),start,end));
+ }
+ /** Availability is an applicant decision, not a fact inferred from employer or résumé evidence. */
+ static boolean applicantAvailabilityQuestion(String question){
+  String text=com.chengukargbo.careeros.preparation.ApplicantFactSemanticResolver.normalize(question);
+  Set<String> words=new HashSet<>(Arrays.asList(text.split(" ")));
+  if(Set.of("essential","principle","principles","value","values").stream().anyMatch(words::contains))return false;
+  boolean schedule=Set.of("hours","schedule","shift","shifts","weekend","weekends","weekday","weekdays","evening","evenings","night","nights","days").stream().anyMatch(words::contains);
+  return schedule&&(text.matches("(?:are you|will you be|would you be) (?:available|willing) (?:to work|for) .*")
+      ||text.matches("can you work .*"));
+ }
+ static boolean requiresEmployerContext(String question){
+  if(applicantAvailabilityQuestion(question))return false;
+  String text=Objects.toString(question,"").toLowerCase(Locale.ROOT);
+  return text.contains("principle")||text.contains("value")||text.contains("essential")||text.contains("schedule")||text.contains("hours");
  }
  static boolean prohibitsAllAssistance(String text){String value=Objects.toString(text,"").toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+"," ");
   return value.contains("all ai assistance")||value.contains("any ai use is prohibited")||value.contains("no ai assistance of any kind")||value.contains("without any ai assistance");}

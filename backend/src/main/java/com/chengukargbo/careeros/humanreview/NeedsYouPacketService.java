@@ -146,7 +146,7 @@ public class NeedsYouPacketService {
             if("HUMAN_COVER_LETTER_PDF".equals(id)||HumanReviewService.COVER_LETTER_WRITING_CONTROL.equals(id)){items.add(new Item(task.id(),"LOCAL_MATERIAL",id,task.explanation(),true,"PDF",false,List.of(),null,null));continue;}
             var request=requests.get(id);if(id.startsWith("survey:"))continue;if(request==null||id.startsWith("NARRATIVE:"))continue;var control=controls.current(applicationId,id);
             QuestionAssistanceService.Packet help="TEXT".equals(control.answerType())?assistance.get(applicationId,task.id()):null;SourceReferenceService.Packet refs=sources.get(applicationId,task.id());
-            String normalized=request.question().toLowerCase(Locale.ROOT);boolean employerContext=normalized.contains("principle")||normalized.contains("value")||normalized.contains("essential")||normalized.contains("schedule")||normalized.contains("hours");
+            boolean employerContext=SourceReferenceService.requiresEmployerContext(request.question());
             if(employerContext&&refs.references().stream().noneMatch(ref->ref.kind().startsWith("COMPANY_")||ref.kind().startsWith("JOB_")))throw new BusinessValidationException("Authoritative employer or job support is unavailable for "+request.question());
             items.add(new Item(task.id(),help!=null&&help.mode()==QuestionAssistanceService.Mode.HUMAN_ONLY_NO_AI_ASSISTANCE?"HUMAN_ONLY_NARRATIVE":"APPLICANT_QUESTION",id,request.question().matches("(?:name|id):.*")?"Question text could not be identified.":request.question(),request.required(),control.answerType(),request.reusableAllowed(),control.options(),help,refs));
         }
