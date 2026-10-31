@@ -379,7 +379,7 @@ describe("AshbyAdapter", () => {
     const observation = await adapter.collectObservation(page);
     expect(observation.questions).toEqual([{
       externalQuestionId: "travel", questionText: "Can you travel?", answerType: "BOOLEAN",
-      fieldEvidence:{accessibleLabel:"Can you travel?",inputName:"travel",inputId:null,inputType:"checkbox",autocomplete:null,scopeLabel:null},
+      fieldEvidence:{placeholder:null,instructions:null,interactionKind:"PLAIN",accessibleLabel:"Can you travel?",inputName:"travel",inputId:null,inputType:"checkbox",autocomplete:null,scopeLabel:null},
       required: true, pageKey: "application", displayOrder: 0,
       options: [
         { externalOptionId: "true", value: "Yes", label: "Yes", displayOrder: 0 },
@@ -405,7 +405,7 @@ describe("AshbyAdapter", () => {
 
     expect(observation.questions).toEqual([{
       externalQuestionId: "authorized", questionText: "Are you authorized?",
-      fieldEvidence:{accessibleLabel:"Are you authorized?",inputName:"authorized",inputId:"authorized-yes",inputType:"radio",autocomplete:null,scopeLabel:"Are you authorized?"},
+      fieldEvidence:{placeholder:null,instructions:null,interactionKind:"PLAIN",accessibleLabel:"Are you authorized?",inputName:"authorized",inputId:"authorized-yes",inputType:"radio",autocomplete:null,scopeLabel:"Are you authorized?"},
       answerType: "SINGLE_SELECT", required: false, pageKey: "application", displayOrder: 0,
       options: [
         { externalOptionId: "provider-yes", value: "Yes", label: "Yes", displayOrder: 0 },
@@ -583,7 +583,7 @@ describe("AshbyAdapter", () => {
     const observation = await adapter.collectObservation(page);
     expect(observation.questions).toEqual([{
       externalQuestionId: "custom_location", questionText: "Sanitized question",
-      fieldEvidence:{accessibleLabel:"Sanitized question",inputName:null,inputId:null,inputType:"text",autocomplete:null,scopeLabel:null},
+      fieldEvidence:{placeholder:null,instructions:null,interactionKind:"AUTOCOMPLETE",accessibleLabel:"Sanitized question",inputName:null,inputId:null,inputType:"text",autocomplete:null,scopeLabel:null},
       answerType: "SINGLE_SELECT", required, pageKey: "application",
       displayOrder: 0, options: [],
     }]);
@@ -600,7 +600,7 @@ describe("AshbyAdapter", () => {
     </form>`);
     expect((await adapter.collectObservation(page)).questions).toEqual([{
       externalQuestionId: "owner_is_entry", questionText: "Sanitized question",
-      fieldEvidence:{accessibleLabel:"Sanitized question",inputName:null,inputId:null,inputType:"text",autocomplete:null,scopeLabel:null},
+      fieldEvidence:{placeholder:null,instructions:null,interactionKind:"AUTOCOMPLETE",accessibleLabel:"Sanitized question",inputName:null,inputId:null,inputType:"text",autocomplete:null,scopeLabel:null},
       answerType: "SINGLE_SELECT", required: true, pageKey: "application",
       displayOrder: 0, options: [],
     }]);
@@ -635,7 +635,7 @@ describe("AshbyAdapter", () => {
     </form>`);
     expect((await adapter.collectObservation(page)).questions).toEqual([{
       externalQuestionId: "provider_select", questionText: "Sanitized question",
-      fieldEvidence:{accessibleLabel:"Sanitized question",inputName:null,inputId:null,inputType:"text",autocomplete:null,scopeLabel:null},
+      fieldEvidence:{placeholder:null,instructions:null,interactionKind:"AUTOCOMPLETE",accessibleLabel:"Sanitized question",inputName:null,inputId:null,inputType:"text",autocomplete:null,scopeLabel:null},
       answerType: "SINGLE_SELECT", required: false, pageKey: "application",
       displayOrder: 0, options: [],
     }]);

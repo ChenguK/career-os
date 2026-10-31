@@ -767,15 +767,6 @@ export default function ApplicationsPage() {
 
       {queueOpen&&!editingRecord&&<NeedsYouQueue onReview={(id,kind,jobId)=>void openNeedsYou(id,kind,jobId)} onClose={()=>{setQueueOpen(false);setHumanReviewRevision(v=>v+1);}}/>}
 
-      {!editingRecord &&
-        availableJobs.length === 0 &&
-        jobs.length > 0 && (
-          <p>
-            Every saved job already has an application
-            record.
-          </p>
-        )}
-
       {jobs.length === 0 && !isLoading && (
         <p>
           Add a job before creating an application.

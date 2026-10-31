@@ -2,6 +2,7 @@ import {apiRequest} from '../../shared/api/apiClient';
 import type {Question,QuestionContext} from './questionsApi';
 export interface ReviewItem {
  externalId:string;fingerprint:string;questionId:number|null;questionText:string;answerType:string;required:boolean;
+ employerSelectionRequired?:boolean;referenceAnswer?:string|null;
  context:QuestionContext|null;options:{value:string;label:string}[];
  state:'UNANSWERED'|'DRAFT'|'APPROVED'|'CHANGED'|'SKIPPED'|'BLOCKED';answer:string|null;reason:string;
 }

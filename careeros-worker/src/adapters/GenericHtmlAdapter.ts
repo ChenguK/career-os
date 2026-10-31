@@ -62,11 +62,21 @@ export class GenericHtmlAdapter implements AtsAdapter {
         const referenced=control.getAttribute("aria-labelledby")?.trim().split(/\s+/);
         if(referenced?.length){const nodes=referenced.map(id=>document.getElementById(id));if(nodes.every(Boolean)){const value=clean(nodes.map(n=>n!.textContent??"").join(" "));if(value)return value;}}
         const aria=control.getAttribute("aria-label");if(aria?.trim())return clean(aria);
-        const labels=[...control.labels??[]].map(native=>{const copy=native.cloneNode(true) as HTMLElement;copy.querySelectorAll('input,textarea,select,button,script,style').forEach(e=>e.remove());return clean(copy.textContent??"");}).filter(Boolean);
-        const unique=[...new Set(labels)];return unique.length===1?unique[0]:null;
+        const labels=[...control.labels??[]].map(native=>{const copy=native.cloneNode(true) as HTMLElement;copy.querySelectorAll('input,textarea,select,button,script,style,[role=listbox],[aria-live],.dropdown-container,.application-field').forEach(e=>e.remove());return clean(copy.textContent??"");}).filter(Boolean);
+        const unique=[...new Set(labels)];if(unique.length===1)return unique[0];
+        // A sibling label in the same explicit question/control pair is structural association,
+        // unlike a nearest-text search across unrelated questions.
+        const pair=control.closest('.application-field')?.parentElement;
+        const direct=pair?.querySelectorAll(':scope > .application-label');
+        if(direct?.length===1)return clean(direct[0].textContent??'');
+        const group=control.closest('fieldset,[role="group"],[data-question-id],.application-question');
+        const heading=group?.querySelector(':scope > legend,:scope > .application-label,:scope > [data-question-label]');
+        const members=group?.querySelectorAll('input:not([type=hidden]),textarea,select');
+        return heading&&members?.length===1?clean(heading.textContent??''):null;
       };
       const questions: FormObservation["questions"] = [];
       const materialRequirements: FormObservation["materialRequirements"] = [];
+      const seenGroups=new Set<string>();
       controls.forEach((control, displayOrder) => {
         const externalId = identity(control); if (!externalId) return;
         if (control instanceof HTMLInputElement && control.type === "file") {
@@ -77,16 +87,31 @@ export class GenericHtmlAdapter implements AtsAdapter {
             acceptTypes: control.accept || null, displayOrder, pageKey: "application" }); return;
         }
         const input = control instanceof HTMLInputElement ? control.type : "text";
+        const isChoice=input==='radio'||input==='checkbox';
+        const group=control.closest('fieldset,[role="group"],[data-question-id],.application-question');
+        const choices=isChoice&&control.name?controls.filter(c=>c instanceof HTMLInputElement&&c.type===input&&c.name===control.name&&c.closest('fieldset,[role="group"],[data-question-id],.application-question')===group):[];
+        const grouped=choices.length>1;
+        const groupId=grouped?`name:${control.name}`:externalId;
+        if(grouped&&seenGroups.has(groupId))return;
+        if(grouped)seenGroups.add(groupId);
+        const parentLabel=group?.querySelector(':scope > legend,:scope > .application-label,:scope > [data-question-label]')?.textContent?.replace(/[\s*✱]+$/u,'').trim();
+        const section=control.closest('.section,[data-section-id]');
+        const sectionLabel=control.closest('fieldset')?.querySelector(':scope > legend')?.textContent?.trim()||section?.querySelector(':scope > h3,:scope > h4,:scope > legend')?.textContent?.trim()||null;
+        const ownLabel=grouped?parentLabel:label(control);
+        // Preserve exact section instructions when they supply the unit/meaning of a card field.
+        const fullLabel=ownLabel&&sectionLabel&&/years|months|experience/i.test(sectionLabel)?`${sectionLabel} — ${ownLabel}`:ownLabel;
+        const field=control.closest('.application-field')??control.parentElement;
+        const interactionKind=control.getAttribute('role')==='combobox'||control.hasAttribute('list')||control.hasAttribute('aria-autocomplete')||!!field?.querySelector('[role=listbox],.dropdown-results,input[type=hidden][name*="location" i]')?'AUTOCOMPLETE':control instanceof HTMLSelectElement?'NATIVE_SELECT':grouped?'CUSTOM_SELECTION':'PLAIN';
         const answerType = control instanceof HTMLSelectElement ? (control.multiple ? "MULTI_SELECT" : "SINGLE_SELECT")
-          : input === "checkbox" ? "BOOLEAN" : input === "radio" ? "SINGLE_SELECT"
+          : input === "checkbox" ? (grouped?"MULTI_SELECT":"BOOLEAN") : input === "radio" ? "SINGLE_SELECT"
             : input === "number" ? "NUMBER" : "TEXT";
-        questions.push({ externalQuestionId: externalId, questionText: label(control) ?? externalId,
-          answerType, required: control.required, pageKey: "application", displayOrder, options: control instanceof HTMLSelectElement
+        questions.push({ externalQuestionId: groupId, questionText: fullLabel ?? externalId,
+          answerType, required: grouped?choices.some(choice=>choice.required):control.required, pageKey: "application", displayOrder, availability:control.disabled?"DISABLED":control.getClientRects().length===0?"HIDDEN":"AVAILABLE", options: grouped?choices.map((choice,order)=>({externalOptionId:choice.id?`id:${choice.id}`:`${groupId}:value:${(choice as HTMLInputElement).value}`,value:(choice as HTMLInputElement).value,label:label(choice)??"Question text could not be identified.",displayOrder:order})):control instanceof HTMLSelectElement
             ? [...control.options].filter(option=>option.value&&!option.disabled&&!option.hidden&&!(option.parentElement instanceof HTMLOptGroupElement&&option.parentElement.disabled))
               .map((option,order)=>({externalOptionId:option.id?`id:${option.id}`:`${externalId}:value:${option.value}`,value:option.value,label:option.label,displayOrder:order})) : [],
-          fieldEvidence: {accessibleLabel:label(control)??null,inputName:control.name||null,inputId:control.id||null,
+          fieldEvidence: {parentQuestionId:group?.id||group?.getAttribute("data-question-id")||(control.name?.startsWith("cards[")?`name:${control.name.replace(/\[field[^\]]*\]$/,'')}`:null),conditionalControlId:control.getAttribute("data-depends-on")||group?.getAttribute("data-depends-on")||null,accessibleLabel:fullLabel??null,placeholder:control.getAttribute("placeholder"),instructions:sectionLabel,interactionKind,inputName:control.name||null,inputId:control.id||null,
             inputType:control instanceof HTMLSelectElement?'select':control instanceof HTMLTextAreaElement?'textarea':control.type,
-            autocomplete:control.getAttribute('autocomplete'),scopeLabel:control.closest('fieldset')?.querySelector(':scope > legend')?.textContent?.trim()||null} });
+            autocomplete:control.getAttribute('autocomplete'),scopeLabel:sectionLabel} });
       });
       return { questions, materialRequirements };
     });
@@ -106,6 +131,7 @@ export class GenericHtmlAdapter implements AtsAdapter {
         count === 0 ? "Approved field identity was not found" : "Approved field identity was ambiguous")); blocked = true; continue; }
       try {
         if(!await locator.isVisible()||!await locator.isEnabled())throw new Error("Control unavailable");
+        if(await locator.evaluate(element=>element.getAttribute('role')==='combobox'||element.hasAttribute('list')||element.hasAttribute('aria-autocomplete')||!!(element.closest('.application-field')??element.parentElement)?.querySelector('[role=listbox],.dropdown-results,input[type=hidden][name*="location" i]')))throw new Error('Structured option selection requires verified support');
         const structure=await nativeStructure(locator);
         if (await locator.evaluate(element => element instanceof HTMLSelectElement)) {
           const option = await approvedNativeOption(locator, field.externalId, field.textValue);

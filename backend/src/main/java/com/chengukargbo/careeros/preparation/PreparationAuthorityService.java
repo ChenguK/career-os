@@ -10,7 +10,10 @@ import com.chengukargbo.careeros.profile.*;
 @Transactional(readOnly = true)
 public class PreparationAuthorityService {
     public enum Source { VERIFIED_APPLICANT_PROFILE, DERIVED_VERIFIED_VALUE, APPROVED_ANSWER, APPLICATION_APPROVED_ANSWER, VERIFIED_RESUME, NO_TRUSTED_ANSWER, CONFLICTING_VERIFIED_VALUES }
-    public record Authority(Source source,boolean available,String safeValue) {}
+    public record FactComponent(String canonicalKey,String value,String authoritySource,String profileVersion) {}
+    public record Authority(Source source,boolean available,String safeValue,List<FactComponent> components) {
+        public Authority(Source source,boolean available,String value){this(source,available,value,List.of());}
+    }
     private final ApplicantProfileRepository profiles; private final ApprovedAnswerService answers;
     public PreparationAuthorityService(ApplicantProfileRepository profiles,ApprovedAnswerService answers){this.profiles=profiles;this.answers=answers;}
     public static final String REMOTE_CONSTRAINT="APPLICANT_CONSTRAINT_DECISION";
@@ -115,13 +118,13 @@ public class PreparationAuthorityService {
         if("OVERRIDE_THIS_APPLICATION".equals(decision)){Long app=jdbc.queryForObject("select application_id from application_human_review_tasks where id=?",Long.class,task);var prior=decisions(app).stream().filter(d->"REMOTE_ONLY_CONFIRMED".equals(d.get("reason_code"))).findFirst().orElseThrow();metadata.put("jobContextVersion",jobContextVersion(app));metadata.put("constraintEventId",prior.get("id").toString());}
         jdbc.update("insert into human_intervention_events(human_review_task_id,event_type,resulting_intervention_state,reason_code,safe_metadata_json) values(?,'APPLICANT_CONSTRAINT_DECISION',?,?,cast(? as jsonb))",task,decision.equals("REMOTE_ONLY_CONFIRMED")?"PENDING_USER":"COMPLETED",decision,json.writeValueAsString(metadata));
     }
-    public Authority resolve(String key){if(key==null)return none();List<Authority> candidates=new ArrayList<>();ApplicantProfile p=profiles.findByProfileKey(ApplicantProfile.PRIMARY_PROFILE_KEY).orElse(null);if(p!=null&&p.isVerified()){String value=profileValue(p,key);if(value!=null)candidates.add(new Authority(key.equals("full_name")?Source.DERIVED_VERIFIED_VALUE:Source.VERIFIED_APPLICANT_PROFILE,true,bounded(value)));}answers.findAll().stream().filter(a->a.canonicalKey().equals(key)&&a.effectiveReusable()).map(a->new Authority(Source.APPROVED_ANSWER,true,bounded(display(a.resolvedTextValue(),a.resolvedBooleanValue(),a.resolvedNumberValue(),a.resolvedCurrency())))).filter(a->a.safeValue()!=null).forEach(candidates::add);if(candidates.stream().map(a->comparable(key,a.safeValue())).distinct().count()>1)return new Authority(Source.CONFLICTING_VERIFIED_VALUES,false,null);return candidates.stream().findFirst().orElseGet(this::none);}
+    public Authority resolve(String key){if(key==null)return none();if(Set.of("city_state","city_state_abbreviation","city_state_country").contains(key))return compositeLocation(key);List<Authority> candidates=new ArrayList<>();ApplicantProfile p=profiles.findByProfileKey(ApplicantProfile.PRIMARY_PROFILE_KEY).orElse(null);if(p!=null&&p.isVerified()){String value=profileValue(p,key);if(value!=null)candidates.add(new Authority(key.equals("full_name")?Source.DERIVED_VERIFIED_VALUE:Source.VERIFIED_APPLICANT_PROFILE,true,bounded(value)));}answers.findAll().stream().filter(a->a.canonicalKey().equals(key)&&a.effectiveReusable()).map(a->new Authority(Source.APPROVED_ANSWER,true,bounded(display(a.resolvedTextValue(),a.resolvedBooleanValue(),a.resolvedNumberValue(),a.resolvedCurrency())))).filter(a->a.safeValue()!=null).forEach(candidates::add);if(candidates.stream().map(a->comparable(key,a.safeValue())).distinct().count()>1)return new Authority(Source.CONFLICTING_VERIFIED_VALUES,false,null);var chosen=candidates.stream().findFirst().orElseGet(this::none);if(key.equals("full_name")&&chosen.source()==Source.DERIVED_VERIFIED_VALUE){var first=resolve("first_name");var last=resolve("last_name");if(!first.available()||!last.available())return first.source()==Source.CONFLICTING_VERIFIED_VALUES||last.source()==Source.CONFLICTING_VERIFIED_VALUES?new Authority(Source.CONFLICTING_VERIFIED_VALUES,false,null):none();return new Authority(chosen.source(),true,chosen.safeValue(),List.of(new FactComponent("first_name",first.safeValue(),first.source().name(),profileVersion()),new FactComponent("last_name",last.safeValue(),last.source().name(),profileVersion())));}return chosen;}
     /** Conditional answers require full question equivalence, not just a reusable key. */
     public Authority resolve(String key,String questionText){
         if(key==null)return none();
         var words=new HashSet<>(Arrays.asList(ApplicantFactSemanticResolver.normalize(questionText).split(" ")));
         if(Set.of("consent","agree","agreement","certify","certification","attest","attestation","acknowledge","acknowledgment","acknowledgement","declare","declaration").stream().anyMatch(words::contains))return none();
-        if(UNIVERSAL.contains(key))return resolve(key);
+        if(UNIVERSAL.contains(key)||Set.of("city_state","city_state_abbreviation","city_state_country").contains(key))return resolve(key);
         var intent=new com.chengukargbo.careeros.narratives.ApplicationWritingSemantics.IntentClassifier().classify(questionText).intent();
         switch(intent){
             case EMPLOYER_INTEREST,ROLE_INTEREST,QUALIFICATION,EXPERIENCE_EXAMPLE,TECHNICAL_EXPLANATION,VALUES_ALIGNMENT,CAREER_MOTIVATION,OTHER_NARRATIVE,DEMOGRAPHIC_OR_VOLUNTARY_DISCLOSURE -> {return none();}
@@ -147,6 +150,25 @@ public class PreparationAuthorityService {
             .map(com.chengukargbo.careeros.answers.dto.ApprovedAnswerResponse::canonicalKey).distinct().toList();
         return keys.size()==1?Optional.of(keys.getFirst()):Optional.empty();
     }
+    private Authority compositeLocation(String key){
+        var city=resolve("city");var state=resolve("state_region");
+        var required=new LinkedHashMap<String,Authority>();required.put("city",city);required.put("state_region",state);
+        var country=resolve("country");if(key.equals("city_state_country"))required.put("country",country);
+        if(required.values().stream().anyMatch(a->a.source()==Source.CONFLICTING_VERIFIED_VALUES))return new Authority(Source.CONFLICTING_VERIFIED_VALUES,false,null);
+        if(required.values().stream().anyMatch(a->!a.available()))return none();
+        String region=state.safeValue().strip();
+        boolean us=country.available()&&Set.of("united states","united states of america","us","usa").contains(ApplicantFactSemanticResolver.normalize(country.safeValue()));
+        if(us){String code=US_REGIONS.entrySet().stream().filter(e->e.getKey().equalsIgnoreCase(state.safeValue().strip())||e.getValue().equalsIgnoreCase(state.safeValue().strip())).map(Map.Entry::getKey).findFirst().orElse(null);
+            if(code==null&&key.equals("city_state_abbreviation"))return none();
+            if(code!=null){region=key.equals("city_state_abbreviation")?code:US_REGIONS.get(code);required.put("country",country);}
+        }else if(key.equals("city_state_abbreviation"))return none();
+        String value=city.safeValue().strip()+", "+region+(key.equals("city_state_country")?", "+country.safeValue().strip():"");
+        var components=required.entrySet().stream().map(e->new FactComponent(e.getKey(),e.getValue().safeValue(),e.getValue().source().name(),profileVersion())).toList();
+        return new Authority(Source.DERIVED_VERIFIED_VALUE,true,value,components);
+    }
+    // Deterministic jurisdiction-bound formatting, never a source of applicant residence.
+    private static final Map<String,String> US_REGIONS=usRegions();
+    private static Map<String,String> usRegions(){var out=new LinkedHashMap<String,String>();for(String row:("AL:Alabama|AK:Alaska|AZ:Arizona|AR:Arkansas|CA:California|CO:Colorado|CT:Connecticut|DE:Delaware|DC:District of Columbia|FL:Florida|GA:Georgia|HI:Hawaii|ID:Idaho|IL:Illinois|IN:Indiana|IA:Iowa|KS:Kansas|KY:Kentucky|LA:Louisiana|ME:Maine|MD:Maryland|MA:Massachusetts|MI:Michigan|MN:Minnesota|MS:Mississippi|MO:Missouri|MT:Montana|NE:Nebraska|NV:Nevada|NH:New Hampshire|NJ:New Jersey|NM:New Mexico|NY:New York|NC:North Carolina|ND:North Dakota|OH:Ohio|OK:Oklahoma|OR:Oregon|PA:Pennsylvania|RI:Rhode Island|SC:South Carolina|SD:South Dakota|TN:Tennessee|TX:Texas|UT:Utah|VT:Vermont|VA:Virginia|WA:Washington|WV:West Virginia|WI:Wisconsin|WY:Wyoming").split("\\|")){String[] pair=row.split(":",2);out.put(pair[0],pair[1]);}return Map.copyOf(out);}
     private static final Set<String> UNIVERSAL=Set.of("first_name","last_name","full_name","preferred_name","email","phone","city","state_region","country","postal_code","portfolio_url","github_url","linkedin_url");
     public String profileVersion(){return profiles.findByProfileKey(ApplicantProfile.PRIMARY_PROFILE_KEY).filter(ApplicantProfile::isVerified).map(p->p.getId()+":"+p.getLastVerifiedAt()).orElse(null);}
     private String comparable(String key,String value){if("phone".equals(key)){String digits=value.replaceAll("[^0-9]","");return digits.length()==11&&digits.startsWith("1")?digits.substring(1):digits;}return value.trim().replaceAll("/$","");}

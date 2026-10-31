@@ -27,7 +27,7 @@ class ApplicantFactResolutionPostgresTest {
     Long app,target,session;
     @BeforeEach void fixture(){
         assertThat(jdbc.queryForObject("select current_database()",String.class)).startsWith("career_os_dry_run_");
-        jdbc.update("insert into applicant_profiles(profile_key,first_name,last_name,email,phone,country,verified,last_verified_at) values('PRIMARY','Synthetic','Applicant','fixture194@example.invalid','+1 202 555 0100','United States',true,now()) on conflict(profile_key) do update set first_name='Synthetic',last_name='Applicant',email='fixture194@example.invalid',phone='+1 202 555 0100',country='United States',verified=true,last_verified_at=now()");
+        jdbc.update("insert into applicant_profiles(profile_key,first_name,last_name,email,phone,city,state_region,country,verified,last_verified_at) values('PRIMARY','Synthetic','Applicant','fixture194@example.invalid','+1 202 555 0100','Reading','PA','United States',true,now()) on conflict(profile_key) do update set first_name='Synthetic',last_name='Applicant',email='fixture194@example.invalid',phone='+1 202 555 0100',city='Reading',state_region='PA',country='United States',verified=true,last_verified_at=now()");
         Long company=jdbc.queryForObject("insert into companies(name) values(?) returning id",Long.class,"Synthetic 194 "+UUID.randomUUID());
         Long job=jdbc.queryForObject("insert into job_opportunities(company_id,position_title,remote_type,salary_currency,priority,application_url,job_description,created_at,updated_at) values(?,'Synthetic Engineer','REMOTE','USD',3,'https://jobs.lever.co/fixture194/job/apply','Responsibilities: Build accessible remote software. Qualifications: Verified engineering experience.',now(),now()) returning id",Long.class,company);
         app=jdbc.queryForObject("insert into applications(job_opportunity_id,status,cover_letter_needed,created_at,updated_at) values(?,'SAVED',false,now(),now()) returning id",Long.class,job);
@@ -96,6 +96,27 @@ class ApplicantFactResolutionPostgresTest {
         assertThat(plans.get(app).items().getFirst().status()).isNotEqualTo(AtsPreparationPlanDtos.ItemStatus.READY);assertThat(review.get(app).unresolved()).isEqualTo(1);
         var current=review.get(app).items().getFirst();var write=new QuestionReviewService.Write(current.externalId(),current.fingerprint(),"9");review.save(app,write);review.approve(app,write);
         assertThat(queue.all(app).getFirst().canonicalQuestionKey()).isNull();assertThat(queue.reusableObserved(app,"id:experience")).isFalse();assertThat(plans.get(app).items().getFirst().canonicalKey()).isNull();assertThat(approvedAnswers.findAll().stream().filter(a->a.id().equals(answer.id())).findFirst().orElseThrow().resolvedNumberValue()).isEqualByComparingTo("4");assertNoExecution();
+    }
+    @Test void publicReinspectionPreservesApprovedAnswersUntilMeaningActuallyChanges(){
+        observe(List.of(field("motivation","Why this company?",0),field("id:location-input","id:location-input",1)));
+        var item=review.get(app).items().getFirst();var write=new QuestionReviewService.Write(item.externalId(),item.fingerprint(),"My exact employer-specific answer");review.save(app,write);review.approve(app,write);
+        var expected=observations.reinspectionContext(app);
+        var input=new SnapshotInput(new FormIdentityInput(expected.url(),null,null),List.of(field("motivation","Why this company?",0),new QuestionInput("id:location-input","Current location",AnswerType.TEXT,true,"application",1,List.of(),null,null,new ApplicantFieldEvidence("Current location","location","location-input","text",null,null,null,null,"PLAIN"))));
+        observations.saveReinspection(app,expected,input);entities.flush();entities.clear();
+        assertThat(review.get(app).items()).singleElement().satisfies(q->{assertThat(q.state()).isEqualTo("APPROVED");assertThat(q.answer()).isEqualTo("My exact employer-specific answer");});
+        assertThat(facts.get(app)).anySatisfy(f->{assertThat(f.canonicalKey()).isEqualTo("city_state");assertThat(f.verifiedValue()).isEqualTo("Reading, Pennsylvania");assertThat(f.components()).hasSize(3);});
+        assertThat(queue.all(app)).hasSize(2);assertThatThrownBy(()->observations.saveReinspection(app,expected,input)).hasMessageContaining("changed during refresh");
+        var current=observations.reinspectionContext(app);observations.saveReinspection(app,current,new SnapshotInput(new FormIdentityInput(current.url(),null,null),List.of(field("motivation","Why this different position?",0),input.questions().get(1))));
+        assertThat(review.get(app).items()).anyMatch(q->q.externalId().equals("motivation")&&!q.state().equals("APPROVED"));
+        assertThat(jdbc.queryForObject("select count(*) from application_question_answer_history where application_id=? and answer_text='My exact employer-specific answer' and answer_status='APPROVED'",Integer.class,app)).isPositive();assertNoExecution();
+    }
+    @Test void structuredAutocompleteCannotBecomeReadyFromTypedProfileText(){
+        observe(List.of(new QuestionInput("id:location-input","Current location",AnswerType.TEXT,true,"application",0,List.of(),null,null,new ApplicantFieldEvidence("Current location","location","location-input","text",null,null,null,null,"AUTOCOMPLETE"))));
+        assertThat(plans.get(app).items().getFirst().status()).isEqualTo(AtsPreparationPlanDtos.ItemStatus.UNSUPPORTED);assertThat(review.get(app).unresolved()).isEqualTo(1);assertThat(facts.get(app).getFirst().requiresHumanConfirmation()).isTrue();assertThat(review.get(app).items().getFirst().employerSelectionRequired()).isTrue();assertThat(review.get(app).items().getFirst().referenceAnswer()).isEqualTo("Reading, Pennsylvania");assertNoExecution();
+    }
+    @Test void exactNativeLocationOptionCanBeReadyWithoutClaimingAutocompleteSupport(){
+        observe(List.of(new QuestionInput("location","City, State",AnswerType.SINGLE_SELECT,true,"application",0,List.of(new OptionInput("reading","r","Reading, Pennsylvania",0)),null,null,new ApplicantFieldEvidence("City, State","location","location","select",null,null,null,null,"NATIVE_SELECT"))));
+        assertThat(plans.get(app).items().getFirst().status()).isEqualTo(AtsPreparationPlanDtos.ItemStatus.READY);assertThat(plans.get(app).items().getFirst().safeValue()).contains("reading");assertNoExecution();
     }
     @Test void headedRegisteredAdaptersAndCareerOSWorkspaceUsePersistedFacts()throws Exception{
         var fixtureController=new FixtureObservationController();

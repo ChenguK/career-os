@@ -10,6 +10,10 @@ import com.chengukargbo.careeros.preparation.ObservationDtos.*;
 @RequestMapping("/api/applications/{applicationId}/preparation/observations")
 public class FormObservationController {
     private final FormObservationService service;
+    @org.springframework.beans.factory.annotation.Autowired private ObservationWorkerLaunchService worker;
+    @org.springframework.beans.factory.annotation.Autowired private com.chengukargbo.careeros.humanreview.HumanReviewService tasks;
+    @PostMapping("/reinspect") SnapshotResponse reinspect(@PathVariable Long applicationId){var expected=service.reinspectionContext(applicationId);var input=worker.reinspect(applicationId,expected.url());var result=service.saveReinspection(applicationId,expected,input);tasks.reconcileQueue(applicationId);return result;}
+
 
     public FormObservationController(FormObservationService service) {
         this.service = service;

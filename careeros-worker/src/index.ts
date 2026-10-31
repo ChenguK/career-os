@@ -1,4 +1,4 @@
-import { defaultDependencies, recoverJobContext, runApplication, runResumeUpload, runMaterialRetentionVerification, type ExecutionIdentity, type UploadExecutionIdentity, type WorkerDependencies } from "./worker.js";
+import { defaultDependencies, reinspectPublicForm, recoverJobContext, runApplication, runResumeUpload, runMaterialRetentionVerification, type ExecutionIdentity, type UploadExecutionIdentity, type WorkerDependencies } from "./worker.js";
 import { pathToFileURL } from "node:url";
 import {runApprovedAnswerContinuation,runApplicantLedCompletion,runContinuousSupervisedPreparation,type ContinuousExecutionIdentity} from "./continuousSessionWorker.js";
 import {runProductionBatch} from "./ProductionBatchRunner.js";
@@ -10,6 +10,12 @@ export async function startWorker(
   environment: NodeJS.ProcessEnv = process.env,
   dependencies?: WorkerDependencies,
 ): Promise<"idle" | "completed"> {
+  if(environment.CAREEROS_PUBLIC_FORM_REINSPECTION_URL){
+    const allowed=new Set(['CAREEROS_PUBLIC_FORM_REINSPECTION_URL']);
+    if(Object.entries(environment).some(([key,value])=>key.startsWith('CAREEROS_')&&!!value&&!allowed.has(key)))throw new Error('Public form reinspection cannot include execution authority');
+    const result=await reinspectPublicForm(environment.CAREEROS_PUBLIC_FORM_REINSPECTION_URL,dependencies??defaultDependencies('http://127.0.0.1:8080'));
+    console.log('CAREEROS_PUBLIC_FORM_OBSERVATION:'+JSON.stringify(result));return 'completed';
+  }
   if(environment.CAREEROS_JOB_CONTEXT_SESSION_ID){
     const allowed=new Set(['CAREEROS_API_URL','CAREEROS_APPLICATION_ID','CAREEROS_JOB_CONTEXT_SESSION_ID']);
     if(Object.entries(environment).some(([key,value])=>key.startsWith('CAREEROS_')&&!!value&&!allowed.has(key)))throw new Error('Job-details reading cannot include execution authority');

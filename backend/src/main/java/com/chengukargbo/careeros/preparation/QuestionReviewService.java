@@ -15,11 +15,15 @@ import jakarta.validation.constraints.*;
 public class QuestionReviewService {
  public record Choice(String value,String label) {}
  public record Item(String externalId,String fingerprint,Long questionId,String questionText,AnswerType answerType,
-  boolean required,QuestionContext context,List<Choice> options,String state,String answer,String reason) {}
+  boolean required,QuestionContext context,List<Choice> options,String state,String answer,String reason,boolean employerSelectionRequired,String referenceAnswer) {
+  public Item(String externalId,String fingerprint,Long questionId,String text,AnswerType type,boolean required,QuestionContext context,List<Choice> options,String state,String answer,String reason){this(externalId,fingerprint,questionId,text,type,required,context,options,state,answer,reason,false,null);}
+ }
  public record Packet(Long applicationId,String company,String role,List<Item> items,int approved,int skipped,int unresolved,boolean historicalUncertain,int automaticallyResolved) {
   public Packet(Long applicationId,String company,String role,List<Item> items,int approved,int skipped,int unresolved,boolean historicalUncertain){this(applicationId,company,role,items,approved,skipped,unresolved,historicalUncertain,0);}
  }
  public record Write(@NotBlank @Size(max=200) String externalId,@NotBlank @Pattern(regexp="[0-9a-f]{64}") String expectedFingerprint,@Size(max=10000) String answer) {}
+ private ApplicantFactResolutionService facts;
+ @org.springframework.beans.factory.annotation.Autowired void facts(ApplicantFactResolutionService value){facts=value;}
  private final FormObservationSnapshotRepository snapshots;
  private final ObservedQuestionRepository observed;
  private final QuestionQueueService queue;
@@ -52,7 +56,8 @@ public class QuestionReviewService {
     else if(queue.reviewSkipped(saved.id(),q.getQuestionFingerprint())){state="SKIPPED";answer=QuestionReviewValues.valid(q,saved.proposedAnswer(),false);}
     else if(saved.proposedAnswer()!=null){answer=QuestionReviewValues.valid(q,saved.proposedAnswer(),false);state=answer==null?"CHANGED":"DRAFT";}
    }
-   items.add(new Item(q.getExternalQuestionId(),q.getQuestionFingerprint(),saved==null?null:saved.id(),q.getQuestionText(),q.getAnswerType(),q.isRequired(),q.getContext(),q.getOptions().stream().filter(ObservedOption::isActive).map(o->new Choice(o.getOptionValue(),o.getOptionLabel())).toList(),state,answer,planned==null?"Review the current employer question.":planned.explanation()));
+   if(q.getQuestionText().matches("(?:name|id):.*")&&state.equals("UNANSWERED"))state="BLOCKED";
+   items.add(new Item(q.getExternalQuestionId(),q.getQuestionFingerprint(),saved==null?null:saved.id(),displayQuestion(q.getQuestionText()),q.getAnswerType(),q.isRequired(),q.getContext(),q.getOptions().stream().filter(ObservedOption::isActive).map(o->new Choice(o.getOptionValue(),o.getOptionLabel())).toList(),state,answer,planned==null?"Review the current employer question.":planned.explanation(),q.getFieldEvidence()!=null&&q.getFieldEvidence().requiresStructuredSelection(),facts==null?null:facts.referenceValue(q)));
   }
   var job=snapshot.getFormTarget().getApplication().getJobOpportunity();int approved=(int)items.stream().filter(i->i.state().equals("APPROVED")).count(),skipped=(int)items.stream().filter(i->i.state().equals("SKIPPED")).count();
   boolean uncertain=Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from provider_upload_operations where application_id=? and state='INDETERMINATE')",Boolean.class,app));
@@ -66,5 +71,6 @@ public class QuestionReviewService {
  private FormObservationSnapshot snapshot(Long app){return snapshots.findFirstByFormTargetApplicationIdOrderBySequenceNumberDesc(app).orElseThrow(()->error("No inspected question scope is available."));}
  private void requireAvailable(QuestionDtos.QuestionResponse item){if(item.status()==Status.BLOCKED)throw error("This question is blocked. Resolve its review status before answering.");}
  private void lock(Long app){jdbc.queryForList("select id from applications where id=? for update",app);}
+ private String displayQuestion(String text){return text==null||text.matches("(?:name|id):.*")?"Question text could not be identified.":text;}
  private BusinessValidationException error(String message){return new BusinessValidationException(message);}
 }

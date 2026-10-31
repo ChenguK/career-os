@@ -64,6 +64,7 @@ public class ApplicationPreparationSession {
     void beginCollectingQuestions() {
         transition(SessionState.OPENING, SessionState.COLLECTING_QUESTIONS);
     }
+    void refreshObservation(String fingerprint){if(state!=SessionState.WAITING_FOR_USER)throw new IllegalStateException("Only paused preparation can refresh questions");checkpointSnapshotHash=fingerprint;lastProgressAt=OffsetDateTime.now();}
     void waitForUser(String snapshotHash) {
         pauseFrom(SessionState.COLLECTING_QUESTIONS, SessionState.PREPARING_FIELDS,
             "application", null, "questions-reviewed", snapshotHash);

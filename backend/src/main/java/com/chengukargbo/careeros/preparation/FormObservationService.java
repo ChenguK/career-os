@@ -46,6 +46,34 @@ public class FormObservationService {
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private ApplicantFactResolutionService applicantFacts;
 
+    @org.springframework.beans.factory.annotation.Autowired private ApplicationPreparationSessionRepository preparationSessions;
+    @org.springframework.beans.factory.annotation.Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
+    public record ReinspectionContext(Long sessionId,Long snapshotId,String fingerprint,String url) {}
+    @Transactional(readOnly=true) public ReinspectionContext reinspectionContext(Long app){
+        var application=application(app);var snapshot=snapshots.findFirstByFormTargetApplicationIdOrderBySequenceNumberDesc(app).orElseThrow(()->new BusinessValidationException("Inspect this application before refreshing its questions."));
+        var session=preparationSessions.findFirstByApplicationIdOrderByCreatedAtDescIdDesc(app).orElseThrow();
+        if(!Set.of("SAVED","PREPARING").contains(application.getStatus().name())||application.getApplicationDate()!=null||session.getState()!=PreparationEnums.SessionState.WAITING_FOR_USER||snapshot.getPreparationSession()==null||!session.getId().equals(snapshot.getPreparationSession().getId()))throw new BusinessValidationException("Refresh is available only for the current paused preparation. Saved application history is unchanged.");
+        if(Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from application_locks where application_id=? and lock_state in ('ARCHIVED','SUBMITTED'))",Boolean.class,app)))throw new BusinessValidationException("This application is archived or submitted. Its saved history remains available.");
+        String url=application.getJobOpportunity().getApplicationUrl();
+        if(!Objects.equals(url,snapshot.getFormTarget().getNormalizedFormUrl()))throw new BusinessValidationException("The application link changed. Review preparation before refreshing.");
+        if(Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from supervised_browser_sessions where application_id=? and ended_at is null) or exists(select 1 from application_execution_operations where application_id=? and state in ('AUTHORIZED','DISPATCHED','RUNNING','PREPARING','FILLING','UPLOADING','VERIFYING','SUBMITTING')) or exists(select 1 from application_batch_items where application_id=? and state in ('CLAIMED','RUNNING','PREPARING'))",Boolean.class,app,app,app)))throw new BusinessValidationException("Wait for the active application session before refreshing its questions.");
+        return new ReinspectionContext(session.getId(),snapshot.getId(),snapshot.getSnapshotFingerprint(),url);
+    }
+    public SnapshotResponse saveReinspection(Long app,ReinspectionContext expected,SnapshotInput input){
+        applications.lockForMaterialSelectionById(app).orElseThrow();
+        if(!expected.equals(reinspectionContext(app)))throw new BusinessValidationException("The saved form changed during refresh. Reload its current questions.");
+        if(input==null||input.identity()==null||!expected.url().equals(input.identity().normalizedFormUrl()))throw new BusinessValidationException("The refreshed employer identity did not match this application.");
+        var session=preparationSessions.findById(expected.sessionId()).orElseThrow();
+        var result=reconcile(app,session,input);session.refreshObservation(result.fingerprint());
+        // Existing queue rows retain IDs and authored history. A semantic contract change revokes only that question's answer authority.
+        if(questionQueue!=null)for(var q:questions.findBySnapshotIdOrderByDisplayOrderAscExternalQuestionIdAsc(result.id())){
+            var prior=questionQueue.all(app).stream().filter(a->Objects.equals(a.externalQuestionKey(),q.getExternalQuestionId())).findFirst().orElse(null);
+            if(prior!=null&&q.isActive())questionQueue.reconcileObserved(app,q,prior.canonicalQuestionKey(),prior.classification(),false);
+        }
+        if(applicantFacts!=null)applicantFacts.reconcile(app);
+        return result;
+    }
+
     // Internal adapter contract. No HTTP write endpoint is exposed.
     public SnapshotResponse reconcile(Long applicationId, SnapshotInput input) {
         return reconcile(applicationId, null, input);
@@ -112,7 +140,7 @@ public class FormObservationService {
             ObservedQuestion question = new ObservedQuestion(
                 snapshot, spec.externalId(), spec.text(), spec.answerType(),
                 spec.required(), spec.pageKey(), spec.active(), spec.displayOrder(),
-                evidence.containsKey(spec.externalId())?hash(questionFingerprint(spec,reconciledOptions),new tools.jackson.databind.ObjectMapper().writeValueAsString(evidence.get(spec.externalId()))):questionFingerprint(spec, reconciledOptions)
+                unchangedAnswerContract(prior,spec,reconciledOptions,evidence.get(spec.externalId()))?prior.getQuestionFingerprint():evidence.containsKey(spec.externalId())?hash(questionFingerprint(spec,reconciledOptions),new tools.jackson.databind.ObjectMapper().writeValueAsString(evidence.get(spec.externalId()))):questionFingerprint(spec, reconciledOptions)
             );
             question.context(spec.context());
             question.fieldEvidence(evidence.get(spec.externalId()));
@@ -345,6 +373,21 @@ public class FormObservationService {
         Map<String, ObservedQuestion> result = new HashMap<>();
         values.forEach(value -> result.put(value.getExternalQuestionId(), value));
         return result;
+    }
+
+    private boolean unchangedAnswerContract(ObservedQuestion prior,QuestionSpec current,List<OptionSpec> options,ApplicantFieldEvidence evidence){
+        if(prior==null||prior.isActive()!=current.active()||prior.getAnswerType()!=current.answerType()||prior.isRequired()!=current.required()||!Objects.equals(prior.getContext(),current.context()))return false;
+        String before=ApplicantFactSemanticResolver.normalize(prior.getQuestionText()),after=ApplicantFactSemanticResolver.normalize(current.text());
+        if(!before.equals(after))return false;
+        var old=prior.getFieldEvidence();
+        if(!Objects.equals(old==null?null:old.instructions(),evidence==null?null:evidence.instructions())||!Objects.equals(old==null?null:old.placeholder(),evidence==null?null:evidence.placeholder()))return false;
+        if(evidence!=null&&(ApplicantFactSemanticResolver.otherPersonOrAddressScope(evidence.scopeLabel())||ApplicantFactSemanticResolver.otherPersonOrAddressScope(evidence.inputName())||ApplicantFactSemanticResolver.otherPersonOrAddressScope(evidence.inputId())))return false;
+        if(!Objects.equals(old==null?null:old.conditionalControlId(),evidence==null?null:evidence.conditionalControlId()))return false;
+        if(old!=null&&evidence!=null&&(!Objects.equals(old.inputType(),evidence.inputType())||!Objects.equals(old.autocomplete(),evidence.autocomplete())||!Objects.equals(old.scopeLabel(),evidence.scopeLabel())))return false;
+        if((old!=null&&old.requiresStructuredSelection())!=(evidence!=null&&evidence.requiresStructuredSelection()))return false;
+        var priorOptions=prior.getOptions().stream().filter(ObservedOption::isActive).map(o->List.of(o.getExternalOptionId(),o.getOptionValue(),o.getOptionLabel())).sorted(Comparator.comparing(Object::toString)).toList();
+        var currentOptions=options.stream().filter(OptionSpec::active).map(o->List.of(o.externalId(),o.value(),o.label())).sorted(Comparator.comparing(Object::toString)).toList();
+        return priorOptions.equals(currentOptions);
     }
 
     private String questionFingerprint(QuestionSpec question,

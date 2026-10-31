@@ -16,6 +16,11 @@ export interface ObservedOption {
 }
 
 export interface ApplicantFieldEvidence {
+  parentQuestionId?:string|null;
+  conditionalControlId?:string|null;
+  placeholder?:string|null;
+  instructions?:string|null;
+  interactionKind?:"PLAIN"|"NATIVE_SELECT"|"AUTOCOMPLETE"|"CUSTOM_SELECTION"|null;
   scopeLabel?: string | null;
   accessibleLabel: string | null;
   inputName: string | null;

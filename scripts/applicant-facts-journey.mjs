@@ -20,7 +20,7 @@ try{
   const url=provider==='ASHBY'?'https://jobs.ashbyhq.com/fixture194/job/application':provider==='GREENHOUSE'?'https://job-boards.greenhouse.io/fixture194/jobs/194001':provider==='LEVER'?'https://jobs.lever.co/fixture194/job/apply':'https://fixture194.invalid/apply';
   const context=await browser.newContext({serviceWorkers:'block'});let employerMutations=0;
   const email=provider==='ASHBY'?'_systemfield_email':'email',name=provider==='ASHBY'?'_systemfield_name':'full_name';
-  const inputs=`<label for="${name}">Full Name</label><input id="${name}" required><label for="${email}">Contact Email</label><input id="${email}" name="email" type="email" autocomplete="email" required><label for="phone">Mobile Phone</label><input id="phone" name="phone" type="tel" autocomplete="tel" required><label for="country">Country</label><select id="country" autocomplete="country-name" required><option value="">Choose</option><option value="US">United States</option><option value="CA">Canada</option></select><label for="reference">Reference email</label><input id="reference" type="email" required><label for="motivation">Why this company?</label><textarea id="motivation" required></textarea>`;
+  const inputs=`<label for="${name}">Full Name</label><input id="${name}" required><label for="${email}">Contact Email</label><input id="${email}" name="email" type="email" autocomplete="email" required><label for="phone">Mobile Phone</label><input id="phone" name="phone" type="tel" autocomplete="tel" required><label for="country">Country</label><select id="country" autocomplete="country-name" required><option value="">Choose</option><option value="US">United States</option><option value="CA">Canada</option></select><label for="location">Current location</label><input id="location" name="location" required><label for="reference">Reference email</label><input id="reference" type="email" required><label for="motivation">Why this company?</label><textarea id="motivation" required></textarea>`;
   const html=provider==='ASHBY'?`<div id="form" role="tabpanel"><div class="ashby-application-form-container">${inputs}</div></div>`:`<form id="application-form">${inputs}</form>`;
   await context.route('**/*',async r=>{if(r.request().method()!=='GET')employerMutations++;await r.fulfill({contentType:'text/html',body:html});});
   const page=await context.newPage();await page.goto(url);
@@ -28,12 +28,12 @@ try{
   const observation=await adapter.capabilities.observation.collectObservation(page);
   assert(observation.questions.every(q=>q.fieldEvidence));
   const plan=await call(`/fixture/${app}/observation`,observation);
-  const ready=plan.items.filter(i=>i.kind==='QUESTION'&&i.status==='READY');assert.equal(ready.length,4,provider);
+  const ready=plan.items.filter(i=>i.kind==='QUESTION'&&i.status==='READY');assert.equal(ready.length,5,provider);
   assert(ready.some(i=>i.canonicalKey==='email'&&i.safeValue==='fixture194@example.invalid'));
   assert(ready.some(i=>i.canonicalKey==='phone'&&i.safeValue==='+1 202 555 0100'));
   // Synthetic field plans only. No production execution authorization is created or consumed.
   const results=await adapter.capabilities.fieldPreparation.prepareFields(page,ready.map((i,n)=>({id:n+1,externalId:i.externalId,canonicalKey:i.canonicalKey,answerType:i.inputType,textValue:i.safeValue,booleanValue:null,numberValue:null,source:'PREPARATION_APPROVAL',sourceRecordId:194,sourceVerifiedAt:'2026-10-29T00:00:00Z'})));
-  assert(results.every(r=>r.outcome==='PREPARED'),JSON.stringify(results));assert.equal(await page.locator(`#${email}`).inputValue(),'fixture194@example.invalid');assert.equal(await page.locator('#phone').inputValue(),'+1 202 555 0100');assert.equal(await page.locator('#country').inputValue(),'US');assert.equal(await page.locator('#reference').inputValue(),'');assert.equal(employerMutations,0);
+  assert(results.every(r=>r.outcome==='PREPARED'),JSON.stringify(results));assert.equal(await page.locator(`#${email}`).inputValue(),'fixture194@example.invalid');assert.equal(await page.locator('#phone').inputValue(),'+1 202 555 0100');assert.equal(await page.locator('#country').inputValue(),'US');assert.equal(await page.locator('#location').inputValue(),'Reading, Pennsylvania');assert.equal(await page.locator('#reference').inputValue(),'');assert.equal(employerMutations,0);
   const packet=await call(`/api/applications/${app}/question-review`);assert.deepEqual(packet.items.map(i=>i.externalId),provider==='ASHBY'?['reference','motivation']:['id:reference','id:motivation']);
   await context.close();
  }

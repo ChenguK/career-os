@@ -73,6 +73,30 @@ verifies those pairs during preparation; Ashby reuses its existing exact-option
 restoration helper for ordinary native selects, checks readback and stops on changed
 form structure. Surveys and custom controls retain their separate guarded contracts.
 
+Verified components can also supply `city_state`, `city_state_abbreviation` and
+`city_state_country`. Derived authority retains each input's key, value, source and
+profile verification version. US region-name/abbreviation conversion requires an
+established US country fact; missing components and conflicting authority stop
+composition. Full-name authority likewise records its first/last-name components.
+No street address or separate dialing code is inferred from location or résumé text.
+
+Native observation recovers explicit label associations, paired question containers,
+fieldset legends and card-section instructions. Named choice groups retain one
+question with exact option identities; hidden/disabled controls retain availability.
+Opaque IDs remain internal; unidentified applicant titles offer form refresh instead.
+Location autocomplete and custom selection controls remain unsupported for plain-text
+preparation: typing the composed location is not verified place selection.
+
+Public form refresh reuses the observation worker, provider registry, request guard,
+snapshot service and current paused preparation session. It has no field, document,
+draft or submission authority. The backend checks session/application ownership,
+current snapshot and URL again before adoption. Refresh appends observations,
+reconciles existing question rows and tasks, and preserves approved answers when the
+answer contract is unchanged. New meaning, instructions, choices, requiredness or
+structured-interaction requirements invalidate affected authority. Existing batch
+ownership and historical operations are preserved. Fact assistance uses canonical
+fact evidence; unknown controls never fall back to unrelated résumé writing.
+
 ## Applicant authorization and technical capabilities
 
 The normal supported workflow is **Prepare → Review → Submit → Verify**.

@@ -10,7 +10,7 @@ import com.chengukargbo.careeros.questions.QuestionEnums.*;
 @Service @Transactional(readOnly=true)
 public class ApplicantFactResolutionService {
     public record Resolution(String externalId,String employerLabel,String canonicalIdentity,String canonicalKey,
-        double confidence,String mappingEvidence,String authoritySource,String verifiedValue,boolean requiresHumanConfirmation) {}
+        double confidence,String mappingEvidence,String authoritySource,String verifiedValue,boolean requiresHumanConfirmation,List<PreparationAuthorityService.FactComponent> components) {}
     private final ApplicantFactSemanticResolver semantics;
     private final PreparationAuthorityService authority;
     private final FormObservationSnapshotRepository snapshots;
@@ -36,8 +36,8 @@ public class ApplicantFactResolutionService {
         return authority.conditionalKey(q.getQuestionText(),q.getAnswerType()).map(key->new ApplicantFactSemanticResolver.Mapping(ApplicantFactSemanticResolver.Identity.CONDITIONAL_APPROVED_FACT,key,1.0,"Exact reusable conditional question wording and compatible answer type",false)).orElse(mapping);
     }
     public PreparationAuthorityService.Authority resolve(ObservedQuestion q,String key){
-        if(!ordinary(q))return authority.resolve((String)null);
-        if(key!=null&&Set.of("first_name","last_name","full_name","preferred_name","email","phone","city","state_region","country","postal_code","portfolio_url","github_url","linkedin_url","education_credential","current_employer","current_job_title").contains(key)&&!Objects.equals(key,identify(q).canonicalKey()))return authority.resolve((String)null);
+        if(!ordinary(q)||q.getFieldEvidence()!=null&&q.getFieldEvidence().requiresStructuredSelection())return authority.resolve((String)null);
+        if(key!=null&&Set.of("first_name","last_name","full_name","preferred_name","email","phone","city_state","city_state_abbreviation","city_state_country","city","state_region","country","postal_code","portfolio_url","github_url","linkedin_url","education_credential","current_employer","current_job_title").contains(key)&&!Objects.equals(key,identify(q).canonicalKey()))return authority.resolve((String)null);
         var value=authority.resolve(key,q.getQuestionText());
         if(value.available()&&!valid(key,value.safeValue()))return authority.resolve((String)null);
         if(!Set.of("education_credential","current_employer","current_job_title").contains(Objects.toString(key,""))||value.available()||value.source()==PreparationAuthorityService.Source.CONFLICTING_VERIFIED_VALUES||resumeContexts==null)return value;
@@ -69,12 +69,14 @@ public class ApplicantFactResolutionService {
     private ProviderOptionSelectionResolver options=new ProviderOptionSelectionResolver(new tools.jackson.databind.ObjectMapper());
     @org.springframework.beans.factory.annotation.Autowired void options(ProviderOptionSelectionResolver value){options=value;}
     private boolean controlReady(ObservedQuestion question,PreparationAuthorityService.Authority value){return value.available()&&(question.getAnswerType()!=AnswerType.SINGLE_SELECT||options.resolve(question,value.safeValue()).available());}
+    /** Applicant reference only: a known value does not prove a custom control can be executed. */
+    public String referenceValue(ObservedQuestion question){var meaning=identify(question);if(meaning.requiresHumanConfirmation())return null;var value=authority.resolve(meaning.canonicalKey(),question.getQuestionText());return value.available()&&valid(meaning.canonicalKey(),value.safeValue())?value.safeValue():null;}
     public String profileVersion(){return authority.profileVersion();}
     public PreparationAuthorityService.Authority resolveCurrent(Long app,String externalId,String key,String fingerprint){
         return current(app).stream().filter(q->Objects.equals(q.getExternalQuestionId(),externalId)&&Objects.equals(q.getQuestionFingerprint(),fingerprint)).findFirst().map(q->{var value=resolve(q,key);return controlReady(q,value)?value:authority.resolve((String)null);}).orElseGet(()->authority.resolve((String)null));
     }
     private boolean ordinary(ObservedQuestion q){return q.getContext()==null||q.getContext().classification()==QuestionContext.FormClassification.APPLICATION;}
-    public List<Resolution> get(Long app){return current(app).stream().map(q->{var mapping=identify(q);if(mapping.identity()==null)return null;var value=resolve(q,mapping.canonicalKey());return new Resolution(q.getExternalQuestionId(),q.getQuestionText(),mapping.identity().name(),mapping.canonicalKey(),mapping.confidence(),mapping.evidence(),value.source().name(),value.safeValue(),!controlReady(q,value));}).filter(Objects::nonNull).toList();}
+    public List<Resolution> get(Long app){return current(app).stream().map(q->{var mapping=identify(q);if(mapping.identity()==null)return null;var value=resolve(q,mapping.canonicalKey());return new Resolution(q.getExternalQuestionId(),q.getQuestionText(),mapping.identity().name(),mapping.canonicalKey(),mapping.confidence(),mapping.evidence(),value.source().name(),value.safeValue(),!controlReady(q,value),value.components());}).filter(Objects::nonNull).toList();}
     /** Existing mapping/queue lifecycle, machine provenance, no manual approval, no execution or authority creation. */
     @Transactional public int reconcile(Long app){
         if(mappings==null)return 0;
@@ -97,5 +99,6 @@ public class ApplicantFactResolutionService {
         }
         return count;
     }
+    public Optional<ObservedQuestion> currentQuestion(Long app,String externalId){return current(app).stream().filter(q->Objects.equals(q.getExternalQuestionId(),externalId)).findFirst();}
     private List<ObservedQuestion> current(Long app){var snapshot=snapshots.findFirstByFormTargetApplicationIdOrderBySequenceNumberDesc(app).orElse(null);return snapshot==null?List.of():questions.findBySnapshotIdOrderByDisplayOrderAscExternalQuestionIdAsc(snapshot.getId()).stream().filter(ObservedQuestion::isActive).toList();}
 }

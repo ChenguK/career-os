@@ -45,6 +45,25 @@ public class ObservationWorkerLaunchService {
   }catch(IOException failure){throw new BusinessValidationException("The job-details reader could not start");}
   catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw new BusinessValidationException("Job-details capture was interrupted");}
  }
+ /** Public inspection reuses the existing worker and process registry; no execution credentials. */
+ public ObservationDtos.SnapshotInput reinspect(Long app,String url){
+  runtimeVersion();Process process=null;
+  try{
+   var builder=new ProcessBuilder(node,"dist/index.js").directory(directory.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD);
+   builder.environment().keySet().removeIf(key->key.startsWith("CAREEROS_"));builder.environment().put("CAREEROS_PUBLIC_FORM_REINSPECTION_URL",url);
+   synchronized(registry){if(registry.hasLiveWorker(app))throw new BusinessValidationException("Wait for this application's active browser before refreshing its questions.");process=builder.start();registry.register(app,process);}
+   final Process owned=process;var output=java.util.concurrent.CompletableFuture.supplyAsync(()->{try{return new String(owned.getInputStream().readNBytes(262145),StandardCharsets.UTF_8);}catch(IOException failure){throw new java.io.UncheckedIOException(failure);}});
+   if(!process.waitFor(45,java.util.concurrent.TimeUnit.SECONDS))throw new BusinessValidationException("The employer form could not be refreshed in time. Your saved work is unchanged; try again later.");
+   String text=output.get(2,java.util.concurrent.TimeUnit.SECONDS);
+   if(process.exitValue()!=0||text.length()>262144)throw new BusinessValidationException("The employer form could not be verified. Your saved work is unchanged; try refreshing again later.");
+   String prefix="CAREEROS_PUBLIC_FORM_OBSERVATION:";
+   String payload=text.lines().filter(line->line.startsWith(prefix)).map(line->line.substring(prefix.length())).findFirst().orElseThrow();
+   return new ObjectMapper().readValue(payload,ObservationDtos.SnapshotInput.class);
+  }catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw new BusinessValidationException("Form refresh interrupted. Your saved work is unchanged.");}
+  catch(BusinessValidationException safe){throw safe;}
+  catch(Exception failure){throw new BusinessValidationException("CareerOS could not read the employer questions. Your saved work is unchanged.");}
+  finally{if(process!=null&&process.isAlive()){process.descendants().forEach(ProcessHandle::destroy);process.destroyForcibly();}}
+ }
  void supervise(Long app,Long session,Process process){
   ObservationDiagnosticDtos.Evidence captured=null;ObservationDiagnosticDtos.Evidence progress=null;
   try{var output=readOutput(process.getInputStream());captured=output.failure();progress=output.progress();process.waitFor();}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getApprovedAnswers } from "../answers/api/approvedAnswersApi";
 import type { ApprovedAnswer } from "../answers/types/approvedAnswer";
+import {presentExecutionActivity} from "../applications/components/needsYouPresentation";
 import ApplicationQuestionWizard from "./ApplicationQuestionWizard";
 import ReusableAnswersTable from "./ReusableAnswersTable";
 
@@ -28,4 +29,4 @@ function ReusableQuestionPage() {
   </main>;
 }
 
-function ApplicationQuestionReview({applicationId}:{applicationId:number}){return <main className="application-question-review"><ApplicationQuestionWizard applicationId={applicationId}/></main>;}
+function ApplicationQuestionReview({applicationId}:{applicationId:number}){const [error,setError]=useState("");return <main className="application-question-review"><ApplicationQuestionWizard applicationId={applicationId} onExit={()=>{if(!presentExecutionActivity(applicationId,"USER_CLICK"))setError("Allow popups for CareerOS and reopen preparation to get browser assistance.");}}/>{error&&<p role="alert">{error}</p>}</main>;}

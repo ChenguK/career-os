@@ -9,7 +9,7 @@ import com.chengukargbo.careeros.questions.QuestionEnums.AnswerType;
 public class ApplicantFactSemanticResolver {
     public enum Identity {
         FIRST_NAME,LAST_NAME,FULL_NAME,PREFERRED_NAME,EMAIL,PHONE,LINKEDIN_URL,GITHUB_URL,
-        PORTFOLIO_URL,CITY,STATE_REGION,POSTAL_CODE,COUNTRY,EDUCATION_CREDENTIAL,CURRENT_EMPLOYER,CURRENT_JOB_TITLE,
+        PORTFOLIO_URL,CITY_STATE,CITY_STATE_ABBREVIATION,CITY_STATE_COUNTRY,CITY,STATE_REGION,POSTAL_CODE,COUNTRY,EDUCATION_CREDENTIAL,CURRENT_EMPLOYER,CURRENT_JOB_TITLE,
         WORK_AUTHORIZATION,SPONSORSHIP_REQUIRED,CONDITIONAL_APPROVED_FACT
     }
     public record Mapping(Identity identity,String canonicalKey,double confidence,String evidence,boolean requiresHumanConfirmation) {}
@@ -29,6 +29,7 @@ public class ApplicantFactSemanticResolver {
         String text=Objects.toString(label,"").strip();
         // Explicit human-facing wording wins; never rescue a conflicting label with an input name/type.
         if(evidence!=null&&evidence.accessibleLabel()!=null&&!evidence.accessibleLabel().isBlank())text=evidence.accessibleLabel().strip();
+        if((text.matches("(?:name|id):[^ ]+")||text.isBlank())&&evidence!=null&&evidence.placeholder()!=null&&!evidence.placeholder().isBlank())text=evidence.placeholder();
         boolean technical=text.equals(externalId)&&!text.contains(" ")&&grammar(text,type).identity()==null||text.matches("(?:name|id):[^ ]+")||text.startsWith("_systemfield_");
         if(technical){
             String raw=text.replaceFirst("^(?:name|id):","");
@@ -45,7 +46,13 @@ public class ApplicantFactSemanticResolver {
             if(mapped==null)return ambiguous("Technical control has no verified applicant-fact identity");
             return compatible(mapped,evidence,"Exact standard control identity",type);
         }
-        return compatible(grammar(text,type),evidence,"Accessible employer question",type);
+        var meaning=grammar(text,type);
+        if(meaning.identity()==Identity.CITY_STATE&&evidence!=null){
+            String format=Objects.toString(evidence.instructions(),Objects.toString(evidence.placeholder(),""));
+            var requested=grammar(format,type);
+            if(requested.identity()==Identity.CITY_STATE_ABBREVIATION||requested.identity()==Identity.CITY_STATE_COUNTRY)meaning=requested;
+        }
+        return compatible(meaning,evidence,"Accessible employer question",type);
     }
     static boolean otherPersonOrAddressScope(String text){return Objects.toString(text,"").toLowerCase(Locale.ROOT).matches(".*(emergency|reference|previous|billing|shipping|parent|manager|contact_person|birth|citizenship|nationality|demograph|voluntary|ethnic|gender|veteran|disabilit|eeo).*");}
     private Mapping compatible(Mapping mapping,ApplicantFieldEvidence evidence,String source,AnswerType answerType){
@@ -69,6 +76,11 @@ public class ApplicantFactSemanticResolver {
     }
     private Mapping grammar(String label,AnswerType type){
         String normalized=normalize(label);
+        if(type==AnswerType.TEXT||type==AnswerType.SINGLE_SELECT){
+            if(normalized.matches("(?:your |current )?(?:location|city (?:and )?state(?: region)?|city and state region)"))return exact(Identity.CITY_STATE,normalized);
+            if(normalized.matches("(?:your |current )?city (?:and )?state (?:abbreviation|abbreviated|code)"))return exact(Identity.CITY_STATE_ABBREVIATION,normalized);
+            if(normalized.matches("(?:your |current )?city (?:and )?state(?: region)? (?:and )?country"))return exact(Identity.CITY_STATE_COUNTRY,normalized);
+        }
         // Conditional facts must later match an approved answer's complete wording, jurisdiction and type.
         if(type==AnswerType.BOOLEAN||type==AnswerType.SINGLE_SELECT||type==AnswerType.TEXT){
             if(normalized.matches("are you (?:legally )?authorized to work in (?:the )?(?:united states|canada|united kingdom|us|usa|uk)"))return exact(Identity.WORK_AUTHORIZATION,normalized);
