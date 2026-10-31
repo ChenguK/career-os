@@ -40,6 +40,7 @@ public class QuestionReviewService {
    var saved=owned.stream().filter(a->Objects.equals(a.externalQuestionKey(),q.getExternalQuestionId())).findFirst().orElse(null);
    var planned=plan.items().stream().filter(i->i.kind()==AtsPreparationPlanDtos.ItemKind.QUESTION&&i.externalId().equals(q.getExternalQuestionId())).findFirst().orElse(null);
    boolean survey=q.getContext()!=null&&q.getContext().survey();
+   if(facts!=null&&facts.knownAnswerAwaitingControl(app,q.getExternalQuestionId())){automaticallyResolved++;continue;}
    // An unresolved queue row is not a reason to ask for an unchanged verified
    // profile fact again. Preserve explicit answers, drafts, sensitive items and blocks.
    if(!survey&&(q.getContext()==null||q.getContext().classification()==QuestionContext.FormClassification.APPLICATION)&&planned!=null&&planned.status()==AtsPreparationPlanDtos.ItemStatus.READY

@@ -21,6 +21,7 @@ class ApplicantFactResolutionPostgresTest {
     @Autowired AtsPreparationPlanService plans;
     @Autowired QuestionReviewService review;
     @Autowired QuestionQueueService queue;
+    @Autowired ApplicationPreparationWorkflowService workflow;
     @Autowired com.chengukargbo.careeros.humanreview.HumanReviewService tasks;
     @Autowired jakarta.persistence.EntityManager entities;
     @Autowired com.chengukargbo.careeros.answers.ApprovedAnswerService approvedAnswers;
@@ -112,7 +113,42 @@ class ApplicantFactResolutionPostgresTest {
     }
     @Test void structuredAutocompleteCannotBecomeReadyFromTypedProfileText(){
         observe(List.of(new QuestionInput("id:location-input","Current location",AnswerType.TEXT,true,"application",0,List.of(),null,null,new ApplicantFieldEvidence("Current location","location","location-input","text",null,null,null,null,"AUTOCOMPLETE"))));
-        assertThat(plans.get(app).items().getFirst().status()).isEqualTo(AtsPreparationPlanDtos.ItemStatus.UNSUPPORTED);assertThat(review.get(app).unresolved()).isEqualTo(1);assertThat(facts.get(app).getFirst().requiresHumanConfirmation()).isTrue();assertThat(review.get(app).items().getFirst().employerSelectionRequired()).isTrue();assertThat(review.get(app).items().getFirst().referenceAnswer()).isEqualTo("Reading, Pennsylvania");assertNoExecution();
+        assertThat(plans.get(app).items().getFirst().status()).isEqualTo(AtsPreparationPlanDtos.ItemStatus.UNSUPPORTED);assertThat(review.get(app).items()).isEmpty();assertThat(review.get(app).automaticallyResolved()).isEqualTo(1);
+        assertThat(facts.get(app).getFirst().requiresHumanConfirmation()).isTrue();
+        assertThat(facts.referenceValue(facts.currentQuestion(app,"id:location-input").orElseThrow())).isEqualTo("Reading, Pennsylvania");
+        assertThat(workflow.get(app).humanRequests()).isEmpty();
+        assertThat(workflow.get(app).state()).isEqualTo(PreparationWorkflowDtos.WorkflowState.BLOCKED_UNSUPPORTED);
+        assertThat(workflow.get(app).blockers()).singleElement().asString().contains("already has your answer","Browser assistance");assertNoExecution();
+    }
+    @ParameterizedTest @ValueSource(strings={"ASHBY","LEVER","GREENHOUSE","GENERIC_HTML"})
+    void knownStructuredAnswerIsNotANewQuestionAcrossProviders(String provider){
+        // The provider identity is deliberately not part of answer-collection policy.
+        String locationId=provider.equals("ASHBY")?"_systemfield_location":provider.equals("LEVER")?"id:location-input":"location";
+        observe(List.of(new QuestionInput(locationId,"Current location",AnswerType.TEXT,true,"application",0,List.of(),null,null,new ApplicantFieldEvidence("Current location","location",locationId,"text",null,null,null,null,"AUTOCOMPLETE")),field("motivation","Why this company?",1)));
+        jdbc.update("insert into application_human_review_tasks(application_id,preparation_session_id,category,compact_status,explanation,state,external_control_id,created_at,updated_at) values(?,?,'REVIEW_GENERATED_WRITTEN_RESPONSE','QUESTION','Current location','PENDING',?,now(),now())",app,session,locationId);
+        tasks.reconcileQueue(app);entities.flush();
+        assertThat(jdbc.queryForObject("select state from application_human_review_tasks where application_id=? and external_control_id=?",String.class,app,locationId)).isEqualTo("RESOLVED");
+        assertThat(jdbc.queryForObject("select e.safe_metadata_json->>'browserControlStillRequiresAssistance' from human_intervention_events e join application_human_review_tasks t on t.id=e.human_review_task_id where t.application_id=? and t.external_control_id=? and e.event_type='SYSTEM_FACT_RESOLVED'",String.class,app,locationId)).isEqualTo("true");
+        assertThat(review.get(app).items()).extracting(QuestionReviewService.Item::externalId).containsExactly("motivation");
+        assertThat(workflow.get(app).humanRequests()).extracting(PreparationWorkflowDtos.HumanRequest::requirementId).containsExactly("motivation");
+        assertThat(workflow.get(app).state()).isEqualTo(PreparationWorkflowDtos.WorkflowState.WAITING_FOR_USER_INPUT);
+        assertThat(plans.get(app).items().getFirst().status()).isEqualTo(AtsPreparationPlanDtos.ItemStatus.UNSUPPORTED);
+        assertNoExecution();
+    }
+    @Test void missingStructuredFactStillNeedsAnAnswer(){
+        jdbc.update("update applicant_profiles set city=null where profile_key='PRIMARY'");
+        observe(List.of(new QuestionInput("location","Current location",AnswerType.TEXT,true,"application",0,List.of(),null,null,new ApplicantFieldEvidence("Current location","location","location","text",null,null,null,null,"AUTOCOMPLETE"))));
+        assertThat(facts.knownAnswerAwaitingControl(app,"location")).isFalse();
+        assertThat(review.get(app).unresolved()).isEqualTo(1);assertNoExecution();
+    }
+    @Test void explicitStructuredAnswerDraftIsNeverSilentlyReplaced(){
+        observe(List.of(new QuestionInput("location","Current location",AnswerType.TEXT,true,"application",0,List.of(),null,null,new ApplicantFieldEvidence("Current location","location","location","text",null,null,null,null,"AUTOCOMPLETE"))));
+        var q=facts.currentQuestion(app,"location").orElseThrow();
+        var row=queue.reconcileObserved(app,q,null,Classification.CONTEXTUAL,false);
+        queue.answer(row.id(),"My different current location",q.getQuestionFingerprint());
+        assertThat(facts.knownAnswerAwaitingControl(app,"location")).isFalse();
+        assertThat(review.get(app).items()).singleElement().satisfies(item->assertThat(item.answer()).isEqualTo("My different current location"));
+        assertNoExecution();
     }
     @Test void exactNativeLocationOptionCanBeReadyWithoutClaimingAutocompleteSupport(){
         observe(List.of(new QuestionInput("location","City, State",AnswerType.SINGLE_SELECT,true,"application",0,List.of(new OptionInput("reading","r","Reading, Pennsylvania",0)),null,null,new ApplicantFieldEvidence("City, State","location","location","select",null,null,null,null,"NATIVE_SELECT"))));
