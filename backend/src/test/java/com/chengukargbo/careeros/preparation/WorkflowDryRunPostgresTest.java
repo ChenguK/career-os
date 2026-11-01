@@ -556,7 +556,12 @@ class WorkflowDryRunPostgresTest extends ProviderUploadOperationPostgresTest {
   approvedQuestions();jdbc.update("insert into approved_field_plans(session_id,generated_at) values(?,now())",session);var inspection=supervised.createInspection(app,session,"synthetic-inspection");assertThatThrownBy(()->humanFinalization.startApplicantLed(app,true)).hasMessageContaining("current applicant-led preparation");assertThat(jdbc.queryForObject("select count(*) from human_intervention_events e join application_human_review_tasks t on t.id=e.human_review_task_id where t.application_id=? and event_type='APPLICANT_LED_ENTRY'",Long.class,app)).isZero();
  }
  @Test void headedApplicantLedJourneyPreservesHistoricalOperation()throws Exception{
-  approvedQuestions();var stopped=stoppedForm(false,true);entities.flush();entities.clear();String before=jdbc.queryForObject("select md5(to_jsonb(o)::text) from provider_upload_operations o where id=?",String.class,stopped.operation().id());
+  approvedQuestions();var stopped=stoppedForm(false,true);
+  // This employer fixture contains seven approved fields and three surveys, not the
+  // parent upload fixture's Name control. Keep its saved observation consistent
+  // with its form and plan; otherwise the controller correctly opens that question.
+  jdbc.update("update observed_questions set active=false where snapshot_id=? and external_question_id='_systemfield_name'",snapshot);
+  entities.clear();assertThat(review.get(app).unresolved()).isZero();entities.flush();entities.clear();String before=jdbc.queryForObject("select md5(to_jsonb(o)::text) from provider_upload_operations o where id=?",String.class,stopped.operation().id());
   doNothing().when(continuation).requireApplicantLedRuntime();doNothing().when(continuation).launchApplicantLed(anyLong(),anyString(),anyLong());
   assertThat(humanFinalization.applicantEntry(app).available()).isTrue();
   Long authorities=jdbc.queryForObject("select (select count(*) from preparation_execution_authorizations where application_id=?)+(select count(*) from material_upload_authorizations where application_id=?)+(select count(*) from submission_authorizations where application_id=?)",Long.class,app,app,app);

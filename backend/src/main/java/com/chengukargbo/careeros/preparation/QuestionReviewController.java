@@ -13,6 +13,7 @@ public class QuestionReviewController {
  @GetMapping("/clarification") public ApplicantClarificationService.Decision clarification(@PathVariable Long applicationId,@RequestParam String externalId,@RequestParam String expectedFingerprint){return clarification.get(applicationId,externalId,expectedFingerprint);}
  @PostMapping("/clarification/draft") public ApplicantClarificationService.Suggested draft(@PathVariable Long applicationId,@RequestBody ApplicantClarificationService.Input input){return clarification.suggest(applicationId,input);}
  @PostMapping("/clarification/contextual-draft") public ApplicantClarificationService.Suggested contextualDraft(@PathVariable Long applicationId,@RequestBody ApplicantClarificationService.ContextDraft input){return clarification.contextualDraft(applicationId,input);}
+ @PostMapping("/clarification/general-draft") public ApplicantClarificationService.Suggested generalDraft(@PathVariable Long applicationId,@RequestBody ApplicantClarificationService.GeneralInput input){return clarification.generalDraft(applicationId,input);}
  @PostMapping("/clarification/confirm") public QuestionReviewService.Packet confirm(@PathVariable Long applicationId,@RequestBody ApplicantClarificationService.Confirmation input){return clarification.confirm(applicationId,input);}
 
  public QuestionReviewController(QuestionReviewService service){this.service=service;}

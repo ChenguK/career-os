@@ -239,3 +239,35 @@ logs. Controlled transport tests verify serialization, parsing, model identity a
 failure behavior; they do not establish live account/model availability. Groq and
 Grok remain separate provider choices. Unsupported Grok writing capabilities fail
 before network contact.
+
+## Shared question handling
+
+The existing clarification projection supplies every active question with its
+handling format, targeted prompt, relevant saved evidence, writing eligibility,
+and an explanation when assistance is unavailable. The question wizard uses this
+projection in all existing entry points. Numeric values and dates use typed inputs;
+native choices retain the employer's options. Decisions and legal disclosures are
+never inferred. Unidentified questions and unsupported browser interactions have
+explicit guidance instead of an unexplained text editor.
+
+Combined employer fields, such as Azure/AWS duration, require the applicant's value
+for that exact field. Separate technology durations are never added. CI/CD is
+recognized as a single named technology. Existing compatible experience authority
+and approved question answers retain their existing reuse rules.
+
+General narrative requests use the existing writing service with saved job context,
+relevant structured résumé evidence, confirmed applicant knowledge and any supplied factual notes.
+Missing personal motivations require the applicant's own clarification. Employer
+human-authorship restrictions prohibit generated prose. Missing writing providers
+and rejected grounding checks preserve local notes and explain the manual editing
+path. Reading guidance never requests inference or employer contact.
+
+New general factual notes remain proposals in the existing knowledge revision
+store until explicitly confirmed. Confirmation binds the approved revision to the
+application's approved answer and exact observed question fingerprint. These notes
+are application-specific; they do not become global preferences or execution
+permission. Saved suggested wording can be restored only for the same question,
+evidence packet and instructions, and must pass the existing grounding, category
+and control checks again. Refreshing a materially changed question cannot silently
+reuse its earlier notes or wording. Existing answer approval, Needs You
+reconciliation and owning execution continuation remain authoritative.

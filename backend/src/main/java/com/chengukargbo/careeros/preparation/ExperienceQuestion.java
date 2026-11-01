@@ -35,7 +35,7 @@ public record ExperienceQuestion(String topic, String unit, boolean narrative, b
         if(topic==null&&usage){var used=Pattern.compile("(?i)have you (?:ever )?used (.+?) professionally[?.]?$ ".strip()).matcher(text);if(used.find())topic=used.group(1);}
         if(topic==null)return Optional.empty();
         topic=topic.replaceAll("(?i) professionally[?.]?$", "").replaceAll("[?.:]+$", "").strip();
-        if(topic.isBlank()||Set.of("professional","relevant","your","the","this","our","work","technical").contains(topic.toLowerCase(Locale.ROOT))||topic.matches("(?i).*(?:\\band\\b|\\bor\\b|/|,|\\bthe following\\b).*"))return Optional.empty();
+        if(topic.isBlank()||Set.of("professional","relevant","your","the","this","our","work","technical","a","an","recent","specific","challenging","a relevant","a recent","a technical").contains(topic.toLowerCase(Locale.ROOT))||!topic.equalsIgnoreCase("CI/CD")&&topic.matches("(?i).*(?:\\band\\b|\\bor\\b|/|,|\\bthe following\\b).*"))return Optional.empty();
         return Optional.of(new ExperienceQuestion(topic,normalized.contains("months")?"MONTHS":"YEARS",narrative,normalized.matches(".*\\bprofessional(?:ly)?\\b.*"),usage,category(text)));
     }
     public enum Category { PROFESSIONAL, HANDS_ON, COMMERCIAL, PROJECT }

@@ -78,6 +78,15 @@ public class WritingIntelligenceService {
   if(original!=null&&!original.isBlank())evidence.add(new Evidence("APPLICATION:"+app+":CURRENT_ANSWER","APPLICANT_APPROVED_APPLICATION_ANSWER",original));
   return new Request(capability,question,type,List.copyOf(evidence),styles.selected(style),context.coverLetterInstructions(),null,List.of());
  }
+ /** Read-only reuse of an already grounded draft for the exact current evidence packet. */
+ public Optional<String> savedClarifiedAnswer(Long app,String question,List<Evidence> evidence,String instructions){
+  Request current=new Request(Capability.ANSWER_WRITER,question,"TEXT",List.copyOf(evidence),List.of(),instructions,null,List.of());
+  for(var row:jdbc.queryForList("select evidence_packet_json,outcome_json from writing_intelligence_runs where application_id=? and capability='ANSWER_WRITER' and status='DRAFT_REQUIRES_USER_REVIEW' order by id desc limit 20",app)){
+   var saved=json.readValue((String)row.get("evidence_packet_json"),Request.class);if(!saved.equals(current))continue;
+   var outcome=json.readTree((String)row.get("outcome_json"));var revision=outcome.path("revision");return Optional.ofNullable((revision.has("text")?revision:outcome.path("firstDraft")).path("text").asText(null));
+  }
+  return Optional.empty();
+ }
  public Draft clarifiedAnswer(Long app,String question,String controlType,List<Evidence> evidence,String instructions){
   if(authority!=null)authority.requireEligible(app);
   var policy=new WritingInstructionClassifier().classify(question+" "+Objects.toString(instructions,"")).policy();
