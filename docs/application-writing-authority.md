@@ -216,12 +216,13 @@ durations do not establish a combined total. Open-source, bootcamp and independe
 learning contexts remain distinct in the existing knowledge records.
 
 `ExperienceAnswerFormat` interprets the saved question, instructions, placeholder,
-input type, choices and length limit. A text input alone does not authorize prose.
-Duration questions retain their literal value; exact choices use the existing
-option resolver. Explicit explanation requests can use relevant project evidence
-through the existing writer and grounding checks. Ambiguous or incompatible
-formats retain the literal answer. Browser execution still validates the actual
-control and employer result separately.
+input type, choices and length limit. A known text input can support optional
+local drafting without establishing employer execution compatibility. Duration
+facts remain numeric and separate from optional wording; exact choices use the
+existing option resolver. Relevant verified evidence passes through the existing
+writer and grounding checks. Explicit restrictions and ambiguous control formats
+still constrain drafting. Browser execution validates the current control and
+employer result separately.
 
 Approved answers show relevant context without creating tasks or changing their
 approval. Optional contextual suggestions do not create applicant facts and require
@@ -301,8 +302,10 @@ records and fingerprints are not rewritten.
 
 `ExperienceAnswerFormat` distinguishes the requested duration from the control's
 capabilities. Numeric controls, actual choices and explicit digits-only requirements
-retain factual values. A verified unrestricted text control can offer optional
-context starting with the exact separately supplied duration. Unsupported patterns,
+retain factual values. A known native text control can offer optional local wording
+starting with the exact separately supplied duration even when validation metadata is incomplete.
+Missing constraints remain unknown. This drafting eligibility does not establish
+employer-form execution compatibility. Unsupported patterns,
 contradictory control types and custom validation errors require review. Short
 length limits retain concise factual answers. A textarea alone does not override
 explicit employer instructions.
@@ -312,11 +315,23 @@ optional wording. The existing writer, grounding and employer-policy checks appl
 a generated paragraph never becomes a numeric experience fact. Save & Continue
 uses the existing fact and answer approval, and the applicant can keep the number
 alone. Neither generating nor approving wording grants employer execution authority.
-Literal native value readback also checks native validity without submitting the
-form. Browser compatibility is not a claim about private employer screening.
+The preparation plan withholds automated entry of duration prose until the saved
+current text contract establishes compatibility. An approved paragraph is never
+reduced to its numeric prefix. Literal native value readback also checks native
+validity without submitting the form. Browser compatibility is not a claim about
+private employer screening.
 
 Learning that no additional native restriction exists preserves an unchanged
 approved answer. Newly observed patterns, ranges or length limits
 remain material contract changes. Transient validation messages are diagnostic
 state rather than a reason to manufacture a new question identity. Input mode
 is retained as a keyboard hint, not interpreted as a numeric validity constraint.
+
+Read-only employer-form refresh snapshots the question wizard’s unsaved answer,
+factual values, notes and draft state in memory. Compatible question identity and
+fingerprint restore those edits and reload guidance without approving anything.
+A material question/control change preserves the earlier work and requires
+explicit review; text is never automatically converted into a new structured
+choice. Failed refresh retains the current edits. Ordinary leave/discard warnings
+remain active. These temporary edits do not become durable approved facts until
+the existing Save & Continue action succeeds.

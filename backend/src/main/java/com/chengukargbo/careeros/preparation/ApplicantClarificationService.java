@@ -24,7 +24,7 @@ public class ApplicantClarificationService {
         public Decision(Kind kind,String topic,String prompt,List<String> known,List<String> missing,boolean narrative,boolean aiAllowed,boolean writingAvailable,String parent,Long knowledge,Experience experience,List<Engagement> engagements,ExperienceSummary summary){this(kind,topic,prompt,known,missing,narrative,aiAllowed,writingAvailable,parent,knowledge,experience,engagements,summary,null);}
         public Decision(Kind kind,String topic,String prompt,List<String> known,List<String> missing,boolean narrative,boolean aiAllowed,boolean writingAvailable,String parent,Long knowledge,Experience experience,List<Engagement> engagements){this(kind,topic,prompt,known,missing,narrative,aiAllowed,writingAvailable,parent,knowledge,experience,engagements,null);}
     }
-    public record Handling(String format,String prompt,List<String> known,String savedDraft,Long proposedFactId,String savedNotes,boolean writingEligible,String message) {}
+    public record Handling(String format,String prompt,List<String> known,String savedDraft,Long proposedFactId,String savedNotes,boolean writingEligible,String message,boolean contextAvailable) {}
     public record GeneralInput(String externalId,String expectedFingerprint,String notes,Boolean generate) {
         public GeneralInput(String externalId,String expectedFingerprint,String notes){this(externalId,expectedFingerprint,notes,null);}
     }
@@ -121,8 +121,8 @@ public class ApplicantClarificationService {
         if(decision.kind()==Kind.UNCLEAR)return "UNKNOWN";
         if(q.getAnswerType()!=AnswerType.TEXT)return q.getAnswerType().name();
         var experience=ExperienceQuestion.parse(q.getQuestionText(),q.getAnswerType());
-        if(experience.isPresent())return switch(ExperienceAnswerFormat.inspect(q,experience.get())){case CONTEXTUAL_DURATION->"CONTEXTUAL_DURATION";case EXPLANATION->"NARRATIVE";case AMBIGUOUS->"UNKNOWN";default->"NUMBER";};
-        if(ExperienceAnswerFormat.requestsDuration(q))return switch(ExperienceAnswerFormat.inspect(q,null)){case CONTEXTUAL_DURATION->"CONTEXTUAL_DURATION";case EXPLANATION->"NARRATIVE";case AMBIGUOUS->"UNKNOWN";default->"NUMBER";};
+        if(experience.isPresent())return switch(ExperienceAnswerFormat.forDrafting(q,experience.get())){case CONTEXTUAL_DURATION->"CONTEXTUAL_DURATION";case EXPLANATION->"NARRATIVE";case AMBIGUOUS->"UNKNOWN";default->"NUMBER";};
+        if(ExperienceAnswerFormat.requestsDuration(q))return switch(ExperienceAnswerFormat.forDrafting(q,null)){case CONTEXTUAL_DURATION->"CONTEXTUAL_DURATION";case EXPLANATION->"NARRATIVE";case AMBIGUOUS->"UNKNOWN";default->"NUMBER";};
         if(q.getFieldEvidence()!=null&&"date".equals(q.getFieldEvidence().inputType()))return "DATE";
         String text=ApplicantFactSemanticResolver.normalize(q.getQuestionText());
         if(durationQuestion(text)||text.matches(".*\\b(how many|numeric|number of)\\b.*")||q.getFieldEvidence()!=null&&"number".equals(q.getFieldEvidence().inputType()))return "NUMBER";
@@ -146,12 +146,15 @@ public class ApplicantClarificationService {
         }else if(decision.kind()==Kind.APPLICANT_DECISION||decision.kind()==Kind.EXPLICIT_DISCLOSURE){prompt="Choose your own response using the employer’s actual options. CareerOS will not infer this decision.";}
         else if(format.equals("NUMBER"))prompt="What value does this employer request? Enter a number; no paragraph is needed.";
         else if(format.equals("DATE"))prompt="What date should CareerOS use for this employer question?";
-        boolean sufficient=(!contextual||numericFact(factual)!=null)&&evidence.stream().anyMatch(e->e.kind().startsWith("APPLICANT"))&&(!motivationQuestion(text)||notes.isPresent());
+        if(contextual&&parsed.isEmpty())prompt="What professional duration do you report for the employer’s "+q.getQuestionText().replaceFirst("^.*[—–]\\s*","")+" field? CareerOS will not add separate or overlapping technology durations.";
+        boolean contextAvailable=relevantContext(evidence);
+        boolean sufficient=(!contextual||numericFact(factual)!=null&&contextAvailable)&&evidence.stream().anyMatch(e->e.kind().startsWith("APPLICANT"))&&(!motivationQuestion(text)||notes.isPresent());
         boolean eligible=narrative&&decision.aiAllowed()&&sufficient&&jobContexts.current(app).fingerprint()!=null;
-        String message=format.equals("NUMBER")&&q.getAnswerType()==AnswerType.TEXT&&q.getFieldEvidence()!=null&&"text".equals(q.getFieldEvidence().inputType())&&q.getFieldEvidence().constraints()==null?"The saved text-control constraints are incomplete. Keep the factual number; optional writing needs a verified current control contract.":decision.kind()==Kind.UNCLEAR?decision.prompt():format.equals("UNKNOWN")?"The saved employer evidence does not establish the answer format. Refresh the employer form before preparing wording.":narrative&&!decision.aiAllowed()?"This employer requires applicant-authored writing. Use factual references and write your own response; CareerOS will not generate it.":narrative&&!writing.available()?"The configured writing provider is unavailable. Your saved facts remain available; you can add factual notes or write your answer manually.":narrative&&!sufficient?"A short factual clarification is needed before CareerOS can prepare a truthful draft.":narrative&&!eligible?"Saved job context is unavailable. Add or verify the job details before requesting job-specific writing.":"";
+        String message=decision.kind()==Kind.UNCLEAR?decision.prompt():format.equals("UNKNOWN")?"The saved employer evidence does not establish the answer format. Refresh the employer form before preparing wording.":narrative&&!decision.aiAllowed()?"This employer requires applicant-authored writing. Use factual references and write your own response; CareerOS will not generate it.":narrative&&!writing.available()?"The configured writing provider is unavailable. Your saved facts remain available; you can add factual notes or write your answer manually.":contextual&&!contextAvailable?"No relevant verified experience is available for contextual wording. Keep the factual number.":narrative&&!sufficient?"A short factual clarification is needed before CareerOS can prepare a truthful draft.":narrative&&!eligible?"Saved job context is unavailable. Add or verify the job details before requesting job-specific writing.":"";
         String saved=eligible?writing.savedClarifiedAnswer(app,q.getQuestionText(),evidence,writingInstruction(q,factual,contextual)).filter(value->writingClaimsBounded(value,evidence,contextual)&&categoryClaimsSupported(value,evidence)&&fits(q,value)&&(!contextual||durationMatches(value,factual))).orElse(null):null;
-        return new Handling(format,prompt,List.copyOf(known),saved,notes.filter(v->v.disposition().equals("PROPOSED")).map(View::id).orElse(null),notes.map(View::originalLanguage).orElse(null),eligible,message);
+        return new Handling(format,prompt,List.copyOf(known),saved,notes.filter(v->v.disposition().equals("PROPOSED")).map(View::id).orElse(null),notes.map(View::originalLanguage).orElse(null),eligible,message,contextAvailable);
     }
+    private boolean relevantContext(List<WritingIntelligenceProvider.Evidence> evidence){return evidence.stream().anyMatch(e->Set.of("APPLICANT_PROJECT","APPLICANT_EMPLOYMENT","APPLICANT_SKILLS","APPLICANT_CONFIRMED_CONTEXT","APPLICANT_EXPERIENCE_CONTEXT").contains(e.kind())&&!e.id().equals("CLARIFIED:CONTEXT")&&!e.text().isBlank());}
     private Optional<View> approvedDurationNotes(Long app,ObservedQuestion q){return knowledge.history().stream().filter(v->v.disposition().equals("APPROVED")&&v.topic().equals(generalTopic(q))&&v.meaning().usageContexts().contains("APPLICATION:"+app)&&v.meaning().usageContexts().contains("QUESTION:"+q.getQuestionFingerprint())&&numericFact(v.originalLanguage())!=null).reduce((a,b)->b);}
     private String numericFact(String text){try{var value=new BigDecimal(text.strip());return value.signum()<0||Math.abs((long)value.scale())>1000||value.precision()>3000?null:value.stripTrailingZeros().toPlainString();}catch(Exception invalid){return null;}}
     private boolean durationMatches(String answer,String fact){String number=numericFact(fact);return number!=null&&(number.equals(numericFact(answer))||answer.matches("(?s)"+java.util.regex.Pattern.quote(number)+"(?:\\s|[,;:]|\\.(?!\\d)).*"));}
@@ -214,6 +217,7 @@ public class ApplicantClarificationService {
         if(Boolean.FALSE.equals(input.generate()))return new Suggested(proposal==null?null:proposal.id(),"","Your factual notes are saved locally. Save & Continue approves your answer and these notes for this question.",false,null,null,proposal!=null);
         if(!decision.aiAllowed())return new Suggested(proposal==null?null:proposal.id(),"","Your factual notes are saved locally. This employer requires your own writing.",false,null,null,proposal!=null);
         var evidence=generalWritingEvidence(app,q,notes,contextual);
+        if(contextual&&!relevantContext(evidence))return new Suggested(proposal==null?null:proposal.id(),"","No relevant verified experience is available for contextual wording. Keep the factual number.",false,null,null,proposal!=null);
         if(jobContexts.current(app).fingerprint()==null||evidence.stream().noneMatch(e->e.kind().startsWith("APPLICANT"))||motivationQuestion(ApplicantFactSemanticResolver.normalize(q.getQuestionText()))&&notes.isBlank())return new Suggested(proposal==null?null:proposal.id(),"","Your notes are saved. Supply the missing factual detail or personal motivation; CareerOS will not invent it.",false,null,null,proposal!=null);
         try{
             var draft=writing.clarifiedAnswer(app,q.getQuestionText(),"TEXT",evidence,writingInstruction(q,notes,contextual));
@@ -285,11 +289,12 @@ public class ApplicantClarificationService {
         View verified=knowledge.approvedFor(topic).stream().filter(v->v.meaning().experience()!=null&&sameExperience(v.meaning().experience(),experience)).findFirst().orElse(null);
         View proposal=verified!=null?verified:knowledge.history().stream().filter(v->v.disposition().equals("PROPOSED")&&v.topic().equals(topic)&&sameQuestion(v,app,q)&&v.originalLanguage().equals(original)&&Objects.equals(v.parentRevisionId(),parent)&&Objects.equals(v.meaning().experience().organization(),input.organization())&&Objects.equals(v.meaning().experience().scope(),experience.scope())&&v.meaning().experience().approximate()==input.approximate()&&Objects.equals(v.meaning().experience().startDate(),input.startDate())&&Objects.equals(v.meaning().experience().endDate(),input.endDate())&&Objects.equals(v.meaning().experience().engagementRevisionId(),input.engagementRevisionId())).reduce((a,b)->b).orElse(null);
         if(proposal==null)proposal=knowledge.save(new ApplicantKnowledgeService.Input(topic,ApplicantKnowledgeService.Kind.SKILL,original,meaning,Disposition.PROPOSED,parent,null));
-        if(!ExperienceAnswerFormat.inspect(q,question).permitsProse())return new Suggested(proposal.id(),formatValue(q,question,proposal.meaning().experience()),"Duration formatted for the employer control. No LLM or employer interaction was needed. Confirming saves this fact and your application answer.",false,null,null,!proposal.disposition().equals("APPROVED"));
+        if(!ExperienceAnswerFormat.forDrafting(q,question).permitsProse())return new Suggested(proposal.id(),formatValue(q,question,proposal.meaning().experience()),"Duration formatted for the employer control. No LLM or employer interaction was needed. Confirming saves this fact and your application answer.",false,null,null,!proposal.disposition().equals("APPROVED"));
         if(Boolean.FALSE.equals(input.generate()))return new Suggested(proposal==null?null:proposal.id(),"","Your factual notes are saved locally. Save & Continue approves your answer and these notes for this question.",false,null,null,!proposal.disposition().equals("APPROVED"));
         if(!decision.aiAllowed())return new Suggested(proposal.id(),"","Your clarification is saved locally. Write this answer yourself; the employer requires human-authored writing.",false,null,null,!proposal.disposition().equals("APPROVED"));
-        boolean contextual=ExperienceAnswerFormat.inspect(q,question)==ExperienceAnswerFormat.CONTEXTUAL_DURATION;
+        boolean contextual=ExperienceAnswerFormat.forDrafting(q,question)==ExperienceAnswerFormat.CONTEXTUAL_DURATION;
         var evidence=experienceWritingEvidence(app,q,question,proposal.meaning().experience(),contextual);
+        if(contextual&&!relevantContext(evidence))return new Suggested(proposal.id(),"","No relevant verified experience is available for contextual wording. Keep the factual number.",false,null,null,!proposal.disposition().equals("APPROVED"));
         try{
             var draft=writing.clarifiedAnswer(app,q.getQuestionText(),q.getAnswerType().name(),evidence,writingInstruction(q,proposal.meaning().experience().duration().toPlainString(),contextual));
             if(!draft.factuality().passed()||!writingClaimsBounded(draft.text(),evidence,contextual)||!categoryClaimsSupported(draft.text(),evidence)||!fits(q,draft.text())||contextual&&!durationMatches(draft.text(),proposal.meaning().experience().duration().toPlainString()))return new Suggested(proposal.id(),"","Your clarification is saved. The suggested writing could not be grounded in your facts and was rejected. Write or edit your own response.",false,draft.provider(),draft.model(),!proposal.disposition().equals("APPROVED"));
@@ -300,14 +305,14 @@ public class ApplicantClarificationService {
         String value=approvedDuration(app,q);
         if(value==null&&decision.experience()!=null&&decision.knowledgeId()!=null&&knowledge.approvedFor(ExperienceQuestion.topicKey(meaning.topic())).stream().anyMatch(v->v.id().equals(decision.knowledgeId())&&compatible(v,meaning)))
             value=decision.experience().duration().stripTrailingZeros().toPlainString();
-        var format=ExperienceAnswerFormat.inspect(q,meaning);
+        var format=ExperienceAnswerFormat.forDrafting(q,meaning);
         var supporting=supportingExperience(app,meaning);
         boolean enough=meaning.category()==ExperienceQuestion.Category.PROJECT?!supporting.isEmpty():value!=null;
         String explanation=switch(format){
             case DURATION -> "Use the factual duration. Optional wording requires a verified text contract; other experience remains separate from this fact.";
             case EXACT_CHOICE -> "Use the exact supported employer choice. Additional experience does not change the confirmed duration.";
             case AMBIGUOUS -> "The saved employer evidence does not establish that explanatory text is permitted. Keep the literal answer; inspect the form before enriching it.";
-            case CONTEXTUAL_DURATION -> "The observed text control permits optional concise context. Start with the factual number; browser compatibility does not establish private employer screening rules.";
+            case CONTEXTUAL_DURATION -> "Optional wording can start with the factual number. Employer-form compatibility is checked separately before automated entry.";
             case EXPLANATION -> "The employer permits explanation. Relevant experience may inform optional wording without changing its category or duration. Your approved answer stays unchanged until you approve an edit.";
         };
         return new ExperienceSummary(meaning.category().name(),value,format.name(),supporting,
@@ -358,7 +363,7 @@ public class ApplicantClarificationService {
         var decision=get(app,input.externalId(),input.expectedFingerprint());
         var summary=decision.summary();
         if(summary==null||!summary.narrativeAvailable())throw error("Explanatory writing is not established for this question, or the requested fact is missing. Keep the existing answer.");
-        boolean contextual=ExperienceAnswerFormat.inspect(q,meaning)==ExperienceAnswerFormat.CONTEXTUAL_DURATION;
+        boolean contextual=ExperienceAnswerFormat.forDrafting(q,meaning)==ExperienceAnswerFormat.CONTEXTUAL_DURATION;
         List<WritingIntelligenceProvider.Evidence> evidence=new ArrayList<>();
         if(summary.requestedValue()!=null){
             String text="I have "+summary.requestedValue()+" "+meaning.unit().toLowerCase(Locale.ROOT)+" of "+summary.requestedCategory().toLowerCase(Locale.ROOT).replace('_',' ')+" experience with "+meaning.topic()+".";
@@ -383,7 +388,7 @@ public class ApplicantClarificationService {
             }
         }
         // A zero professional duration must not be turned into a positive one or paid-role assertion.
-        return evidence.stream().noneMatch(e->e.id().equals("CLARIFIED:DURATION")&&e.text().startsWith("I have 0 "))||!normalized.matches(".*\\b(?:paid role|paid employment|professionally built|professionally developed)\\b.*");
+        return evidence.stream().noneMatch(e->e.id().equals("CLARIFIED:DURATION")&&(e.text().startsWith("I have 0 ")||e.text().startsWith("0 ")))||!normalized.matches(".*\\b(?:paid role|paid employment|professionally built|professionally developed)\\b.*");
     }
     private List<WritingIntelligenceProvider.Evidence> evidence(ExperienceQuestion q,Experience e){
         String duration="I have "+(e.approximate()?"approximately ":"")+e.duration().stripTrailingZeros().toPlainString()+" "+e.unit().toLowerCase(Locale.ROOT)+" of "+(q.professional()?"professional ":"")+"experience with "+q.topic()+".";
@@ -412,8 +417,8 @@ public class ApplicantClarificationService {
         if(!input.factsConfirmed()&&!proposal.disposition().equals("APPROVED"))throw error("Confirm the factual duration and experience context before saving.");
         if(!Set.of("PROPOSED","APPROVED").contains(proposal.disposition()))throw error("This clarification is unavailable.");
         var question=ExperienceQuestion.parse(q.getQuestionText(),q.getAnswerType()).orElseThrow(()->error("The question meaning changed."));
-        if(!ExperienceAnswerFormat.inspect(q,question).permitsProse()&&!Objects.equals(QuestionReviewValues.valid(q,input.answer(),false),formatValue(q,question,proposal.meaning().experience())))throw error("The answer must match the duration you confirmed.");
-        if(ExperienceAnswerFormat.inspect(q,question)==ExperienceAnswerFormat.CONTEXTUAL_DURATION&&!durationMatches(input.answer(),proposal.meaning().experience().duration().toPlainString()))throw error("Keep the exact factual duration at the start of this answer.");
+        if(!ExperienceAnswerFormat.forDrafting(q,question).permitsProse()&&!Objects.equals(QuestionReviewValues.valid(q,input.answer(),false),formatValue(q,question,proposal.meaning().experience())))throw error("The answer must match the duration you confirmed.");
+        if(ExperienceAnswerFormat.forDrafting(q,question)==ExperienceAnswerFormat.CONTEXTUAL_DURATION&&!durationMatches(input.answer(),proposal.meaning().experience().duration().toPlainString()))throw error("Keep the exact factual duration at the start of this answer.");
         if(!fits(q,input.answer()))throw error("Your answer exceeds the employer control’s observed length limit.");
         var write=new QuestionReviewService.Write(input.externalId(),input.expectedFingerprint(),input.answer());
         review.save(app,write);review.approve(app,write);
