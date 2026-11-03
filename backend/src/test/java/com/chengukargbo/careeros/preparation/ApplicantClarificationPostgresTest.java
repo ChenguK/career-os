@@ -192,6 +192,21 @@ class ApplicantClarificationPostgresTest {
  @Test void opaqueUnknownIsExplicitAndCannotEnterGenericDrafting(){observe(question("javascript","name:cards[opaque][field0]",AnswerType.TEXT));assertThat(guidance().kind()).isEqualTo(ApplicantClarificationService.Kind.UNCLEAR);assertThat(guidance().handling().format()).isEqualTo("UNKNOWN");assertThatThrownBy(()->general("unknown")).hasMessageContaining("interaction");noExecution();}
  @Test void refreshedQuestionCannotReusePriorNotesOrDraft(){observe(question("javascript","Describe a technical challenge",AnswerType.TEXT));String previous=current().getQuestionFingerprint();general("I fixed navigation.");observe(question("javascript","Why are you interested in this role?",AnswerType.TEXT));assertThat(guidance().handling().savedDraft()).isNull();assertThat(guidance().handling().savedNotes()).isNull();assertThatThrownBy(()->clarification.generalDraft(app,new ApplicantClarificationService.GeneralInput("javascript",previous,"old"))).hasMessageContaining("changed");noExecution();}
 
+ @Test void savingNarrativeNotesDoesNotInvokeWritingOrApproveTheAnswer(){
+  observe(question("javascript","Describe a technical challenge",AnswerType.TEXT));
+  var draft=clarification.generalDraft(app,new ApplicantClarificationService.GeneralInput("javascript",current().getQuestionFingerprint(),"I fixed a keyboard navigation issue.",false));
+  assertThat(draft.text()).isEmpty();assertThat(draft.knowledgeId()).isNotNull();assertThat(draft.generated()).isFalse();assertThat(provider.calls).isEmpty();
+  assertThat(review.get(app).approved()).isZero();
+  clarification.confirm(app,new ApplicantClarificationService.Confirmation("javascript",current().getQuestionFingerprint(),draft.knowledgeId(),"I fixed a keyboard navigation issue.",true));
+  assertThat(review.get(app).approved()).isEqualTo(1);assertThat(provider.calls).isEmpty();noExecution();
+ }
+ @Test void manualExperienceAnswerCanSaveFactsWithoutRequestingInference(){
+  observe(question("javascript","Describe your professional experience with JavaScript",AnswerType.TEXT));var in=input("3",ExperienceContext.PAID_FREELANCE_CONTRACT,"I developed a website for a jewelry designer using JavaScript.",null);
+  var draft=clarification.suggest(app,new ApplicantClarificationService.Input(in.externalId(),in.expectedFingerprint(),in.duration(),in.unit(),in.approximate(),in.context(),in.organization(),in.workDescription(),in.startDate(),in.endDate(),in.scope(),in.engagementRevisionId(),in.parentRevisionId(),false));
+  assertThat(draft.text()).isEmpty();assertThat(provider.calls).isEmpty();assertThat(knowledge.approvedFor("javascript")).isEmpty();
+  clarification.confirm(app,new ApplicantClarificationService.Confirmation("javascript",current().getQuestionFingerprint(),draft.knowledgeId(),"I developed a website for a jewelry designer using JavaScript.",true));
+  assertThat(review.get(app).approved()).isEqualTo(1);assertThat(knowledge.approvedFor("javascript")).hasSize(1);assertThat(provider.calls).isEmpty();noExecution();
+ }
  @Test void headedApplicantClarificationUsesRealPersistenceAndReconciliation()throws Exception{
   observe(question("javascript",durationQuestion(),AnswerType.TEXT));tasks.reconcileQueue(app);Long original=app;
   var controller=new QuestionReviewController(review);controller.clarification(clarification);
@@ -223,7 +238,7 @@ class ApplicantClarificationPostgresTest {
    new QuestionInput("story","Describe a technical challenge",AnswerType.TEXT,true,"application",1,List.of()),
    new QuestionInput("decision","Are you available to work U.S. business hours?",AnswerType.SINGLE_SELECT,true,"application",2,List.of(new OptionInput("yes","yes","Yes",0),new OptionInput("no","no","No",1))),
    new QuestionInput("opaque","name:cards[opaque][field0]",AnswerType.TEXT,true,"application",3,List.of()));tasks.reconcileQueue(app);return Map.of("applicationId",app);}
-  @org.springframework.web.bind.annotation.PostMapping("/fixture/verify-universal") public Map<String,Object> verifyUniversal(){var packet=review.get(app);assertThat(packet.approved()).isEqualTo(3);assertThat(packet.unresolved()).isEqualTo(1);assertThat(packet.items().stream().filter(i->i.externalId().equals("azure")).findFirst().orElseThrow().answer()).isEqualTo("2");assertThat(provider.calls).isNotEmpty();noExecution();return Map.of("preserved",true);}
+  @org.springframework.web.bind.annotation.PostMapping("/fixture/verify-universal") public Map<String,Object> verifyUniversal(){var packet=review.get(app);assertThat(packet.approved()).isEqualTo(3);assertThat(packet.unresolved()).isEqualTo(1);assertThat(packet.items().stream().filter(i->i.externalId().equals("azure")).findFirst().orElseThrow().answer()).isEqualTo("0");assertThat(provider.calls).isNotEmpty();noExecution();return Map.of("preserved",true);}
   @org.springframework.web.bind.annotation.PostMapping("/fixture/react") public Map<String,Object> react(){newApplication();personalProjects();approveZeroReact("Indicate years of professional experience","text");return Map.of("applicationId",app);}
   @org.springframework.web.bind.annotation.PostMapping("/fixture/verify-react") public Map<String,Object> verifyReact(){assertThat(review.get(app).items().getFirst().answer()).isEqualTo("0");assertThat(jdbc.queryForObject("select count(*) from application_human_review_tasks where application_id=?",Integer.class,app)).isZero();noExecution();return Map.of("preserved",true);}
   @org.springframework.web.bind.annotation.PostMapping("/fixture/future") public Map<String,Object> future(){newApplication();observe(question("javascript","How many years of professional experience do you have with JavaScript?",AnswerType.NUMBER));return Map.of("applicationId",app,"ready",plans.get(app).summary().automationReady(),"unresolved",review.get(app).unresolved());}

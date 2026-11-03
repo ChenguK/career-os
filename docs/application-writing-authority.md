@@ -271,3 +271,21 @@ evidence packet and instructions, and must pass the existing grounding, category
 and control checks again. Refreshing a materially changed question cannot silently
 reuse its earlier notes or wording. Existing answer approval, Needs You
 reconciliation and owning execution continuation remain authoritative.
+
+The wizard exposes one answer input for numeric and short factual responses.
+Save & Continue prepares any missing fact proposal and invokes the existing
+fact-and-answer confirmation service as part of the same local approval action;
+there is no separate confirmation checkbox. Previously saved explanatory answers
+remain visible when the current control requires a number; the wizard does not
+infer or silently replace their numeric value. Explicit corrections of known
+durations retain the existing append-only fact-revision approval. Narrative responses expose an explicit
+Draft answer with AI action only when policy and configured provider readiness
+permit it. Relevant facts, optional notes, draft wording and the editable answer
+remain on the current question screen. Provider readiness does not establish that
+an external inference request will succeed.
+
+Both existing clarification draft endpoints accept an optional `generate` flag.
+`false` saves factual notes without inference; omitted values retain the existing
+request behavior for older clients. Saving an applicant-written answer uses this
+non-generative path. Generated wording remains unapproved until Save & Continue.
+Neither drafting nor local approval grants employer execution authority.

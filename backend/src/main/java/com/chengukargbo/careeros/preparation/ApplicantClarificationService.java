@@ -25,7 +25,9 @@ public class ApplicantClarificationService {
         public Decision(Kind kind,String topic,String prompt,List<String> known,List<String> missing,boolean narrative,boolean aiAllowed,boolean writingAvailable,String parent,Long knowledge,Experience experience,List<Engagement> engagements){this(kind,topic,prompt,known,missing,narrative,aiAllowed,writingAvailable,parent,knowledge,experience,engagements,null);}
     }
     public record Handling(String format,String prompt,List<String> known,String savedDraft,Long proposedFactId,String savedNotes,boolean writingEligible,String message) {}
-    public record GeneralInput(String externalId,String expectedFingerprint,String notes) {}
+    public record GeneralInput(String externalId,String expectedFingerprint,String notes,Boolean generate) {
+        public GeneralInput(String externalId,String expectedFingerprint,String notes){this(externalId,expectedFingerprint,notes,null);}
+    }
     private com.chengukargbo.careeros.generation.JobContextAcquisitionService jobContexts;
     @org.springframework.beans.factory.annotation.Autowired void jobContexts(com.chengukargbo.careeros.generation.JobContextAcquisitionService value){jobContexts=value;}
     public record ExperienceSummary(String requestedCategory,String requestedValue,String format,
@@ -35,7 +37,9 @@ public class ApplicantClarificationService {
     @org.springframework.beans.factory.annotation.Autowired void jdbc(org.springframework.jdbc.core.JdbcTemplate value){jdbc=value;}
     public record Input(String externalId,String expectedFingerprint,BigDecimal duration,String unit,boolean approximate,
         ExperienceContext context,String organization,String workDescription,LocalDate startDate,LocalDate endDate,
-        String scope,Long engagementRevisionId,Long parentRevisionId) {}
+        String scope,Long engagementRevisionId,Long parentRevisionId,Boolean generate) {
+        public Input(String externalId,String expectedFingerprint,BigDecimal duration,String unit,boolean approximate,ExperienceContext context,String organization,String workDescription,LocalDate startDate,LocalDate endDate,String scope,Long engagementRevisionId,Long parentRevisionId){this(externalId,expectedFingerprint,duration,unit,approximate,context,organization,workDescription,startDate,endDate,scope,engagementRevisionId,parentRevisionId,null);}
+    }
     public record Suggested(Long knowledgeId,String text,String message,boolean generated,String provider,String model,boolean requiresFactConfirmation) {
         public Suggested(Long id,String text,String message,boolean generated,String provider,String model){this(id,text,message,generated,provider,model,true);}
     }
@@ -192,6 +196,7 @@ public class ApplicantClarificationService {
             if(notes.isBlank())throw error("Supply the missing factual value.");validateGeneralValue(q,decision,notes);
             return new Suggested(proposal.id(),notes,"Value prepared in the employer’s requested format. Confirm the factual information to save it with this application.",false,null,null,true);
         }
+        if(Boolean.FALSE.equals(input.generate()))return new Suggested(proposal==null?null:proposal.id(),"","Your factual notes are saved locally. Save & Continue approves your answer and these notes for this question.",false,null,null,proposal!=null);
         if(!decision.aiAllowed())return new Suggested(proposal==null?null:proposal.id(),"","Your factual notes are saved locally. This employer requires your own writing.",false,null,null,proposal!=null);
         var evidence=generalEvidence(app,q,notes);
         if(jobContexts.current(app).fingerprint()==null||evidence.stream().noneMatch(e->e.kind().startsWith("APPLICANT"))||motivationQuestion(ApplicantFactSemanticResolver.normalize(q.getQuestionText()))&&notes.isBlank())return new Suggested(proposal==null?null:proposal.id(),"","Your notes are saved. Supply the missing factual detail or personal motivation; CareerOS will not invent it.",false,null,null,proposal!=null);
@@ -265,6 +270,7 @@ public class ApplicantClarificationService {
         View proposal=verified!=null?verified:knowledge.history().stream().filter(v->v.disposition().equals("PROPOSED")&&v.topic().equals(topic)&&sameQuestion(v,app,q)&&v.originalLanguage().equals(original)&&Objects.equals(v.parentRevisionId(),parent)&&Objects.equals(v.meaning().experience().organization(),input.organization())&&Objects.equals(v.meaning().experience().scope(),experience.scope())&&v.meaning().experience().approximate()==input.approximate()&&Objects.equals(v.meaning().experience().startDate(),input.startDate())&&Objects.equals(v.meaning().experience().endDate(),input.endDate())&&Objects.equals(v.meaning().experience().engagementRevisionId(),input.engagementRevisionId())).reduce((a,b)->b).orElse(null);
         if(proposal==null)proposal=knowledge.save(new ApplicantKnowledgeService.Input(topic,ApplicantKnowledgeService.Kind.SKILL,original,meaning,Disposition.PROPOSED,parent,null));
         if(ExperienceAnswerFormat.inspect(q,question)!=ExperienceAnswerFormat.EXPLANATION)return new Suggested(proposal.id(),formatValue(q,question,proposal.meaning().experience()),"Duration formatted for the employer control. No LLM or employer interaction was needed. Confirming saves this fact and your application answer.",false,null,null,!proposal.disposition().equals("APPROVED"));
+        if(Boolean.FALSE.equals(input.generate()))return new Suggested(proposal==null?null:proposal.id(),"","Your factual notes are saved locally. Save & Continue approves your answer and these notes for this question.",false,null,null,!proposal.disposition().equals("APPROVED"));
         if(!decision.aiAllowed())return new Suggested(proposal.id(),"","Your clarification is saved locally. Write this answer yourself; the employer requires human-authored writing.",false,null,null,!proposal.disposition().equals("APPROVED"));
         var evidence=new ArrayList<>(evidence(question,proposal.meaning().experience()));
         evidence.addAll(supportingExperience(app,question));
