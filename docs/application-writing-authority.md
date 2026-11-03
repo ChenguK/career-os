@@ -289,3 +289,34 @@ Both existing clarification draft endpoints accept an optional `generate` flag.
 request behavior for older clients. Saving an applicant-written answer uses this
 non-generative path. Generated wording remains unapproved until Save & Continue.
 Neither drafting nor local approval grants employer execution authority.
+
+## Browser-observable answer constraints
+
+The existing field-evidence sidecar retains native input type, requiredness,
+maximum length and, for new browser observations, pattern, range, input mode and
+non-value-bearing custom validation diagnostics. Generic HTML (including Lever),
+Ashby and Greenhouse report this metadata behind their existing adapters. Missing
+legacy metadata is unknown, not proof that restrictions are absent. Existing
+records and fingerprints are not rewritten.
+
+`ExperienceAnswerFormat` distinguishes the requested duration from the control's
+capabilities. Numeric controls, actual choices and explicit digits-only requirements
+retain factual values. A verified unrestricted text control can offer optional
+context starting with the exact separately supplied duration. Unsupported patterns,
+contradictory control types and custom validation errors require review. Short
+length limits retain concise factual answers. A textarea alone does not override
+explicit employer instructions.
+
+The existing question wizard presents the factual duration separately from editable
+optional wording. The existing writer, grounding and employer-policy checks apply;
+a generated paragraph never becomes a numeric experience fact. Save & Continue
+uses the existing fact and answer approval, and the applicant can keep the number
+alone. Neither generating nor approving wording grants employer execution authority.
+Literal native value readback also checks native validity without submitting the
+form. Browser compatibility is not a claim about private employer screening.
+
+Learning that no additional native restriction exists preserves an unchanged
+approved answer. Newly observed patterns, ranges or length limits
+remain material contract changes. Transient validation messages are diagnostic
+state rather than a reason to manufacture a new question identity. Input mode
+is retained as a keyboard hint, not interpreted as a numeric validity constraint.

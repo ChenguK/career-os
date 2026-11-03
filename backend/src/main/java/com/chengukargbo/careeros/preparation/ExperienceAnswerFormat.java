@@ -5,22 +5,41 @@ import com.chengukargbo.careeros.questions.QuestionEnums.AnswerType;
 
 /** Interpretation of saved employer evidence, never permission to execute a control. */
 public enum ExperienceAnswerFormat {
-    DURATION, EXACT_CHOICE, EXPLANATION, AMBIGUOUS;
+    DURATION, EXACT_CHOICE, EXPLANATION, CONTEXTUAL_DURATION, AMBIGUOUS;
+
+    public boolean permitsProse(){return this==EXPLANATION||this==CONTEXTUAL_DURATION;}
+    public static boolean requestsDuration(ObservedQuestion q){return q.getQuestionText().toLowerCase(java.util.Locale.ROOT).matches(".*\\b(years|months)\\b.*experience.*");}
 
     public static ExperienceAnswerFormat inspect(ObservedQuestion question, ExperienceQuestion meaning) {
         if (question.getAnswerType() == AnswerType.NUMBER) return DURATION;
         if (question.getAnswerType() == AnswerType.SINGLE_SELECT || question.getAnswerType() == AnswerType.BOOLEAN) return EXACT_CHOICE;
         if (question.getAnswerType() != AnswerType.TEXT) return AMBIGUOUS;
         var field = question.getFieldEvidence();
+        String wording=question.getQuestionText().toLowerCase(java.util.Locale.ROOT);
+        if(wording.matches(".*\\byears\\b.*")&&wording.matches(".*\\bmonths\\b.*"))return AMBIGUOUS;
+        if(requestsDuration(question)&&field!=null&&field.inputType()!=null&&!java.util.Set.of("text","textarea","number").contains(field.inputType()))return AMBIGUOUS;
         String hints = field == null ? "" : Objects.toString(field.instructions(), "") + " " + Objects.toString(field.placeholder(), "");
         String all = (question.getQuestionText() + " " + hints).toLowerCase(java.util.Locale.ROOT);
-        if (field != null && "number".equalsIgnoreCase(field.inputType()) || all.matches(".*(?:numbers? only|numeric only|digits only|enter (?:only )?(?:a )?number).*")) return DURATION;
-        // A text input or textarea alone says nothing about whether prose is appropriate.
-        if (meaning.narrative() || all.matches(".*(?:please (?:explain|elaborate)|(?:may|can) (?:also )?(?:include|provide|add) (?:an? )?(?:explanation|context)|explanation (?:is )?(?:permitted|welcome|optional)).*")) {
+        if (field != null && "number".equalsIgnoreCase(field.inputType())) return DURATION;
+        boolean numericInstructions=all.matches(".*(?:numbers? only|numeric only|digits only|enter (?:only )?(?:a )?number).*");
+        var constraints=field==null?null:field.constraints();
+        if(constraints!=null&&constraints.observed()){
+            String pattern=Objects.toString(constraints.pattern(),"");
+            if(!pattern.isBlank()&&!java.util.Set.of(".*","^.*$").contains(pattern))return java.util.Set.of("[0-9]+","[0-9]*","\\d+","\\d*","[0-9]+(?:\\.[0-9]+)?","^\\d+$","^[0-9]+$").contains(pattern)?DURATION:AMBIGUOUS;
+            if(constraints.customError())return AMBIGUOUS;
+            // inputmode is a keyboard hint, not an HTML validity restriction.
+        }
+        if(numericInstructions)return DURATION;
+        // Explicit instructions take precedence over a text control. Unknown patterns are not interpreted as private ATS rules.
+        if (meaning!=null&&meaning.narrative() || all.matches(".*(?:please (?:explain|elaborate)|(?:may|can) (?:also )?(?:include|provide|add) (?:an? )?(?:explanation|context)|explanation (?:is )?(?:permitted|welcome|optional)).*")) {
             if (field != null && field.maxLength() != null && field.maxLength() < 20) return AMBIGUOUS;
             return EXPLANATION;
         }
-        if (all.matches(".*(?:years|months).*experience.*")) return DURATION;
+        if (requestsDuration(question)) {
+            if(field!=null&&Integer.valueOf(0).equals(field.maxLength()))return AMBIGUOUS;
+            if(field!=null&&constraints!=null&&constraints.observed()&&java.util.Set.of("text","textarea").contains(Objects.toString(field.inputType(),""))&&(field.maxLength()==null||field.maxLength()>=20))return CONTEXTUAL_DURATION;
+            return DURATION; // A factual number remains the conservative option for incomplete legacy evidence.
+        }
         return AMBIGUOUS;
     }
 }

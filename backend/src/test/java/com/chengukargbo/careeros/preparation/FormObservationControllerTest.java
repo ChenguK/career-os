@@ -16,6 +16,8 @@ import org.springframework.test.web.servlet.MockMvc;
 class FormObservationControllerTest {
     @Autowired private MockMvc mockMvc;
     @MockitoBean private FormObservationService service;
+    @MockitoBean private ObservationWorkerLaunchService worker;
+    @MockitoBean private com.chengukargbo.careeros.humanreview.HumanReviewService tasks;
 
     @Test
     void exposesReadOnlySnapshotAndQuestionRoutes() throws Exception {

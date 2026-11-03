@@ -29,6 +29,7 @@ export default function ApplicantClarification({applicationId,item,answer,onDraf
  useEffect(()=>{let active=true;Promise.resolve(getClarification(applicationId,{externalId,fingerprint})).then(value=>{
   if(!active)return;if(!value||!value.kind||!Array.isArray(value.known))throw new Error('Question guidance unavailable');setDecision(value);onHandling?.(externalId+'@'+fingerprint,value);
   if(value.handling?.savedNotes)setNotes(value.handling.savedNotes);
+  if(value.handling?.format==='CONTEXTUAL_DURATION'&&!value.handling.savedNotes&&!value.experience&&/^\d+(?:\.\d+)?$/.test(answer)){if(value.topic)setDuration(answer);else setNotes(answer);}
   if(value.handling?.savedNotes&&value.handling.proposedFactId)setSuggestion({knowledgeId:value.handling.proposedFactId,text:value.handling.savedDraft??'',message:'Your saved factual notes will be confirmed with Save & Continue.',generated:!!value.handling.savedDraft,provider:null,model:null,requiresFactConfirmation:true});
   if(value.handling?.savedNotes&&!item.answer&&['NUMBER','DATE','SHORT_TEXT'].includes(value.handling.format))onDraft(value.handling.savedNotes);
   if(value.handling?.savedDraft&&!item.answer){onDraft(value.handling.savedDraft);if(value.handling.proposedFactId)setSuggestion({knowledgeId:value.handling.proposedFactId,text:value.handling.savedDraft,message:'Saved suggested answer. Review your factual notes and answer before confirming.',generated:true,provider:null,model:null,requiresFactConfirmation:true});}
@@ -40,7 +41,7 @@ export default function ApplicantClarification({applicationId,item,answer,onDraf
  useEffect(()=>{onPending(busy);return()=>onPending(false);},[busy,onPending]);
  useEffect(()=>()=>onUnsaved?.(false),[onUnsaved]);
  function changed(){onUnsaved?.(true);setSuggestion(null);setError('');}
- async function suggest(){if(!decision||!duration.trim())return;setBusy(true);setError('');try{const value=await experienceSuggestion(duration,decision.narrative&&decision.aiAllowed&&decision.writingAvailable);setSuggestion(value);onUnsaved?.(false);onDraft(value.text);}catch(reason){setError(reason instanceof Error?reason.message:'Your clarification could not be saved. Your entries remain here.');}finally{setBusy(false);}}
+ async function suggest(){if(!decision||!duration.trim())return;setBusy(true);setError('');try{const value=await experienceSuggestion(duration,decision.narrative&&decision.aiAllowed&&decision.writingAvailable);setSuggestion(value);onUnsaved?.(false);if(value.text)onDraft(value.text);}catch(reason){setError(reason instanceof Error?reason.message:'Your clarification could not be saved. Your entries remain here.');}finally{setBusy(false);}}
  async function experienceSuggestion(value:string,generate=true){return suggestClarification(applicationId,{externalId:item.externalId,expectedFingerprint:item.fingerprint,duration:Number(value),unit:decision?.experience?.unit??(/months/i.test(item.questionText)?'MONTHS':'YEARS'),approximate,context:context||null,organization:organization||null,workDescription:description,scope:decision?.experience?.scope??'GLOBAL',startDate:decision?.experience?.startDate??null,endDate:decision?.experience?.endDate??null,engagementRevisionId:engagement?Number(engagement):null,parentRevisionId:decision?.knowledgeId??null,generate});}
 
  // The wizard owns the single approval action and its navigation/duplicate-click guard.
@@ -48,8 +49,15 @@ export default function ApplicantClarification({applicationId,item,answer,onDraf
   if(!decision){if(['BOOLEAN','SINGLE_SELECT','MULTI_SELECT'].includes(item.answerType))return null;throw new Error('Load question guidance before saving.');}
   const format=decision.handling?.format??(decision.topic?(decision.narrative?'NARRATIVE':'NUMBER'):item.answerType);
   const direct=decision.kind==='ANSWER_KNOWN'&&!decision.topic||['APPLICANT_DECISION','EXPLICIT_DISCLOSURE','BROWSER_INTERACTION','UNCLEAR'].includes(decision.kind)||['BOOLEAN','SINGLE_SELECT','MULTI_SELECT'].includes(format);
-  if(direct||item.state==='APPROVED'&&answer===item.answer&&!suggestion&&!notes.trim())return null;
+  const unchangedDuration=format==='CONTEXTUAL_DURATION'&&(decision.topic?!!decision.experience&&Number(duration)===decision.experience.duration:notes===decision.handling?.savedNotes);
+  if(direct||item.state==='APPROVED'&&answer===item.answer&&!suggestion&&(!notes.trim()||unchangedDuration))return null;
   let prepared=suggestion;
+  if(format==='CONTEXTUAL_DURATION'){
+   const fact=decision.topic?duration:notes;if(!fact.trim()||!Number.isFinite(Number(fact))||Number(fact)<0)throw new Error('Provide the factual duration separately from the optional wording.');
+   prepared=decision.topic?await experienceSuggestion(fact,false):await suggestGeneralAnswer(applicationId,item,fact,false);
+   if(prepared.knowledgeId==null)throw new Error('CareerOS could not retain the factual duration. Your answer remains here.');
+   return confirmClarification(applicationId,item,prepared.knowledgeId,answer,prepared.requiresFactConfirmation!==false);
+  }
   if(!decision.topic){
    if(['NUMBER','DATE','SHORT_TEXT'].includes(format))prepared=await suggestGeneralAnswer(applicationId,item,answer,false);
    else if(notes.trim()&&(!prepared||notes!==decision.handling?.savedNotes))prepared=await suggestGeneralAnswer(applicationId,item,notes,false);
@@ -65,6 +73,22 @@ export default function ApplicantClarification({applicationId,item,answer,onDraf
  async function enrich(){setBusy(true);setError('');try{const result=await suggestContextualAnswer(applicationId,item);setContextMessage(result.message);if(result.text)onDraft(result.text);}catch(reason){setError(reason instanceof Error?reason.message:'Suggested wording is unavailable. Your approved answer is unchanged.');}finally{setBusy(false);}}
  async function prepareGeneral(generate=true){setBusy(true);setError('');try{const result=await suggestGeneralAnswer(applicationId,item,notes,generate);setSuggestion(result);onUnsaved?.(false);if(result.text)onDraft(result.text);}catch(reason){setError(reason instanceof Error?reason.message:'Your notes could not be saved. They remain here.');}finally{setBusy(false);}}
  if(!decision)return <section aria-label="Question guidance">{loadError?<><p>{loadError}</p><button type="button" onClick={()=>{setLoadError('');setReload(v=>v+1);}}>Retry question guidance</button></>:<p>Checking saved facts and question requirements…</p>}</section>;
+ if(decision.handling?.format==='CONTEXTUAL_DURATION'){
+  const fact=decision.topic?duration:notes;
+  const valid=!!fact.trim()&&Number.isFinite(Number(fact))&&Number(fact)>=0;
+  const known=decision.summary?.supporting.map(e=>e.text)??decision.handling.known;
+  return <section aria-label="Question guidance">
+   <p>Keep the number, or request a brief answer using your saved experience. Your factual duration stays separate from the wording.</p>
+   <label>Factual duration<input type="number" min="0" step="any" value={fact} onChange={e=>{if(decision.topic)setDuration(e.target.value);else setNotes(e.target.value);if(!answer||answer===fact)onDraft(e.target.value);changed();}}/></label>
+   {known.length>0&&<><h4>Relevant saved information</h4><ul>{known.map(text=><li key={text}>{text}</li>)}</ul></>}
+   {decision.handling.message&&(!valid||!decision.aiAllowed||!decision.writingAvailable)&&<p>{decision.handling.message}</p>}
+   {decision.aiAllowed&&decision.writingAvailable&&<button type="button" disabled={busy||!valid} onClick={()=>void (decision.topic?suggest():prepareGeneral())}>{busy?'Drafting answer…':'Draft answer with AI'}</button>}
+   <button type="button" disabled={busy||!valid} onClick={()=>{onDraft(fact);setSuggestion(null);}}>Keep number-only answer</button>
+   {suggestion&&<p role="status">{suggestion.message}</p>}
+   <p>The editable employer answer below is separate from your factual duration. Save & Continue approves both through the existing workflow.</p>
+   {error&&<p role="alert">{error}</p>}
+  </section>;
+ }
  if(!decision.topic||['BROWSER_INTERACTION','EXPLICIT_DISCLOSURE','UNCLEAR'].includes(decision.kind)){
   const handling=decision.handling,format=handling?.format??item.answerType;
   const choice=['BOOLEAN','SINGLE_SELECT','MULTI_SELECT'].includes(format);
@@ -75,7 +99,7 @@ export default function ApplicantClarification({applicationId,item,answer,onDraf
    <p>{handling?.prompt??decision.prompt}</p>
    {(handling?.known??decision.known).length>0&&<><h4>Relevant saved information</h4><ul>{(handling?.known??decision.known).map(text=><li key={text}>{text}</li>)}</ul></>}
    {handling?.message&&<p>{handling.message}</p>}
-   {format==='NUMBER'&&<p>This employer asks for a numeric answer. CareerOS will enter the number rather than generate a paragraph.</p>}
+   {format==='NUMBER'&&<p>Use the factual number for this field. Optional writing requires a verified text contract.</p>}
    {narrative&&decision.aiAllowed&&decision.writingAvailable&&handling?.writingEligible&&<p>CareerOS can draft a professional answer using your verified information.</p>}
    {decision.kind==='UNCLEAR'&&<p>Use Refresh Employer Form below, or return to CareerOS for help identifying the question. No answer will be guessed.</p>}
    {choice&&<p>Choose one of the employer’s actual options below. No generated paragraph or inferred consent is used.</p>}
@@ -94,6 +118,7 @@ export default function ApplicantClarification({applicationId,item,answer,onDraf
  const numeric=(decision.handling?.format??(decision.narrative?'NARRATIVE':'NUMBER'))==='NUMBER';
  const showClarification=item.state!=='APPROVED'&&!summary?.narrativeAvailable&&summary?.requestedCategory!=='PROJECT';
  return <section aria-label="Clarify your experience">
+  {decision.handling?.message&&<p>{decision.handling.message}</p>}
   {!numeric&&decision.narrative&&!decision.writingAvailable&&<p>Drafting is temporarily unavailable. Your factual notes and manual answer remain available.</p>}
   {summary&&<section aria-label="Experience summary">
    <h4>{summary.requestedCategory==='PROFESSIONAL'?'Professional experience':summary.requestedCategory==='COMMERCIAL'?'Commercial or production experience':summary.requestedCategory==='PROJECT'?'Project experience':'Total hands-on experience'}</h4>
@@ -106,7 +131,7 @@ export default function ApplicantClarification({applicationId,item,answer,onDraf
    {summary.narrativeAvailable&&decision.aiAllowed&&decision.writingAvailable&&<button type="button" disabled={busy} onClick={()=>void enrich()}>{busy?'Preparing wording…':'Draft answer with AI'}</button>}
    {contextMessage&&<p role="status">{contextMessage}</p>}
   </section>}
-  {numeric&&<p>This employer asks for a numeric answer. CareerOS will enter the number rather than generate a paragraph.</p>}
+  {numeric&&<p>Use the factual number for this field. Optional writing requires a verified text contract.</p>}
   {showClarification&&<>
   {numeric&&<p>Enter your duration in “Your answer” below. Save & Continue confirms the fact and answer together.</p>}
   {!numeric&&<>

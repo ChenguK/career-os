@@ -120,3 +120,20 @@ it('preserves the actual employer length limit without treating a text field as 
   expect(observed.questions.map(q=>q.answerType)).toEqual(['TEXT','TEXT']);
  }finally{await page.close();}
 });
+
+it('observes native text constraints without submitting or claiming private employer acceptance',async()=>{
+ const page=await browser.newPage();try{
+  await page.setContent('<form><label>Years of experience<input name="years" type="text" pattern="[0-9]+" inputmode="numeric" maxlength="4" required></label><label>Describe work<textarea name="story" maxlength="120"></textarea></label><input name="range" type="number" min="0" max="20"></form>');
+  const observation=await new GenericHtmlAdapter().collectObservation(page);
+  expect(observation.questions[0].fieldEvidence).toMatchObject({inputType:'text',maxLength:4,constraints:{observed:true,pattern:'[0-9]+',inputMode:'numeric',min:null,max:null,customError:false}});
+  expect(observation.questions[1].fieldEvidence).toMatchObject({inputType:'textarea',maxLength:120,constraints:{observed:true,pattern:null}});
+  expect(observation.questions[2].fieldEvidence?.constraints).toMatchObject({min:'0',max:'20'});
+  expect(await page.locator('input[name=years]').inputValue()).toBe('');
+ }finally{await page.close();}
+});
+
+it.each([['<input id="answer" pattern="[0-9]+">','0 years'],['<input id="answer" type="number" min="1" max="4">','0']])('does not mark a native-invalid value prepared: %s',async (markup,value)=>{
+ const page=await browser.newPage();try{await page.setContent(`<form>${markup}</form>`);const [result]=await new GenericHtmlAdapter().prepareFields(page,[{...approvedField,textValue:value,answerType:'TEXT'}]);expect(result.outcome).toBe('FAILED');}finally{await page.close();}
+});
+
+it('preserves associated numeric-only instructions instead of inferring restrictions from the question',async()=>{const page=await browser.newPage();try{await page.setContent('<form><div class="application-question"><label for="years">How many years of professional experience?</label><input id="years" aria-describedby="hint"><p id="hint">Digits only.</p><p class="application-description">No explanation in this field.</p></div></form>');const q=(await new GenericHtmlAdapter().collectObservation(page)).questions[0];expect(q.answerType).toBe('TEXT');expect(q.fieldEvidence?.instructions).toContain('Digits only.');expect(q.fieldEvidence?.instructions).toContain('No explanation in this field.');expect(q.fieldEvidence?.constraints?.observed).toBe(true);}finally{await page.close();}});

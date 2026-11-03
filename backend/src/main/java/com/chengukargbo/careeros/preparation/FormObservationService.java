@@ -384,10 +384,19 @@ public class FormObservationService {
         if(evidence!=null&&(ApplicantFactSemanticResolver.otherPersonOrAddressScope(evidence.scopeLabel())||ApplicantFactSemanticResolver.otherPersonOrAddressScope(evidence.inputName())||ApplicantFactSemanticResolver.otherPersonOrAddressScope(evidence.inputId())))return false;
         if(!Objects.equals(old==null?null:old.conditionalControlId(),evidence==null?null:evidence.conditionalControlId()))return false;
         if(old!=null&&evidence!=null&&(!Objects.equals(old.inputType(),evidence.inputType())||!Objects.equals(old.autocomplete(),evidence.autocomplete())||!Objects.equals(old.scopeLabel(),evidence.scopeLabel())))return false;
+        if(!Objects.equals(old==null?null:old.maxLength(),evidence==null?null:evidence.maxLength()))return false;
+        // Learning that no extra native restriction exists does not invalidate an unchanged approved value.
+        // Pattern/range changes are material; transient validation messages are diagnostics.
+        if(!answerConstraints(old).equals(answerConstraints(evidence)))return false;
         if((old!=null&&old.requiresStructuredSelection())!=(evidence!=null&&evidence.requiresStructuredSelection()))return false;
         var priorOptions=prior.getOptions().stream().filter(ObservedOption::isActive).map(o->List.of(o.getExternalOptionId(),o.getOptionValue(),o.getOptionLabel())).sorted(Comparator.comparing(Object::toString)).toList();
         var currentOptions=options.stream().filter(OptionSpec::active).map(o->List.of(o.externalId(),o.value(),o.label())).sorted(Comparator.comparing(Object::toString)).toList();
         return priorOptions.equals(currentOptions);
+    }
+
+    private List<String> answerConstraints(ApplicantFieldEvidence field){
+        var value=field==null?null:field.constraints();
+        return value==null?List.of("","",""):List.of(Objects.toString(value.pattern(),""),Objects.toString(value.min(),""),Objects.toString(value.max(),""));
     }
 
     private String questionFingerprint(QuestionSpec question,

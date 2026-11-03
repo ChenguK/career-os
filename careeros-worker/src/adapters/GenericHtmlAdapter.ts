@@ -97,6 +97,9 @@ export class GenericHtmlAdapter implements AtsAdapter {
         const parentLabel=group?.querySelector(':scope > legend,:scope > .application-label,:scope > [data-question-label]')?.textContent?.replace(/[\s*✱]+$/u,'').trim();
         const section=control.closest('.section,[data-section-id]');
         const sectionLabel=control.closest('fieldset')?.querySelector(':scope > legend')?.textContent?.trim()||section?.querySelector(':scope > h3,:scope > h4,:scope > legend')?.textContent?.trim()||null;
+        const described=control.getAttribute('aria-describedby')?.split(/\s+/).map(id=>document.getElementById(id)?.textContent??'')??[];
+        const explicit=group?[...group.querySelectorAll(':scope > .application-question-description,:scope > .application-description,:scope > [data-question-instructions]')].filter(e=>e.getClientRects().length>0).map(e=>e.textContent??''):[];
+        const instructions=[sectionLabel,...described,...explicit].filter(Boolean).join(' ').replace(/\s+/g,' ').trim()||null;
         const ownLabel=grouped?parentLabel:label(control);
         // Preserve exact section instructions when they supply the unit/meaning of a card field.
         const fullLabel=ownLabel&&sectionLabel&&/years|months|experience/i.test(sectionLabel)?`${sectionLabel} — ${ownLabel}`:ownLabel;
@@ -109,7 +112,7 @@ export class GenericHtmlAdapter implements AtsAdapter {
           answerType, required: grouped?choices.some(choice=>choice.required):control.required, pageKey: "application", displayOrder, availability:control.disabled?"DISABLED":control.getClientRects().length===0?"HIDDEN":"AVAILABLE", options: grouped?choices.map((choice,order)=>({externalOptionId:choice.id?`id:${choice.id}`:`${groupId}:value:${(choice as HTMLInputElement).value}`,value:(choice as HTMLInputElement).value,label:label(choice)??"Question text could not be identified.",displayOrder:order})):control instanceof HTMLSelectElement
             ? [...control.options].filter(option=>option.value&&!option.disabled&&!option.hidden&&!(option.parentElement instanceof HTMLOptGroupElement&&option.parentElement.disabled))
               .map((option,order)=>({externalOptionId:option.id?`id:${option.id}`:`${externalId}:value:${option.value}`,value:option.value,label:option.label,displayOrder:order})) : [],
-          fieldEvidence: {...((control instanceof HTMLInputElement||control instanceof HTMLTextAreaElement)&&control.maxLength>=0?{maxLength:control.maxLength}:{}),parentQuestionId:group?.id||group?.getAttribute("data-question-id")||(control.name?.startsWith("cards[")?`name:${control.name.replace(/\[field[^\]]*\]$/,'')}`:null),conditionalControlId:control.getAttribute("data-depends-on")||group?.getAttribute("data-depends-on")||null,accessibleLabel:fullLabel??null,placeholder:control.getAttribute("placeholder"),instructions:sectionLabel,interactionKind,inputName:control.name||null,inputId:control.id||null,
+          fieldEvidence: {constraints:{observed:true,pattern:control.getAttribute('pattern'),min:control.getAttribute('min'),max:control.getAttribute('max'),inputMode:control.getAttribute('inputmode'),validationMessage:'validity' in control&&control.validity.customError&&!control.value&&'validationMessage' in control?String(control.validationMessage).slice(0,1000):null,customError:'validity' in control&&Boolean(control.validity.customError)},...((control instanceof HTMLInputElement||control instanceof HTMLTextAreaElement)&&control.maxLength>=0?{maxLength:control.maxLength}:{}),parentQuestionId:group?.id||group?.getAttribute("data-question-id")||(control.name?.startsWith("cards[")?`name:${control.name.replace(/\[field[^\]]*\]$/,'')}`:null),conditionalControlId:control.getAttribute("data-depends-on")||group?.getAttribute("data-depends-on")||null,accessibleLabel:fullLabel??null,placeholder:control.getAttribute("placeholder"),instructions,interactionKind,inputName:control.name||null,inputId:control.id||null,
             inputType:control instanceof HTMLSelectElement?'select':control instanceof HTMLTextAreaElement?'textarea':control.type,
             autocomplete:control.getAttribute('autocomplete'),scopeLabel:sectionLabel} });
       });
@@ -143,6 +146,7 @@ export class GenericHtmlAdapter implements AtsAdapter {
         }
         else await locator.fill(field.answerType === "NUMBER" ? String(field.numberValue) : field.textValue ?? "");
         const verified=await locator.evaluate((element,expected)=>{
+          if((element instanceof HTMLInputElement||element instanceof HTMLTextAreaElement||element instanceof HTMLSelectElement)&&!element.validity.valid)return false;
           if(element instanceof HTMLInputElement&&(element.type==='checkbox'||element.type==='radio'))return element.checked===(element.type==='radio'?true:expected.booleanValue===true);
           if(element instanceof HTMLSelectElement){let value=expected.textValue;try{const parsed=JSON.parse(value??'');if(parsed&&typeof parsed==='object')value=parsed.value;}catch{/* Plain approved value. */}return element.value===(value??'')&&element.selectedOptions.length===1;}
           return (element as HTMLInputElement).value===(expected.answerType==='NUMBER'?String(expected.numberValue):expected.textValue??'');

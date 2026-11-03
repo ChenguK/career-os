@@ -54,3 +54,5 @@ it('keeps approved legacy prose visible when the current contract requires a num
  expect(await screen.findByRole('region',{name:'Previously saved answer'})).toHaveTextContent(legacy.answer);
  expect(screen.getByRole('spinbutton',{name:'Your answer'})).toHaveValue(null);expect(screen.getByRole('button',{name:'Save & Continue'})).toBeDisabled();expect(saveReviewAnswer).not.toHaveBeenCalled();expect(approveReviewAnswer).not.toHaveBeenCalled();
 });
+
+it('retains a saved answer visibly when observed field requirements are unresolved',async()=>{saved={...packet,items:[{...first,answerType:'TEXT',answer:'Previously saved wording',state:'DRAFT'}],unresolved:1};vi.mocked(apiRequest).mockResolvedValue({kind:'UNCLEAR',topic:null,prompt:'Verify requirements.',known:[],handling:{format:'UNKNOWN',known:[],prompt:'Verify requirements.',writingEligible:false,message:''}});render(<ApplicationQuestionWizard applicationId={9354}/>);expect(await screen.findByRole('region',{name:'Previously saved answer'})).toHaveTextContent('Previously saved wording');expect(screen.getByRole('button',{name:'Save & Continue'})).toBeDisabled();expect(approveReviewAnswer).not.toHaveBeenCalled();});
