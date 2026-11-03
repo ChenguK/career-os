@@ -38,6 +38,15 @@ public record ExperienceQuestion(String topic, String unit, boolean narrative, b
         if(topic.isBlank()||Set.of("professional","relevant","your","the","this","our","work","technical","a","an","recent","specific","challenging","a relevant","a recent","a technical").contains(topic.toLowerCase(Locale.ROOT))||!topic.equalsIgnoreCase("CI/CD")&&topic.matches("(?i).*(?:\\band\\b|\\bor\\b|/|,|\\bthe following\\b).*"))return Optional.empty();
         return Optional.of(new ExperienceQuestion(topic,normalized.contains("months")?"MONTHS":"YEARS",narrative,normalized.matches(".*\\bprofessional(?:ly)?\\b.*"),usage,category(text)));
     }
+    /** Display/evidence scope copied from the employer wording, including combined tool names. */
+    public static String requestedSubject(String question){
+        String text=Objects.toString(question,"");int dash=Math.max(text.lastIndexOf('—'),text.lastIndexOf('–'));
+        String subject=dash>=0?text.substring(dash+1).strip():null;
+        if(subject==null){var m=Pattern.compile("(?i)\\b(?:with|using|in)\\s+(.+?)[?]?$ ".strip()).matcher(text);if(m.find())subject=m.group(1).strip();}
+        if(subject==null)subject=parse(question,AnswerType.TEXT).map(ExperienceQuestion::topic).orElse(null);
+        if(subject==null)return null;subject=subject.replaceAll("[?.]+$","").strip();
+        return subject.isBlank()||subject.length()>120?null:subject;
+    }
     public enum Category { PROFESSIONAL, HANDS_ON, COMMERCIAL, PROJECT }
     public static Category category(String question) {
         String text=question.toLowerCase(Locale.ROOT);

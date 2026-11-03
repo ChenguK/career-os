@@ -87,20 +87,28 @@ public class WritingIntelligenceService {
   }
   return Optional.empty();
  }
- public Draft clarifiedAnswer(Long app,String question,String controlType,List<Evidence> evidence,String instructions){
+ public Draft clarifiedAnswer(Long app,String question,String controlType,List<Evidence> evidence,String instructions){return clarifiedAnswer(app,question,controlType,evidence,instructions,false);}
+ public Draft freshClarifiedAnswer(Long app,String question,String controlType,List<Evidence> evidence,String instructions){return clarifiedAnswer(app,question,controlType,evidence,instructions,true);}
+ private Draft clarifiedAnswer(Long app,String question,String controlType,List<Evidence> evidence,String instructions,boolean fresh){
   if(authority!=null)authority.requireEligible(app);
   var policy=new WritingInstructionClassifier().classify(question+" "+Objects.toString(instructions,"")).policy();
   if(policy==WritingContent.AiPolicy.AI_PROHIBITED)throw new Failure("AI_PROHIBITED","Write this answer yourself; the employer requires human-authored writing.");
   if(!"TEXT".equals(controlType)||evidence.isEmpty()||evidence.size()>20)throw new Failure("INTELLIGENCE_CAPABILITY_UNSUPPORTED","This control requires a factual value, not generated prose.");
   Request request=new Request(Capability.ANSWER_WRITER,question,controlType,List.copyOf(evidence),List.of(),instructions,null,List.of());
   var selected=provider();
-  var saved=steps==null?null:steps.pending(app,Capability.ANSWER_WRITER);
+  var saved=steps==null||fresh?null:steps.pendingAnswer(app,question);
   if(saved!=null){
    if(!request.equals(saved.request())||!selected.id().equals(saved.provider())||!selected.model().equals(saved.model()))throw new Failure("WRITING_CONTEXT_CHANGED","An unfinished draft belongs to earlier evidence or another question. Review saved writing progress before starting another request.");
    return finish(app,saved.invocation(),selected,request,saved.first(),saved.critic(),saved.revision(),policy);
   }
   UUID invocation=UUID.randomUUID();
   return finish(app,invocation,selected,request,infer(app,invocation,"FIRST_DRAFT",selected,request),null,null,policy);
+ }
+ /** Keeps the original model output/factuality and records the additional answer-format verdict. */
+ public void clarifiedValidation(Long app,Draft draft,String category){
+  var rows=jdbc.queryForList("select outcome_json from writing_intelligence_runs where id=? and application_id=?",draft.runId(),app);if(rows.size()!=1)throw new Failure("INTELLIGENCE_PERSISTENCE_FAILED","Writing validation could not be saved.");
+  var outcome=json.readValue((String)rows.getFirst().get("outcome_json"),Map.class);outcome.put("answerValidation",Map.of("passed",category.equals("ACCEPTED"),"category",category));
+  jdbc.update("update writing_intelligence_runs set outcome_json=?,status=? where id=? and application_id=?",json.writeValueAsString(outcome),category.equals("ACCEPTED")?"DRAFT_REQUIRES_USER_REVIEW":"FACTUALITY_REVIEW_REQUIRED",draft.runId(),app);
  }
  public Result suggest(Long app,UUID invocation,Request request){return infer(app,invocation,"SEMANTIC_SUGGESTIONS",provider(),request);}
  private Draft finish(Long app,UUID invocation,WritingIntelligenceProvider provider,Request request,Result first,Result savedCritic,Result savedRevision,WritingContent.AiPolicy policy){

@@ -12,6 +12,13 @@ public class WritingIntelligenceStepService {
   var rows=jdbc.queryForList("SELECT s.* FROM writing_intelligence_steps s WHERE application_id=? AND purpose='FIRST_DRAFT' AND output_json IS NOT NULL AND NOT EXISTS (SELECT 1 FROM writing_intelligence_steps done WHERE done.invocation_id=s.invocation_id AND done.purpose='READY_FOR_USER_REVIEW') ORDER BY id DESC",app);
   for(var row:rows){var request=json.readValue((String)row.get("request_json"),WritingIntelligenceProvider.Request.class);if(request.capability()!=capability)continue;UUID invocation=(UUID)row.get("invocation_id");return new Saved(invocation,(String)row.get("provider"),(String)row.get("model"),request,json.readValue((String)row.get("output_json"),WritingIntelligenceProvider.Result.class),completed(invocation,"FIRST_CRITIC"),completed(invocation,"SINGLE_REVISION"));}return null;
  }
+ /** A completed newer answer must not resurrect an older interrupted attempt. */
+ public Saved pendingAnswer(Long app,String question){
+  var rows=jdbc.queryForList("select * from writing_intelligence_steps where application_id=? and purpose='FIRST_DRAFT' and request_json::jsonb->>'capability'='ANSWER_WRITER' and request_json::jsonb->>'question'=? order by id desc limit 1",app,question);
+  if(rows.isEmpty()||rows.getFirst().get("output_json")==null)return null;var row=rows.getFirst();UUID invocation=(UUID)row.get("invocation_id");
+  if(Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from writing_intelligence_steps where invocation_id=? and purpose='READY_FOR_USER_REVIEW')",Boolean.class,invocation)))return null;
+  return new Saved(invocation,(String)row.get("provider"),(String)row.get("model"),json.readValue((String)row.get("request_json"),WritingIntelligenceProvider.Request.class),json.readValue((String)row.get("output_json"),WritingIntelligenceProvider.Result.class),completed(invocation,"FIRST_CRITIC"),completed(invocation,"SINGLE_REVISION"));
+ }
  private WritingIntelligenceProvider.Result completed(UUID invocation,String purpose){var rows=jdbc.queryForList("SELECT output_json FROM writing_intelligence_steps WHERE invocation_id=? AND purpose=? AND output_json IS NOT NULL ORDER BY id DESC LIMIT 1",invocation,purpose);return rows.isEmpty()?null:json.readValue((String)rows.getFirst().get("output_json"),WritingIntelligenceProvider.Result.class);}
  public static Stage stage(Saved saved){if(saved.revision()!=null)return Stage.REVISION_COMPLETED;if(saved.critic()==null)return Stage.CRITIC_PENDING;return saved.critic().revisionRecommended()||!new WritingEvidenceVerifier().verify(saved.request(),saved.first()).passed()?Stage.REVISION_PENDING:Stage.CRITIC_COMPLETED;}
  public Map<String,Object> progress(Long app){

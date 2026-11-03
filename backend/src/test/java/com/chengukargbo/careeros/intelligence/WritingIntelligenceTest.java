@@ -48,7 +48,7 @@ class WritingIntelligenceTest {
   var evidence=List.of(new Evidence("duration","APPLICANT_PROFESSIONAL_DURATION",text));
   var request=new Request(Capability.ANSWER_WRITER,"Describe your professional experience with JavaScript","TEXT",evidence,List.of(),"Use the supplied facts",null,List.of());
   var first=new Result(text,"Preserved draft",List.of("duration"),List.of(new Claim(text,"duration",text)),List.of(),false);
-  var steps=mock(WritingIntelligenceStepService.class);var invocation=UUID.randomUUID();when(steps.pending(7L,Capability.ANSWER_WRITER)).thenReturn(new WritingIntelligenceStepService.Saved(invocation,"TEST","fixture",request,first,null,null));
+  var steps=mock(WritingIntelligenceStepService.class);var invocation=UUID.randomUUID();when(steps.pendingAnswer(7L,request.question())).thenReturn(new WritingIntelligenceStepService.Saved(invocation,"TEST","fixture",request,first,null,null));
   when(p.generate(any())).thenReturn(first);var service=service(p,mock(ApplicationGenerationContextService.class));service.setSteps(steps);
   assertThat(service.clarifiedAnswer(7L,request.question(),"TEXT",evidence,"Use the supplied facts").text()).isEqualTo(text);
   verify(p,times(1)).generate(argThat(r->r.capability()==Capability.WRITING_CRITIC));
@@ -83,6 +83,14 @@ class WritingIntelligenceTest {
   var packet=service(mock(WritingIntelligenceProvider.class),ctx).evidenceRequest(7L,"Cover Letter","DOCUMENT",Capability.COVER_LETTER_WRITER,null,null);
   assertThat(packet.evidence()).anyMatch(e->e.kind().equals("APPLICANT_PROJECT")&&e.text().contains("personal React project"));
   assertThat(packet.evidence()).noneMatch(e->e.kind().equals("APPLICANT_PROFESSIONAL_DURATION"));
+ }
+ @Test void answerCriticRateLimitResumesSavedDraftOnlyAfterExplicitRetry(){
+  var p=mock(WritingIntelligenceProvider.class);when(p.id()).thenReturn("TEST");when(p.model()).thenReturn("fixture");when(p.available()).thenReturn(true);
+  var evidence=List.of(new Evidence("duration","APPLICANT_PROFESSIONAL_DURATION","0 years of professional experience with Azure/AWS."));var request=new Request(Capability.ANSWER_WRITER,"Azure/AWS experience?","TEXT",evidence,List.of(),"Concise",null,List.of());var first=new Result(evidence.getFirst().text(),"Specific duration",List.of("duration"),List.of(new Claim(evidence.getFirst().text(),"duration",evidence.getFirst().text())),List.of(),false);
+  var steps=mock(WritingIntelligenceStepService.class);var invocation=UUID.randomUUID();when(steps.pendingAnswer(7L,request.question())).thenReturn(new WritingIntelligenceStepService.Saved(invocation,"TEST","fixture",request,first,null,null));when(p.generate(any())).thenThrow(new Failure("INTELLIGENCE_RATE_LIMITED","fixture")).thenReturn(first);
+  var service=service(p,mock(ApplicationGenerationContextService.class));service.setSteps(steps);
+  assertThatThrownBy(()->service.clarifiedAnswer(7L,request.question(),"TEXT",evidence,"Concise")).isInstanceOfSatisfying(Failure.class,f->assertThat(f.code()).isEqualTo("INTELLIGENCE_RATE_LIMITED"));verify(p,times(1)).generate(any());
+  assertThat(service.clarifiedAnswer(7L,request.question(),"TEXT",evidence,"Concise").text()).isEqualTo(first.text());verify(p,times(2)).generate(argThat(r->r.capability()==Capability.WRITING_CRITIC&&r.priorDraft().equals(first.text())));verify(p,never()).generate(argThat(r->r.capability()==Capability.ANSWER_WRITER));
  }
  private WritingIntelligenceService service(WritingIntelligenceProvider p,ApplicationGenerationContextService ctx){var k=mock(ApplicantKnowledgeService.class);var styles=mock(WritingStyleService.class);when(styles.selected(null)).thenReturn(List.of());var jdbc=mock(JdbcTemplate.class);return new WritingIntelligenceService(List.of(p),"TEST",ctx,k,styles,new WritingEvidenceVerifier(),jdbc,json);}
 }
