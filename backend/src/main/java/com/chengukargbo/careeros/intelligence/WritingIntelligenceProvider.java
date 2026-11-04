@@ -7,7 +7,11 @@ public interface WritingIntelligenceProvider {
  record Request(Capability capability,String question,String controlType,List<Evidence> evidence,
    List<Evidence> styleReferences,String preferences,String priorDraft,List<String> revisionInstructions) {}
  record Claim(String text,String evidenceId,String supportingQuote) {}
- record QualityReview(boolean grounded,boolean complete,String limitation,Boolean meaningfullyDifferent) {public QualityReview(boolean grounded,boolean complete,String limitation){this(grounded,complete,limitation,null);}}
+ record QualityReview(boolean grounded,boolean complete,String limitation,Boolean meaningfullyDifferent,
+   String contextAssessment,List<String> contextEvidenceIds) {
+  public QualityReview(boolean grounded,boolean complete,String limitation,Boolean meaningfullyDifferent){this(grounded,complete,limitation,meaningfullyDifferent,null,List.of());}
+  public QualityReview(boolean grounded,boolean complete,String limitation){this(grounded,complete,limitation,null);}
+ }
  record Result(String text,String strategy,List<String> selectedEvidenceIds,List<Claim> claims,
    List<String> criticFindings,boolean revisionRecommended,String providerResponseJson,QualityReview quality) {
   public Result(String text,String strategy,List<String> selectedEvidenceIds,List<Claim> claims,List<String> criticFindings,boolean revisionRecommended,String providerResponseJson){this(text,strategy,selectedEvidenceIds,claims,criticFindings,revisionRecommended,providerResponseJson,null);}

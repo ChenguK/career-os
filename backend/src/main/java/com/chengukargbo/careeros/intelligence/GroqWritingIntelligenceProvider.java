@@ -60,7 +60,7 @@ public class GroqWritingIntelligenceProvider implements WritingIntelligenceProvi
  static Map<String,Object> schema(Request request){
   if(request.capability()!=Capability.WRITING_CRITIC||request.preferences()==null||!request.preferences().contains("STYLE_REVIEW_V1"))return schema();
   var result=new LinkedHashMap<String,Object>(schema());var properties=new LinkedHashMap<String,Object>((Map<String,Object>)result.get("properties"));
-  properties.put("quality",Map.of("type","object","properties",Map.of("grounded",Map.of("type","boolean"),"complete",Map.of("type","boolean"),"limitation",Map.of("type","string"),"meaningfullyDifferent",Map.of("type","boolean")),"required",List.of("grounded","complete","limitation","meaningfullyDifferent"),"additionalProperties",false));
+  properties.put("quality",Map.of("type","object","properties",Map.of("grounded",Map.of("type","boolean"),"complete",Map.of("type","boolean"),"limitation",Map.of("type","string"),"meaningfullyDifferent",Map.of("type","boolean"),"contextAssessment",Map.of("type","string","enum",List.of("INCLUDED","MISSING_CONTEXT","NO_SUITABLE_CONTEXT","EMPLOYER_CONSTRAINT","NOT_REQUIRED")),"contextEvidenceIds",Map.of("type","array","items",Map.of("type","string"))),"required",List.of("grounded","complete","limitation","meaningfullyDifferent","contextAssessment","contextEvidenceIds"),"additionalProperties",false));
   result.put("properties",properties);var required=new ArrayList<String>((List<String>)result.get("required"));required.add("quality");result.put("required",required);return result;
  }
  static Map<String,Object> schema(){

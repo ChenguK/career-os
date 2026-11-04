@@ -147,12 +147,24 @@ public class WritingIntelligenceService {
  private boolean qualityPassed(Request request,Result critic){
   if(!Objects.toString(request.preferences(),"").contains("STYLE_REVIEW_V1"))return true;
   var quality=critic.quality();if(quality==null||!quality.complete()||critic.revisionRecommended()||request.priorDraft()!=null&&quality.meaningfullyDifferent()==null)return false;
-  // A literal factual-only answer in a contextual style needs a semantic explanation,
-  // not an invented paragraph or a keyword-based relevance verdict.
   boolean contextualStyle=java.util.stream.Stream.of(AnswerStyle.CONCISE,AnswerStyle.PROFESSIONAL,AnswerStyle.NARRATIVE).anyMatch(v->request.preferences().contains("Answer style: "+v.name()+"."));
+  if(!contextualStyle)return true;
+  var available=request.evidence().stream().filter(e->e.kind().startsWith("APPLICANT")&&!e.id().equals("CLARIFIED:DURATION")&&!e.id().equals("CLARIFIED:CONTEXT")&&!e.text().isBlank()).map(Evidence::id).collect(java.util.stream.Collectors.toSet());
+  var assessed=quality.contextEvidenceIds();
+  if(assessed==null||!available.containsAll(assessed))return false;
   boolean bare=request.evidence().stream().filter(e->e.id().equals("CLARIFIED:DURATION")).anyMatch(e->critic.text().strip().equalsIgnoreCase(e.text().strip())||critic.text().strip().equalsIgnoreCase("I have "+e.text().strip()));
-  return !contextualStyle||!bare||quality.limitation()!=null&&!quality.limitation().isBlank();
+  if("INCLUDED".equals(quality.contextAssessment()))return !bare&&!assessed.isEmpty()&&critic.claims()!=null&&critic.claims().stream().anyMatch(c->assessed.contains(c.evidenceId())&&critic.text().contains(c.text()));
+  // Relevance is assessed by the existing semantic critic. Validate its explicit
+  // exception and evidence coverage, rather than interpreting arbitrary prose here.
+  return Set.of("NO_SUITABLE_CONTEXT","EMPLOYER_CONSTRAINT").contains(Objects.toString(quality.contextAssessment(),""))
+    &&assessed.containsAll(available)&&substantiveLimitation(quality.limitation());
  }
+ private static boolean substantiveLimitation(String text){
+  if(text==null)return false;
+  String normalized=java.text.Normalizer.normalize(text,java.text.Normalizer.Form.NFKC).strip().toLowerCase(Locale.ROOT).replaceAll("[\\p{P}\\p{Z}\\s]", "");
+  return !Set.of("","none","na","notapplicable","nolimitations","null","nil","nothing").contains(normalized);
+ }
+
  private Draft verifiedAnswer(Long app,Request current,WritingIntelligenceProvider provider){
   String latest=latestAnswerInvocation(app,current.question());
   for(var row:jdbc.queryForList("select id,evidence_packet_json,outcome_json from writing_intelligence_runs where application_id=? and capability='ANSWER_WRITER' and provider=? and model=? and status='DRAFT_REQUIRES_USER_REVIEW' order by id desc limit 20",app,provider.id(),provider.model())){
@@ -180,14 +192,14 @@ public class WritingIntelligenceService {
   if(answer)facts=verifier.reviewed(request,first,critic);
   List<String> flags=new ArrayList<>(facts.findings());flags.addAll(critic.criticFindings());
   if(!facts.passed()||critic.revisionRecommended()||!qualityPassed(request,critic)){
-   if(!qualityPassed(request,critic))flags.add("STYLE_INCOMPLETE: Review the requested style and supply relevant grounded context when available; return explicit independent grounding and completeness decisions.");
+   if(!qualityPassed(request,critic))flags.add("STYLE_INCOMPLETE: The selected contextual style needs meaningful relevant experience, not repetition of the duration. Use supplied applicant-context evidence and preserve exact factual values and personal-project/employment classifications. If omission is genuinely necessary, the critic must return an explicit semantic context assessment, all considered context evidence IDs and a substantive explanation; completeness alone or a placeholder is insufficient. Keep within employer field requirements.");
    if(revision==null)revision=infer(app,invocation,"SINGLE_REVISION",provider,new Request(capability,question,type,request.evidence(),request.styleReferences(),request.preferences(),first.text(),List.copyOf(flags)));revised=true;facts=verifier.verify(request,revision);
    // One revision only. Remaining critic concerns stay visible, not recursively re-evaluated.
   }
   Result finalDraft=revision==null?first:revision;Result revisionCritic=null;
   if(answer&&revision!=null){var verification=new Request(Capability.WRITING_CRITIC,question,type,request.evidence(),request.styleReferences(),request.preferences(),revision.text(),reviewInstructions(request,verifier.verify(request,revision).findings()));revisionCritic=savedRevisionCritic==null?infer(app,invocation,"REVISION_CRITIC",provider,verification):savedRevisionCritic;facts=verifier.reviewed(request,revision,revisionCritic);}
 
-  List<String> limitations=new ArrayList<>();var finalReview=revisionCritic==null?critic:revisionCritic;if(answer&&request.priorDraft()!=null&&finalReview.quality()!=null&&Boolean.FALSE.equals(finalReview.quality().meaningfullyDifferent()))limitations.add("UNCHANGED_REWRITE");if(answer&&finalReview.quality()!=null&&finalReview.quality().limitation()!=null&&!finalReview.quality().limitation().isBlank())limitations.add("STYLE_LIMITATION: "+finalReview.quality().limitation());limitations.add("Citation matching is not semantic proof or exhaustive claim detection; applicant factual review remains required");
+  List<String> limitations=new ArrayList<>();var finalReview=revisionCritic==null?critic:revisionCritic;if(answer&&request.priorDraft()!=null&&finalReview.quality()!=null&&Boolean.FALSE.equals(finalReview.quality().meaningfullyDifferent()))limitations.add("UNCHANGED_REWRITE");if(answer&&finalReview.quality()!=null&&substantiveLimitation(finalReview.quality().limitation()))limitations.add("STYLE_LIMITATION: "+finalReview.quality().limitation());limitations.add("Citation matching is not semantic proof or exhaustive claim detection; applicant factual review remains required");
   if(revised&&!answer)limitations.add("Critic findings describe the first draft. The single revision received deterministic validation only; no second critic or recursive revision was requested");
   if(request.styleReferences().isEmpty())limitations.add("No explicitly selected eligible writing-style source was available; applicant preferences only");
   if(policy==WritingContent.AiPolicy.AI_POLICY_UNKNOWN)limitations.add("Employer AI policy is not explicit; generation does not establish provider permission");
