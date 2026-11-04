@@ -34,7 +34,13 @@ public class WritingIntelligenceStepService {
   if(purpose.equals("READY_FOR_USER_REVIEW"))return new AnswerProgress("VERIFIED","Your checked answer is ready for review.",null);
   boolean pending=jdbc.queryForObject("select exists(select 1 from writing_intelligence_steps where invocation_id=? and purpose='FIRST_DRAFT' and output_json is not null)",Boolean.class,row.get("invocation_id"));
   var at=retryAt((String)row.get("provider"),(String)row.get("model"));if(at!=null&&!at.isAfter(java.time.OffsetDateTime.now()))at=null;
-  return new AnswerProgress(pending?"VERIFICATION_PENDING":"GENERATION_FAILED",pending?"Your answer was written, but CareerOS could not finish checking it. Try again later.":"AI writing could not finish. Your answer was not changed.",at);
+  return new AnswerProgress(pending?"VERIFICATION_PENDING":"GENERATION_FAILED",answerMessage(purpose,outcome),at);
+ }
+ public static String answerMessage(String stage,String outcome){
+  if("SINGLE_REVISION".equals(stage))return ("INTELLIGENCE_RATE_LIMITED".equals(outcome)?"AI writing is temporarily busy while revising your answer.":"AI writing could not finish revising your answer.")+" Your current answer and saved progress were kept. Try again later.";
+  if("REVISION_CRITIC".equals(stage))return "Your revised answer is saved, but CareerOS could not finish checking it. Your current answer was kept. Try again later.";
+  if("FIRST_CRITIC".equals(stage))return "Your answer was written, but CareerOS could not finish checking it. Your current answer was kept. Try again later.";
+  return "INTELLIGENCE_RATE_LIMITED".equals(outcome)?"AI writing is temporarily busy. Your current answer was kept. Try again later.":"AI writing could not finish. Your current answer was kept. Try again later.";
  }
  private WritingIntelligenceProvider.Result completed(UUID invocation,String purpose){var rows=jdbc.queryForList("SELECT output_json FROM writing_intelligence_steps WHERE invocation_id=? AND purpose=? AND output_json IS NOT NULL ORDER BY id DESC LIMIT 1",invocation,purpose);return rows.isEmpty()?null:json.readValue((String)rows.getFirst().get("output_json"),WritingIntelligenceProvider.Result.class);}
  public static Stage stage(Saved saved){if(saved.revision()!=null)return Stage.REVISION_COMPLETED;if(saved.critic()==null)return Stage.CRITIC_PENDING;return saved.critic().revisionRecommended()||!new WritingEvidenceVerifier().verify(saved.request(),saved.first()).passed()?Stage.REVISION_PENDING:Stage.CRITIC_COMPLETED;}

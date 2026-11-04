@@ -3,7 +3,13 @@ import java.util.*;
 /** Model capability only. No provider-browser, approval, material or submission authority. */
 public interface WritingIntelligenceProvider {
  enum Capability { KNOWLEDGE_INTERPRETER, ANSWER_WRITER, COVER_LETTER_WRITER, WRITING_CRITIC, SEMANTIC_WRITING_IMPROVEMENTS, TARGETED_PASSAGE_REPAIR }
- record Evidence(String id,String kind,String text) {}
+ record Evidence(String id,String kind,String text,EvidenceSource source,AnswerField field) {
+  public Evidence(String id,String kind,String text){this(id,kind,text,null,null);}
+  public Evidence(String id,String kind,String text,EvidenceSource source){this(id,kind,text,source,null);}
+ }
+ record EvidenceSource(String title,String classification,List<String> technologies,String reference,String contentHash,
+   String sourceSection,Integer startLine,Integer endLine) {}
+ record AnswerField(String inputType,String instructions,String placeholder,Integer maxLength,String pattern,String inputMode,String aiPolicy) {}
  record Request(Capability capability,String question,String controlType,List<Evidence> evidence,
    List<Evidence> styleReferences,String preferences,String priorDraft,List<String> revisionInstructions) {}
  record Claim(String text,String evidenceId,String supportingQuote) {}

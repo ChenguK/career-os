@@ -132,22 +132,34 @@ public class WritingIntelligenceService {
  private String latestAnswerInvocation(Long app,String question){var rows=jdbc.queryForList("select invocation_id from writing_intelligence_steps where application_id=? and purpose='FIRST_DRAFT' and request_json::jsonb->>'capability'='ANSWER_WRITER' and request_json::jsonb->>'question'=? order by id desc limit 1",app,question);return rows.isEmpty()?null:rows.getFirst().get("invocation_id").toString();}
  public String latestAnswerStyle(Long app,String question,List<Evidence> evidence){
   var rows=jdbc.queryForList("select request_json from writing_intelligence_steps where application_id=? and purpose='FIRST_DRAFT' and request_json::jsonb->>'capability'='ANSWER_WRITER' and request_json::jsonb->>'question'=? order by id desc limit 1",app,question);
-  if(rows.isEmpty())return null;var packet=json.readValue((String)rows.getFirst().get("request_json"),Request.class);if(!packet.evidence().equals(evidence))return null;for(var style:AnswerStyle.values())if(packet.preferences().contains("Answer style: "+style.name()+"."))return style.name();return null;
+  if(rows.isEmpty())return null;var packet=json.readValue((String)rows.getFirst().get("request_json"),Request.class);if(!historicalEvidenceCompatible(packet.evidence(),evidence))return null;var selected=ApplicantWritingContext.style(packet);return selected==null?null:selected.name();
  }
  public record SavedAnswer(String text,String style,String limitation){}
  public SavedAnswer savedAnswerVersion(Long app,String question,List<Evidence> evidence){
   for(var row:jdbc.queryForList("select evidence_packet_json,outcome_json from writing_intelligence_runs where application_id=? and capability='ANSWER_WRITER' and status='DRAFT_REQUIRES_USER_REVIEW' order by id desc limit 50",app)){
    var packet=json.readValue((String)row.get("evidence_packet_json"),Request.class);var outcome=json.readTree((String)row.get("outcome_json"));
-   if(!packet.question().equals(question)||!packet.evidence().equals(evidence)||!outcome.path("recommended").asBoolean(false)||!outcome.path("answerValidation").path("passed").asBoolean(false))continue;
-   var revision=outcome.path("revision");String text=(revision.has("text")?revision:outcome.path("firstDraft")).path("text").asText(null);String style=null;for(var value:AnswerStyle.values())if(packet.preferences().contains("Answer style: "+value.name()+"."))style=value.name();return new SavedAnswer(text,style,outcome.path("quality").path("limitation").asText(""));
+   if(!packet.question().equals(question)||!historicalEvidenceCompatible(packet.evidence(),evidence)||!outcome.path("recommended").asBoolean(false)||!outcome.path("answerValidation").path("passed").asBoolean(false))continue;
+   var revision=outcome.path("revision");String text=(revision.has("text")?revision:outcome.path("firstDraft")).path("text").asText(null);var selected=ApplicantWritingContext.style(packet);String style=selected==null?null:selected.name();return new SavedAnswer(text,style,outcome.path("quality").path("limitation").asText(""));
   }return null;
+ }
+ /** Historical display/preference only. Current verification and recovery retain exact scope matching. */
+ private boolean historicalEvidenceCompatible(List<Evidence> saved,List<Evidence> current){
+  for(var old:saved){
+   var now=current.stream().filter(e->e.id().equals(old.id())&&e.kind().equals(old.kind())).findFirst().orElse(null);
+   if(now==null||old.source()!=null&&!Objects.equals(old.source(),now.source())||old.field()!=null&&!Objects.equals(old.field(),now.field()))return false;
+   boolean same=old.text().equals(now.text());
+   boolean roleExcerpt=old.kind().equals("AUTHORITATIVE_JOB_CONTEXT")&&(old.text().startsWith(now.text())||now.text().startsWith(old.text()));
+   boolean enrichedHistory=old.source()==null&&old.kind().equals("APPLICANT_EMPLOYMENT")&&now.text().startsWith(old.text());
+   if(!same&&!roleExcerpt&&!enrichedHistory)return false;
+  }return true;
  }
  private List<String> savedLimitations(tools.jackson.databind.JsonNode outcome){var values=new ArrayList<String>();outcome.path("limitations").forEach(n->values.add(n.asText()));return List.copyOf(values);}
  private List<String> reviewInstructions(Request request,List<String> findings){if(request.priorDraft()==null)return findings;var values=new ArrayList<>(findings);values.add("Original previous wording for rewrite comparison, not factual evidence: "+request.priorDraft());return List.copyOf(values);}
  private boolean qualityPassed(Request request,Result critic){
   if(!Objects.toString(request.preferences(),"").contains("STYLE_REVIEW_V1"))return true;
   var quality=critic.quality();if(quality==null||!quality.complete()||critic.revisionRecommended()||request.priorDraft()!=null&&quality.meaningfullyDifferent()==null)return false;
-  boolean contextualStyle=java.util.stream.Stream.of(AnswerStyle.CONCISE,AnswerStyle.PROFESSIONAL,AnswerStyle.NARRATIVE).anyMatch(v->request.preferences().contains("Answer style: "+v.name()+"."));
+  var selected=ApplicantWritingContext.style(request);if(selected==null)return false;
+  boolean contextualStyle=Set.of(AnswerStyle.CONCISE,AnswerStyle.PROFESSIONAL,AnswerStyle.NARRATIVE).contains(selected);
   if(!contextualStyle)return true;
   var available=request.evidence().stream().filter(e->e.kind().startsWith("APPLICANT")&&!e.id().equals("CLARIFIED:DURATION")&&!e.id().equals("CLARIFIED:CONTEXT")&&!e.text().isBlank()).map(Evidence::id).collect(java.util.stream.Collectors.toSet());
   var assessed=quality.contextEvidenceIds();
@@ -192,7 +204,7 @@ public class WritingIntelligenceService {
   if(answer)facts=verifier.reviewed(request,first,critic);
   List<String> flags=new ArrayList<>(facts.findings());flags.addAll(critic.criticFindings());
   if(!facts.passed()||critic.revisionRecommended()||!qualityPassed(request,critic)){
-   if(!qualityPassed(request,critic))flags.add("STYLE_INCOMPLETE: The selected contextual style needs meaningful relevant experience, not repetition of the duration. Use supplied applicant-context evidence and preserve exact factual values and personal-project/employment classifications. If omission is genuinely necessary, the critic must return an explicit semantic context assessment, all considered context evidence IDs and a substantive explanation; completeness alone or a placeholder is insufficient. Keep within employer field requirements.");
+   if(!qualityPassed(request,critic)){flags.add(ApplicantWritingContext.revisionFeedback(request,critic));flags.add("STYLE_INCOMPLETE: The selected contextual style needs meaningful relevant experience, not repetition of the duration. Use supplied applicant-context evidence and preserve exact factual values and personal-project/employment classifications. If omission is genuinely necessary, the critic must return an explicit semantic context assessment, all considered context evidence IDs and a substantive explanation; completeness alone or a placeholder is insufficient. Keep within employer field requirements.");}
    if(revision==null)revision=infer(app,invocation,"SINGLE_REVISION",provider,new Request(capability,question,type,request.evidence(),request.styleReferences(),request.preferences(),first.text(),List.copyOf(flags)));revised=true;facts=verifier.verify(request,revision);
    // One revision only. Remaining critic concerns stay visible, not recursively re-evaluated.
   }

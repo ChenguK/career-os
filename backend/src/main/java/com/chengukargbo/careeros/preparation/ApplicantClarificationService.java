@@ -141,7 +141,7 @@ public class ApplicantClarificationService {
         boolean contextual=format.equals("CONTEXTUAL_DURATION");
         if(contextual&&notes.isEmpty())notes=approvedDurationNotes(app,q);
         boolean narrative=format.equals("NARRATIVE")||contextual;
-        String factual=decision.topic()!=null&&decision.experience()!=null?decision.experience().duration().toPlainString():notes.map(View::originalLanguage).orElse("");
+        String factual=decision.topic()!=null&&decision.experience()!=null?decision.experience().duration().toPlainString():notes.map(View::originalLanguage).orElse(contextual||decision.topic()!=null?Objects.toString(approvedDuration(app,q),""):"");
         var parsed=ExperienceQuestion.parse(q.getQuestionText(),q.getAnswerType());
         var evidence=narrative?(parsed.isPresent()&&decision.experience()!=null?experienceWritingEvidence(app,q,parsed.get(),decision.experience(),contextual):generalWritingEvidence(app,q,factual,contextual)):List.<WritingIntelligenceProvider.Evidence>of();
         if(narrative){
@@ -197,7 +197,7 @@ public class ApplicantClarificationService {
         };
         boolean retry=Set.of("INTELLIGENCE_RATE_LIMITED","INTELLIGENCE_TIMEOUT","INTELLIGENCE_CONNECTION_FAILED","PROVIDER_UNAVAILABLE","INTELLIGENCE_PROVIDER_UNAVAILABLE").contains(category);
         boolean checking=Set.of("FIRST_CRITIC","SINGLE_REVISION","REVISION_CRITIC").contains(Objects.toString(failure.writingStage(),""));
-        if(checking&&retry)message="Your answer was written, but CareerOS could not finish checking it. Try again later.";
+        if(checking&&retry)message=com.chengukargbo.careeros.intelligence.WritingIntelligenceStepService.answerMessage(failure.writingStage(),category);
         if(category.equals("WRITING_IN_PROGRESS"))message="CareerOS is already checking this answer. Your edits are still here.";
         return new Suggested(id,"",message,false,null,null,confirm,category,retry,checking?"VERIFICATION_PENDING":category.equals("WRITING_IN_PROGRESS")?"CHECKING":"GENERATION_FAILED",failure.retryAt());
     }
@@ -211,22 +211,34 @@ public class ApplicantClarificationService {
     private String numericFact(String text){try{var value=new BigDecimal(text.strip());return value.signum()<0||Math.abs((long)value.scale())>1000||value.precision()>3000?null:value.stripTrailingZeros().toPlainString();}catch(Exception invalid){return null;}}
     private boolean durationMatches(String answer,String fact){String number=numericFact(fact);return number!=null&&(number.equals(numericFact(answer))||answer.matches("(?is)(?:I have\\s+)?"+java.util.regex.Pattern.quote(number)+"(?:\\s|[,;:]|\\.(?!\\d)).*"));}
     private WritingIntelligenceProvider.Evidence durationEvidence(ObservedQuestion q,String fact){String number=numericFact(fact);return new WritingIntelligenceProvider.Evidence("CLARIFIED:DURATION",ExperienceQuestion.category(q.getQuestionText())==ExperienceQuestion.Category.PROFESSIONAL?"APPLICANT_PROFESSIONAL_DURATION":"APPLICANT_EXPERIENCE_DURATION",number+" "+(q.getQuestionText().toLowerCase(Locale.ROOT).contains("months")?"months":"years")+" of "+(ExperienceQuestion.category(q.getQuestionText())==ExperienceQuestion.Category.PROFESSIONAL?"professional ":"")+"experience"+(ExperienceQuestion.requestedSubject(q.getQuestionText())==null?" for this question":" with "+ExperienceQuestion.requestedSubject(q.getQuestionText()))+".");}
-    private List<WritingIntelligenceProvider.Evidence> generalWritingEvidence(Long app,ObservedQuestion q,String notes,boolean contextual){var result=new ArrayList<>(generalEvidence(app,q,notes));if(contextual&&numericFact(notes)!=null)result.addFirst(durationEvidence(q,notes));return List.copyOf(result);}
-    private List<WritingIntelligenceProvider.Evidence> experienceWritingEvidence(Long app,ObservedQuestion q,ExperienceQuestion meaning,Experience experience,boolean contextual){var result=new ArrayList<>(evidence(meaning,experience));if(contextual)result.set(0,durationEvidence(q,experience.duration().toPlainString()));result.add(new WritingIntelligenceProvider.Evidence("QUESTION:"+q.getQuestionFingerprint(),"EMPLOYER_QUESTION",q.getQuestionText()));result.addAll(supportingExperience(app,meaning));return List.copyOf(result);}
-    private String writingInstruction(ObservedQuestion q,String number,boolean contextual){return instruction(q)+(contextual?" Start with the exact factual number "+numericFact(number)+". Name the requested skill or tool group. Follow the selected answer style and its completeness requirements. Do not change the duration or imply professional experience from personal projects.":"");}
+    private List<WritingIntelligenceProvider.Evidence> generalWritingEvidence(Long app,ObservedQuestion q,String notes,boolean contextual){var result=new ArrayList<>(generalEvidence(app,q,notes));if((contextual||ExperienceAnswerFormat.requestsDuration(q))&&numericFact(notes)!=null)result.addFirst(durationEvidence(q,notes));return List.copyOf(result);}
+    private List<WritingIntelligenceProvider.Evidence> experienceWritingEvidence(Long app,ObservedQuestion q,ExperienceQuestion meaning,Experience experience,boolean contextual){var result=new ArrayList<>(evidence(meaning,experience));if(contextual)result.set(0,durationEvidence(q,experience.duration().toPlainString()));result.addAll(generalEvidence(app,q,null));return List.copyOf(result);}
+    private String projectClassification(com.chengukargbo.careeros.resume.StructuredResume.Provenance source){
+        String section=source==null?"":Objects.toString(source.sourceSection(),"").toLowerCase(Locale.ROOT);
+        return section.contains("personal")?"PERSONAL_PROJECT":section.contains("open source")||section.contains("open-source")?"OPEN_SOURCE_PROJECT":section.contains("bootcamp")||section.contains("training")?"TRAINING_PROJECT":"PROJECT_PAYMENT_UNVERIFIED";
+    }
+    private WritingIntelligenceProvider.EvidenceSource resumeSource(com.chengukargbo.careeros.materials.CareerMaterial material,String title,String classification,List<String> technologies,com.chengukargbo.careeros.resume.StructuredResume.Provenance source){
+        return new WritingIntelligenceProvider.EvidenceSource(title,classification,List.copyOf(technologies),"RESUME:"+material.getId(),material.getContentSha256(),source==null?null:source.sourceSection(),source==null?null:source.startLine(),source==null?null:source.endLine());
+    }
+    private WritingIntelligenceProvider.Evidence questionEvidence(ObservedQuestion q){
+        var f=q.getFieldEvidence();var c=f==null?null:f.constraints();
+        var field=new WritingIntelligenceProvider.AnswerField(f==null?null:f.inputType(),f==null?null:f.instructions(),f==null?null:f.placeholder(),f==null?null:f.maxLength(),c==null?null:c.pattern(),c==null?null:c.inputMode(),new com.chengukargbo.careeros.writing.WritingInstructionClassifier().classify(q.getQuestionText()+" "+(f==null?"":Objects.toString(f.instructions(),""))).policy().name());
+        return new WritingIntelligenceProvider.Evidence("QUESTION:"+q.getQuestionFingerprint(),"EMPLOYER_QUESTION",q.getQuestionText(),null,field);
+    }
+    private String writingInstruction(ObservedQuestion q,String number,boolean contextual){return com.chengukargbo.careeros.intelligence.ApplicantWritingContext.VERSION+" "+instruction(q)+(contextual?" Start with the exact factual number "+numericFact(number)+". Name the requested skill or tool group. Follow the selected answer style and its completeness requirements. Do not change the duration or imply professional experience from personal projects.":"");}
     private List<WritingIntelligenceProvider.Evidence> generalEvidence(Long app,ObservedQuestion q,String notes){
         List<WritingIntelligenceProvider.Evidence> result=new ArrayList<>();
-        result.add(new WritingIntelligenceProvider.Evidence("QUESTION:"+q.getQuestionFingerprint(),"EMPLOYER_QUESTION",q.getQuestionText()));
+        result.add(questionEvidence(q));
         var job=jobContexts.current(app);
         String jobText=job.fullText();if(jobText==null)jobText=applications.findById(app).orElseThrow().getJobOpportunity().getJobDescription();
-        if(job.fingerprint()!=null&&jobText!=null)result.add(new WritingIntelligenceProvider.Evidence("JOB:"+job.fingerprint(),"AUTHORITATIVE_JOB_CONTEXT",jobText.substring(0,Math.min(6000,jobText.length()))));
+        if(job.fingerprint()!=null&&jobText!=null)result.add(new WritingIntelligenceProvider.Evidence("JOB:"+job.fingerprint(),"AUTHORITATIVE_JOB_CONTEXT",jobText.substring(0,Math.min(1600,jobText.length()))));
         try{
             var material=resumeContexts.resolve(applications.findById(app).orElseThrow());var resume=resumeExtractions.requireStructure(material.getId());
             var matches=new com.chengukargbo.careeros.humanreview.ApplicantEvidenceRetriever().retrieveForWriting(q.getQuestionText(),jobText,resume);
             for(var match:matches){
-                if(match.kind().equals("RESUME_PROJECT"))resume.projects().stream().filter(p->p.name().equals(match.title())).findFirst().ifPresent(p->result.add(new WritingIntelligenceProvider.Evidence("RESUME:"+material.getId()+":PROJECT:"+p.name(),"APPLICANT_PROJECT",p.name()+": "+Objects.toString(p.description(),"")+(p.technologies().isEmpty()?"":" Technologies: "+String.join(", ",p.technologies())+"."))));
-                if(match.kind().equals("RESUME_EMPLOYMENT"))resume.employment().stream().filter(e->(e.title()+" at "+e.employer()).equals(match.title())).findFirst().ifPresent(e->result.add(new WritingIntelligenceProvider.Evidence("RESUME:"+material.getId()+":EMPLOYMENT:"+e.employer(),"APPLICANT_EMPLOYMENT",e.title()+" at "+e.employer()+": "+String.join(" ",e.responsibilities()))));
-                if(match.kind().equals("RESUME_SKILL"))result.add(new WritingIntelligenceProvider.Evidence("RESUME:"+material.getId()+":SKILL:"+match.title(),"APPLICANT_SKILLS",match.title()));
+                if(match.kind().equals("RESUME_PROJECT"))resume.projects().stream().filter(p->p.name().equals(match.title())).findFirst().ifPresent(p->result.add(new WritingIntelligenceProvider.Evidence("RESUME:"+material.getId()+":PROJECT:"+p.name(),"APPLICANT_PROJECT",p.name()+": "+Objects.toString(p.description(),"")+(p.technologies().isEmpty()?"":" Technologies: "+String.join(", ",p.technologies())+"."),resumeSource(material,p.name(),projectClassification(p.provenance()),p.technologies(),p.provenance()))));
+                if(match.kind().equals("RESUME_EMPLOYMENT"))resume.employment().stream().filter(e->(e.title()+" at "+e.employer()).equals(match.title())).findFirst().ifPresent(e->result.add(new WritingIntelligenceProvider.Evidence("RESUME:"+material.getId()+":EMPLOYMENT:"+e.employer(),"APPLICANT_EMPLOYMENT",e.title()+" at "+e.employer()+": "+String.join(" ",e.responsibilities())+" Accomplishments: "+String.join(" ",e.achievements())+" Technologies: "+String.join(", ",e.technologies()),resumeSource(material,e.title()+" at "+e.employer(),"WORK_HISTORY_AS_RECORDED",e.technologies(),e.provenance()))));
+                if(match.kind().equals("RESUME_SKILL"))result.add(new WritingIntelligenceProvider.Evidence("RESUME:"+material.getId()+":SKILL:"+match.title(),"APPLICANT_SKILLS",match.title(),resumeSource(material,match.title(),"RESUME_SKILL_NO_DURATION_INFERENCE",List.of(match.title()),match.provenance())));
             }
         }catch(BusinessValidationException unavailable){/* Missing local evidence is shown as missing, never fabricated. */}
         String query=" "+ApplicantFactSemanticResolver.normalize(new com.chengukargbo.careeros.humanreview.ApplicantEvidenceRetriever().writingQuery(q.getQuestionText(),jobText))+" ";
@@ -240,10 +252,10 @@ public class ApplicantClarificationService {
                 var experience=fact.meaning().experience();
                 if(experience!=null){
                     if(!"APPLICANT_CONFIRMED".equals(experience.verificationStatus())||!"GLOBAL".equals(experience.scope())||Objects.toString(experience.workDescription(),"").isBlank())continue;
-                    result.add(new WritingIntelligenceProvider.Evidence("KNOWLEDGE:"+fact.id(),"APPLICANT_EXPERIENCE_CONTEXT",experience.context().name().toLowerCase(Locale.ROOT).replace('_',' ')+": "+experience.workDescription()));
+                    result.add(new WritingIntelligenceProvider.Evidence("KNOWLEDGE:"+fact.id(),"APPLICANT_EXPERIENCE_CONTEXT",experience.context().name().toLowerCase(Locale.ROOT).replace('_',' ')+": "+experience.workDescription(),new WritingIntelligenceProvider.EvidenceSource(topic,experience.context().name(),List.of(),"KNOWLEDGE:"+fact.id(),null,null,null,null)));
                 }else{
                     if(fact.meaning().usageContexts().stream().anyMatch(v->v.startsWith("APPLICATION:")&&!v.equals("APPLICATION:"+app)))continue;
-                    result.add(new WritingIntelligenceProvider.Evidence("KNOWLEDGE:"+fact.id(),"APPLICANT_CONFIRMED_CONTEXT",fact.originalLanguage()));
+                    result.add(new WritingIntelligenceProvider.Evidence("KNOWLEDGE:"+fact.id(),"APPLICANT_CONFIRMED_CONTEXT",fact.originalLanguage(),new WritingIntelligenceProvider.EvidenceSource(topic,"APPLICANT_CONFIRMED_FACT",List.of(),"KNOWLEDGE:"+fact.id(),null,null,null,null)));
                 }
                 retained++;
             }
@@ -397,7 +409,7 @@ public class ApplicantClarificationService {
                 String section=Objects.toString(project.provenance().sourceSection(),"").toLowerCase(Locale.ROOT);
                 String category=section.contains("personal")?"Personal project":section.contains("open source")||section.contains("open-source")?"Open-source project":section.contains("bootcamp")?"Bootcamp project":"Résumé project";
                 String text=category+": "+project.name()+" uses "+question.topic()+". "+Objects.toString(project.description(),"");
-                result.add(new WritingIntelligenceProvider.Evidence("RESUME:"+material.getId()+":PROJECT:"+i,"APPLICANT_PROJECT",text));
+                result.add(new WritingIntelligenceProvider.Evidence("RESUME:"+material.getId()+":PROJECT:"+i,"APPLICANT_PROJECT",text,resumeSource(material,project.name(),projectClassification(project.provenance()),project.technologies(),project.provenance())));
             }
         } catch(BusinessValidationException unavailable){/* No extraction or employer contact on this read-only path. */}
         for(var fact:knowledge.approvedFor(ExperienceQuestion.topicKey(question.topic()))){
@@ -407,7 +419,7 @@ public class ApplicantClarificationService {
             if(result.size()<10&&(!description.isBlank()||!experience.professional())) {
                 String context=experience.context().name().toLowerCase(Locale.ROOT).replace('_',' ');
                 String text=description.isBlank()?"Applicant-confirmed experience context: "+context+". This does not establish an additional duration.":context+": "+description;
-                result.add(new WritingIntelligenceProvider.Evidence("KNOWLEDGE:"+fact.id()+":CONTEXT","APPLICANT_EXPERIENCE_CONTEXT",text));
+                result.add(new WritingIntelligenceProvider.Evidence("KNOWLEDGE:"+fact.id()+":CONTEXT","APPLICANT_EXPERIENCE_CONTEXT",text,new WritingIntelligenceProvider.EvidenceSource(question.topic(),experience.context().name(),List.of(),"KNOWLEDGE:"+fact.id(),null,null,null,null)));
             }
         }
         return List.copyOf(result);
@@ -425,12 +437,7 @@ public class ApplicantClarificationService {
         var summary=decision.summary();
         if(summary==null||!summary.narrativeAvailable())throw error("Explanatory writing is not established for this question, or the requested fact is missing. Keep the existing answer.");
         boolean contextual=ExperienceAnswerFormat.forDrafting(q,meaning)==ExperienceAnswerFormat.CONTEXTUAL_DURATION;
-        List<WritingIntelligenceProvider.Evidence> evidence=new ArrayList<>();
-        if(summary.requestedValue()!=null){
-            String text="I have "+summary.requestedValue()+" "+meaning.unit().toLowerCase(Locale.ROOT)+" of "+summary.requestedCategory().toLowerCase(Locale.ROOT).replace('_',' ')+" experience with "+meaning.topic()+".";
-            evidence.add(contextual?durationEvidence(q,summary.requestedValue()):new WritingIntelligenceProvider.Evidence("CLARIFIED:DURATION",meaning.professional()?"APPLICANT_PROFESSIONAL_DURATION":"APPLICANT_EXPERIENCE_DURATION",text));
-        }
-        evidence.addAll(summary.supporting());evidence.add(new WritingIntelligenceProvider.Evidence("QUESTION:"+q.getQuestionFingerprint(),"EMPLOYER_QUESTION",q.getQuestionText()));
+        var evidence=decision.experience()!=null?experienceWritingEvidence(app,q,meaning,decision.experience(),contextual):generalWritingEvidence(app,q,summary.requestedValue(),contextual);
         var selected=AnswerStylePolicy.select(AnswerStylePolicy.options(q,decision.handling().format(),decision.aiAllowed(),relevantContext(evidence)),input.style());
         if(selected==AnswerStyle.DIRECT){if(summary.requestedValue()==null)throw error("Supply the requested factual answer.");return new Suggested(null,summary.requestedValue(),"Direct answer prepared without AI writing.",false,null,null,false);}
         try {
@@ -444,7 +451,7 @@ public class ApplicantClarificationService {
     private List<WritingIntelligenceProvider.Evidence> evidence(ExperienceQuestion q,Experience e){
         String duration="I have "+(e.approximate()?"approximately ":"")+e.duration().stripTrailingZeros().toPlainString()+" "+e.unit().toLowerCase(Locale.ROOT)+" of "+(q.professional()?"professional ":"")+"experience with "+q.topic()+".";
         List<WritingIntelligenceProvider.Evidence> result=new ArrayList<>();result.add(new WritingIntelligenceProvider.Evidence("CLARIFIED:DURATION",q.professional()?"APPLICANT_PROFESSIONAL_DURATION":"APPLICANT_EXPERIENCE_DURATION",duration));
-        if(e.workDescription()!=null&&!e.workDescription().isBlank())result.add(new WritingIntelligenceProvider.Evidence("CLARIFIED:WORK","APPLICANT_CONFIRMED_CONTEXT",e.workDescription()));
+        if(e.workDescription()!=null&&!e.workDescription().isBlank())result.add(new WritingIntelligenceProvider.Evidence("CLARIFIED:WORK","APPLICANT_CONFIRMED_CONTEXT",e.workDescription(),new WritingIntelligenceProvider.EvidenceSource("Applicant clarification",e.context().name(),List.of(),"QUESTION:"+Objects.toString(e.questionFingerprint(),"CURRENT"),null,null,null,null)));
         result.add(new WritingIntelligenceProvider.Evidence("CLARIFIED:CONTEXT","APPLICANT_EXPERIENCE_CONTEXT",e.context().name().replace('_',' ')+(e.organization()==null?"":" at "+e.organization())));
         return List.copyOf(result);
     }

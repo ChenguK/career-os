@@ -83,7 +83,7 @@ export default function ApplicantClarification({applicationId,item,answer,onDraf
    if(contextual)setContextMessage(newerAnswer&&verified?'Your checked answer is saved. Your newer edits were kept.':result.message);
    if(verified&&!newerAnswer&&startAnswer&&result.text!==startAnswer)setPreviousAnswer(startAnswer);
    if(result.text&&!newerAnswer&&(verified||(selectedStyle==='DIRECT'||!generate)&&!result.failureCategory&&!result.writingState))onDraft(result.text);
-  }catch(reason){if(alive.current&&version===requestVersion.current)setError(reason instanceof Error?reason.message:'AI writing could not finish. Your answer was not changed.');}
+  }catch(reason){if(alive.current&&version===requestVersion.current)setError('The writing result could not be retrieved. Your current answer was kept. Reopen this question to check saved progress before requesting another rewrite.'+(reason instanceof Error?' '+reason.message:''));}
   finally{if(alive.current&&version===requestVersion.current){inFlight.current=false;setBusy(false);}}
  }
  const rewrite=hasVerifiedDraft&&(!suggestion?.retryable||stylePending);
