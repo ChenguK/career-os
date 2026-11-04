@@ -94,7 +94,9 @@ public class WritingIntelligenceService {
  public Draft clarifiedAnswer(Long app,String question,String controlType,List<Evidence> evidence,String instructions){return answerOperation(app,question,()->clarifiedAnswer(app,question,controlType,evidence,instructions,false));}
  @org.springframework.transaction.annotation.Transactional
  public Draft freshClarifiedAnswer(Long app,String question,String controlType,List<Evidence> evidence,String instructions){return answerOperation(app,question,()->clarifiedAnswer(app,question,controlType,evidence,instructions,true));}
- @org.springframework.transaction.annotation.Transactional
+ // Expected provider/policy outcomes are translated by clarification into a durable status.
+ // Do not poison its transaction; persistence failures still retain normal rollback semantics.
+ @org.springframework.transaction.annotation.Transactional(noRollbackFor=Failure.class)
  public Draft styledClarifiedAnswer(Long app,String question,String type,List<Evidence> evidence,String instructions,boolean fresh,boolean rewrite,String previous){return answerOperation(app,question,()->clarifiedAnswer(app,question,type,evidence,instructions,fresh||rewrite,rewrite?previous:null));}
  private Draft clarifiedAnswer(Long app,String question,String controlType,List<Evidence> evidence,String instructions,boolean fresh){return clarifiedAnswer(app,question,controlType,evidence,instructions,fresh,null);}
  private Draft clarifiedAnswer(Long app,String question,String controlType,List<Evidence> evidence,String instructions,boolean fresh,String previous){
