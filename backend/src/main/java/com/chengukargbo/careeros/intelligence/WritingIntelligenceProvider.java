@@ -16,8 +16,11 @@ public interface WritingIntelligenceProvider {
  class Failure extends com.chengukargbo.careeros.common.exception.BusinessValidationException {
   private final String code;
   private final ProviderFailureDiagnostics diagnostics;
+  private final String writingStage;private final java.time.OffsetDateTime retryAt;
   public Failure(String code,String message){this(code,message,null);}
-  public Failure(String code,String message,ProviderFailureDiagnostics diagnostics){super(message);this.code=code;this.diagnostics=diagnostics;}
+  public Failure(String code,String message,ProviderFailureDiagnostics diagnostics){this(code,message,diagnostics,null,null);}
+  public Failure(String code,String message,ProviderFailureDiagnostics diagnostics,String stage,java.time.OffsetDateTime retryAt){super(message);this.code=code;this.diagnostics=diagnostics;this.writingStage=stage;this.retryAt=retryAt;}
+  public String writingStage(){return writingStage;}public java.time.OffsetDateTime retryAt(){return retryAt;}
   public String code(){return code;}
   public ProviderFailureDiagnostics diagnostics(){return diagnostics;}
  }

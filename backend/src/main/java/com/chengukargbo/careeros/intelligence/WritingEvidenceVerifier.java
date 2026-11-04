@@ -30,4 +30,17 @@ public class WritingEvidenceVerifier {
   }
   return new Outcome(findings.isEmpty(),List.copyOf(findings),List.copyOf(checks));
  }
+ /** Semantic entailment comes from the configured critic, never from keyword overlap. */
+ public Outcome reviewed(WritingIntelligenceProvider.Request packet,WritingIntelligenceProvider.Result draft,WritingIntelligenceProvider.Result critic){
+  if(!Objects.equals(draft.text(),critic.text()))return new Outcome(false,List.of("CRITIC_CHANGED_DRAFT: The preserved wording was changed"),List.of());
+  var references=verify(packet,critic);var findings=new ArrayList<String>();
+  // The critic may repair citation metadata on unchanged wording. Resolved paraphrases still
+  // require its explicit semantic decision; unknown references and hard contradictions cannot pass.
+  for(String finding:references.findings())if(!finding.startsWith("CLAIM_AMBIGUOUS:"))findings.add(finding);
+  boolean experience=packet.evidence().stream().anyMatch(e->e.id().equals("CLARIFIED:DURATION"));
+  for(var claim:critic.claims()){var source=packet.evidence().stream().filter(e->e.id().equals(claim.evidenceId())).findFirst().orElse(null);if(source!=null&&(source.kind().equals("EMPLOYER_QUESTION")||experience&&!source.kind().startsWith("APPLICANT")))findings.add("CLAIM_REFERENCE_INVALID: This source cannot establish applicant experience");}
+  if(critic.revisionRecommended())findings.addAll(critic.criticFindings().isEmpty()?List.of("CRITIC_REJECTED: A correction is required"):critic.criticFindings());
+  var claims=references.claims().stream().map(c->c.status()==ClaimStatus.CLAIM_AMBIGUOUS&&!critic.revisionRecommended()?new ClaimCheck(c.text(),c.evidenceId(),ClaimStatus.CLAIM_SUPPORTED,"Configured LLM critic confirmed semantic support; source references and quantitative checks passed"):c).toList();
+  return new Outcome(findings.isEmpty(),List.copyOf(findings),claims);
+ }
 }

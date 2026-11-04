@@ -1,4 +1,4 @@
-import {useEffect,useImperativeHandle,useState,type Ref} from 'react';
+import {useEffect,useImperativeHandle,useRef,useState,type Ref} from 'react';
 import type {ReviewItem,ReviewPacket} from './questionReviewApi';
 import {getClarification,suggestClarification,confirmClarification,suggestContextualAnswer,suggestGeneralAnswer,type ClarificationDecision,type ClarificationSuggestion,type ExperienceContext} from './applicantClarificationApi';
 
@@ -35,12 +35,17 @@ export interface ClarificationHandle { save:()=>Promise<ReviewPacket|null>; snap
 /** Save & Continue confirms local facts and the answer through the existing approval service. */
 export default function ApplicantClarification({applicationId,item,answer,onDraft,onPending,onUnsaved,onHandling,restored,ref}:{restored?:ClarificationEdits;ref?:Ref<ClarificationHandle>;applicationId:number;item:ReviewItem;answer:string;onDraft:(text:string)=>void;onPending:(pending:boolean)=>void;onUnsaved?:(dirty:boolean)=>void;onHandling?:(key:string,value:ClarificationDecision|null)=>void}){
  const externalId=item.externalId,fingerprint=item.fingerprint;
+ const answerNow=useRef(answer);answerNow.current=answer;const editsVersion=useRef(0),alive=useRef(true),inFlight=useRef(false),requestVersion=useRef(0);
+ useEffect(()=>{alive.current=true;inFlight.current=false;requestVersion.current++;return()=>{alive.current=false;};},[applicationId,externalId,fingerprint]);
+ const [retryNow,setRetryNow]=useState(Date.now()),[retryAt,setRetryAt]=useState<string|null>(restored?.suggestion?.retryAt??null);
  const [decision,setDecision]=useState<ClarificationDecision|null>(null),[duration,setDuration]=useState(restored?.duration??''),[context,setContext]=useState<ExperienceContext|''>(restored?.context??'');
  const [approximate,setApproximate]=useState(restored?.approximate??true),[description,setDescription]=useState(restored?.description??''),[organization,setOrganization]=useState(restored?.organization??''),[engagement,setEngagement]=useState(restored?.engagement??'');
  const [notes,setNotes]=useState(restored?.notes??''),[loadError,setLoadError]=useState(''),[reload,setReload]=useState(0);
  const [contextMessage,setContextMessage]=useState(restored?.contextMessage??'');
  const [localDirty,setLocalDirty]=useState(restored?.dirty??false);
- const [suggestion,setSuggestion]=useState<ClarificationSuggestion|null>(restored?.suggestion??null),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const workKey=applicationId+':'+externalId+'@'+fingerprint;
+ const [suggestion,setSuggestion]=useState<ClarificationSuggestion|null>(restored?.suggestion??null),[busyFor,setBusyFor]=useState<string|null>(null),[error,setError]=useState('');
+ const busy=busyFor===workKey;function setBusy(value:boolean){setBusyFor(value?workKey:null);}
  useEffect(()=>{let active=true;Promise.resolve(getClarification(applicationId,{externalId,fingerprint})).then(value=>{
   if(!active)return;if(!value||!value.kind||!Array.isArray(value.known))throw new Error('Question guidance unavailable');setDecision(value);onHandling?.(externalId+'@'+fingerprint,value);
   if(restored){onUnsaved?.(restored.dirty);return;}
@@ -48,7 +53,10 @@ export default function ApplicantClarification({applicationId,item,answer,onDraf
   if(value.handling?.format==='CONTEXTUAL_DURATION'&&!value.handling.savedNotes&&!value.experience&&/^\d+(?:\.\d+)?$/.test(answer)){if(value.topic)setDuration(answer);else setNotes(answer);}
   if(value.handling?.savedNotes&&value.handling.proposedFactId)setSuggestion({knowledgeId:value.handling.proposedFactId,text:value.handling.savedDraft??'',message:'Your saved factual notes will be confirmed with Save & Continue.',generated:!!value.handling.savedDraft,provider:null,model:null,requiresFactConfirmation:true});
   if(value.handling?.savedNotes&&!item.answer&&['NUMBER','DATE','SHORT_TEXT'].includes(value.handling.format))onDraft(value.handling.savedNotes);
-  if(value.handling?.savedDraft&&!item.answer){onDraft(value.handling.savedDraft);if(value.handling.proposedFactId)setSuggestion({knowledgeId:value.handling.proposedFactId,text:value.handling.savedDraft,message:'Saved suggested answer. Review your factual notes and answer before confirming.',generated:true,provider:null,model:null,requiresFactConfirmation:true});}
+  if(value.handling?.savedDraft&&!item.answer&&!answerNow.current){onDraft(value.handling.savedDraft);if(value.handling.proposedFactId)setSuggestion({knowledgeId:value.handling.proposedFactId,text:value.handling.savedDraft,message:'Saved suggested answer. Review your factual notes and answer before confirming.',generated:true,provider:null,model:null,requiresFactConfirmation:true});}
+  const progress=value.handling?.writingProgress;
+  if(progress?.retryAt)setRetryAt(progress.retryAt);
+  if(progress&&progress.state!=='VERIFIED')setSuggestion({knowledgeId:value.handling?.proposedFactId??null,text:'',message:progress.message,generated:false,provider:null,model:null,requiresFactConfirmation:!!value.handling?.proposedFactId,failureCategory:progress.state==='SUPERSEDED'?'WRITING_CONTEXT_CHANGED':progress.state==='REJECTED'?'ANSWER_VALIDATION_REJECTED':'INTELLIGENCE_RATE_LIMITED',retryable:['VERIFICATION_PENDING','GENERATION_FAILED'].includes(progress.state),writingState:progress.state,retryAt:progress.retryAt});
   if(value.experience){setDuration(String(value.experience.duration));setContext(value.experience.context);setApproximate(value.experience.approximate);setDescription(value.experience.workDescription??'');setOrganization(value.experience.organization??'');setEngagement(value.experience.engagementRevisionId?String(value.experience.engagementRevisionId):'');}
  }).catch(()=>{if(active){setDecision(null);onHandling?.(externalId+'@'+fingerprint,null);setLoadError('CareerOS could not load question guidance. Your saved answer is unchanged. Retry guidance before preparing this answer.');}});return()=>{active=false;};
  // Draft updates stay in the wizard; a guidance refresh must not rerun when it changes.
@@ -56,8 +64,22 @@ export default function ApplicantClarification({applicationId,item,answer,onDraf
  },[applicationId,externalId,fingerprint,reload,onHandling]);
  useEffect(()=>{onPending(busy||!decision&&!loadError&&!['BOOLEAN','SINGLE_SELECT','MULTI_SELECT'].includes(item.answerType));return()=>onPending(false);},[busy,decision,loadError,item.answerType,onPending]);
  useEffect(()=>()=>onUnsaved?.(false),[onUnsaved]);
- function changed(){setLocalDirty(true);onUnsaved?.(true);setSuggestion(null);setError('');}
- async function suggest(){if(!decision||!duration.trim())return;setBusy(true);setError('');try{const value=await experienceSuggestion(duration,(decision.narrative||decision.handling?.format==='CONTEXTUAL_DURATION')&&decision.aiAllowed&&decision.writingAvailable);setSuggestion(value);onUnsaved?.(false);if(value.text)onDraft(value.text);}catch(reason){setError(reason instanceof Error?reason.message:'Your clarification could not be saved. Your entries remain here.');}finally{setBusy(false);}}
+ function changed(){editsVersion.current++;setLocalDirty(true);onUnsaved?.(true);setSuggestion(null);setError('');}
+ const coolingDown=!!retryAt&&Date.parse(retryAt)>retryNow;
+ useEffect(()=>{if(!retryAt)return;const remaining=Date.parse(retryAt)-Date.now();const timer=setTimeout(()=>setRetryNow(Date.now()),Math.min(Math.max(0,remaining+50),2147483647));return()=>clearTimeout(timer);},[retryAt]);
+ async function requestSuggestion(operation:()=>Promise<ClarificationSuggestion>,generate=true,contextual=false){
+  if(inFlight.current||coolingDown)return;inFlight.current=true;const version=++requestVersion.current,startAnswer=answerNow.current,startFacts=editsVersion.current;setBusy(true);setError('');
+  try{const result=await operation();if(!alive.current||version!==requestVersion.current)return;if(result.retryAt)setRetryAt(result.retryAt);
+   if(startFacts!==editsVersion.current){setError('Your details changed while writing. They were kept. Write again using your current details.');return;}
+   const verified=result.generated&&(!result.writingState||result.writingState==='VERIFIED');
+   const newerAnswer=answerNow.current!==startAnswer;
+   setSuggestion(newerAnswer&&verified?{...result,text:'',message:'Your checked answer is saved. Your newer edits were kept.'}:result);onUnsaved?.(false);
+   if(contextual)setContextMessage(newerAnswer&&verified?'Your checked answer is saved. Your newer edits were kept.':result.message);
+   if(result.text&&!newerAnswer&&(verified||!generate&&!result.failureCategory&&!result.writingState))onDraft(result.text);
+  }catch(reason){if(alive.current&&version===requestVersion.current)setError(reason instanceof Error?reason.message:'AI writing could not finish. Your answer was not changed.');}
+  finally{if(alive.current&&version===requestVersion.current){inFlight.current=false;setBusy(false);}}
+ }
+ async function suggest(){if(!decision||!duration.trim())return;const generate=(decision.narrative||decision.handling?.format==='CONTEXTUAL_DURATION')&&decision.aiAllowed&&decision.writingAvailable;await requestSuggestion(()=>experienceSuggestion(duration,generate),generate);}
  async function experienceSuggestion(value:string,generate=true){return suggestClarification(applicationId,{externalId:item.externalId,expectedFingerprint:item.fingerprint,duration:Number(value),unit:decision?.experience?.unit??(/months/i.test(item.questionText)?'MONTHS':'YEARS'),approximate,context:context||null,organization:organization||null,workDescription:description,scope:decision?.experience?.scope??'GLOBAL',startDate:decision?.experience?.startDate??null,endDate:decision?.experience?.endDate??null,engagementRevisionId:engagement?Number(engagement):null,parentRevisionId:decision?.knowledgeId??null,generate,...(suggestion?.failureCategory==='WRITING_CONTEXT_CHANGED'||suggestion?.failureCategory==='WRITING_EVIDENCE_CHANGED'?{fresh:true}:{})});}
 
  // The wizard owns the single approval action and its navigation/duplicate-click guard.
@@ -86,8 +108,8 @@ export default function ApplicantClarification({applicationId,item,answer,onDraf
   if(prepared?.knowledgeId!=null)return confirmClarification(applicationId,item,prepared.knowledgeId,answer,prepared.requiresFactConfirmation!==false);
   return null;
  }}));
- async function enrich(){setBusy(true);setError('');try{const result=await suggestContextualAnswer(applicationId,item,suggestion?.failureCategory==='WRITING_CONTEXT_CHANGED'||suggestion?.failureCategory==='WRITING_EVIDENCE_CHANGED');setSuggestion(result);setContextMessage(result.message);if(result.text)onDraft(result.text);}catch(reason){setError(reason instanceof Error?reason.message:'Suggested wording is unavailable. Your approved answer is unchanged.');}finally{setBusy(false);}}
- async function prepareGeneral(generate=true){setBusy(true);setError('');try{const result=await suggestGeneralAnswer(applicationId,item,notes,generate,suggestion?.failureCategory==='WRITING_CONTEXT_CHANGED'||suggestion?.failureCategory==='WRITING_EVIDENCE_CHANGED');setSuggestion(result);onUnsaved?.(false);if(result.text)onDraft(result.text);}catch(reason){setError(reason instanceof Error?reason.message:'Your notes could not be saved. They remain here.');}finally{setBusy(false);}}
+ async function enrich(){await requestSuggestion(()=>suggestContextualAnswer(applicationId,item,suggestion?.failureCategory==='WRITING_CONTEXT_CHANGED'||suggestion?.failureCategory==='WRITING_EVIDENCE_CHANGED'),true,true);}
+ async function prepareGeneral(generate=true){await requestSuggestion(()=>suggestGeneralAnswer(applicationId,item,notes,generate,suggestion?.failureCategory==='WRITING_CONTEXT_CHANGED'||suggestion?.failureCategory==='WRITING_EVIDENCE_CHANGED'),generate);}
  if(!decision)return <section aria-label="Question guidance">{loadError?<><p>{loadError}</p><button type="button" onClick={()=>{setLoadError('');setReload(v=>v+1);}}>Retry question guidance</button></>:<p>Checking saved facts and question requirements…</p>}</section>;
  if(decision.handling?.format==='CONTEXTUAL_DURATION'){
   const fact=decision.topic?duration:notes;
@@ -99,9 +121,9 @@ export default function ApplicantClarification({applicationId,item,answer,onDraf
    <label>{/months/i.test(item.questionText)?'How many months?':'How many years?'}{' '}<input type="number" min="0" step="any" value={fact} onChange={e=>{if(decision.topic)setDuration(e.target.value);else setNotes(e.target.value);if(!answer||answer===fact)onDraft(e.target.value);changed();}}/></label>
    <ExperienceEvidence references={decision.handling.references??decision.summary?.supporting} known={known}/>
    {decision.handling.message&&(!valid||decision.handling.contextAvailable===false||!decision.aiAllowed||!decision.writingAvailable)&&<p>{decision.handling.message}</p>}
-   {decision.aiAllowed&&decision.writingAvailable&&<button type="button" disabled={busy||!valid||decision.handling.contextAvailable===false} onClick={()=>void (decision.topic?suggest():prepareGeneral())}>{busy?'Drafting answer…':(suggestion?.retryable?'Try again':suggestion?.failureCategory==='WRITING_CONTEXT_CHANGED'||suggestion?.failureCategory==='WRITING_EVIDENCE_CHANGED'?'Write a new answer':'Write my answer with AI')}</button>}
+   {decision.aiAllowed&&decision.writingAvailable&&<button type="button" disabled={busy||coolingDown||!valid||decision.handling.contextAvailable===false} onClick={()=>void (decision.topic?suggest():prepareGeneral())}>{busy?'Writing and checking…':(suggestion?.retryable?'Try again':suggestion?.failureCategory==='WRITING_CONTEXT_CHANGED'||suggestion?.failureCategory==='WRITING_EVIDENCE_CHANGED'?'Write a new answer':'Write my answer with AI')}</button>}
    <button type="button" disabled={busy||!valid} onClick={()=>{onDraft(fact);setSuggestion(null);}}>Use just the number</button>
-   {suggestion&&<p role={suggestion.failureCategory?"alert":"status"}>{suggestion.message}</p>}
+   {suggestion&&<p role={suggestion.failureCategory?"alert":"status"}>{suggestion.message}</p>}{coolingDown&&<p role="status">You can try again after {new Date(retryAt!).toLocaleTimeString()}.</p>}
    {error&&<p role="alert">{error}</p>}
   </section>;
  }
@@ -122,9 +144,9 @@ export default function ApplicantClarification({applicationId,item,answer,onDraf
    {!direct&&narrative&&<>
     <label>Missing factual details (optional)<textarea value={notes} maxLength={3000} onChange={e=>{setNotes(e.target.value);changed();}}/></label>
     <p>Short factual notes are enough. Save & Continue confirms them with your answer.</p>
-    {decision.aiAllowed&&decision.writingAvailable&&<button type="button" disabled={busy||(!handling?.writingEligible&&!notes.trim())} onClick={()=>void prepareGeneral()}>{busy?'Drafting answer…':(suggestion?.retryable?'Try again':suggestion?.failureCategory==='WRITING_CONTEXT_CHANGED'||suggestion?.failureCategory==='WRITING_EVIDENCE_CHANGED'?'Write a new answer':'Write my answer with AI')}</button>}
+    {decision.aiAllowed&&decision.writingAvailable&&<button type="button" disabled={busy||coolingDown||(!handling?.writingEligible&&!notes.trim())} onClick={()=>void prepareGeneral()}>{busy?'Writing and checking…':(suggestion?.retryable?'Try again':suggestion?.failureCategory==='WRITING_CONTEXT_CHANGED'||suggestion?.failureCategory==='WRITING_EVIDENCE_CHANGED'?'Write a new answer':'Write my answer with AI')}</button>}
     <button type="button" disabled={busy||!notes.trim()} onClick={()=>void prepareGeneral(false)}>Save factual notes</button>
-    {suggestion&&<><p role={suggestion.failureCategory?"alert":"status"}>{suggestion.message}</p><button type="button" onClick={()=>{setSuggestion(null);onDraft(item.answer??'');}}>Keep my saved answer</button></>}
+    {coolingDown&&<p role="status">You can try again after {new Date(retryAt!).toLocaleTimeString()}.</p>}{suggestion&&<><p role={suggestion.failureCategory?"alert":"status"}>{suggestion.message}</p><button type="button" onClick={()=>{setSuggestion(null);onDraft(item.answer??'');}}>Keep my saved answer</button></>}
    </>}
    {error&&<p role="alert">{error}</p>}
   </section>;
@@ -141,8 +163,8 @@ export default function ApplicantClarification({applicationId,item,answer,onDraf
    {summary.requestedValue!==null&&<p>{summary.requestedValue} {/months/i.test(item.questionText)?'months':'years'} — confirmed by applicant.</p>}
    <ExperienceEvidence references={summary.supporting}/>
    <p>{summary.explanation}</p>
-   {summary.narrativeAvailable&&decision.aiAllowed&&decision.writingAvailable&&<button type="button" disabled={busy} onClick={()=>void enrich()}>{busy?'Preparing wording…':(suggestion?.retryable?'Try again':suggestion?.failureCategory==='WRITING_CONTEXT_CHANGED'||suggestion?.failureCategory==='WRITING_EVIDENCE_CHANGED'?'Write a new answer':'Write my answer with AI')}</button>}
-   {contextMessage&&<p role={suggestion?.failureCategory?"alert":"status"}>{contextMessage}</p>}
+   {summary.narrativeAvailable&&decision.aiAllowed&&decision.writingAvailable&&<button type="button" disabled={busy||coolingDown} onClick={()=>void enrich()}>{busy?'Preparing wording…':(suggestion?.retryable?'Try again':suggestion?.failureCategory==='WRITING_CONTEXT_CHANGED'||suggestion?.failureCategory==='WRITING_EVIDENCE_CHANGED'?'Write a new answer':'Write my answer with AI')}</button>}
+   {contextMessage&&<p role={suggestion?.failureCategory?"alert":"status"}>{contextMessage}</p>}{coolingDown&&<p role="status">You can try again after {new Date(retryAt!).toLocaleTimeString()}.</p>}
   </section>}
   {numeric&&<p>Use the factual number for this field. Optional writing is unavailable for the observed control.</p>}
   {showClarification&&<>
@@ -161,9 +183,9 @@ export default function ApplicantClarification({applicationId,item,answer,onDraf
    <label>What did you do? (optional)<textarea value={description} maxLength={3000} onChange={event=>{setDescription(event.target.value);changed();}}/></label>
    {!decision.narrative&&<p>The employer asks for a duration. CareerOS will format a factual value without generating an essay.</p>}
    {decision.narrative&&!decision.aiAllowed&&<p>The employer requires human-authored writing. Your factual notes can be saved, and you can write your own answer.</p>}
-   {!numeric&&<button type="button" disabled={!duration.trim()} onClick={()=>void suggest()}>{busy?'Preparing answer…':decision.narrative&&decision.aiAllowed&&decision.writingAvailable?(suggestion?.retryable?'Try again':suggestion?.failureCategory==='WRITING_CONTEXT_CHANGED'||suggestion?.failureCategory==='WRITING_EVIDENCE_CHANGED'?'Write a new answer':'Write my answer with AI'):'Save factual details'}</button>}
+   {!numeric&&<button type="button" disabled={busy||coolingDown||!duration.trim()} onClick={()=>void suggest()}>{busy?'Preparing answer…':decision.narrative&&decision.aiAllowed&&decision.writingAvailable?(suggestion?.retryable?'Try again':suggestion?.failureCategory==='WRITING_CONTEXT_CHANGED'||suggestion?.failureCategory==='WRITING_EVIDENCE_CHANGED'?'Write a new answer':'Write my answer with AI'):'Save factual details'}</button>}
   </fieldset>
-  {suggestion&&<><p role={suggestion.failureCategory?"alert":"status"}>{suggestion.message}</p><p>Review your answer, then Save & Continue to confirm your facts and answer.</p><button type="button" disabled={busy} onClick={()=>{setSuggestion(null);onDraft(item.answer??'');}}>Keep my saved answer</button></>}
+  {coolingDown&&<p role="status">You can try again after {new Date(retryAt!).toLocaleTimeString()}.</p>}{suggestion&&<><p role={suggestion.failureCategory?"alert":"status"}>{suggestion.message}</p><p>Review your answer, then Save & Continue to confirm your facts and answer.</p><button type="button" disabled={busy} onClick={()=>{setSuggestion(null);onDraft(item.answer??'');}}>Keep my saved answer</button></>}
   </>}
   {error&&<p role="alert">{error}</p>}
  </section>;

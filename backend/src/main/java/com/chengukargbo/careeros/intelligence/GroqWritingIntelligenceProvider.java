@@ -12,13 +12,13 @@ import tools.jackson.databind.ObjectMapper;
 @Component
 public class GroqWritingIntelligenceProvider implements WritingIntelligenceProvider {
  interface Transport { Reply send(HttpRequest request) throws Exception; }
- record Reply(int status,String body,String requestId) {Reply(int status,String body){this(status,body,null);}}
+ record Reply(int status,String body,String requestId,String retryAfter) {Reply(int status,String body){this(status,body,null,null);}Reply(int status,String body,String requestId){this(status,body,requestId,null);}}
  private final String key,model;private final ObjectMapper json;private final Transport transport;
  @org.springframework.beans.factory.annotation.Autowired public GroqWritingIntelligenceProvider(@Value("${careeros.intelligence.groq.api-key:}") String key,@Value("${careeros.intelligence.groq.model:}") String model,ObjectMapper json){
   this(key,model,json,network());
  }
  GroqWritingIntelligenceProvider(String key,String model,ObjectMapper json,Transport transport){this.key=key;this.model=model;this.json=json;this.transport=transport;}
- private static Transport network(){var client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();return request->{var response=client.send(request,HttpResponse.BodyHandlers.ofString());return new Reply(response.statusCode(),response.body(),response.headers().firstValue("x-request-id").orElse(response.headers().firstValue("request-id").orElse(null)));};}
+ private static Transport network(){var client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();return request->{var response=client.send(request,HttpResponse.BodyHandlers.ofString());return new Reply(response.statusCode(),response.body(),response.headers().firstValue("x-request-id").orElse(response.headers().firstValue("request-id").orElse(null)),response.headers().firstValue("retry-after").orElse(null));};}
  public String id(){return "GROQ";}public String model(){return model;}
  public boolean available(){return key!=null&&!key.isBlank()&&!key.contains("<")&&model!=null&&model.matches("[A-Za-z0-9._/-]+")&&!model.isBlank();}
  public Result generate(Request request){
@@ -28,13 +28,15 @@ public class GroqWritingIntelligenceProvider implements WritingIntelligenceProvi
    var projection=semantic?SemanticRepairProviderProjection.project(request,json):null;
    var body=outboundBody(request);
    var wire=HttpRequest.newBuilder(URI.create("https://api.groq.com/openai/v1/chat/completions")).timeout(Duration.ofSeconds(55)).header("Authorization","Bearer "+key).header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build();
-   Reply response=transport.send(wire);if(response.status()!=200)throw GroqFailureClassifier.classify(response.status(),response.body(),response.requestId(),request,model,key,json);
+   Reply response=transport.send(wire);if(response.status()!=200){var failure=GroqFailureClassifier.classify(response.status(),response.body(),response.requestId(),request,model,key,json);throw new Failure(failure.code(),failure.getMessage(),failure.diagnostics().withRetryAfter(retryDelay(response.retryAfter())));}
    var root=json.readTree(response.body());var choice=root.path("choices").path(0);
    if(!"stop".equals(choice.path("finish_reason").asText()))throw new Failure("INTELLIGENCE_GENERATION_FAILED","Groq did not complete the writing response. No draft was substituted.");
    String returnedModel=root.path("model").asText();if(!model.equals(returnedModel))throw new Failure("INTELLIGENCE_MODEL_UNAVAILABLE","Groq returned a different model identity; CareerOS will not silently accept a model switch.");
    try{return projection!=null?SemanticRepairProviderProjection.parse(choice.path("message").path("content").asText(),projection,json):semantic?SemanticWritingContract.parse(choice.path("message").path("content").asText(),json):WritingIntelligenceResultCodec.parse(choice.path("message").path("content").asText(),json);}catch(Failure malformed){var diagnostic=new ProviderFailureDiagnostics(200,"invalid_model_output",malformed.code(),"The returned response failed strict schema or target-reference parsing. No writing was accepted.",response.requestId()!=null&&response.requestId().matches("req_[A-Za-z0-9_-]{1,120}")&&!response.requestId().contains(key)?response.requestId():null,request.capability().name(),id(),model,"RESPONSE_INVALID","AFTER_REQUEST_REPAIR",false,null,null,null);throw new Failure("INTELLIGENCE_RESPONSE_INVALID","The assistant returned an invalid suggestion response. Your draft was not changed; an unchanged retry is paused.",diagnostic);}
   }catch(Failure safe){throw safe;}catch(HttpTimeoutException timeout){throw new Failure("INTELLIGENCE_TIMEOUT","Groq timed out. No automatic retry or fallback was performed.");}catch(java.io.IOException connection){throw new Failure("INTELLIGENCE_CONNECTION_FAILED","The writing service could not connect. Your existing writing is unchanged.");}catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw new Failure("INTELLIGENCE_GENERATION_FAILED","Writing generation was interrupted. Your existing writing is unchanged.");}catch(Exception ignored){throw new Failure("INTELLIGENCE_GENERATION_FAILED","Groq could not provide a usable response. Your existing writing is unchanged.");}
  }
+ /** Only a bounded delay is retained; raw response headers are never persisted. */
+ static Long retryDelay(String header){if(header==null)return null;try{long seconds=header.strip().matches("[0-9]+")?Long.parseLong(header.strip()):java.time.Duration.between(java.time.Instant.now(),java.time.ZonedDateTime.parse(header,java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toInstant()).getSeconds();return seconds>=0&&seconds<=604800?seconds:null;}catch(Exception invalid){return null;}}
  /** Pure serialization inspection: no credential, header, network or inference. */
  private static boolean semantic(Request request){return request.capability()==Capability.SEMANTIC_WRITING_IMPROVEMENTS||request.capability()==Capability.TARGETED_PASSAGE_REPAIR;}
  Map<String,Object> outboundBody(Request request){boolean semantic=semantic(request);var projection=semantic?SemanticRepairProviderProjection.project(request,json):null;
