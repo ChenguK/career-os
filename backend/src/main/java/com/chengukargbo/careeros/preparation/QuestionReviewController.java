@@ -10,6 +10,10 @@ public class QuestionReviewController {
  private final QuestionReviewService service;
  private ApplicantClarificationService clarification;
  @org.springframework.beans.factory.annotation.Autowired void clarification(ApplicantClarificationService value){clarification=value;}
+ private WritingContinuationService writingContinuation;
+ @org.springframework.beans.factory.annotation.Autowired void writingContinuation(WritingContinuationService value){writingContinuation=value;}
+ @PostMapping("/clarification/writing") public WritingContinuationService.Status startWriting(@PathVariable Long applicationId,@RequestBody WritingContinuationService.Start input){return writingContinuation.start(applicationId,input);}
+ @GetMapping("/clarification/writing") public WritingContinuationService.Status writingStatus(@PathVariable Long applicationId,@RequestParam String externalId,@RequestParam String expectedFingerprint){return writingContinuation.get(applicationId,externalId,expectedFingerprint);}
  @GetMapping("/clarification") public ApplicantClarificationService.Decision clarification(@PathVariable Long applicationId,@RequestParam String externalId,@RequestParam String expectedFingerprint){return clarification.get(applicationId,externalId,expectedFingerprint);}
  @PostMapping("/clarification/draft") public ApplicantClarificationService.Suggested draft(@PathVariable Long applicationId,@RequestBody ApplicantClarificationService.Input input){return clarification.suggest(applicationId,input);}
  @PostMapping("/clarification/contextual-draft") public ApplicantClarificationService.Suggested contextualDraft(@PathVariable Long applicationId,@RequestBody ApplicantClarificationService.ContextDraft input){return clarification.contextualDraft(applicationId,input);}

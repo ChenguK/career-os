@@ -1,0 +1,7 @@
+.writing-progress{display:flex;gap:.7rem;align-items:flex-start;border:1px solid #d7e0ed;border-radius:8px;padding:.7rem;margin:.6rem 0;background:#f6f9fd;font-size:.9rem;overflow-wrap:anywhere}
+.writing-progress p{margin:.25rem 0}.writing-progress-logo{position:relative;flex:0 0 34px;display:grid;place-items:center;width:34px;height:34px}.writing-progress-logo:after{content:"";position:absolute;inset:-3px;border:2px solid #cad6e8;border-top-color:#174c91;border-radius:50%}
+.writing-progress[data-state="RUNNING"] .writing-progress-logo:after,.writing-progress[data-state="QUEUED"] .writing-progress-logo:after{animation:writing-orbit 3s linear infinite}
+.writing-progress[data-stage="FIRST_CRITIC"] .writing-progress-logo:after,.writing-progress[data-stage="REVISION_CRITIC"] .writing-progress-logo:after{border-top-color:#70569b}
+.writing-progress[data-stage="SINGLE_REVISION"] .writing-progress-logo:after{border-top-color:#9b6a21}
+.writing-progress[data-state="WAITING"] .writing-progress-logo:after{border-color:#a5b2c7;border-style:dashed}.writing-progress[data-state="COMPLETED"] .writing-progress-logo:after{border-color:#39805c}.writing-progress[data-state="PAUSED"] .writing-progress-logo:after{border-color:#9b6a21}.writing-progress[data-state="REJECTED"] .writing-progress-logo:after,.writing-progress[data-state="FAILED"] .writing-progress-logo:after{border-color:#a04444}
+@keyframes writing-orbit{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.writing-progress .writing-progress-logo:after{animation:none!important}}

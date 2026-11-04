@@ -4,8 +4,9 @@ import org.springframework.stereotype.Service;import org.springframework.jdbc.co
 import org.springframework.transaction.annotation.*;import tools.jackson.databind.ObjectMapper;
 @Service
 public class WritingIntelligenceStepService {
- private final JdbcTemplate jdbc;private final ObjectMapper json;
- public WritingIntelligenceStepService(JdbcTemplate jdbc,ObjectMapper json){this.jdbc=jdbc;this.json=json;}
+ private final JdbcTemplate jdbc;private final ObjectMapper json;private final java.time.Clock clock;
+ public WritingIntelligenceStepService(JdbcTemplate jdbc,ObjectMapper json){this(jdbc,json,java.time.Clock.systemUTC());}
+ @org.springframework.beans.factory.annotation.Autowired public WritingIntelligenceStepService(JdbcTemplate jdbc,ObjectMapper json,java.time.Clock clock){this.jdbc=jdbc;this.json=json;this.clock=clock;}
  public record Saved(UUID invocation,String provider,String model,WritingIntelligenceProvider.Request request,WritingIntelligenceProvider.Result first,WritingIntelligenceProvider.Result critic,WritingIntelligenceProvider.Result revision,WritingIntelligenceProvider.Result revisionCritic) {public Saved(UUID invocation,String provider,String model,WritingIntelligenceProvider.Request request,WritingIntelligenceProvider.Result first,WritingIntelligenceProvider.Result critic,WritingIntelligenceProvider.Result revision){this(invocation,provider,model,request,first,critic,revision,null);}}
  public enum Stage { DRAFT_GENERATED, CRITIC_PENDING, CRITIC_COMPLETED, REVISION_PENDING, REVISION_COMPLETED, READY_FOR_USER_REVIEW }
  public Saved pending(Long app,WritingIntelligenceProvider.Capability capability){
@@ -15,22 +16,27 @@ public class WritingIntelligenceStepService {
  /** A completed newer answer must not resurrect an older interrupted attempt. */
  public Saved pendingAnswer(Long app,String question){
   var rows=jdbc.queryForList("select * from writing_intelligence_steps where application_id=? and purpose='FIRST_DRAFT' and request_json::jsonb->>'capability'='ANSWER_WRITER' and request_json::jsonb->>'question'=? order by id desc limit 1",app,question);
-  if(rows.isEmpty()||rows.getFirst().get("output_json")==null)return null;var row=rows.getFirst();UUID invocation=(UUID)row.get("invocation_id");
+  if(rows.isEmpty())return null;var row=rows.getFirst();UUID invocation=(UUID)row.get("invocation_id");
   if(Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from writing_intelligence_steps where invocation_id=? and purpose in ('VERIFICATION_REJECTED','SUPERSEDED_EVIDENCE_CHANGED'))",Boolean.class,invocation)))return null;
   var request=json.readValue((String)row.get("request_json"),WritingIntelligenceProvider.Request.class);var revision=completed(invocation,"SINGLE_REVISION");
   var finalReview=completedCurrentAnswerReview(invocation,revision==null?"FIRST_CRITIC":"REVISION_CRITIC",request);
   boolean ready=Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from writing_intelligence_steps where invocation_id=? and purpose='READY_FOR_USER_REVIEW')",Boolean.class,invocation));
   if(ready&&(ApplicantWritingContext.from(request)==null||finalReview!=null))return null;
   // A saved revision needs only its final current-policy review; never repeat its writer.
-  return new Saved(invocation,(String)row.get("provider"),(String)row.get("model"),request,json.readValue((String)row.get("output_json"),WritingIntelligenceProvider.Result.class),revision==null?finalReview:completed(invocation,"FIRST_CRITIC"),revision,revision==null?null:finalReview);
+  return new Saved(invocation,(String)row.get("provider"),(String)row.get("model"),request,completed(invocation,"FIRST_DRAFT"),revision==null?finalReview:completed(invocation,"FIRST_CRITIC"),revision,revision==null?null:finalReview);
+ }
+ /** Trusted continuation identity; an interrupted initial writer remains the same operation. */
+ public Saved answerInvocation(Long app,UUID invocation){
+  var rows=jdbc.queryForList("select * from writing_intelligence_steps where application_id=? and invocation_id=? and purpose='FIRST_DRAFT' order by id desc limit 1",app,invocation);if(rows.isEmpty())return null;var row=rows.getFirst();var request=json.readValue((String)row.get("request_json"),WritingIntelligenceProvider.Request.class);var revision=completed(invocation,"SINGLE_REVISION");
+  return new Saved(invocation,(String)row.get("provider"),(String)row.get("model"),request,completed(invocation,"FIRST_DRAFT"),revision==null?completedCurrentAnswerReview(invocation,"FIRST_CRITIC",request):completed(invocation,"FIRST_CRITIC"),revision,completedCurrentAnswerReview(invocation,"REVISION_CRITIC",request));
  }
  /** Provider-wide cooldown survives backend restart and applies to every explicit retry. */
  public java.time.OffsetDateTime retryAt(String provider,String model){return jdbc.queryForObject("select max(coalesce((provider_request_metadata_json::jsonb->>'retryNotBefore')::timestamptz,created_at+interval '60 seconds')) from writing_intelligence_steps where provider=? and model=? and outcome in ('INTELLIGENCE_RATE_LIMITED','INTELLIGENCE_TIMEOUT','INTELLIGENCE_CONNECTION_FAILED','INTELLIGENCE_PROVIDER_UNAVAILABLE','PROVIDER_UNAVAILABLE')",java.time.OffsetDateTime.class,provider,model);}
- public void requireRetryAllowed(WritingIntelligenceProvider provider){var at=retryAt(provider.id(),provider.model());if(at!=null&&at.isAfter(java.time.OffsetDateTime.now()))throw new WritingIntelligenceProvider.Failure("INTELLIGENCE_RATE_LIMITED","The writing service needs more time before another request.",null,null,at);}
+ public void requireRetryAllowed(WritingIntelligenceProvider provider){var at=retryAt(provider.id(),provider.model());if(at!=null&&at.isAfter(java.time.OffsetDateTime.now(clock)))throw new WritingIntelligenceProvider.Failure("INTELLIGENCE_RATE_LIMITED","The writing service needs more time before another request.",null,null,at);}
  public void supersede(Long app,Saved saved){jdbc.update("insert into writing_intelligence_steps(application_id,invocation_id,purpose,provider,model,evidence_fingerprint,request_json,outcome) select application_id,invocation_id,'SUPERSEDED_EVIDENCE_CHANGED',provider,model,evidence_fingerprint,request_json,'SUPERSEDED_EVIDENCE_CHANGED' from writing_intelligence_steps where application_id=? and invocation_id=? and purpose='FIRST_DRAFT' order by id desc limit 1",app,saved.invocation());}
  public record AnswerProgress(String state,String message,java.time.OffsetDateTime retryAt){}
  public AnswerProgress answerProgress(Long app,WritingIntelligenceProvider.Request current){
-  var rows=jdbc.queryForList("select * from writing_intelligence_steps where application_id=? and invocation_id in(select invocation_id from writing_intelligence_steps where application_id=? and purpose='FIRST_DRAFT' and request_json::jsonb->>'capability'='ANSWER_WRITER' and request_json::jsonb->>'question'=?) order by id desc limit 1",app,app,current.question());if(rows.isEmpty())return null;
+  var rows=jdbc.queryForList("select * from writing_intelligence_steps where application_id=? and invocation_id in(select invocation_id from writing_intelligence_steps where application_id=? and purpose='FIRST_DRAFT' and request_json::jsonb->>'capability'='ANSWER_WRITER' and request_json::jsonb->>'question'=?) and purpose not like 'CONTINUATION_%' order by id desc limit 1",app,app,current.question());if(rows.isEmpty())return null;
   var row=rows.getFirst();var request=json.readValue((String)row.get("request_json"),WritingIntelligenceProvider.Request.class);
   // Critic requests carry the preserved draft; the writing scope is otherwise identical.
   if(!WritingIntelligenceService.sameAnswerScope(request,current))return new AnswerProgress("SUPERSEDED","Your saved writing used earlier information. Write a new answer to use your current details.",null);
@@ -38,7 +44,7 @@ public class WritingIntelligenceStepService {
   if(purpose.equals("VERIFICATION_REJECTED"))return new AnswerProgress("REJECTED","CareerOS could not confirm part of this answer using your saved experience. Your answer was not changed.",null);
   if(purpose.equals("READY_FOR_USER_REVIEW"))return new AnswerProgress("VERIFIED","Your checked answer is ready for review.",null);
   boolean pending=jdbc.queryForObject("select exists(select 1 from writing_intelligence_steps where invocation_id=? and purpose='FIRST_DRAFT' and output_json is not null)",Boolean.class,row.get("invocation_id"));
-  var at=retryAt((String)row.get("provider"),(String)row.get("model"));if(at!=null&&!at.isAfter(java.time.OffsetDateTime.now()))at=null;
+  var at=retryAt((String)row.get("provider"),(String)row.get("model"));if(at!=null&&!at.isAfter(java.time.OffsetDateTime.now(clock)))at=null;
   return new AnswerProgress(pending?"VERIFICATION_PENDING":"GENERATION_FAILED",answerMessage(purpose,outcome),at);
  }
  public static String answerMessage(String stage,String outcome){
@@ -72,7 +78,7 @@ public class WritingIntelligenceStepService {
   if(Set.of("INTELLIGENCE_RATE_LIMITED","INTELLIGENCE_TIMEOUT","INTELLIGENCE_CONNECTION_FAILED","INTELLIGENCE_PROVIDER_UNAVAILABLE","PROVIDER_UNAVAILABLE").contains(outcome)){
    int count=jdbc.queryForObject("select count(*) from writing_intelligence_steps where application_id=? and invocation_id=? and purpose=? and outcome=?",Integer.class,app,invocation,purpose,outcome);
    long delay=diagnostic!=null&&diagnostic.retryAfterSeconds()!=null?diagnostic.retryAfterSeconds():Math.min(900,60L<<Math.min(count,4));
-   metadata.put("retryDelaySeconds",delay);metadata.put("retryNotBefore",java.time.OffsetDateTime.now().plusSeconds(delay).toString());
+   metadata.put("retryDelaySeconds",delay);metadata.put("retryNotBefore",java.time.OffsetDateTime.now(clock).plusSeconds(delay).toString());
   }
   return metadata;
  }

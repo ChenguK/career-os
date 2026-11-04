@@ -168,10 +168,10 @@ public class ApplicantClarificationService {
         if(prior!=null&&!prior.limitation().isBlank())message=prior.limitation();
         return new Handling(format,prompt,List.copyOf(known),saved,notes.filter(v->v.disposition().equals("PROPOSED")).map(View::id).orElse(null),notes.map(View::originalLanguage).orElse(null),eligible,message,contextAvailable,evidence.stream().filter(e->e.kind().startsWith("APPLICANT")&&!e.id().startsWith("CLARIFIED:")).toList(),progress,styles.available(),styles.recommended(),prior!=null,prior==null?null:prior.style(),activeStyle);
     }
-    private WritingIntelligenceService.Draft writeAnswer(Long app,ObservedQuestion q,List<WritingIntelligenceProvider.Evidence> evidence,String instruction,boolean fresh,String requested,boolean rewrite,String previous){
+    private WritingIntelligenceService.Draft writeAnswer(Long app,ObservedQuestion q,List<WritingIntelligenceProvider.Evidence> evidence,String instruction,boolean fresh,String requested,boolean rewrite,String previous,UUID invocation){
         var d=classify(app,q);var styles=AnswerStylePolicy.options(q,answerFormat(q,d),d.aiAllowed(),relevantContext(evidence));var style=AnswerStylePolicy.select(styles,requested);
         if(style==AnswerStyle.DIRECT)throw error("Use the structured factual answer; Direct does not request AI prose.");
-        return writing.styledClarifiedAnswer(app,q.getQuestionText(),q.getAnswerType().name(),evidence,instruction+style.instructions(),fresh,rewrite,previous);
+        return invocation==null?writing.styledClarifiedAnswer(app,q.getQuestionText(),q.getAnswerType().name(),evidence,instruction+style.instructions(),fresh,rewrite,previous):writing.continuedClarifiedAnswer(app,q.getQuestionText(),q.getAnswerType().name(),evidence,instruction+style.instructions(),fresh,rewrite,previous,invocation);
     }
     private Suggested completed(Suggested result,WritingIntelligenceService.Draft draft,boolean rewrite,String previous){
         if(draft.evidencePacket().priorDraft()!=null){previous=draft.evidencePacket().priorDraft();rewrite=true;}
@@ -264,7 +264,8 @@ public class ApplicantClarificationService {
         return List.copyOf(result);
     }
     /** Reuses the existing writer, knowledge revisions and application answer approval. */
-    public Suggested generalDraft(Long app,GeneralInput input){
+    public Suggested generalDraft(Long app,GeneralInput input){return generalDraft(app,input,null);}
+    public Suggested generalDraft(Long app,GeneralInput input,UUID invocation) {
         var application=applications.findById(app).orElseThrow();if(!Set.of("SAVED","PREPARING").contains(application.getStatus().name()))throw error("Historical application answers are preserved.");
         var q=current(app,input.externalId(),input.expectedFingerprint());var decision=get(app,input.externalId(),input.expectedFingerprint());
         if(input.style()!=null)AnswerStylePolicy.select(new AnswerStylePolicy.Options(decision.handling().answerStyles(),decision.handling().recommendedStyle()),input.style());
@@ -286,7 +287,7 @@ public class ApplicantClarificationService {
         if(selected==AnswerStyle.DIRECT){if(notes.isBlank()||!fits(q,notes))throw error("Supply the requested factual answer.");return new Suggested(proposal==null?null:proposal.id(),notes,"Direct answer prepared without AI writing. Review it before Save & Continue.",false,null,null,proposal!=null);}
         if(jobContexts.current(app).fingerprint()==null||evidence.stream().noneMatch(e->e.kind().startsWith("APPLICANT"))||motivationQuestion(ApplicantFactSemanticResolver.normalize(q.getQuestionText()))&&notes.isBlank())return new Suggested(proposal==null?null:proposal.id(),"","Your notes are saved. Supply the missing factual detail or personal motivation; CareerOS will not invent it.",false,null,null,proposal!=null);
         try{
-            var draft=writeAnswer(app,q,evidence,writingInstruction(q,notes,contextual),Boolean.TRUE.equals(input.fresh()),input.style(),Boolean.TRUE.equals(input.rewrite()),input.previousAnswer());
+            var draft=writeAnswer(app,q,evidence,writingInstruction(q,notes,contextual),Boolean.TRUE.equals(input.fresh()),input.style(),Boolean.TRUE.equals(input.rewrite()),input.previousAnswer(),invocation);
             boolean valid=!(!draft.recommended()||!draft.factuality().passed()||!fits(q,draft.text())||contextual&&!contextualAnswer(q,draft.text(),notes,evidence));
             writing.clarifiedValidation(app,draft,valid?"ACCEPTED":"ANSWER_VALIDATION_REJECTED");
             if(!valid)return rejected(draft,proposal==null?null:proposal.id(),proposal!=null);
@@ -332,7 +333,8 @@ public class ApplicantClarificationService {
                 .limit(3).map(p->"Résumé project: "+p.name()+" lists "+topic+". Professional duration is not established by this mention.").toList();
         }catch(BusinessValidationException unavailable){return List.of();}
     }
-    public Suggested suggest(Long app,Input input){
+    public Suggested suggest(Long app,Input input){return suggest(app,input,null);}
+    public Suggested suggest(Long app,Input input,UUID invocation) {
         requireActive(app);
         var q=current(app,input.externalId(),input.expectedFingerprint());
         var question=ExperienceQuestion.parse(q.getQuestionText(),q.getAnswerType()).orElseThrow(()->error("This question requires its existing answer or explicit-choice workflow."));
@@ -366,7 +368,7 @@ public class ApplicantClarificationService {
         var selected=AnswerStylePolicy.select(AnswerStylePolicy.options(q,decision.handling().format(),decision.aiAllowed(),relevantContext(evidence)),input.style());
         if(selected==AnswerStyle.DIRECT)return new Suggested(proposal.id(),proposal.meaning().experience().duration().stripTrailingZeros().toPlainString(),"Direct answer prepared without AI writing.",false,null,null,!proposal.disposition().equals("APPROVED"));
         try{
-            var draft=writeAnswer(app,q,evidence,writingInstruction(q,proposal.meaning().experience().duration().toPlainString(),contextual),Boolean.TRUE.equals(input.fresh()),input.style(),Boolean.TRUE.equals(input.rewrite()),input.previousAnswer());
+            var draft=writeAnswer(app,q,evidence,writingInstruction(q,proposal.meaning().experience().duration().toPlainString(),contextual),Boolean.TRUE.equals(input.fresh()),input.style(),Boolean.TRUE.equals(input.rewrite()),input.previousAnswer(),invocation);
             boolean valid=!(!draft.recommended()||!draft.factuality().passed()||!fits(q,draft.text())||contextual&&!contextualAnswer(q,draft.text(),proposal.meaning().experience().duration().toPlainString(),evidence));
             writing.clarifiedValidation(app,draft,valid?"ACCEPTED":"ANSWER_VALIDATION_REJECTED");
             if(!valid)return rejected(draft,proposal.id(),!proposal.disposition().equals("APPROVED"));
@@ -425,7 +427,8 @@ public class ApplicantClarificationService {
         return List.copyOf(result);
     }
     /** Optional wording only. Never changes facts, answers, tasks, or execution authority. */
-    public Suggested contextualDraft(Long app,ContextDraft input) {
+    public Suggested contextualDraft(Long app,ContextDraft input){return contextualDraft(app,input,null);}
+    public Suggested contextualDraft(Long app,ContextDraft input,UUID invocation) {
         // A wording suggestion does not mutate the application. Avoid holding its write lock
         // across provider calls and independently committed writing-journal records.
         var application=applications.findById(app).orElseThrow();
@@ -441,7 +444,7 @@ public class ApplicantClarificationService {
         var selected=AnswerStylePolicy.select(AnswerStylePolicy.options(q,decision.handling().format(),decision.aiAllowed(),relevantContext(evidence)),input.style());
         if(selected==AnswerStyle.DIRECT){if(summary.requestedValue()==null)throw error("Supply the requested factual answer.");return new Suggested(null,summary.requestedValue(),"Direct answer prepared without AI writing.",false,null,null,false);}
         try {
-            var draft=writeAnswer(app,q,evidence,writingInstruction(q,summary.requestedValue(),contextual),Boolean.TRUE.equals(input.fresh()),input.style(),Boolean.TRUE.equals(input.rewrite()),input.previousAnswer());
+            var draft=writeAnswer(app,q,evidence,writingInstruction(q,summary.requestedValue(),contextual),Boolean.TRUE.equals(input.fresh()),input.style(),Boolean.TRUE.equals(input.rewrite()),input.previousAnswer(),invocation);
             boolean valid=!(!draft.recommended()||!draft.factuality().passed()||!fits(q,draft.text())||contextual&&!contextualAnswer(q,draft.text(),summary.requestedValue(),evidence));
             writing.clarifiedValidation(app,draft,valid?"ACCEPTED":"ANSWER_VALIDATION_REJECTED");
             if(!valid)return rejected(draft,null,false);

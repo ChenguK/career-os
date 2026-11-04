@@ -335,3 +335,48 @@ explicit review; text is never automatically converted into a new structured
 choice. Failed refresh retains the current edits. Ordinary leave/discard warnings
 remain active. These temporary edits do not become durable approved facts until
 the existing Save & Continue action succeeds.
+
+## Durable question-writing continuation
+
+The existing question clarification actions can explicitly enroll an AI writing
+request for backend continuation. The command and selected style are appended to
+the existing `writing_intelligence_steps` journal under the same invocation UUID.
+Completed writer, critic and bounded revision stages remain authoritative; retries
+resume the incomplete stage. Legacy synchronous endpoints remain compatible.
+Historical unfinished requests are not enrolled merely by startup or status reads.
+
+The backend dispatcher discovers enrolled queued, running or eligible waiting work
+on a two-second scan. Its default concurrency is one, configurable up to eight.
+Question-scoped PostgreSQL advisory locks serialize execution across dispatcher
+instances; the existing writing-operation lock remains in force. Provider and model
+identity are pinned. Current question, evidence, employer writing policy and
+eligibility checks still apply before inference. Changed scope or configuration
+pauses work instead of silently switching context or provider.
+
+The continuation defaults are eight attempts, including the initial execution, and
+1,800 seconds of cumulative scheduled provider waiting. Continuation backoff starts
+at 15 seconds and doubles to a 300-second ceiling; the later persisted provider
+cooldown takes precedence. The existing provider retry metadata and fallback policy
+remain authoritative. A cooldown preflight does not consume another inference
+attempt. Exhaustion pauses saved work for explicit resume; resuming does not reset
+the single-revision allowance or bypass a provider cooldown. These defaults are
+configurable through `careeros.writing.continuation.*` settings.
+
+The existing controller reads status every three seconds while work is active.
+Status reads cannot schedule inference. Persisted stages drive the compact existing
+CareerOS logo treatment and accessible text; provider waiting has a static treatment,
+and reduced-motion preferences disable animation. A future retry time is an earliest
+eligible attempt, not a completion estimate. Failed status reads stop bounded frontend
+observation and offer a read-only progress check without restarting writing.
+
+Only checked wording can be delivered into the existing editable field. A changed
+style, newer local edit or already approved answer prevents automatic replacement;
+checked wording remains available for deliberate review. Save & Continue remains
+the approval boundary. Writing never authorizes employer upload or submission.
+
+Enrolled work survives frontend closure and backend restart through journal recovery.
+Continuation requires an available backend and database. Advisory locks prevent
+concurrent local requests; a process crash after a provider receives a request but
+before its response is saved cannot guarantee exactly-once remote inference. Saved
+completed stages are reused rather than deliberately regenerated. No additional
+table, migration, employer permission or independent writing engine is involved.

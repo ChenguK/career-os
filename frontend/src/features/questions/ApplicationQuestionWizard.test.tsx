@@ -6,6 +6,7 @@ import {getQuestionReview,saveReviewAnswer,approveReviewAnswer,skipReviewQuestio
 import {apiRequest} from '../../shared/api/apiClient';
 vi.mock('../../shared/api/apiClient',()=>({apiRequest:vi.fn()}));
 import type {Question} from './questionsApi';
+vi.mock('./applicantClarificationApi',async importOriginal=>({...await importOriginal<typeof import('./applicantClarificationApi')>(),getWritingStatus:vi.fn(async()=>null)}));
 vi.mock('./questionReviewApi',()=>({getQuestionReview:vi.fn(),saveReviewAnswer:vi.fn(),approveReviewAnswer:vi.fn(),skipReviewQuestion:vi.fn()}));
 const first:ReviewItem={externalId:'form-a:question',fingerprint:'a'.repeat(64),questionId:1,questionText:'Synthetic architecture ownership?',answerType:'BOOLEAN',required:true,context:null,options:[],state:'UNANSWERED',answer:null,reason:'Applicant decision required'};
 const second:ReviewItem={...first,externalId:'form-b:question',questionId:2,questionText:'Synthetic authorization decision?'};

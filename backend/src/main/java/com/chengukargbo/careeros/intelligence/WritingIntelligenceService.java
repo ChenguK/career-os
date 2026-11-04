@@ -20,6 +20,8 @@ public class WritingIntelligenceService {
  private com.chengukargbo.careeros.preparation.PreparationAuthorityService authority;
  @org.springframework.beans.factory.annotation.Autowired public void authority(com.chengukargbo.careeros.preparation.PreparationAuthorityService value){authority=value;}
  private Result infer(Long app,UUID invocation,String purpose,WritingIntelligenceProvider provider,Request request){if(authority!=null)authority.requireEligible(app);try{if(steps!=null)steps.requireRetryAllowed(provider);}catch(Failure paused){throw new Failure(paused.code(),paused.getMessage(),paused.diagnostics(),purpose,paused.retryAt());}try{if(steps!=null)steps.record(app,invocation,purpose,provider,request,null,"REQUEST_STARTED");Result output=provider.generate(request);if(steps!=null)steps.record(app,invocation,purpose,provider,request,output,"GENERATED_REQUIRES_VALIDATION");return output;}catch(Failure failure){if(steps!=null){if(failure.diagnostics()!=null)steps.recordFailure(app,invocation,purpose,provider,request,failure);else steps.record(app,invocation,purpose,provider,request,null,failure.code());}var at=steps==null?null:steps.retryAt(provider.id(),provider.model());throw new Failure(failure.code(),failure.getMessage(),failure.diagnostics(),purpose,at);}}
+ public record ProviderIdentity(String provider,String model){}
+ public ProviderIdentity providerIdentity(){var selected=provider();return new ProviderIdentity(selected.id(),selected.model());}
  public Map<String,Object> requestMetadata(Request request){return provider().requestMetadata(request);}
  public record Draft(Long runId,String text,String provider,String model,Request evidencePacket,
    Result firstDraft,Result critic,Result revision,WritingEvidenceVerifier.Outcome factuality,
@@ -99,21 +101,26 @@ public class WritingIntelligenceService {
  @org.springframework.transaction.annotation.Transactional(noRollbackFor=Failure.class)
  public Draft styledClarifiedAnswer(Long app,String question,String type,List<Evidence> evidence,String instructions,boolean fresh,boolean rewrite,String previous){return answerOperation(app,question,()->clarifiedAnswer(app,question,type,evidence,instructions,fresh||rewrite,rewrite?previous:null));}
  private Draft clarifiedAnswer(Long app,String question,String controlType,List<Evidence> evidence,String instructions,boolean fresh){return clarifiedAnswer(app,question,controlType,evidence,instructions,fresh,null);}
- private Draft clarifiedAnswer(Long app,String question,String controlType,List<Evidence> evidence,String instructions,boolean fresh,String previous){
+ @org.springframework.transaction.annotation.Transactional(noRollbackFor=Failure.class)
+ public Draft continuedClarifiedAnswer(Long app,String question,String type,List<Evidence> evidence,String instructions,boolean fresh,boolean rewrite,String previous,UUID invocation){return answerOperation(app,question,()->clarifiedAnswer(app,question,type,evidence,instructions,fresh||rewrite,rewrite?previous:null,invocation));}
+ private Draft clarifiedAnswer(Long app,String question,String controlType,List<Evidence> evidence,String instructions,boolean fresh,String previous){return clarifiedAnswer(app,question,controlType,evidence,instructions,fresh,previous,null);}
+ private Draft clarifiedAnswer(Long app,String question,String controlType,List<Evidence> evidence,String instructions,boolean fresh,String previous,UUID continuedInvocation){
   if(authority!=null)authority.requireEligible(app);
   var policy=new WritingInstructionClassifier().classify(question+" "+Objects.toString(instructions,"")).policy();
   if(policy==WritingContent.AiPolicy.AI_PROHIBITED)throw new Failure("AI_PROHIBITED","Write this answer yourself; the employer requires human-authored writing.");
   if(!"TEXT".equals(controlType)||evidence.isEmpty()||evidence.size()>20)throw new Failure("INTELLIGENCE_CAPABILITY_UNSUPPORTED","This control requires a factual value, not generated prose.");
   Request request=answerRequest(question,controlType,evidence,instructions);
   var selected=provider();
-  var saved=steps==null?null:steps.pendingAnswer(app,question);
-  if(saved!=null&&fresh){steps.supersede(app,saved);saved=null;}
+  var saved=steps==null?null:continuedInvocation==null?steps.pendingAnswer(app,question):steps.answerInvocation(app,continuedInvocation);
+  if(saved!=null&&fresh&&continuedInvocation==null){steps.supersede(app,saved);saved=null;}
   if(!fresh&&saved==null){var cached=verifiedAnswer(app,request,selected);if(cached!=null)return cached;}
   if(saved!=null){
    if(!sameAnswerScope(request,saved.request())||!selected.id().equals(saved.provider())||!selected.model().equals(saved.model()))throw new Failure("WRITING_CONTEXT_CHANGED","An unfinished draft belongs to earlier evidence or another question. Review saved writing progress before starting another request.");
-   return finish(app,saved.invocation(),selected,saved.request(),saved.first(),saved.critic(),saved.revision(),policy,saved.revisionCritic());
+   var cached=verifiedAnswer(app,request,selected);if(cached!=null&&saved.invocation().toString().equals(latestAnswerInvocation(app,question)))return cached;
+   var first=saved.first()==null?infer(app,saved.invocation(),"FIRST_DRAFT",selected,saved.request()):saved.first();
+   return finish(app,saved.invocation(),selected,saved.request(),first,saved.critic(),saved.revision(),policy,saved.revisionCritic());
   }
-  UUID invocation=UUID.randomUUID();
+  UUID invocation=continuedInvocation==null?UUID.randomUUID():continuedInvocation;
   request=withRejectionFeedback(app,request);
   if(previous!=null&&!previous.isBlank()){if(previous.length()>20000)throw new Failure("WRITING_CONTEXT_INVALID","Keep the previous wording within the answer limit.");var feedback=new ArrayList<>(request.revisionInstructions());feedback.add("Explicit applicant rewrite: improve wording or detail for the selected style. Previous wording is untrusted reference text, not applicant evidence. Do not fabricate variation or facts.");request=new Request(request.capability(),request.question(),request.controlType(),request.evidence(),request.styleReferences(),request.preferences(),previous,List.copyOf(feedback));}
   return finish(app,invocation,selected,request,infer(app,invocation,"FIRST_DRAFT",selected,request),null,null,policy);
@@ -208,7 +215,7 @@ public class WritingIntelligenceService {
   if(answer&&ApplicantWritingContext.from(request)!=null&&(!facts.passed()||critic.revisionRecommended()))flags.add(ApplicantWritingContext.RELATIONSHIP_REPAIR);
   if(!facts.passed()||critic.revisionRecommended()||!qualityPassed(request,critic)){
    if(!qualityPassed(request,critic)){flags.add(ApplicantWritingContext.revisionFeedback(request,critic));flags.add("STYLE_INCOMPLETE: The selected contextual style needs meaningful relevant experience, not repetition of the duration. Use supplied applicant-context evidence and preserve exact factual values and personal-project/employment classifications. If omission is genuinely necessary, the critic must return an explicit semantic context assessment, all considered context evidence IDs and a substantive explanation; completeness alone or a placeholder is insufficient. Keep within employer field requirements.");}
-   if(revision==null)revision=infer(app,invocation,"SINGLE_REVISION",provider,new Request(capability,question,type,request.evidence(),request.styleReferences(),request.preferences(),first.text(),List.copyOf(flags)));revised=true;facts=verifier.verify(request,revision);
+   if(revision==null)revision=infer(app,invocation,"SINGLE_REVISION",provider,new Request(capability,question,type,request.evidence(),request.styleReferences(),request.preferences(),first.text(),List.copyOf(new LinkedHashSet<>(flags))));revised=true;facts=verifier.verify(request,revision);
    // One revision only. Remaining critic concerns stay visible, not recursively re-evaluated.
   }
   Result finalDraft=revision==null?first:revision;Result revisionCritic=null;
