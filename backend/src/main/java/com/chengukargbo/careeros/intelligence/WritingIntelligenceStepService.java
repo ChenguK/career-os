@@ -16,8 +16,13 @@ public class WritingIntelligenceStepService {
  public Saved pendingAnswer(Long app,String question){
   var rows=jdbc.queryForList("select * from writing_intelligence_steps where application_id=? and purpose='FIRST_DRAFT' and request_json::jsonb->>'capability'='ANSWER_WRITER' and request_json::jsonb->>'question'=? order by id desc limit 1",app,question);
   if(rows.isEmpty()||rows.getFirst().get("output_json")==null)return null;var row=rows.getFirst();UUID invocation=(UUID)row.get("invocation_id");
-  if(Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from writing_intelligence_steps where invocation_id=? and purpose in ('READY_FOR_USER_REVIEW','VERIFICATION_REJECTED','SUPERSEDED_EVIDENCE_CHANGED'))",Boolean.class,invocation)))return null;
-  return new Saved(invocation,(String)row.get("provider"),(String)row.get("model"),json.readValue((String)row.get("request_json"),WritingIntelligenceProvider.Request.class),json.readValue((String)row.get("output_json"),WritingIntelligenceProvider.Result.class),completed(invocation,"FIRST_CRITIC"),completed(invocation,"SINGLE_REVISION"),completed(invocation,"REVISION_CRITIC"));
+  if(Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from writing_intelligence_steps where invocation_id=? and purpose in ('VERIFICATION_REJECTED','SUPERSEDED_EVIDENCE_CHANGED'))",Boolean.class,invocation)))return null;
+  var request=json.readValue((String)row.get("request_json"),WritingIntelligenceProvider.Request.class);var revision=completed(invocation,"SINGLE_REVISION");
+  var finalReview=completedCurrentAnswerReview(invocation,revision==null?"FIRST_CRITIC":"REVISION_CRITIC",request);
+  boolean ready=Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from writing_intelligence_steps where invocation_id=? and purpose='READY_FOR_USER_REVIEW')",Boolean.class,invocation));
+  if(ready&&(ApplicantWritingContext.from(request)==null||finalReview!=null))return null;
+  // A saved revision needs only its final current-policy review; never repeat its writer.
+  return new Saved(invocation,(String)row.get("provider"),(String)row.get("model"),request,json.readValue((String)row.get("output_json"),WritingIntelligenceProvider.Result.class),revision==null?finalReview:completed(invocation,"FIRST_CRITIC"),revision,revision==null?null:finalReview);
  }
  /** Provider-wide cooldown survives backend restart and applies to every explicit retry. */
  public java.time.OffsetDateTime retryAt(String provider,String model){return jdbc.queryForObject("select max(coalesce((provider_request_metadata_json::jsonb->>'retryNotBefore')::timestamptz,created_at+interval '60 seconds')) from writing_intelligence_steps where provider=? and model=? and outcome in ('INTELLIGENCE_RATE_LIMITED','INTELLIGENCE_TIMEOUT','INTELLIGENCE_CONNECTION_FAILED','INTELLIGENCE_PROVIDER_UNAVAILABLE','PROVIDER_UNAVAILABLE')",java.time.OffsetDateTime.class,provider,model);}
@@ -43,6 +48,13 @@ public class WritingIntelligenceStepService {
   return "INTELLIGENCE_RATE_LIMITED".equals(outcome)?"AI writing is temporarily busy. Your current answer was kept. Try again later.":"AI writing could not finish. Your current answer was kept. Try again later.";
  }
  private WritingIntelligenceProvider.Result completed(UUID invocation,String purpose){var rows=jdbc.queryForList("SELECT output_json FROM writing_intelligence_steps WHERE invocation_id=? AND purpose=? AND output_json IS NOT NULL ORDER BY id DESC LIMIT 1",invocation,purpose);return rows.isEmpty()?null:json.readValue((String)rows.getFirst().get("output_json"),WritingIntelligenceProvider.Result.class);}
+ /** Recheck only a semantic review whose policy dependency changed; preserve its old row. */
+ private WritingIntelligenceProvider.Result completedCurrentAnswerReview(UUID invocation,String purpose,WritingIntelligenceProvider.Request expected){
+  var rows=jdbc.queryForList("select request_json,output_json from writing_intelligence_steps where invocation_id=? and purpose=? and output_json is not null order by id desc limit 1",invocation,purpose);
+  if(rows.isEmpty())return null;var row=rows.getFirst();var request=json.readValue((String)row.get("request_json"),WritingIntelligenceProvider.Request.class);
+  if(ApplicantWritingContext.from(expected)!=null&&(!WritingIntelligenceService.sameAnswerScope(request,expected)||request.revisionInstructions().stream().noneMatch(v->v.startsWith(ApplicantWritingContext.RELATIONSHIP_REVIEW_VERSION+":"))))return null;
+  return json.readValue((String)row.get("output_json"),WritingIntelligenceProvider.Result.class);
+ }
  public static Stage stage(Saved saved){if(saved.revision()!=null)return Stage.REVISION_COMPLETED;if(saved.critic()==null)return Stage.CRITIC_PENDING;return saved.critic().revisionRecommended()||!new WritingEvidenceVerifier().verify(saved.request(),saved.first()).passed()?Stage.REVISION_PENDING:Stage.CRITIC_COMPLETED;}
  public Map<String,Object> progress(Long app){
   var saved=pending(app,WritingIntelligenceProvider.Capability.COVER_LETTER_WRITER);

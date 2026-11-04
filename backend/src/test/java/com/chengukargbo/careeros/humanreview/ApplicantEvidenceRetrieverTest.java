@@ -20,4 +20,10 @@ class ApplicantEvidenceRetrieverTest {
   var matches=new ApplicantEvidenceRetriever().retrieveForWriting("Please indicate approximately how many years of professional experience — Azure/AWS","React Node backend API deployment",resume);
   assertThat(matches).hasSize(3);assertThat(matches.getFirst().title()).isEqualTo("Cloud project");assertThat(matches).noneMatch(m->m.title().contains("Administrator"));
  }
+ @Test void employerKeywordsCanSelectAdjacentWorkButCannotChangeWhatTheSourceEstablishes(){
+  var source=new StructuredResume.Provenance(1,3,"PROJECTS");var project=new StructuredResume.Project("Video search","Built and deployed a web application with API-driven search.",null,null,List.of("React"),List.of(),source);var resume=new StructuredResume(null,null,List.of(),List.of(),List.of(),List.of(project),List.of());
+  var matches=new ApplicantEvidenceRetriever().retrieveForWriting("How many years of professional cloud platform experience?","The job requires cloud infrastructure, Azure deployment and React APIs.",resume);
+  assertThat(matches).singleElement().satisfies(m->{assertThat(m.title()).isEqualTo("Video search");assertThat(m.provenance()).isEqualTo(source);});assertThat(resume.projects()).containsExactly(project);assertThat(project.description()).contains("deployed a web application").doesNotContain("Azure","cloud","professional");assertThat(project.technologies()).containsExactly("React");
+ }
+
 }
