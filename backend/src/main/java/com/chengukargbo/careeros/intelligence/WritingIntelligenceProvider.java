@@ -7,8 +7,10 @@ public interface WritingIntelligenceProvider {
  record Request(Capability capability,String question,String controlType,List<Evidence> evidence,
    List<Evidence> styleReferences,String preferences,String priorDraft,List<String> revisionInstructions) {}
  record Claim(String text,String evidenceId,String supportingQuote) {}
+ record QualityReview(boolean grounded,boolean complete,String limitation,Boolean meaningfullyDifferent) {public QualityReview(boolean grounded,boolean complete,String limitation){this(grounded,complete,limitation,null);}}
  record Result(String text,String strategy,List<String> selectedEvidenceIds,List<Claim> claims,
-   List<String> criticFindings,boolean revisionRecommended,String providerResponseJson) {
+   List<String> criticFindings,boolean revisionRecommended,String providerResponseJson,QualityReview quality) {
+  public Result(String text,String strategy,List<String> selectedEvidenceIds,List<Claim> claims,List<String> criticFindings,boolean revisionRecommended,String providerResponseJson){this(text,strategy,selectedEvidenceIds,claims,criticFindings,revisionRecommended,providerResponseJson,null);}
   public Result(String text,String strategy,List<String> selectedEvidenceIds,List<Claim> claims,List<String> criticFindings,boolean revisionRecommended){this(text,strategy,selectedEvidenceIds,claims,criticFindings,revisionRecommended,null);}
  }
  default Map<String,Object> requestMetadata(Request request){return Map.of();}

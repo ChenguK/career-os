@@ -39,8 +39,9 @@ public class WritingEvidenceVerifier {
   for(String finding:references.findings())if(!finding.startsWith("CLAIM_AMBIGUOUS:"))findings.add(finding);
   boolean experience=packet.evidence().stream().anyMatch(e->e.id().equals("CLARIFIED:DURATION"));
   for(var claim:critic.claims()){var source=packet.evidence().stream().filter(e->e.id().equals(claim.evidenceId())).findFirst().orElse(null);if(source!=null&&(source.kind().equals("EMPLOYER_QUESTION")||experience&&!source.kind().startsWith("APPLICANT")))findings.add("CLAIM_REFERENCE_INVALID: This source cannot establish applicant experience");}
-  if(critic.revisionRecommended())findings.addAll(critic.criticFindings().isEmpty()?List.of("CRITIC_REJECTED: A correction is required"):critic.criticFindings());
-  var claims=references.claims().stream().map(c->c.status()==ClaimStatus.CLAIM_AMBIGUOUS&&!critic.revisionRecommended()?new ClaimCheck(c.text(),c.evidenceId(),ClaimStatus.CLAIM_SUPPORTED,"Configured LLM critic confirmed semantic support; source references and quantitative checks passed"):c).toList();
+  if(critic.quality()!=null&&!critic.quality().grounded())findings.add("CRITIC_UNGROUNDED: The semantic review rejected factual support");
+  if(critic.revisionRecommended()&&(critic.quality()==null||!critic.quality().grounded()))findings.addAll(critic.criticFindings().isEmpty()?List.of("CRITIC_REJECTED: A correction is required"):critic.criticFindings());
+  var claims=references.claims().stream().map(c->c.status()==ClaimStatus.CLAIM_AMBIGUOUS&&(critic.quality()!=null?critic.quality().grounded():!critic.revisionRecommended())?new ClaimCheck(c.text(),c.evidenceId(),ClaimStatus.CLAIM_SUPPORTED,"Configured LLM critic confirmed semantic support; source references and quantitative checks passed"):c).toList();
   return new Outcome(findings.isEmpty(),List.copyOf(findings),claims);
  }
 }
