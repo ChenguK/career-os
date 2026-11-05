@@ -15,3 +15,18 @@ test("outcome summary distinguishes evidence-backed confirmation and safety bloc
  expect(screen.getByRole("list",{name:"Batch outcomes"})).toBeVisible();
  for(const label of ["Confirmed automatically","Confirmed after assistance","Awaiting your help","Provider not supported","Outside your requirements","Authorization needed","Technical failure","Submission unconfirmed"])expect(screen.getByText(`${label}: 1`)).toBeVisible();
 });
+
+test("tracker omits the explanatory paragraph and keeps consent information on authorization actions",()=>{
+ const props={batches:[],onSelect:vi.fn(),onAction:vi.fn(),onQueue:vi.fn(),onStart:vi.fn(),startDisabled:false,selected:1};
+ const view=render(<CompactBatchControl {...props} batch={null}/>);
+ const start=screen.getByRole("button",{name:"Start Application Batch (1)"});
+ expect(screen.getByLabelText("Batch control").querySelector("p")).toBeNull();
+ expect(screen.queryByText(/CareerOS will complete and submit eligible applications/)).toBeNull();
+ expect(start).toHaveAttribute("title","Batch consent lasts 24 hours; changed or uncertain actions require review.");
+ expect(screen.getByRole("button",{name:"Review Needs You queue"}).nextElementSibling).toBe(start);
+ const batch:ApplicationBatch={id:3,state:"PAUSED",humanAvailabilityMode:"ASK_EACH_TIME",pauseRequested:true,preview:{selected:1,eligible:1,alreadyApplied:0,blockedBeforeProvider:0,likelyHumanReview:0},progress:{total:1,queued:1,running:0,waitingForHuman:0,readyForSubmission:0,completed:0,submitted:0,skipped:0,blocked:0,failed:0,processed:0},items:[]};
+ view.rerender(<CompactBatchControl {...props} batch={batch}/>);
+ const resume=screen.getByRole("button",{name:"Resume"});
+ expect(resume).toHaveAttribute("title","Batch consent lasts 24 hours; changed or uncertain actions require review.");
+ fireEvent.click(resume);expect(props.onAction).toHaveBeenCalledWith("resume");
+});
