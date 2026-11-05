@@ -22,6 +22,7 @@ public class WritingIntelligenceService {
  @org.springframework.beans.factory.annotation.Autowired public void authority(com.chengukargbo.careeros.preparation.PreparationAuthorityService value){authority=value;}
  private Result infer(Long app,UUID invocation,String purpose,WritingIntelligenceProvider provider,Request request){if(authority!=null)authority.requireEligible(app);try{if(steps!=null)steps.requireRetryAllowed(provider);}catch(Failure paused){throw new Failure(paused.code(),paused.getMessage(),paused.diagnostics(),purpose,paused.retryAt());}try{if(steps!=null)steps.record(app,invocation,purpose,provider,request,null,"REQUEST_STARTED");Result output=provider.generate(request);if(steps!=null)steps.record(app,invocation,purpose,provider,request,output,"GENERATED_REQUIRES_VALIDATION");return output;}catch(Failure failure){if(steps!=null){if(failure.diagnostics()!=null)steps.recordFailure(app,invocation,purpose,provider,request,failure);else steps.record(app,invocation,purpose,provider,request,null,failure.code());}var at=steps==null?null:steps.retryAt(provider.id(),provider.model());throw new Failure(failure.code(),failure.getMessage(),failure.diagnostics(),purpose,at);}}
  public record ProviderIdentity(String provider,String model){}
+ public boolean questionAwareEvidence(Long app,UUID invocation){return FactFirstAnswer.VERSION.equals(factFirstContract(app,invocation));}
  public String answerContract(){return factFirstEnabled?FactFirstAnswer.VERSION:"LEGACY_WRITER_CRITIC";}
  public ProviderIdentity providerIdentity(){var selected=provider();return new ProviderIdentity(selected.id(),selected.model());}
  public Map<String,Object> requestMetadata(Request request){return provider().requestMetadata(request);}
@@ -115,18 +116,19 @@ public class WritingIntelligenceService {
   var selected=provider();
   var saved=steps==null?null:continuedInvocation==null?steps.pendingAnswer(app,question):steps.answerInvocation(app,continuedInvocation);
   if(saved!=null&&fresh&&continuedInvocation==null){steps.supersede(app,saved);saved=null;}
-  if(!fresh&&saved==null){var cached=verifiedAnswer(app,request,selected);if(cached!=null)return cached;}
+  String editorContract=factFirstContract(app,continuedInvocation);
+  if(!fresh&&saved==null){var cached=verifiedAnswer(app,editorContract==null?request:FactFirstAnswer.enroll(request,editorContract),selected);if(cached!=null)return cached;}
   if(saved!=null){
    if(!sameAnswerScope(request,saved.request())||!selected.id().equals(saved.provider())||!selected.model().equals(saved.model()))throw new Failure("WRITING_CONTEXT_CHANGED","An unfinished draft belongs to earlier evidence or another question. Review saved writing progress before starting another request.");
-   var cached=verifiedAnswer(app,request,selected);if(cached!=null&&saved.invocation().toString().equals(latestAnswerInvocation(app,question)))return cached;
+   var cached=verifiedAnswer(app,saved.request(),selected);if(cached!=null&&saved.invocation().toString().equals(latestAnswerInvocation(app,question)))return cached;
    var first=saved.first()==null?infer(app,saved.invocation(),"FIRST_DRAFT",selected,saved.request()):saved.first();
    return finish(app,saved.invocation(),selected,saved.request(),first,saved.critic(),saved.revision(),policy,saved.revisionCritic());
   }
   UUID invocation=continuedInvocation==null?UUID.randomUUID():continuedInvocation;
   request=withRejectionFeedback(app,request);
   if(previous!=null&&!previous.isBlank()){if(previous.length()>20000)throw new Failure("WRITING_CONTEXT_INVALID","Keep the previous wording within the answer limit.");var feedback=new ArrayList<>(request.revisionInstructions());feedback.add("Explicit applicant rewrite: improve wording or detail for the selected style. Previous wording is untrusted reference text, not applicant evidence. Do not fabricate variation or facts.");request=new Request(request.capability(),request.question(),request.controlType(),request.evidence(),request.styleReferences(),request.preferences(),previous,List.copyOf(feedback));}
-  if(factFirstEnabled&&factFirstRequested(app,continuedInvocation)){
-   request=FactFirstAnswer.enroll(request);var brief=FactFirstAnswer.prepare(request);
+  if(editorContract!=null){
+   request=FactFirstAnswer.enroll(request,editorContract);var brief=FactFirstAnswer.prepare(request);
    if(steps!=null)steps.record(app,invocation,"ANSWER_BRIEF",selected,request,null,"FACTS_PREPARED");
    if(brief.route()==FactFirstAnswer.Route.NEEDS_INFORMATION)throw new Failure("WRITING_FACTS_REQUIRED","CareerOS needs the missing factual answer before editing. Your existing wording was kept.");
    if(brief.route()==FactFirstAnswer.Route.FACTUAL){var first=localFact(brief);if(steps!=null)steps.record(app,invocation,"FIRST_DRAFT",selected,request,first,"FACTUAL_CONSTRUCTION");return factFirstResult(app,invocation,selected,request,first,policy,checkFactFirst(app,invocation,selected,request,first.text()));}
@@ -197,7 +199,7 @@ public class WritingIntelligenceService {
  private Draft verifiedAnswer(Long app,Request current,WritingIntelligenceProvider provider){
   String latest=latestAnswerInvocation(app,current.question());
   for(var row:jdbc.queryForList("select id,evidence_packet_json,outcome_json from writing_intelligence_runs where application_id=? and capability='ANSWER_WRITER' and provider=? and model=? and status='DRAFT_REQUIRES_USER_REVIEW' order by id desc limit 20",app,provider.id(),provider.model())){
-   var saved=json.readValue((String)row.get("evidence_packet_json"),Request.class);if(!sameAnswerScope(saved,current))continue;var outcome=json.readTree((String)row.get("outcome_json"));if(latest!=null&&!latest.equals(outcome.path("invocationId").asText()))continue;if(!outcome.path("answerValidation").path("passed").asBoolean(false))continue;if(ApplicantWritingContext.from(current)!=null&&!ApplicantWritingContext.RELATIONSHIP_REVIEW_VERSION.equals(outcome.path("relationshipReviewVersion").asText()))continue;
+   var saved=json.readValue((String)row.get("evidence_packet_json"),Request.class);if(!sameAnswerScope(saved,current)||FactFirstAnswer.applies(current)&&!Objects.equals(FactFirstAnswer.contract(saved),FactFirstAnswer.contract(current)))continue;var outcome=json.readTree((String)row.get("outcome_json"));if(latest!=null&&!latest.equals(outcome.path("invocationId").asText()))continue;if(!outcome.path("answerValidation").path("passed").asBoolean(false))continue;if(ApplicantWritingContext.from(current)!=null&&!ApplicantWritingContext.RELATIONSHIP_REVIEW_VERSION.equals(outcome.path("relationshipReviewVersion").asText()))continue;
    var first=json.treeToValue(outcome.path("firstDraft"),Result.class);var critic=json.treeToValue(outcome.path("critic"),Result.class);var revision=outcome.path("revision").has("text")?json.treeToValue(outcome.path("revision"),Result.class):null;var facts=json.treeToValue(outcome.path("factuality"),WritingEvidenceVerifier.Outcome.class);
    if(facts.passed()&&outcome.path("recommended").asBoolean(false))return new Draft(((Number)row.get("id")).longValue(),revision==null?first.text():revision.text(),provider.id(),provider.model(),saved,first,critic,revision,facts,revision!=null,true,new WritingInstructionClassifier().classify(current.question()+" "+current.preferences()).policy().name(),savedLimitations(outcome));
   }return null;
@@ -220,7 +222,7 @@ public class WritingIntelligenceService {
   }
   boolean answer=request.capability()==Capability.ANSWER_WRITER&&request.preferences().contains(ANSWER_POLICY);
   var facts=verifier.verify(request,first);String question=request.question(),type=request.controlType();Capability capability=request.capability();
-  Request critique=new Request(Capability.WRITING_CRITIC,question,type,request.evidence(),request.styleReferences(),request.preferences(),first.text(),reviewInstructions(request,facts.findings()));
+  Request critique=new Request(Capability.WRITING_CRITIC,question,type,request.evidence(),request.styleReferences(),request.preferences(),first.text(),reviewInstructions(request,facts.findings()),request.prepared());
   Result critic=savedCritic==null?infer(app,invocation,"FIRST_CRITIC",provider,critique):savedCritic,revision=savedRevision;boolean revised=savedRevision!=null;
   if(!first.text().equals(critic.text()))throw new Failure("INTELLIGENCE_CRITIC_INVALID","The critic changed the preserved draft instead of reviewing it. Saved outputs remain available; no revision was attempted.");
   if(answer)facts=verifier.reviewed(request,first,critic);
@@ -228,11 +230,11 @@ public class WritingIntelligenceService {
   if(answer&&ApplicantWritingContext.from(request)!=null&&(!facts.passed()||critic.revisionRecommended()))flags.add(ApplicantWritingContext.RELATIONSHIP_REPAIR);
   if(!facts.passed()||critic.revisionRecommended()||!qualityPassed(request,critic)){
    if(!qualityPassed(request,critic)){flags.add(ApplicantWritingContext.revisionFeedback(request,critic));flags.add("STYLE_INCOMPLETE: The selected contextual style needs meaningful relevant experience, not repetition of the duration. Use supplied applicant-context evidence and preserve exact factual values and personal-project/employment classifications. If omission is genuinely necessary, the critic must return an explicit semantic context assessment, all considered context evidence IDs and a substantive explanation; completeness alone or a placeholder is insufficient. Keep within employer field requirements.");}
-   if(revision==null)revision=infer(app,invocation,"SINGLE_REVISION",provider,new Request(capability,question,type,request.evidence(),request.styleReferences(),request.preferences(),first.text(),List.copyOf(new LinkedHashSet<>(flags))));revised=true;facts=verifier.verify(request,revision);
+   if(revision==null)revision=infer(app,invocation,"SINGLE_REVISION",provider,new Request(capability,question,type,request.evidence(),request.styleReferences(),request.preferences(),first.text(),List.copyOf(new LinkedHashSet<>(flags)),request.prepared()));revised=true;facts=verifier.verify(request,revision);
    // One revision only. Remaining critic concerns stay visible, not recursively re-evaluated.
   }
   Result finalDraft=revision==null?first:revision;Result revisionCritic=null;
-  if(answer&&revision!=null){var verification=new Request(Capability.WRITING_CRITIC,question,type,request.evidence(),request.styleReferences(),request.preferences(),revision.text(),reviewInstructions(request,verifier.verify(request,revision).findings()));revisionCritic=savedRevisionCritic==null?infer(app,invocation,"REVISION_CRITIC",provider,verification):savedRevisionCritic;facts=verifier.reviewed(request,revision,revisionCritic);}
+  if(answer&&revision!=null){var verification=new Request(Capability.WRITING_CRITIC,question,type,request.evidence(),request.styleReferences(),request.preferences(),revision.text(),reviewInstructions(request,verifier.verify(request,revision).findings()),request.prepared());revisionCritic=savedRevisionCritic==null?infer(app,invocation,"REVISION_CRITIC",provider,verification):savedRevisionCritic;facts=verifier.reviewed(request,revision,revisionCritic);}
 
   List<String> limitations=new ArrayList<>();var finalReview=revisionCritic==null?critic:revisionCritic;if(answer&&request.priorDraft()!=null&&finalReview.quality()!=null&&Boolean.FALSE.equals(finalReview.quality().meaningfullyDifferent()))limitations.add("UNCHANGED_REWRITE");if(answer&&finalReview.quality()!=null&&substantiveLimitation(finalReview.quality().limitation()))limitations.add("STYLE_LIMITATION: "+finalReview.quality().limitation());limitations.add("Citation matching is not semantic proof or exhaustive claim detection; applicant factual review remains required");
   if(revised&&!answer)limitations.add("Critic findings describe the first draft. The single revision received deterministic validation only; no second critic or recursive revision was requested");
@@ -245,10 +247,11 @@ public class WritingIntelligenceService {
   return new Draft(run,finalDraft.text(),provider.id(),provider.model(),request,first,critic,revision,facts,revised,recommended,policy.name(),List.copyOf(limitations));
  }
  private FactFirstAnswer.Check checkFactFirst(Long app,UUID id,WritingIntelligenceProvider provider,Request request,String candidate){if(steps!=null)steps.record(app,id,"FACTUAL_CHECK",provider,request,null,"LOCAL_CHECK_STARTED");return FactFirstAnswer.check(FactFirstAnswer.prepare(request),candidate);}
- private boolean factFirstRequested(Long app,UUID id){if(id==null)return true;var rows=jdbc.queryForList("select provider_request_metadata_json::jsonb->>'writingContract' as contract from writing_intelligence_steps where application_id=? and invocation_id=? and purpose like 'CONTINUATION_%' order by id desc limit 1",app,id);return !rows.isEmpty()&&FactFirstAnswer.VERSION.equals(rows.getFirst().get("contract"));}
+ private String factFirstContract(Long app,UUID id){if(id==null)return factFirstEnabled?FactFirstAnswer.VERSION:null;var rows=jdbc.queryForList("select provider_request_metadata_json::jsonb->>'writingContract' as contract from writing_intelligence_steps where application_id=? and invocation_id=? and purpose like 'CONTINUATION_%' order by id desc limit 1",app,id);if(rows.isEmpty())return null;String version=(String)rows.getFirst().get("contract");return FactFirstAnswer.supportedContract(version)?version:null;}
+
  private Result localFact(FactFirstAnswer.Brief brief){var claims=brief.required().stream().map(f->new Claim(f.quote(),f.evidenceId(),f.quote())).toList();return new Result(brief.factualAnswer(),"CareerOS factual construction",brief.required().stream().map(FactFirstAnswer.Fact::evidenceId).toList(),claims,List.of(),false);}
  private Map<String,Object> factFirstMeasurements(Long app,UUID id,Request request,boolean semantic,String reason,int revisions){
-  var result=new LinkedHashMap<String,Object>();var brief=FactFirstAnswer.prepare(request);result.put("version",FactFirstAnswer.VERSION);result.put("route",brief.route().name());result.put("reason",reason);result.put("semanticReviewRequired",semantic);result.put("revisionCount",revisions);
+  var result=new LinkedHashMap<String,Object>();var brief=FactFirstAnswer.prepare(request);result.put("version",brief.version());if(FactFirstAnswer.current(request))result.put("evidenceSelection",FactFirstAnswer.selection(request));result.put("route",brief.route().name());result.put("reason",reason);result.put("semanticReviewRequired",semantic);result.put("revisionCount",revisions);
   result.put("providerCalls",jdbc.queryForObject("select count(*) from writing_intelligence_steps where application_id=? and invocation_id=? and outcome='REQUEST_STARTED' and purpose in ('FIRST_DRAFT','FIRST_CRITIC','SINGLE_REVISION','REVISION_CRITIC')",Integer.class,app,id));
   var duration=jdbc.queryForObject("select coalesce(extract(epoch from (clock_timestamp()-min(created_at)))*1000,0)::bigint from writing_intelligence_steps where application_id=? and invocation_id=?",Long.class,app,id);result.put("elapsedMilliseconds",duration==null?0:duration);return result;
  }

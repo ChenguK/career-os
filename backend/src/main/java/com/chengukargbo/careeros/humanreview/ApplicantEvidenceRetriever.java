@@ -29,6 +29,17 @@ public final class ApplicantEvidenceRetriever {
   var matches=retrieve(writingQuery(question,job),resume,Integer.MAX_VALUE);Set<String> direct=tokens(Objects.toString(com.chengukargbo.careeros.preparation.ExperienceQuestion.requestedSubject(question),""));
   return matches.stream().sorted(Comparator.comparingInt((Match m)->m.score()+directScore(m,resume,direct)*10).reversed()).limit(3).toList();
  }
+
+ /** Uses explicit capability relationships before role context; candidate matching is not a claim. */
+ public List<Match> retrieveForQuestionWriting(String question,String job,StructuredResume resume){
+  var selection=new com.chengukargbo.careeros.evidence.QuestionEvidenceSelection();var intent=selection.interpret(question,"TEXT",new com.chengukargbo.careeros.intelligence.WritingIntelligenceProvider.AnswerField("text",null,null,null,null,null,null),com.chengukargbo.careeros.intelligence.AnswerStyle.PROFESSIONAL);
+  if(intent.broadNarrative())return retrieveForWriting(question,job,resume);
+  var found=new ArrayList<Match>();
+  for(var p:resume.projects()){int score=selection.assess(intent,Objects.toString(p.description(),""),p.technologies()).score();add(found,"RESUME_PROJECT",p.name(),p.provenance(),score==0?0:score+30);}
+  for(var r:resume.employment()){int score=selection.assess(intent,String.join(" ",r.responsibilities())+" "+String.join(" ",r.achievements()),r.technologies()).score();add(found,"RESUME_EMPLOYMENT",r.title()+" at "+r.employer(),r.provenance(),score==0?0:score+30);}
+  for(var skill:resume.skills())add(found,"RESUME_SKILL",skill.name(),skill.provenance(),selection.assess(intent,skill.name(),List.of(skill.name())).score());
+  return found.stream().sorted(Comparator.comparingInt(Match::score).reversed()).limit(3).toList();
+ }
  private int directScore(Match m,StructuredResume resume,Set<String> direct){
   String source=switch(m.kind()){
    case "RESUME_PROJECT"->resume.projects().stream().filter(p->p.name().equals(m.title())).map(p->p.description()+" "+String.join(" ",p.technologies())).findFirst().orElse("");

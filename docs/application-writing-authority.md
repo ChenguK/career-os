@@ -441,3 +441,41 @@ approved answers remain protected. Save & Continue remains the approval boundary
 Neither a factual answer nor editorial completion grants employer execution,
 upload, submission or broader reusable-fact authority. Employer no-AI rules still
 block editorial inference.
+
+
+### Question-aware fact selection and contract compatibility
+
+`FACT_FIRST_EDITOR_V2` selects source fragments before prose verification. Labeled
+résumé accomplishments remain usable facts even when they have no locally provable
+first-person realization. A natural paraphrase then requires the existing semantic
+critic; selection itself does not prove the resulting answer. The required duration,
+professional/project classification, field constraints and approval boundary remain
+independent of supporting experience.
+
+The existing applicant-evidence retriever supplies canonical records and provenance.
+A small versioned capability catalog ranks direct, comparable and general supporting
+accomplishments. Explicit directional relationships carry shared capabilities,
+differences, authoritative source references and review dates. They describe tools,
+not applicant qualifications. There is no transitive equivalence, inferred duration,
+or fallback to unrelated projects for unknown named skills. Technology metadata
+must connect to an actual documented task. Catalog relationships expire for matching
+after their review deadline; exact canonical identity remains available.
+
+Current editor operations freeze their selected brief and relationship provenance in
+the existing request JSON. Writer, critic and bounded revision reuse that snapshot.
+Older V1 and pre-editor operations retain their original retrieval and contract;
+retries do not reinterpret saved requests under the latest catalog. The compact
+editor packet carries selected facts and limitations, while full selection metadata
+remains in the journal. Previous wording is untrusted reference text.
+
+Public capability research is optional and disabled in production. The typed lookup
+seam has no live transport, credential activation or applicant-data query interface.
+Controlled adapters require explicit authorization and a verified account-level
+zero-dollar hard stop before a bounded generic public-topic query can run. Local
+catalog matching never depends on a search provider. Authoritative HTTPS references
+retain title, URL and retrieval date in a 30-day process-local cache, initially
+`PENDING_CURATED_REVIEW` with unassessed confidence. They cannot become applicant
+facts or trusted catalog relationships automatically. Future live activation must
+verify account billing controls and address durable/shared quota and cache needs;
+published free credits alone are insufficient. No public provider is activated by
+this contract.

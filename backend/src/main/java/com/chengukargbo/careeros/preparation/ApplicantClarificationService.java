@@ -67,14 +67,15 @@ public class ApplicantClarificationService {
         this.facts=facts;this.knowledge=knowledge;this.writing=writing;this.resumeContexts=resumeContexts;this.resumeExtractions=resumeExtractions;this.policies=policies;this.review=review;this.applications=applications;
     }
     @Transactional(readOnly=true)
-    public Decision get(Long app,String externalId,String fingerprint){
+    public Decision get(Long app,String externalId,String fingerprint){return get(app,externalId,fingerprint,null);}
+    private Decision get(Long app,String externalId,String fingerprint,UUID invocation){
         var q=observed(app,externalId,fingerprint);
         var decision=classify(app,q);
         var parsed=ExperienceQuestion.parse(q.getQuestionText(),q.getAnswerType());
         ExperienceSummary summary=parsed.isPresent()&&decision.kind()!=Kind.BROWSER_INTERACTION&&decision.kind()!=Kind.EXPLICIT_DISCLOSURE?experienceSummary(app,q,parsed.get(),decision):null;
         return new Decision(decision.kind(),decision.topic(),decision.prompt(),decision.known(),decision.missing(),
             summary==null?decision.narrative():Set.of("EXPLANATION","CONTEXTUAL_DURATION").contains(summary.format()),decision.aiAllowed(),writing.available(),decision.parentQuestionId(),
-            decision.knowledgeId(),decision.experience(),decision.engagements(),summary,handling(app,q,decision));
+            decision.knowledgeId(),decision.experience(),decision.engagements(),summary,handling(app,q,decision,invocation));
     }
     private Decision classify(Long app,ObservedQuestion q){
         String externalId=q.getExternalQuestionId();
@@ -134,7 +135,7 @@ public class ApplicantClarificationService {
         if(durationQuestion(text)||text.matches(".*\\b(how many|numeric|number of)\\b.*")||q.getFieldEvidence()!=null&&"number".equals(q.getFieldEvidence().inputType()))return "NUMBER";
         return decision.narrative()||decision.kind()==Kind.WRITTEN_EXPLANATION||decision.kind()==Kind.HUMAN_AUTHORED?"NARRATIVE":"SHORT_TEXT";
     }
-    private Handling handling(Long app,ObservedQuestion q,Decision decision){
+    private Handling handling(Long app,ObservedQuestion q,Decision decision,UUID invocation){
         String format=answerFormat(q,decision);String text=ApplicantFactSemanticResolver.normalize(q.getQuestionText());
         String prompt=decision.prompt();List<String> known=new ArrayList<>(decision.known());
         var notes=generalNotes(app,q);
@@ -143,7 +144,7 @@ public class ApplicantClarificationService {
         boolean narrative=format.equals("NARRATIVE")||contextual;
         String factual=decision.topic()!=null&&decision.experience()!=null?decision.experience().duration().toPlainString():notes.map(View::originalLanguage).orElse(contextual||decision.topic()!=null?Objects.toString(approvedDuration(app,q),""):"");
         var parsed=ExperienceQuestion.parse(q.getQuestionText(),q.getAnswerType());
-        var evidence=narrative?(parsed.isPresent()&&decision.experience()!=null?experienceWritingEvidence(app,q,parsed.get(),decision.experience(),contextual):generalWritingEvidence(app,q,factual,contextual)):List.<WritingIntelligenceProvider.Evidence>of();
+        var evidence=narrative?(parsed.isPresent()&&decision.experience()!=null?experienceWritingEvidence(app,q,parsed.get(),decision.experience(),contextual,invocation):generalWritingEvidence(app,q,factual,contextual,invocation)):List.<WritingIntelligenceProvider.Evidence>of();
         if(narrative){
             known.addAll(evidence.stream().filter(e->e.kind().startsWith("APPLICANT")).map(WritingIntelligenceProvider.Evidence::text).limit(4).toList());
             prompt=motivationQuestion(text)?"What genuinely interests you about this role? A short factual note is enough; CareerOS can help with wording.":"CareerOS can use the relevant saved evidence below. Add a short factual detail only if something important is missing.";
@@ -213,8 +214,8 @@ public class ApplicantClarificationService {
     private String numericFact(String text){try{var value=new BigDecimal(text.strip());return value.signum()<0||Math.abs((long)value.scale())>1000||value.precision()>3000?null:value.stripTrailingZeros().toPlainString();}catch(Exception invalid){return null;}}
     private boolean durationMatches(String answer,String fact){String number=numericFact(fact);return number!=null&&(number.equals(numericFact(answer))||answer.matches("(?is)(?:I have\\s+)?"+java.util.regex.Pattern.quote(number)+"(?:\\s|[,;:]|\\.(?!\\d)).*"));}
     private WritingIntelligenceProvider.Evidence durationEvidence(ObservedQuestion q,String fact){String number=numericFact(fact);return new WritingIntelligenceProvider.Evidence("CLARIFIED:DURATION",ExperienceQuestion.category(q.getQuestionText())==ExperienceQuestion.Category.PROFESSIONAL?"APPLICANT_PROFESSIONAL_DURATION":"APPLICANT_EXPERIENCE_DURATION",number+" "+(q.getQuestionText().toLowerCase(Locale.ROOT).contains("months")?"months":"years")+" of "+(ExperienceQuestion.category(q.getQuestionText())==ExperienceQuestion.Category.PROFESSIONAL?"professional ":"")+"experience"+(ExperienceQuestion.requestedSubject(q.getQuestionText())==null?" for this question":" with "+ExperienceQuestion.requestedSubject(q.getQuestionText()))+".");}
-    private List<WritingIntelligenceProvider.Evidence> generalWritingEvidence(Long app,ObservedQuestion q,String notes,boolean contextual){var result=new ArrayList<>(generalEvidence(app,q,notes));if((contextual||ExperienceAnswerFormat.requestsDuration(q))&&numericFact(notes)!=null)result.addFirst(durationEvidence(q,notes));return List.copyOf(result);}
-    private List<WritingIntelligenceProvider.Evidence> experienceWritingEvidence(Long app,ObservedQuestion q,ExperienceQuestion meaning,Experience experience,boolean contextual){var result=new ArrayList<>(evidence(meaning,experience));if(contextual)result.set(0,durationEvidence(q,experience.duration().toPlainString()));result.addAll(generalEvidence(app,q,null));return List.copyOf(result);}
+    private List<WritingIntelligenceProvider.Evidence> generalWritingEvidence(Long app,ObservedQuestion q,String notes,boolean contextual,UUID invocation){var result=new ArrayList<>(generalEvidence(app,q,notes,invocation));if((contextual||ExperienceAnswerFormat.requestsDuration(q))&&numericFact(notes)!=null)result.addFirst(durationEvidence(q,notes));return List.copyOf(result);}
+    private List<WritingIntelligenceProvider.Evidence> experienceWritingEvidence(Long app,ObservedQuestion q,ExperienceQuestion meaning,Experience experience,boolean contextual,UUID invocation){var result=new ArrayList<>(evidence(meaning,experience));if(contextual)result.set(0,durationEvidence(q,experience.duration().toPlainString()));result.addAll(generalEvidence(app,q,null,invocation));return List.copyOf(result);}
     private String projectClassification(com.chengukargbo.careeros.resume.StructuredResume.Provenance source){
         String section=source==null?"":Objects.toString(source.sourceSection(),"").toLowerCase(Locale.ROOT);
         return section.contains("personal")?"PERSONAL_PROJECT":section.contains("open source")||section.contains("open-source")?"OPEN_SOURCE_PROJECT":section.contains("bootcamp")||section.contains("training")?"TRAINING_PROJECT":"PROJECT_PAYMENT_UNVERIFIED";
@@ -228,7 +229,7 @@ public class ApplicantClarificationService {
         return new WritingIntelligenceProvider.Evidence("QUESTION:"+q.getQuestionFingerprint(),"EMPLOYER_QUESTION",q.getQuestionText(),null,field);
     }
     private String writingInstruction(ObservedQuestion q,String number,boolean contextual){return com.chengukargbo.careeros.intelligence.ApplicantWritingContext.VERSION+" "+instruction(q)+(contextual?" Start with the exact factual number "+numericFact(number)+". Name the requested skill or tool group. Follow the selected answer style and its completeness requirements. Do not change the duration or imply professional experience from personal projects.":"");}
-    private List<WritingIntelligenceProvider.Evidence> generalEvidence(Long app,ObservedQuestion q,String notes){
+    private List<WritingIntelligenceProvider.Evidence> generalEvidence(Long app,ObservedQuestion q,String notes,UUID invocation){
         List<WritingIntelligenceProvider.Evidence> result=new ArrayList<>();
         result.add(questionEvidence(q));
         var job=jobContexts.current(app);
@@ -236,7 +237,7 @@ public class ApplicantClarificationService {
         if(job.fingerprint()!=null&&jobText!=null)result.add(new WritingIntelligenceProvider.Evidence("JOB:"+job.fingerprint(),"AUTHORITATIVE_JOB_CONTEXT",jobText.substring(0,Math.min(1600,jobText.length()))));
         try{
             var material=resumeContexts.resolve(applications.findById(app).orElseThrow());var resume=resumeExtractions.requireStructure(material.getId());
-            var matches=new com.chengukargbo.careeros.humanreview.ApplicantEvidenceRetriever().retrieveForWriting(q.getQuestionText(),jobText,resume);
+            var retriever=new com.chengukargbo.careeros.humanreview.ApplicantEvidenceRetriever();var matches=writing.questionAwareEvidence(app,invocation)?retriever.retrieveForQuestionWriting(q.getQuestionText(),jobText,resume):retriever.retrieveForWriting(q.getQuestionText(),jobText,resume);
             for(var match:matches){
                 if(match.kind().equals("RESUME_PROJECT"))resume.projects().stream().filter(p->p.name().equals(match.title())).findFirst().ifPresent(p->result.add(new WritingIntelligenceProvider.Evidence("RESUME:"+material.getId()+":PROJECT:"+p.name(),"APPLICANT_PROJECT",p.name()+": "+Objects.toString(p.description(),"")+(p.technologies().isEmpty()?"":" Technologies: "+String.join(", ",p.technologies())+"."),resumeSource(material,p.name(),projectClassification(p.provenance()),p.technologies(),p.provenance()))));
                 if(match.kind().equals("RESUME_EMPLOYMENT"))resume.employment().stream().filter(e->(e.title()+" at "+e.employer()).equals(match.title())).findFirst().ifPresent(e->result.add(new WritingIntelligenceProvider.Evidence("RESUME:"+material.getId()+":EMPLOYMENT:"+e.employer(),"APPLICANT_EMPLOYMENT",e.title()+" at "+e.employer()+": "+String.join(" ",e.responsibilities())+" Accomplishments: "+String.join(" ",e.achievements())+" Technologies: "+String.join(", ",e.technologies()),resumeSource(material,e.title()+" at "+e.employer(),"WORK_HISTORY_AS_RECORDED",e.technologies(),e.provenance()))));
@@ -269,7 +270,7 @@ public class ApplicantClarificationService {
     public Suggested generalDraft(Long app,GeneralInput input){return generalDraft(app,input,null);}
     public Suggested generalDraft(Long app,GeneralInput input,UUID invocation) {
         var application=applications.findById(app).orElseThrow();if(!Set.of("SAVED","PREPARING").contains(application.getStatus().name()))throw error("Historical application answers are preserved.");
-        var q=current(app,input.externalId(),input.expectedFingerprint());var decision=get(app,input.externalId(),input.expectedFingerprint());
+        var q=current(app,input.externalId(),input.expectedFingerprint());var decision=get(app,input.externalId(),input.expectedFingerprint(),invocation);
         if(input.style()!=null)AnswerStylePolicy.select(new AnswerStylePolicy.Options(decision.handling().answerStyles(),decision.handling().recommendedStyle()),input.style());
         if(!Set.of("NUMBER","DATE","SHORT_TEXT","NARRATIVE","CONTEXTUAL_DURATION").contains(decision.handling().format())||decision.kind()==Kind.ANSWER_KNOWN||decision.kind()==Kind.UNCLEAR||decision.kind()==Kind.BROWSER_INTERACTION||decision.kind()==Kind.EXPLICIT_DISCLOSURE||decision.kind()==Kind.APPLICANT_DECISION||decision.topic()!=null)throw error("Use this question’s existing factual, choice or browser-assistance interaction.");
         boolean contextual=decision.handling().format().equals("CONTEXTUAL_DURATION");
@@ -284,7 +285,7 @@ public class ApplicantClarificationService {
         }
         if(Boolean.FALSE.equals(input.generate()))return new Suggested(proposal==null?null:proposal.id(),"","Your factual notes are saved locally. Save & Continue approves your answer and these notes for this question.",false,null,null,proposal!=null);
         if(!decision.aiAllowed())return new Suggested(proposal==null?null:proposal.id(),"","Your factual notes are saved locally. This employer requires your own writing.",false,null,null,proposal!=null);
-        var evidence=generalWritingEvidence(app,q,notes,contextual);
+        var evidence=generalWritingEvidence(app,q,notes,contextual,invocation);
         var selected=AnswerStylePolicy.select(AnswerStylePolicy.options(q,decision.handling().format(),decision.aiAllowed(),relevantContext(evidence)),input.style());
         if(selected==AnswerStyle.DIRECT){if(notes.isBlank()||!fits(q,notes))throw error("Supply the requested factual answer.");return new Suggested(proposal==null?null:proposal.id(),notes,"Direct answer prepared without AI writing. Review it before Save & Continue.",false,null,null,proposal!=null);}
         if(jobContexts.current(app).fingerprint()==null||evidence.stream().noneMatch(e->e.kind().startsWith("APPLICANT"))||motivationQuestion(ApplicantFactSemanticResolver.normalize(q.getQuestionText()))&&notes.isBlank())return new Suggested(proposal==null?null:proposal.id(),"","Your notes are saved. Supply the missing factual detail or personal motivation; CareerOS will not invent it.",false,null,null,proposal!=null);
@@ -340,7 +341,7 @@ public class ApplicantClarificationService {
         requireActive(app);
         var q=current(app,input.externalId(),input.expectedFingerprint());
         var question=ExperienceQuestion.parse(q.getQuestionText(),q.getAnswerType()).orElseThrow(()->error("This question requires its existing answer or explicit-choice workflow."));
-        var decision=get(app,input.externalId(),input.expectedFingerprint());
+        var decision=get(app,input.externalId(),input.expectedFingerprint(),invocation);
         if(input.style()!=null)AnswerStylePolicy.select(new AnswerStylePolicy.Options(decision.handling().answerStyles(),decision.handling().recommendedStyle()),input.style());
         if(decision.kind()==Kind.BROWSER_INTERACTION||decision.kind()==Kind.EXPLICIT_DISCLOSURE)throw error("This control cannot use experience clarification.");
         if(input.duration()==null||!question.unit().equals(input.unit()))throw error("Supply the requested duration and unit.");
@@ -366,7 +367,7 @@ public class ApplicantClarificationService {
         if(Boolean.FALSE.equals(input.generate()))return new Suggested(proposal==null?null:proposal.id(),"","Your factual notes are saved locally. Save & Continue approves your answer and these notes for this question.",false,null,null,!proposal.disposition().equals("APPROVED"));
         if(!decision.aiAllowed())return new Suggested(proposal.id(),"","Your clarification is saved locally. Write this answer yourself; the employer requires human-authored writing.",false,null,null,!proposal.disposition().equals("APPROVED"));
         boolean contextual=ExperienceAnswerFormat.forDrafting(q,question)==ExperienceAnswerFormat.CONTEXTUAL_DURATION;
-        var evidence=experienceWritingEvidence(app,q,question,proposal.meaning().experience(),contextual);
+        var evidence=experienceWritingEvidence(app,q,question,proposal.meaning().experience(),contextual,invocation);
         var selected=AnswerStylePolicy.select(AnswerStylePolicy.options(q,decision.handling().format(),decision.aiAllowed(),relevantContext(evidence)),input.style());
         if(selected==AnswerStyle.DIRECT)return new Suggested(proposal.id(),proposal.meaning().experience().duration().stripTrailingZeros().toPlainString(),"Direct answer prepared without AI writing.",false,null,null,!proposal.disposition().equals("APPROVED"));
         try{
@@ -437,12 +438,12 @@ public class ApplicantClarificationService {
         if(!Set.of("SAVED","PREPARING").contains(application.getStatus().name()))throw error("This application's historical answers are preserved.");
         var q=current(app,input.externalId(),input.expectedFingerprint());
         var meaning=ExperienceQuestion.parse(q.getQuestionText(),q.getAnswerType()).orElseThrow(()->error("The employer's experience question is unclear."));
-        var decision=get(app,input.externalId(),input.expectedFingerprint());
+        var decision=get(app,input.externalId(),input.expectedFingerprint(),invocation);
         if(input.style()!=null)AnswerStylePolicy.select(new AnswerStylePolicy.Options(decision.handling().answerStyles(),decision.handling().recommendedStyle()),input.style());
         var summary=decision.summary();
         if(summary==null||!summary.narrativeAvailable())throw error("Explanatory writing is not established for this question, or the requested fact is missing. Keep the existing answer.");
         boolean contextual=ExperienceAnswerFormat.forDrafting(q,meaning)==ExperienceAnswerFormat.CONTEXTUAL_DURATION;
-        var evidence=decision.experience()!=null?experienceWritingEvidence(app,q,meaning,decision.experience(),contextual):generalWritingEvidence(app,q,summary.requestedValue(),contextual);
+        var evidence=decision.experience()!=null?experienceWritingEvidence(app,q,meaning,decision.experience(),contextual,invocation):generalWritingEvidence(app,q,summary.requestedValue(),contextual,invocation);
         var selected=AnswerStylePolicy.select(AnswerStylePolicy.options(q,decision.handling().format(),decision.aiAllowed(),relevantContext(evidence)),input.style());
         if(selected==AnswerStyle.DIRECT){if(summary.requestedValue()==null)throw error("Supply the requested factual answer.");return new Suggested(null,summary.requestedValue(),"Direct answer prepared without AI writing.",false,null,null,false);}
         try {

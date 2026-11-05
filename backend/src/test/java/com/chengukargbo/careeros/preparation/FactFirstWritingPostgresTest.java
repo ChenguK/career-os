@@ -29,7 +29,7 @@ class FactFirstWritingPostgresTest {
   calls.add(r);if(mode.equals("CAP_ONE")&&calls.size()>1)throw new Failure("INTELLIGENCE_RATE_LIMITED","Controlled one-request capacity");if(mode.equals("LIMIT")&&!limited&&r.capability()==Capability.ANSWER_WRITER){limited=true;throw new Failure("INTELLIGENCE_RATE_LIMITED","Controlled editor cooldown");}
 
   var b=FactFirstAnswer.prepare(r);var direct=b.required().getFirst();var project=b.supporting().getFirst();
-  String text="I have "+b.factualAnswer()+" "+project.realizations().getLast();
+  String text="I have "+b.factualAnswer()+" "+(project.realizations().isEmpty()?"My personal project work includes building RESTful endpoints and React interfaces with Node.js and Express.":project.realizations().getLast());
   if(mode.equals("NUMBER"))text=text.replace("0 years","5 years");
   if(mode.equals("IMPLICATION"))text+=" This makes me ready for AWS infrastructure responsibilities.";
   if(mode.equals("INVENTED"))text+=" I managed Kubernetes production clusters.";
@@ -65,5 +65,12 @@ class FactFirstWritingPostgresTest {
  }
 
  @Test void equalSimulatedRequestCapacityCompletesRoutineEditingWithoutWaitingForARedundantCritic(){mode="CAP_ONE";assertThat(run("PROFESSIONAL").state()).isEqualTo("COMPLETED");assertThat(calls).hasSize(1);var target=org.springframework.test.util.AopTestUtils.getUltimateTargetObject(writer);org.springframework.test.util.ReflectionTestUtils.setField(target,"factFirstEnabled",false);try{calls.clear();assertThat(run("PROFESSIONAL").state()).isEqualTo("WAITING");assertThat(calls).hasSize(2);assertThat(calls.getLast().capability()).isEqualTo(Capability.WRITING_CRITIC);}finally{org.springframework.test.util.ReflectionTestUtils.setField(target,"factFirstEnabled",true);}noExecution();}
+
+ @Test void labeledProjectContributionsReachTheEditorAndReceiveSemanticReviewForNaturalParaphrasing(){
+  new TransactionTemplate(fixture.transactionManager).execute(tx->{var resume=extractions.requireStructure(resumes.resolve(fixture.entities.find(com.chengukargbo.careeros.applications.Application.class,app)).getId());var original=resume.projects().getFirst();var labeled=new com.chengukargbo.careeros.resume.StructuredResume.Project(original.name(),"Feature Development: "+original.description(),original.startDate(),original.endDate(),original.technologies(),original.urls(),original.provenance());fixture.new FixtureController().installResume(new com.chengukargbo.careeros.resume.StructuredResume(resume.contact(),resume.summary(),resume.skills(),resume.employment(),resume.education(),List.of(labeled),resume.certifications()));return null;});
+  var done=run("PROFESSIONAL");assertThat(done.state()).isEqualTo("COMPLETED");assertThat(calls).hasSize(2);assertThat(FactFirstAnswer.prepare(calls.getFirst()).supporting()).isNotEmpty();assertThat(FactFirstAnswer.prepare(calls.getFirst()).supporting().getFirst().quote()).startsWith("Feature Development:");assertThat(done.result().text()).contains("0 years","personal project","RESTful");noExecution();
+ }
+
+ @Test void queuedV1OperationRetainsItsRetrievalAndEditorialContractAcrossRetry(){mode="LIMIT";var start=continuation.start(app,command("PROFESSIONAL"));jdbc.update("update writing_intelligence_steps set provider_request_metadata_json=jsonb_set(provider_request_metadata_json::jsonb,'{writingContract}',to_jsonb(?::text))::text where application_id=? and invocation_id=? and purpose like 'CONTINUATION_%'",FactFirstAnswer.LEGACY_VERSION,app,start.id());continuation.runOnce(app,start.id());var wait=continuation.get(app,external,fingerprint);assertThat(wait.state()).isEqualTo("WAITING");assertThat(FactFirstAnswer.contract(calls.getFirst())).isEqualTo(FactFirstAnswer.LEGACY_VERSION);mode="SAFE";clock.advance(Duration.between(clock.instant(),wait.retryAt()).plusSeconds(1));continuation.runOnce(app,start.id());assertThat(continuation.get(app,external,fingerprint).state()).isEqualTo("COMPLETED");assertThat(calls).hasSize(2).allSatisfy(r->assertThat(FactFirstAnswer.contract(r)).isEqualTo(FactFirstAnswer.LEGACY_VERSION));assertThat(continuation.get(app,external,fingerprint).id()).isEqualTo(start.id());noExecution();}
 
 }

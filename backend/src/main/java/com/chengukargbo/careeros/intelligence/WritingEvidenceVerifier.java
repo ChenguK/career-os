@@ -34,6 +34,8 @@ public class WritingEvidenceVerifier {
  public Outcome reviewed(WritingIntelligenceProvider.Request packet,WritingIntelligenceProvider.Result draft,WritingIntelligenceProvider.Result critic){
   if(!Objects.equals(draft.text(),critic.text()))return new Outcome(false,List.of("CRITIC_CHANGED_DRAFT: The preserved wording was changed"),List.of());
   var references=verify(packet,critic);var findings=new ArrayList<String>();
+  if(FactFirstAnswer.current(packet)){var brief=FactFirstAnswer.prepare(packet);var allowed=new ArrayList<>(brief.required());allowed.addAll(brief.supporting());for(var claim:critic.claims())if(allowed.stream().noneMatch(f->f.evidenceId().equals(claim.evidenceId())&&claim.supportingQuote()!=null&&(f.quote().contains(claim.supportingQuote())||f.provenance()!=null&&(Objects.equals(f.provenance().title(),claim.supportingQuote())||String.join(", ",f.provenance().technologies()).contains(claim.supportingQuote())))))findings.add("CLAIM_REFERENCE_INVALID: This span is outside the selected applicant fact package");}
+
   // The critic may repair citation metadata on unchanged wording. Resolved paraphrases still
   // require its explicit semantic decision; unknown references and hard contradictions cannot pass.
   for(String finding:references.findings())if(!finding.startsWith("CLAIM_AMBIGUOUS:"))findings.add(finding);

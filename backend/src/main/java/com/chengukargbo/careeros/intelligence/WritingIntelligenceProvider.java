@@ -11,7 +11,10 @@ public interface WritingIntelligenceProvider {
    String sourceSection,Integer startLine,Integer endLine) {}
  record AnswerField(String inputType,String instructions,String placeholder,Integer maxLength,String pattern,String inputMode,String aiPolicy) {}
  record Request(Capability capability,String question,String controlType,List<Evidence> evidence,
-   List<Evidence> styleReferences,String preferences,String priorDraft,List<String> revisionInstructions) {}
+   List<Evidence> styleReferences,String preferences,String priorDraft,List<String> revisionInstructions,
+   @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) FactFirstAnswer.Prepared prepared) {
+  public Request(Capability capability,String question,String controlType,List<Evidence> evidence,List<Evidence> styleReferences,String preferences,String priorDraft,List<String> revisionInstructions){this(capability,question,controlType,evidence,styleReferences,preferences,priorDraft,revisionInstructions,null);}
+ }
  record Claim(String text,String evidenceId,String supportingQuote) {}
  record QualityReview(boolean grounded,boolean complete,String limitation,Boolean meaningfullyDifferent,
    String contextAssessment,List<String> contextEvidenceIds) {

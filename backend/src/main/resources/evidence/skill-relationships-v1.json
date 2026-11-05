@@ -1,0 +1,994 @@
+{
+  "version": "CAPABILITY_RELATIONSHIPS_V1",
+  "sources": [
+    {
+      "id": "react",
+      "title": "React components",
+      "url": "https://react.dev/",
+      "retrievedAt": "2026-11-05",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04",
+      "status": "PRIMARY_REFERENCE_REVIEWED"
+    },
+    {
+      "id": "vue",
+      "title": "Vue introduction",
+      "url": "https://vuejs.org/guide/introduction.html",
+      "retrievedAt": "2026-11-05",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04",
+      "status": "PRIMARY_REFERENCE_REVIEWED"
+    },
+    {
+      "id": "fastapi",
+      "title": "FastAPI documentation",
+      "url": "https://fastapi.tiangolo.com/",
+      "retrievedAt": "2026-11-05",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04",
+      "status": "PRIMARY_REFERENCE_REVIEWED"
+    },
+    {
+      "id": "django",
+      "title": "Django overview",
+      "url": "https://www.djangoproject.com/start/overview/",
+      "retrievedAt": "2026-11-05",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04",
+      "status": "PRIMARY_REFERENCE_REVIEWED"
+    },
+    {
+      "id": "express",
+      "title": "Express APIs",
+      "url": "https://expressjs.com/",
+      "retrievedAt": "2026-11-05",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04",
+      "status": "PRIMARY_REFERENCE_REVIEWED"
+    },
+    {
+      "id": "postgresql",
+      "title": "PostgreSQL overview",
+      "url": "https://www.postgresql.org/about/",
+      "retrievedAt": "2026-11-05",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04",
+      "status": "PRIMARY_REFERENCE_REVIEWED"
+    },
+    {
+      "id": "mysql",
+      "title": "MySQL overview",
+      "url": "https://dev.mysql.com/doc/refman/8.4/en/what-is-mysql.html",
+      "retrievedAt": "2026-11-05",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04",
+      "status": "PRIMARY_REFERENCE_REVIEWED"
+    },
+    {
+      "id": "aws",
+      "title": "AWS Lambda service capabilities",
+      "url": "https://docs.aws.amazon.com/lambda/latest/dg/welcome.html",
+      "retrievedAt": "2026-11-05",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04",
+      "status": "PRIMARY_REFERENCE_REVIEWED"
+    },
+    {
+      "id": "vba",
+      "title": "VBA Office automation",
+      "url": "https://learn.microsoft.com/en-us/office/vba/library-reference/concepts/getting-started-with-vba-in-office",
+      "retrievedAt": "2026-11-05",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04",
+      "status": "PRIMARY_REFERENCE_REVIEWED"
+    },
+    {
+      "id": "power-automate",
+      "title": "Power Automate workflows",
+      "url": "https://learn.microsoft.com/en-us/power-automate/getting-started",
+      "retrievedAt": "2026-11-05",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04",
+      "status": "PRIMARY_REFERENCE_REVIEWED"
+    },
+    {
+      "id": "javascript",
+      "title": "JavaScript introduction",
+      "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Introduction",
+      "retrievedAt": "2026-11-05",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04",
+      "status": "PRIMARY_REFERENCE_REVIEWED"
+    },
+    {
+      "id": "azure",
+      "title": "Azure Resource Manager overview",
+      "url": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/overview",
+      "retrievedAt": "2026-11-05",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04",
+      "status": "PRIMARY_REFERENCE_REVIEWED"
+    },
+    {
+      "id": "java",
+      "title": "Java language overview",
+      "url": "https://dev.java/learn/",
+      "retrievedAt": "2026-11-05",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04",
+      "status": "PRIMARY_REFERENCE_REVIEWED"
+    },
+    {
+      "id": "admin",
+      "title": "O*NET administrative responsibilities",
+      "url": "https://www.onetonline.org/link/summary/43-6014.00",
+      "retrievedAt": "2026-11-05",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04",
+      "status": "PRIMARY_REFERENCE_REVIEWED"
+    },
+    {
+      "id": "support",
+      "title": "O*NET customer service responsibilities",
+      "url": "https://www.onetonline.org/link/summary/43-4051.00",
+      "retrievedAt": "2026-11-05",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04",
+      "status": "PRIMARY_REFERENCE_REVIEWED"
+    },
+    {
+      "id": "postgres-search",
+      "title": "PostgreSQL search and ranking",
+      "url": "https://www.postgresql.org/docs/current/textsearch-controls.html",
+      "retrievedAt": "2026-11-05",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04",
+      "status": "PRIMARY_REFERENCE_REVIEWED"
+    }
+  ],
+  "skills": [
+    {
+      "id": "react",
+      "aliases": [
+        "react",
+        "react.js"
+      ],
+      "category": "UI_LIBRARY",
+      "capabilities": [
+        "component-ui"
+      ],
+      "sourceIds": [
+        "react"
+      ],
+      "taskSignals": [
+        "interface",
+        "interfaces",
+        "components",
+        "frontend",
+        "UI"
+      ]
+    },
+    {
+      "id": "vue",
+      "aliases": [
+        "vue",
+        "vue.js"
+      ],
+      "category": "UI_FRAMEWORK",
+      "capabilities": [
+        "component-ui"
+      ],
+      "sourceIds": [
+        "vue"
+      ],
+      "taskSignals": [
+        "interface",
+        "interfaces",
+        "components",
+        "frontend",
+        "UI"
+      ]
+    },
+    {
+      "id": "fastapi",
+      "aliases": [
+        "fastapi"
+      ],
+      "category": "WEB_FRAMEWORK",
+      "capabilities": [
+        "backend-http",
+        "request-validation"
+      ],
+      "sourceIds": [
+        "fastapi"
+      ],
+      "taskSignals": [
+        "API",
+        "APIs",
+        "endpoints",
+        "routes",
+        "backend",
+        "HTTP",
+        "request handling",
+        "full-stack"
+      ]
+    },
+    {
+      "id": "django",
+      "aliases": [
+        "django"
+      ],
+      "category": "WEB_FRAMEWORK",
+      "capabilities": [
+        "backend-http",
+        "data-backed-web-applications"
+      ],
+      "sourceIds": [
+        "django"
+      ],
+      "taskSignals": [
+        "API",
+        "APIs",
+        "endpoints",
+        "routes",
+        "backend",
+        "HTTP",
+        "request handling",
+        "full-stack"
+      ]
+    },
+    {
+      "id": "express",
+      "aliases": [
+        "express",
+        "express.js"
+      ],
+      "category": "WEB_FRAMEWORK",
+      "capabilities": [
+        "backend-http",
+        "http-routing"
+      ],
+      "sourceIds": [
+        "express"
+      ],
+      "taskSignals": [
+        "API",
+        "APIs",
+        "endpoints",
+        "routes",
+        "backend",
+        "HTTP",
+        "request handling",
+        "full-stack"
+      ]
+    },
+    {
+      "id": "postgresql",
+      "aliases": [
+        "postgresql",
+        "postgres"
+      ],
+      "category": "RELATIONAL_DATABASE",
+      "capabilities": [
+        "relational-data",
+        "sql-queries"
+      ],
+      "sourceIds": [
+        "postgresql"
+      ],
+      "taskSignals": [
+        "SQL",
+        "queries",
+        "database",
+        "data models",
+        "relational"
+      ]
+    },
+    {
+      "id": "mysql",
+      "aliases": [
+        "mysql"
+      ],
+      "category": "RELATIONAL_DATABASE",
+      "capabilities": [
+        "relational-data",
+        "sql-queries"
+      ],
+      "sourceIds": [
+        "mysql"
+      ],
+      "taskSignals": [
+        "SQL",
+        "queries",
+        "database",
+        "data models",
+        "relational"
+      ]
+    },
+    {
+      "id": "backend-api",
+      "aliases": [
+        "rest api",
+        "restful api",
+        "restful endpoints",
+        "backend apis",
+        "api development",
+        "api integration",
+        "api-driven"
+      ],
+      "category": "RESPONSIBILITY",
+      "capabilities": [
+        "backend-http",
+        "api-integration"
+      ],
+      "sourceIds": [
+        "express",
+        "fastapi"
+      ],
+      "taskSignals": [
+        "API",
+        "APIs",
+        "endpoints",
+        "routes",
+        "backend",
+        "HTTP",
+        "request handling",
+        "full-stack"
+      ]
+    },
+    {
+      "id": "web-deployment",
+      "aliases": [
+        "application deployment",
+        "web deployment",
+        "built and deployed",
+        "deployed a"
+      ],
+      "category": "RESPONSIBILITY",
+      "capabilities": [
+        "web-application-delivery"
+      ],
+      "sourceIds": [
+        "fastapi"
+      ],
+      "taskSignals": [
+        "deployed",
+        "deployment"
+      ]
+    },
+    {
+      "id": "aws",
+      "aliases": [
+        "aws",
+        "amazon web services"
+      ],
+      "category": "CLOUD_PLATFORM",
+      "capabilities": [
+        "managed-cloud-services"
+      ],
+      "sourceIds": [
+        "aws"
+      ],
+      "taskSignals": [
+        "cloud",
+        "infrastructure",
+        "deployment",
+        "deployments",
+        "provisioned",
+        "IAM",
+        "resources"
+      ]
+    },
+    {
+      "id": "aws-lambda",
+      "aliases": [
+        "aws lambda"
+      ],
+      "category": "CLOUD_SERVICE",
+      "capabilities": [
+        "serverless-compute",
+        "backend-http"
+      ],
+      "sourceIds": [
+        "aws"
+      ],
+      "taskSignals": [
+        "serverless",
+        "functions",
+        "triggers",
+        "Lambda",
+        "API"
+      ]
+    },
+    {
+      "id": "azure",
+      "aliases": [
+        "azure",
+        "microsoft azure"
+      ],
+      "category": "CLOUD_PLATFORM",
+      "capabilities": [
+        "managed-cloud-services"
+      ],
+      "sourceIds": [
+        "azure"
+      ],
+      "taskSignals": [
+        "cloud",
+        "infrastructure",
+        "deployment",
+        "deployments",
+        "provisioned",
+        "IAM",
+        "resources"
+      ]
+    },
+    {
+      "id": "java",
+      "aliases": [
+        "java"
+      ],
+      "category": "LANGUAGE",
+      "capabilities": [
+        "jvm-programming"
+      ],
+      "sourceIds": [
+        "java"
+      ],
+      "taskSignals": [
+        "application",
+        "applications",
+        "programming",
+        "service",
+        "services",
+        "code"
+      ]
+    },
+    {
+      "id": "javascript",
+      "aliases": [
+        "javascript",
+        "ecmascript"
+      ],
+      "category": "LANGUAGE",
+      "capabilities": [
+        "javascript-programming"
+      ],
+      "sourceIds": [
+        "javascript"
+      ],
+      "taskSignals": [
+        "application",
+        "applications",
+        "programming",
+        "service",
+        "services",
+        "code"
+      ]
+    },
+    {
+      "id": "excel-vba",
+      "aliases": [
+        "excel vba",
+        "vba"
+      ],
+      "category": "OFFICE_AUTOMATION",
+      "capabilities": [
+        "repetitive-workflow-automation",
+        "spreadsheet-data"
+      ],
+      "sourceIds": [
+        "vba"
+      ],
+      "taskSignals": [
+        "automate",
+        "automated",
+        "automation",
+        "repetitive",
+        "workflow",
+        "VBA"
+      ]
+    },
+    {
+      "id": "power-automate",
+      "aliases": [
+        "power automate"
+      ],
+      "category": "WORKFLOW_AUTOMATION",
+      "capabilities": [
+        "repetitive-workflow-automation",
+        "service-workflows"
+      ],
+      "sourceIds": [
+        "power-automate"
+      ],
+      "taskSignals": [
+        "automate",
+        "automated",
+        "automation",
+        "repetitive",
+        "workflow",
+        "VBA"
+      ]
+    },
+    {
+      "id": "workflow-automation",
+      "aliases": [
+        "administrative workflow automation",
+        "workflow automation",
+        "process automation",
+        "automated workflows"
+      ],
+      "category": "RESPONSIBILITY",
+      "capabilities": [
+        "repetitive-workflow-automation"
+      ],
+      "sourceIds": [
+        "vba",
+        "power-automate"
+      ],
+      "taskSignals": [
+        "automate",
+        "automated",
+        "automation",
+        "repetitive",
+        "workflow",
+        "VBA"
+      ]
+    },
+    {
+      "id": "data-reporting",
+      "aliases": [
+        "data management",
+        "data reporting",
+        "records management"
+      ],
+      "category": "RESPONSIBILITY",
+      "capabilities": [
+        "structured-information-management"
+      ],
+      "sourceIds": [
+        "admin"
+      ],
+      "taskSignals": [
+        "reporting",
+        "records",
+        "data"
+      ]
+    },
+    {
+      "id": "operations-coordination",
+      "aliases": [
+        "scheduling",
+        "operations coordination",
+        "program operations",
+        "simulation-program operations"
+      ],
+      "category": "RESPONSIBILITY",
+      "capabilities": [
+        "coordinate-resources-and-people"
+      ],
+      "sourceIds": [
+        "admin"
+      ],
+      "taskSignals": [
+        "scheduling",
+        "scheduled",
+        "coordination",
+        "operations"
+      ]
+    },
+    {
+      "id": "documentation",
+      "aliases": [
+        "documentation",
+        "process improvement",
+        "procedures"
+      ],
+      "category": "RESPONSIBILITY",
+      "capabilities": [
+        "document-and-improve-processes"
+      ],
+      "sourceIds": [
+        "admin"
+      ],
+      "taskSignals": [
+        "documentation",
+        "procedures",
+        "process"
+      ]
+    },
+    {
+      "id": "stakeholder-support",
+      "aliases": [
+        "stakeholder support",
+        "customer support",
+        "customer service"
+      ],
+      "category": "RESPONSIBILITY",
+      "capabilities": [
+        "respond-to-stakeholder-needs"
+      ],
+      "sourceIds": [
+        "support"
+      ],
+      "taskSignals": [
+        "customer",
+        "stakeholder",
+        "support"
+      ]
+    },
+    {
+      "id": "adaptability",
+      "aliases": [
+        "learned",
+        "learning",
+        "adapted",
+        "migrated"
+      ],
+      "category": "RESPONSIBILITY",
+      "capabilities": [
+        "documented-adaptation"
+      ],
+      "sourceIds": [
+        "admin"
+      ],
+      "taskSignals": [
+        "learned",
+        "learning",
+        "adapted",
+        "migrated"
+      ]
+    },
+    {
+      "id": "structured-search",
+      "aliases": [
+        "structured search",
+        "search and recommendations",
+        "search recommendations",
+        "scoring logic",
+        "explainable recommendations",
+        "ranking search results"
+      ],
+      "category": "RESPONSIBILITY",
+      "capabilities": [
+        "structured-record-retrieval"
+      ],
+      "taskSignals": [
+        "search",
+        "scoring",
+        "recommendations",
+        "ranking"
+      ],
+      "sourceIds": [
+        "postgres-search"
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "fromId": "react",
+      "toId": "vue",
+      "type": "COMPARABLE",
+      "direction": "BOTH",
+      "sharedCapabilities": [
+        "component-ui"
+      ],
+      "differences": [
+        "Different APIs, reactivity and conventions; no interchangeable proficiency."
+      ],
+      "strength": 80,
+      "sourceIds": [
+        "react",
+        "vue"
+      ],
+      "reviewStatus": "CURATED_COMPARISON",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04"
+    },
+    {
+      "fromId": "fastapi",
+      "toId": "django",
+      "type": "COMPARABLE",
+      "direction": "BOTH",
+      "sharedCapabilities": [
+        "backend-http"
+      ],
+      "differences": [
+        "Different framework architectures, persistence conventions and APIs."
+      ],
+      "strength": 80,
+      "sourceIds": [
+        "fastapi",
+        "django"
+      ],
+      "reviewStatus": "CURATED_COMPARISON",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04"
+    },
+    {
+      "fromId": "express",
+      "toId": "fastapi",
+      "type": "COMPARABLE",
+      "direction": "BOTH",
+      "sharedCapabilities": [
+        "backend-http"
+      ],
+      "differences": [
+        "Different languages, validation and runtime conventions."
+      ],
+      "strength": 80,
+      "sourceIds": [
+        "express",
+        "fastapi"
+      ],
+      "reviewStatus": "CURATED_COMPARISON",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04"
+    },
+    {
+      "fromId": "express",
+      "toId": "django",
+      "type": "COMPARABLE",
+      "direction": "BOTH",
+      "sharedCapabilities": [
+        "backend-http"
+      ],
+      "differences": [
+        "Different languages, architectures and integrated features."
+      ],
+      "strength": 80,
+      "sourceIds": [
+        "express",
+        "django"
+      ],
+      "reviewStatus": "CURATED_COMPARISON",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04"
+    },
+    {
+      "fromId": "postgresql",
+      "toId": "mysql",
+      "type": "COMPARABLE",
+      "direction": "BOTH",
+      "sharedCapabilities": [
+        "relational-data",
+        "sql-queries"
+      ],
+      "differences": [
+        "SQL dialect, administration and feature differences; no inferred proficiency."
+      ],
+      "strength": 80,
+      "sourceIds": [
+        "postgresql",
+        "mysql"
+      ],
+      "reviewStatus": "CURATED_COMPARISON",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04"
+    },
+    {
+      "fromId": "backend-api",
+      "toId": "aws-lambda",
+      "type": "CONCEPTUAL_OVERLAP",
+      "direction": "SOURCE_TO_TARGET",
+      "sharedCapabilities": [
+        "backend-http"
+      ],
+      "differences": [
+        "API development does not establish Lambda deployment, IAM or cloud operations."
+      ],
+      "strength": 35,
+      "sourceIds": [
+        "express",
+        "fastapi",
+        "aws"
+      ],
+      "reviewStatus": "CURATED_COMPARISON",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04"
+    },
+    {
+      "fromId": "backend-api",
+      "toId": "aws",
+      "type": "CONCEPTUAL_OVERLAP",
+      "direction": "SOURCE_TO_TARGET",
+      "sharedCapabilities": [
+        "web-application-concepts"
+      ],
+      "differences": [
+        "No named-platform deployment, infrastructure responsibilities, certifications or professional cloud duration are established."
+      ],
+      "strength": 25,
+      "sourceIds": [
+        "express",
+        "fastapi",
+        "aws"
+      ],
+      "reviewStatus": "CURATED_COMPARISON",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04"
+    },
+    {
+      "fromId": "backend-api",
+      "toId": "azure",
+      "type": "CONCEPTUAL_OVERLAP",
+      "direction": "SOURCE_TO_TARGET",
+      "sharedCapabilities": [
+        "web-application-concepts"
+      ],
+      "differences": [
+        "No named-platform deployment, infrastructure responsibilities, certifications or professional cloud duration are established."
+      ],
+      "strength": 25,
+      "sourceIds": [
+        "express",
+        "fastapi",
+        "azure"
+      ],
+      "reviewStatus": "CURATED_COMPARISON",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04"
+    },
+    {
+      "fromId": "web-deployment",
+      "toId": "aws",
+      "type": "CONCEPTUAL_OVERLAP",
+      "direction": "SOURCE_TO_TARGET",
+      "sharedCapabilities": [
+        "web-application-concepts"
+      ],
+      "differences": [
+        "No named-platform deployment, infrastructure responsibilities, certifications or professional cloud duration are established."
+      ],
+      "strength": 25,
+      "sourceIds": [
+        "fastapi",
+        "aws"
+      ],
+      "reviewStatus": "CURATED_COMPARISON",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04"
+    },
+    {
+      "fromId": "web-deployment",
+      "toId": "azure",
+      "type": "CONCEPTUAL_OVERLAP",
+      "direction": "SOURCE_TO_TARGET",
+      "sharedCapabilities": [
+        "web-application-concepts"
+      ],
+      "differences": [
+        "No named-platform deployment, infrastructure responsibilities, certifications or professional cloud duration are established."
+      ],
+      "strength": 25,
+      "sourceIds": [
+        "fastapi",
+        "azure"
+      ],
+      "reviewStatus": "CURATED_COMPARISON",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04"
+    },
+    {
+      "fromId": "excel-vba",
+      "toId": "power-automate",
+      "type": "COMPARABLE",
+      "direction": "BOTH",
+      "sharedCapabilities": [
+        "repetitive-workflow-automation"
+      ],
+      "differences": [
+        "Different runtime, connector and deployment models."
+      ],
+      "strength": 80,
+      "sourceIds": [
+        "vba",
+        "power-automate"
+      ],
+      "reviewStatus": "CURATED_COMPARISON",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04"
+    },
+    {
+      "fromId": "excel-vba",
+      "toId": "workflow-automation",
+      "type": "COMPARABLE",
+      "direction": "SOURCE_TO_TARGET",
+      "sharedCapabilities": [
+        "repetitive-workflow-automation"
+      ],
+      "differences": [
+        "Office scripting is one implementation, not experience with every workflow platform."
+      ],
+      "strength": 85,
+      "sourceIds": [
+        "vba",
+        "power-automate"
+      ],
+      "reviewStatus": "CURATED_COMPARISON",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04"
+    },
+    {
+      "fromId": "power-automate",
+      "toId": "workflow-automation",
+      "type": "COMPARABLE",
+      "direction": "SOURCE_TO_TARGET",
+      "sharedCapabilities": [
+        "repetitive-workflow-automation"
+      ],
+      "differences": [
+        "Connector-based workflows do not establish proficiency with other automation tools."
+      ],
+      "strength": 85,
+      "sourceIds": [
+        "power-automate",
+        "vba"
+      ],
+      "reviewStatus": "CURATED_COMPARISON",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04"
+    },
+    {
+      "fromId": "operations-coordination",
+      "toId": "data-reporting",
+      "type": "GENERAL_SUPPORT",
+      "direction": "BOTH",
+      "sharedCapabilities": [
+        "operational-information-handoffs"
+      ],
+      "differences": [
+        "Coordinating people/resources is distinct from database administration or analytical expertise."
+      ],
+      "strength": 35,
+      "sourceIds": [
+        "admin"
+      ],
+      "reviewStatus": "CURATED_COMPARISON",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04"
+    },
+    {
+      "fromId": "documentation",
+      "toId": "workflow-automation",
+      "type": "GENERAL_SUPPORT",
+      "direction": "BOTH",
+      "sharedCapabilities": [
+        "process-description-and-improvement"
+      ],
+      "differences": [
+        "Documenting a process does not establish programming or automation-tool implementation."
+      ],
+      "strength": 25,
+      "sourceIds": [
+        "admin",
+        "vba",
+        "power-automate"
+      ],
+      "reviewStatus": "CURATED_COMPARISON",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04"
+    },
+    {
+      "fromId": "react",
+      "toId": "javascript",
+      "type": "GENERAL_SUPPORT",
+      "direction": "SOURCE_TO_TARGET",
+      "sharedCapabilities": [
+        "component-ui-programming"
+      ],
+      "differences": [
+        "React work can be implemented with JavaScript or TypeScript; it does not establish general language proficiency or professional duration."
+      ],
+      "strength": 40,
+      "sourceIds": [
+        "react",
+        "javascript"
+      ],
+      "reviewStatus": "CURATED_COMPARISON",
+      "reviewedAt": "2026-11-05",
+      "reviewAfter": "2027-05-04"
+    }
+  ]
+}
