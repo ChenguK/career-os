@@ -380,3 +380,64 @@ concurrent local requests; a process crash after a provider receives a request b
 before its response is saved cannot guarantee exactly-once remote inference. Saved
 completed stages are reused rather than deliberately regenerated. No additional
 table, migration, employer permission or independent writing engine is involved.
+
+## Fact-first question answers
+
+New question-clarification writing operations use the versioned
+`FACT_FIRST_EDITOR_V1` contract. Existing question interpretation, field constraints,
+applicant knowledge, résumé retrieval, relevance ranking and source classifications
+prepare an answer brief before inference. This projection does not create facts or
+introduce a second evidence store. It separates required structured facts, selected
+project contributions, source quotes/provenance, experience classification, field
+constraints, limitations and prohibited inferences. Missing duration is not zero;
+conflicting required values require clarification. Employer requirements never
+establish applicant facts. Draft-scoped input retains its existing confirmation
+requirements.
+
+The existing orchestration selects among deterministic factual construction,
+evidence-bound editing, and clarification or semantic review. Structured numbers,
+choices and known reusable facts retain their established non-generative handling.
+Factual style can construct an explicit confirmed duration statement without an
+external request. Compatible contextual fields expose that factual foundation in
+the existing controller independently of optional AI polishing. Local preparation
+does not establish employer-field execution compatibility or applicant approval.
+
+For routine editing the configured provider receives the exact question, selected
+style, constraints and compact brief rather than the complete résumé and employer
+description. The editor composes supported language; it is not responsible for
+inventing applicant history. Professional/Concise writing includes appropriate
+supported context when available. Narrative development, non-equivalent paraphrases
+and implied relationships retain semantic-review requirements.
+
+CareerOS may establish a one-call result only through whole-text closed fact
+composition: every output clause must be accounted for by a source-backed complete
+fact realization. The limited first-person grammatical transformations preserve
+action/object text and explicit project provenance. Matching words, citations or
+an isolated number cannot pass this check. Extra or differently connected wording
+requires the existing semantic critic. This conservative proof is deliberately not
+a general natural-language entailment algorithm. Protected-value and field failures
+are rejected without requesting an unnecessary critic. Semantic failures may use
+the existing single targeted revision and final review; they cannot start a loop
+or deliver unchecked wording.
+
+Briefs, routing/verification reasons, calls, revisions and elapsed time are recorded
+in the existing writing journal/run records. Request metadata retains payload byte
+measurements; Groq responses retain normalized prompt/completion/total token usage
+only when actually supplied. Payload bytes are not token-consumption measurements.
+No additional provider, model, table or migration is introduced.
+
+The existing durable dispatcher, cooldowns, advisory locks, operation identity,
+progress polling, reduced-motion logo and edit/approval protections remain in use.
+New continuation commands pin their writing contract. A command without that field
+keeps legacy semantics, even if it had not reached its first model call. Saved
+writer/critic requests retain their stored contract and invocation rather than
+being silently converted to editor operations. The legacy question-suggestion API,
+cover-letter workflows and older prompt/review/recovery paths remain available for
+compatibility; this increment does not remove or consolidate them.
+
+The controller distinguishes factual preparation, polishing and review. Only a
+checked result can replace unchanged editable wording; newer manual edits and
+approved answers remain protected. Save & Continue remains the approval boundary.
+Neither a factual answer nor editorial completion grants employer execution,
+upload, submission or broader reusable-fact authority. Employer no-AI rules still
+block editorial inference.

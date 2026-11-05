@@ -9,7 +9,7 @@ import org.springframework.jdbc.core.JdbcTemplate;import org.springframework.tes
 import tools.jackson.databind.ObjectMapper;
 import com.chengukargbo.careeros.intelligence.*;
 
-@SpringBootTest(properties={"careeros.intelligence.provider=CLARIFICATION_FIXTURE","careeros.writing.continuation.enabled=false","careeros.writing.continuation.max-attempts=3"})
+@SpringBootTest(properties={"careeros.intelligence.provider=CLARIFICATION_FIXTURE","careeros.writing.fact-first.enabled=false","careeros.writing.continuation.enabled=false","careeros.writing.continuation.max-attempts=3"})
 @Import({ApplicantClarificationPostgresTest.ProviderConfiguration.class,WritingContinuationPostgresTest.TimeConfiguration.class})
 class WritingContinuationPostgresTest {
  static class MutableClock extends Clock {final AtomicReference<Instant> now=new AtomicReference<>(Instant.now());public ZoneId getZone(){return ZoneOffset.UTC;}public Clock withZone(ZoneId z){return this;}public Instant instant(){return now.get();}void advance(Duration d){now.updateAndGet(t->t.plus(d));}}

@@ -21,7 +21,7 @@ import com.chengukargbo.careeros.intelligence.WritingIntelligenceProvider.*;
 import com.chengukargbo.careeros.questions.QuestionEnums.*;
 import com.chengukargbo.careeros.preparation.ObservationDtos.*;
 
-@SpringBootTest(properties="careeros.intelligence.provider=CLARIFICATION_FIXTURE")
+@SpringBootTest(properties={"careeros.intelligence.provider=CLARIFICATION_FIXTURE","careeros.writing.fact-first.enabled=false"})
 @Import(ApplicantClarificationPostgresTest.ProviderConfiguration.class)
 @Transactional
 class ApplicantClarificationPostgresTest {
@@ -49,6 +49,10 @@ class ApplicantClarificationPostgresTest {
   String criticFailure="INTELLIGENCE_RATE_LIMITED",extraClaim="",failStage;boolean unavailable,unsupported,includeJobInContext,criticLimited,natural,bareDuration,incompleteFirst,placeholderCompleteness,rich,factualOnly,richVariant,relationship,relationshipExhausted;List<Request> calls=new ArrayList<>();
   public String id(){return "CLARIFICATION_FIXTURE";}public String model(){return "controlled-response";}public boolean available(){return !unavailable;}
   public Result generate(Request request){
+   if(FactFirstAnswer.applies(request)){
+    calls.add(request);assertThat(request.capability()).isEqualTo(Capability.ANSWER_WRITER);var brief=FactFirstAnswer.prepare(request);var fact=brief.required().getFirst();var project=brief.supporting().getFirst();String text="I have "+brief.factualAnswer()+" "+project.realizations().get(calls.size()%project.realizations().size());
+    return new Result(text,"Controlled fact-first editor",List.of(fact.evidenceId(),project.evidenceId()),List.of(new Claim(fact.quote(),fact.evidenceId(),fact.quote())),List.of(),false);
+   }
    var result=reply(request);if(relationship)return result;
    if(request.capability()!=Capability.WRITING_CRITIC||!request.preferences().contains("STYLE_REVIEW_V1"))return result;
    boolean incomplete=bareDuration||incompleteFirst&&request.evidence().stream().filter(e->e.id().equals("CLARIFIED:DURATION")).anyMatch(e->e.text().equals(request.priorDraft()));
@@ -384,7 +388,7 @@ class ApplicantClarificationPostgresTest {
    assertThat(process.waitFor(1,java.util.concurrent.TimeUnit.SECONDS)).isTrue();assertThat(process.exitValue()).as(java.nio.file.Files.readString(java.nio.file.Path.of("/private/tmp/careeros-195-headed.log"))).isZero();
    assertThat(jdbc.queryForObject("select count(*) from application_human_review_tasks where application_id=? and external_control_id='javascript' and state<>'RESOLVED'",Integer.class,original)).isZero();
    assertThat(jdbc.queryForObject("select count(*) from application_execution_operations where application_id=?",Integer.class,original)).isZero();noExecution();
-  }finally{writerService.setSteps(steps);process.destroyForcibly();server.stop(0);}
+  }finally{org.springframework.test.util.ReflectionTestUtils.setField((Object)org.springframework.test.util.AopTestUtils.getUltimateTargetObject(writerService),"factFirstEnabled",false);writerService.setSteps(steps);process.destroyForcibly();server.stop(0);}
  }
  @org.springframework.web.bind.annotation.RestController
  class FixtureController{
@@ -411,6 +415,9 @@ class ApplicantClarificationPostgresTest {
   @org.springframework.web.bind.annotation.PostMapping("/fixture/verify-writing-resume") public Map<String,Object> verifyWritingResume(){assertThat(provider.calls.stream().filter(r->r.capability()==Capability.ANSWER_WRITER).count()).isEqualTo(writersBefore+1);assertThat(provider.calls.stream().filter(r->r.capability()==Capability.WRITING_CRITIC).count()).isEqualTo(criticsBefore+2);assertThat(jdbc.queryForObject("select count(*) from writing_intelligence_steps where application_id=? and purpose='FIRST_DRAFT' and outcome='GENERATED_REQUIRES_VALIDATION'",Integer.class,app)).isEqualTo(1);assertThat(review.get(app).approved()).isZero();noExecution();return Map.of("writerReused",true);}
 
   @org.springframework.web.bind.annotation.PostMapping("/fixture/verify-style-rewrite") public Map<String,Object> styleRewrite(){var rows=jdbc.queryForList("select evidence_packet_json,outcome_json from writing_intelligence_runs where application_id=? order by id",app);assertThat(rows).hasSize(2);assertThat(rows.getFirst().get("evidence_packet_json").toString()).contains("PROFESSIONAL");assertThat(rows.getFirst().get("outcome_json").toString()).contains("STYLE_INCOMPLETE","revisionCritic");assertThat(rows.getLast().get("evidence_packet_json").toString()).contains("CONCISE","Explicit applicant rewrite");assertThat(rows.getLast().get("outcome_json").toString()).contains("My personal project used React");assertThat(review.get(app).approved()).isZero();noExecution();return Map.of("verified",true);}
+  @org.springframework.web.bind.annotation.PostMapping("/fixture/fact-first") public Map<String,Object> factFirst(){var result=contextRich();org.springframework.test.util.ReflectionTestUtils.setField((Object)org.springframework.test.util.AopTestUtils.getUltimateTargetObject(writerService),"factFirstEnabled",true);holdWritingDispatch=true;return result;}
+  @org.springframework.web.bind.annotation.PostMapping("/fixture/fact-first-dispatch") public Map<String,Object> factFirstDispatch(@org.springframework.web.bind.annotation.RequestBody Map<String,Boolean> input){holdWritingDispatch=Boolean.TRUE.equals(input.get("hold"));return Map.of("held",holdWritingDispatch);}
+  @org.springframework.web.bind.annotation.PostMapping("/fixture/verify-fact-first") public Map<String,Object> verifyFactFirst(){assertThat(provider.calls).allSatisfy(r->{assertThat(r.capability()).isEqualTo(Capability.ANSWER_WRITER);assertThat(FactFirstAnswer.applies(r)).isTrue();});noExecution();return Map.of("calls",provider.calls.size(),"approved",review.get(app).approved());}
   @org.springframework.web.bind.annotation.PostMapping("/fixture/context-rich") public Map<String,Object> contextRich(){newApplication();personalProjects();var original=resumeExtractions.requireStructure(999999L);var first=new com.chengukargbo.careeros.resume.StructuredResume.Project("DevCommands API","Built RESTful endpoints and React interfaces with Node.js and Express in a personal full-stack project.",null,null,List.of("React","Node.js","Express"),List.of(),new com.chengukargbo.careeros.resume.StructuredResume.Provenance(1,3,"Personal Projects"));installResume(new com.chengukargbo.careeros.resume.StructuredResume(null,null,List.of(),List.of(),List.of(),List.of(first,original.projects().getLast()),List.of()));contextualJob();observe(contextualDurationField("LEVER","Azure/AWS"));tasks.reconcileQueue(app);provider.calls.clear();return Map.of("applicationId",app);}
   @org.springframework.web.bind.annotation.PostMapping("/fixture/relationship-context") public Map<String,Object> relationshipContext(){
    newApplication();personalProjects();var source=new com.chengukargbo.careeros.resume.StructuredResume.Provenance(1,6,"Personal Projects");var api=new com.chengukargbo.careeros.resume.StructuredResume.Project("DevCommands API","Built RESTful endpoints and React interfaces with Node.js and Express in a personal full-stack project.",null,null,List.of("React","Node.js","Express"),List.of(),source);var deployment=new com.chengukargbo.careeros.resume.StructuredResume.Project("NEW FAVORITE VIDEO","Built and deployed a React video discovery application with API-driven search and embedded playback.",null,null,List.of("React"),List.of(),source);

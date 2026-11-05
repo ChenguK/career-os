@@ -23,8 +23,8 @@ import static com.chengukargbo.careeros.intelligence.WritingIntelligenceProvider
 public class WritingContinuationService implements AutoCloseable {
  public static final String VERSION="WRITING_CONTINUATION_V1";
  public record Start(String kind,JsonNode input,String answerAtStart) {}
- public record Status(UUID id,String state,String stage,String message,Instant retryAt,String style,String answerAtStart,ApplicantClarificationService.Suggested result) {}
- record Control(String version,Long app,UUID id,String externalId,String fingerprint,String question,String provider,String model,String style,Start command,String state,int attempts,long waitedMillis,Instant nextAt,String reason) {}
+ public record Status(UUID id,String state,String stage,String message,Instant retryAt,String style,String answerAtStart,ApplicantClarificationService.Suggested result,String factualAnswer) {}
+ record Control(String version,Long app,UUID id,String externalId,String fingerprint,String question,String provider,String model,String style,Start command,String state,int attempts,long waitedMillis,Instant nextAt,String reason,String writingContract) {}
  private static final Set<String> ACTIVE=Set.of("QUEUED","RUNNING","WAITING");
  private final JdbcTemplate jdbc;private final ObjectMapper json;private final ApplicantClarificationService clarification;private final WritingIntelligenceService writing;private final WritingIntelligenceStepService steps;private final Clock clock;
  private final boolean enabled;private final int maxAttempts,workers;private final long maxWaitMillis;
@@ -51,7 +51,7 @@ public class WritingContinuationService implements AutoCloseable {
   if(existing!=null&&existing.state().equals("PAUSED")&&!fresh){id=existing.id();}
   else {var pending=!fresh?steps.pendingAnswer(app,question(app,external,fingerprint)):null;id=pending==null?UUID.randomUUID():pending.invocation();}
   if(existing!=null&&!existing.id().equals(id)&&existing.state().equals("PAUSED"))record(copy(existing,"SUPERSEDED",existing.attempts(),existing.waitedMillis(),null,"A new explicit writing request replaced this paused continuation."),null);
-  var control=new Control(VERSION,app,id,external,fingerprint,question(app,external,fingerprint),identity.provider(),identity.model(),style,command,"QUEUED",0,0,null,null);record(control,null);return status(control);
+  var control=new Control(VERSION,app,id,external,fingerprint,question(app,external,fingerprint),identity.provider(),identity.model(),style,command,"QUEUED",0,0,null,null,existing!=null&&existing.id().equals(id)?existing.writingContract():writing.answerContract());record(control,null);return status(control);
  }
  /** Read-only: observing progress never enrolls, retries or generates writing. */
  @Transactional(readOnly=true)
@@ -101,7 +101,7 @@ public class WritingContinuationService implements AutoCloseable {
  private Control latest(Long app,String external){var rows=jdbc.queryForList("select provider_request_metadata_json from writing_intelligence_steps where application_id=? and purpose like 'CONTINUATION_%' and provider_request_metadata_json::jsonb->>'externalId'=? order by id desc limit 1",app,external);return rows.isEmpty()?null:decode(rows.getFirst());}
  private Control byId(Long app,UUID id){var rows=jdbc.queryForList("select provider_request_metadata_json from writing_intelligence_steps where application_id=? and invocation_id=? and purpose like 'CONTINUATION_%' order by id desc limit 1",app,id);return rows.isEmpty()?null:decode(rows.getFirst());}
  private Control decode(Map<String,Object> row){try{var control=json.readValue((String)row.get("provider_request_metadata_json"),Control.class);return VERSION.equals(control.version())?control:null;}catch(Exception invalid){return null;}}
- private Control copy(Control c,String state,int attempts,long waited,Instant next,String reason){return new Control(VERSION,c.app(),c.id(),c.externalId(),c.fingerprint(),c.question(),c.provider(),c.model(),c.style(),c.command(),state,attempts,waited,next,reason);}
+ private Control copy(Control c,String state,int attempts,long waited,Instant next,String reason){return new Control(VERSION,c.app(),c.id(),c.externalId(),c.fingerprint(),c.question(),c.provider(),c.model(),c.style(),c.command(),state,attempts,waited,next,reason,c.writingContract());}
  private void record(Control control,ApplicantClarificationService.Suggested result){
   var request=new Request(Capability.ANSWER_WRITER,control.question(),"TEXT",List.of(),List.of(),VERSION,null,List.of());String packet=json.writeValueAsString(request);
   try{String fingerprint=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(packet.getBytes(StandardCharsets.UTF_8)));jdbc.update("insert into writing_intelligence_steps(application_id,invocation_id,purpose,provider,model,evidence_fingerprint,request_json,output_json,outcome,provider_request_metadata_json) values(?,?,?,?,?,?,?,?,?,?)",control.app(),control.id(),"CONTINUATION_"+control.state(),control.provider(),control.model(),fingerprint,packet,result==null?null:json.writeValueAsString(result),control.state(),json.writeValueAsString(control));}catch(java.security.NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}
@@ -109,15 +109,17 @@ public class WritingContinuationService implements AutoCloseable {
  private Status status(Control control){
   String state=control.state(),stage="PREPARING",message="Reviewing your saved experience…";ApplicantClarificationService.Suggested result=null;
   if(state.equals("RUNNING")){
-   var rows=jdbc.queryForList("select purpose,outcome from writing_intelligence_steps where application_id=? and invocation_id=? and purpose not like 'CONTINUATION_%' order by id desc limit 1",control.app(),control.id());
-   if(!rows.isEmpty()&&"REQUEST_STARTED".equals(rows.getFirst().get("outcome"))){stage=Objects.toString(rows.getFirst().get("purpose"));message=switch(stage){case "FIRST_DRAFT"->"Writing your answer…";case "FIRST_CRITIC"->"Checking your answer against your verified experience…";case "SINGLE_REVISION"->"Improving the wording using your verified experience…";case "REVISION_CRITIC"->"Checking the revised answer…";default->"Preparing the next writing step…";};}else message="Preparing the next writing step…";
+   var rows=jdbc.queryForList("select purpose,outcome,request_json from writing_intelligence_steps where application_id=? and invocation_id=? and purpose not like 'CONTINUATION_%' order by id desc limit 1",control.app(),control.id());
+   if(!rows.isEmpty()&&Set.of("REQUEST_STARTED","LOCAL_CHECK_STARTED").contains(rows.getFirst().get("outcome"))){stage=Objects.toString(rows.getFirst().get("purpose"));message=switch(stage){case "FACTUAL_CHECK"->"Checking factual accuracy against the prepared facts…";case "FIRST_DRAFT"->"Writing your answer…";case "FIRST_CRITIC"->"Checking your answer against your verified experience…";case "SINGLE_REVISION"->"Improving the wording using your verified experience…";case "REVISION_CRITIC"->"Checking the revised answer…";default->"Preparing the next writing step…";};var packet=json.readValue((String)rows.getFirst().get("request_json"),Request.class);if(FactFirstAnswer.applies(packet)&&stage.equals("FIRST_DRAFT")){stage="FACT_FIRST_EDITOR";message="Polishing your wording from the prepared facts…";}}else message="Preparing your answer from verified information…";
   }else if(state.equals("WAITING")){stage="WAITING";message="AI writing is temporarily busy. CareerOS will continue automatically.";}
   else if(Set.of("COMPLETED","REJECTED","PAUSED","FAILED","SUPERSEDED").contains(state)){
    stage=state;message=control.reason()!=null?control.reason():state.equals("COMPLETED")?"Your answer is ready to review.":"Your current answer was kept.";
    var rows=jdbc.queryForList("select output_json from writing_intelligence_steps where application_id=? and invocation_id=? and purpose like 'CONTINUATION_%' order by id desc limit 1",control.app(),control.id());if(!rows.isEmpty()&&rows.getFirst().get("output_json")!=null)result=json.readValue((String)rows.getFirst().get("output_json"),ApplicantClarificationService.Suggested.class);
    if(state.equals("COMPLETED")&&result!=null&&"UNCHANGED".equals(result.writingState()))message=result.message();
   }
-  return new Status(control.id(),state,stage,message,state.equals("WAITING")?control.nextAt():null,control.style(),control.command().answerAtStart(),result);
+  String factual=null;
+  if(FactFirstAnswer.VERSION.equals(control.writingContract())){var briefs=jdbc.queryForList("select request_json from writing_intelligence_steps where application_id=? and invocation_id=? and purpose='ANSWER_BRIEF' order by id desc limit 1",control.app(),control.id());if(!briefs.isEmpty()){var brief=FactFirstAnswer.prepare(json.readValue((String)briefs.getFirst().get("request_json"),Request.class));if(brief.route()!=FactFirstAnswer.Route.NEEDS_INFORMATION&&!brief.required().isEmpty()&&brief.factualAnswer()!=null&&(brief.field()==null||brief.field().maxLength()==null||brief.factualAnswer().length()<=brief.field().maxLength()))factual=brief.factualAnswer();}}
+  return new Status(control.id(),state,stage,message,state.equals("WAITING")?control.nextAt():null,control.style(),control.command().answerAtStart(),result,factual);
  }
  private static long key(Long app,String external){return UUID.nameUUIDFromBytes(("careeros:writing-continuation:"+app+":"+external).getBytes(StandardCharsets.UTF_8)).getMostSignificantBits();}
  @Override @PreDestroy public void close(){closed=true;executor.shutdownNow();}

@@ -8,7 +8,8 @@ public enum ExperienceAnswerFormat {
     DURATION, EXACT_CHOICE, EXPLANATION, CONTEXTUAL_DURATION, AMBIGUOUS;
 
     public boolean permitsProse(){return this==EXPLANATION||this==CONTEXTUAL_DURATION;}
-    public static boolean requestsDuration(ObservedQuestion q){return q.getQuestionText().toLowerCase(java.util.Locale.ROOT).matches(".*\\b(years|months)\\b.*experience.*");}
+    public static boolean requestsDuration(ObservedQuestion q){return requestsDuration(q.getQuestionText());}
+    public static boolean requestsDuration(String wording){return wording.toLowerCase(java.util.Locale.ROOT).matches(".*\\b(years|months)\\b.*experience.*");}
 
     public static ExperienceAnswerFormat inspect(ObservedQuestion question, ExperienceQuestion meaning) {
         return inspect(question,meaning,true);

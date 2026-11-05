@@ -19,7 +19,8 @@ public interface WritingIntelligenceProvider {
   public QualityReview(boolean grounded,boolean complete,String limitation){this(grounded,complete,limitation,null);}
  }
  record Result(String text,String strategy,List<String> selectedEvidenceIds,List<Claim> claims,
-   List<String> criticFindings,boolean revisionRecommended,String providerResponseJson,QualityReview quality) {
+   List<String> criticFindings,boolean revisionRecommended,String providerResponseJson,QualityReview quality,Map<String,Long> tokenUsage) {
+  public Result(String text,String strategy,List<String> selectedEvidenceIds,List<Claim> claims,List<String> criticFindings,boolean revisionRecommended,String providerResponseJson,QualityReview quality){this(text,strategy,selectedEvidenceIds,claims,criticFindings,revisionRecommended,providerResponseJson,quality,null);}
   public Result(String text,String strategy,List<String> selectedEvidenceIds,List<Claim> claims,List<String> criticFindings,boolean revisionRecommended,String providerResponseJson){this(text,strategy,selectedEvidenceIds,claims,criticFindings,revisionRecommended,providerResponseJson,null);}
   public Result(String text,String strategy,List<String> selectedEvidenceIds,List<Claim> claims,List<String> criticFindings,boolean revisionRecommended){this(text,strategy,selectedEvidenceIds,claims,criticFindings,revisionRecommended,null);}
  }
