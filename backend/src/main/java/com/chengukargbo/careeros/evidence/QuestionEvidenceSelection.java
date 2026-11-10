@@ -48,7 +48,7 @@ public final class QuestionEvidenceSelection {
     var relevance=assess(intent,quote,evidence.source().technologies());if(relevance.score()==0){omitted.add(evidence.id()+": no supported relation for this contribution");continue;}
     int reliability=evidence.source().contentHash()!=null&&evidence.source().sourceSection()!=null?10:Objects.toString(evidence.source().reference(),"").startsWith("KNOWLEDGE:")?10:2;
     int classification=intent.professionalDuration()&&evidence.kind().equals("APPLICANT_EMPLOYMENT")?4:0; // Ranking only; never a paid-duration inference.
-    candidates.add(new Selected(evidence.id(),quote,evidence.source().classification(),evidence.source(),new Relevance(relevance.kind(),relevance.score()+Math.min(25,quote.split("\\s+").length)+reliability+classification,relevance.connections(),relevance.reason())));
+    candidates.add(new Selected(evidence.id(),quote,evidence.source().classification(),evidence.source(),new Relevance(relevance.kind(),relevance.score()+(evidence.source().sourceSection()!=null&&evidence.source().sourceSection().equals("APPLICANT_TESTIMONY")?100:0)+Math.min(25,quote.split("\\s+").length)+reliability+classification,relevance.connections(),relevance.reason())));
    }
   }
   candidates.sort(Comparator.comparingInt((Selected f)->f.relevance().score()).reversed());int count=field!=null&&field.maxLength()!=null&&field.maxLength()<180?1:field!=null&&field.maxLength()!=null&&field.maxLength()<400?2:3;var selected=new ArrayList<Selected>();var counts=new HashMap<String,Integer>();int bytes=0;

@@ -479,3 +479,40 @@ facts or trusted catalog relationships automatically. Future live activation mus
 verify account billing controls and address durable/shared quota and cache needs;
 published free credits alone are insufficient. No public provider is activated by
 this contract.
+
+### Applicant testimony, citation roles and explicit local recheck
+
+Applicant testimony is a legitimate source of experience even when it is absent
+from the résumé. The question controller uses the existing append-only applicant
+knowledge service to confirm an original statement, its chosen experience category
+and either the current application/question scope or explicit future reuse.
+Confirmation establishes applicant-provided provenance, not external corroboration.
+No résumé match, public repository or provider inference is required. Statements do
+not infer dates, services, duration or paid employment. A manually edited answer
+remains application wording unless the applicant separately confirms reusable facts.
+The original and any structured interpretation remain separate.
+
+Confirmed testimony participates in question-aware direct/comparable matching, with
+confirmed corrections preferred over lower-priority résumé context. Personal,
+educational and professional classifications remain separate; project usage cannot
+increase professional duration. Existing knowledge revisions retain originals and
+support explicit correction/supersession. Structured duration contradictions still
+require the existing clarification and confirmation workflow. Application/question
+scope is checked before retrieval and does not become global through writing.
+
+Final contextual-style validation uses the frozen brief's required and supporting
+roles. Both roles are valid citations, but only an eligible supporting claim in the
+actual answer can satisfy contextual completeness. Unknown or unselected references,
+changed protected values and locally detectable unsupported platform/employment
+claims remain failures even if a model critic approves. Semantic review remains
+necessary beyond these bounded local checks; citation-role validation is not a
+universal entailment proof.
+
+A rejected General clarification with a complete saved critic can be explicitly
+rechecked locally through the existing continuation. Current question, evidence,
+field and policy checks still apply. Recheck appends its outcome and current review
+status without rewriting historical model outputs, rejection records or run JSON.
+It makes no provider request and grants no answer approval, reusable-fact authority
+or employer execution authority. A result appears only under the existing manual-edit
+protection; Save & Continue remains the answer approval boundary. Missing review or
+changed evidence cannot be repaired by silently generating another draft.

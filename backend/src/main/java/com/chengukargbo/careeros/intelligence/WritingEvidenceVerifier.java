@@ -36,6 +36,20 @@ public class WritingEvidenceVerifier {
   var references=verify(packet,critic);var findings=new ArrayList<String>();
   if(FactFirstAnswer.current(packet)){var brief=FactFirstAnswer.prepare(packet);var allowed=new ArrayList<>(brief.required());allowed.addAll(brief.supporting());for(var claim:critic.claims())if(allowed.stream().noneMatch(f->f.evidenceId().equals(claim.evidenceId())&&claim.supportingQuote()!=null&&(f.quote().contains(claim.supportingQuote())||f.provenance()!=null&&(Objects.equals(f.provenance().title(),claim.supportingQuote())||String.join(", ",f.provenance().technologies()).contains(claim.supportingQuote())))))findings.add("CLAIM_REFERENCE_INVALID: This span is outside the selected applicant fact package");}
 
+  if(FactFirstAnswer.current(packet)){
+   var brief=FactFirstAnswer.prepare(packet);var allowedIds=new HashSet<String>();brief.required().forEach(f->allowedIds.add(f.evidenceId()));brief.supporting().forEach(f->allowedIds.add(f.evidenceId()));
+   if(!allowedIds.containsAll(critic.selectedEvidenceIds()))findings.add("CLAIM_REFERENCE_INVALID: Selected evidence is outside the authorized answer brief");
+   var protectedCheck=FactFirstAnswer.check(brief,critic.text());
+   if(protectedCheck.hardFailure())findings.add(protectedCheck.reason());
+   var catalog=com.chengukargbo.careeros.evidence.SkillRelationshipCatalog.DEFAULT;
+   for(var claim:critic.claims()){
+    var source=packet.evidence().stream().filter(e->e.id().equals(claim.evidenceId())).findFirst().orElse(null);if(source==null)continue;
+    var documented=catalog.recognize(source.text()+" "+(source.source()==null?"":String.join(" ",source.source().technologies())));
+    for(String skill:catalog.recognize(claim.text()))if(catalog.data().skills().stream().anyMatch(v->v.id().equals(skill)&&Set.of("CLOUD_PLATFORM","CLOUD_SERVICE").contains(v.category()))&&!documented.contains(skill))findings.add("CLAIM_UNSUPPORTED: Named platform/service is absent from this applicant source: "+skill);
+    String classification=source.source()==null?"":Objects.toString(source.source().classification(),"");
+    if(classification.matches(".*(?:PERSONAL_PROJECT|BOOTCAMP_PROJECT|TRAINING_PROJECT|TRAINING_COURSEWORK|PROJECT_PAYMENT_UNVERIFIED).*")&&Objects.toString(claim.text(),"").matches("(?is).*(?:professional (?:employment|work|experience)|paid (?:employment|work)|commercial production).*")&&!source.text().contains(claim.text()))findings.add("CLAIM_UNSUPPORTED: Project testimony does not establish professional employment");
+   }
+  }
   // The critic may repair citation metadata on unchanged wording. Resolved paraphrases still
   // require its explicit semantic decision; unknown references and hard contradictions cannot pass.
   for(String finding:references.findings())if(!finding.startsWith("CLAIM_AMBIGUOUS:"))findings.add(finding);

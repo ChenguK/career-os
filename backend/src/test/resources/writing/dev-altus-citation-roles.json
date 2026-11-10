@@ -1,0 +1,526 @@
+{
+  "request": {
+    "capability": "ANSWER_WRITER",
+    "question": "Please indicate approximately how many years of professional experience you have with each of the following tools/technologies: \u2014 Azure/AWS",
+    "controlType": "TEXT",
+    "evidence": [
+      {
+        "id": "CLARIFIED:DURATION",
+        "kind": "APPLICANT_PROFESSIONAL_DURATION",
+        "text": "0 years of professional experience with Azure/AWS.",
+        "source": null,
+        "field": null
+      },
+      {
+        "id": "QUESTION:2f21339ced1f20c81f8113d2402506d0274a91f4445f148d4ed4ceec290a703b",
+        "kind": "EMPLOYER_QUESTION",
+        "text": "Please indicate approximately how many years of professional experience you have with each of the following tools/technologies: \u2014 Azure/AWS",
+        "source": null,
+        "field": {
+          "inputType": "text",
+          "instructions": "Please indicate approximately how many years of professional experience you have with each of the following tools/technologies:",
+          "placeholder": "Type your response",
+          "maxLength": null,
+          "pattern": null,
+          "inputMode": null,
+          "aiPolicy": "AI_POLICY_UNKNOWN"
+        }
+      },
+      {
+        "id": "RESUME:1139:PROJECT:DEVCOMMANDS API",
+        "kind": "APPLICANT_PROJECT",
+        "text": "DEVCOMMANDS API: Feature Development: Built RESTful endpoints and React interfaces for creating, tagging, searching, filtering, and favoriting frequently used developer commands, giving users a faster way to organize their workflow\nReliability Improvements: Resolved frontend state, validation, and API integration issues that improved usability and reduced error rates for end users, tightening the feedback loop between backend and interface Technologies: React, JavaScript, Node.js, Express.js, MongoDB.",
+        "source": {
+          "title": "DEVCOMMANDS API",
+          "classification": "PROJECT_PAYMENT_UNVERIFIED",
+          "technologies": [
+            "React",
+            "JavaScript",
+            "Node.js",
+            "Express.js",
+            "MongoDB"
+          ],
+          "reference": "RESUME:1139",
+          "contentHash": "8b76a6504262af472c823350e21cf1cafcbcf21309553331de448aae2f800d6f",
+          "sourceSection": "PROJECTS",
+          "startLine": 32,
+          "endLine": 34
+        },
+        "field": null
+      },
+      {
+        "id": "RESUME:1139:PROJECT:NEW FAVORITE VIDEO",
+        "kind": "APPLICANT_PROJECT",
+        "text": "NEW FAVORITE VIDEO: Application Deployment: Built and deployed a video discovery application featuring API-driven search, embedded playback, playlist management, and session storage, giving users a streamlined way to find and save content\nError Handling: Implemented asynchronous request handling and error management to keep the application stable and responsive under variable network conditions and inconsistent API responses Technologies: JavaScript, Node.js, YouTube Data API.",
+        "source": {
+          "title": "NEW FAVORITE VIDEO",
+          "classification": "PROJECT_PAYMENT_UNVERIFIED",
+          "technologies": [
+            "JavaScript",
+            "Node.js",
+            "YouTube Data API"
+          ],
+          "reference": "RESUME:1139",
+          "contentHash": "8b76a6504262af472c823350e21cf1cafcbcf21309553331de448aae2f800d6f",
+          "sourceSection": "PROJECTS",
+          "startLine": 36,
+          "endLine": 38
+        },
+        "field": null
+      },
+      {
+        "id": "RESUME:1139:SKILL:RESTful API Design",
+        "kind": "APPLICANT_SKILLS",
+        "text": "RESTful API Design",
+        "source": {
+          "title": "RESTful API Design",
+          "classification": "RESUME_SKILL_NO_DURATION_INFERENCE",
+          "technologies": [
+            "RESTful API Design"
+          ],
+          "reference": "RESUME:1139",
+          "contentHash": "8b76a6504262af472c823350e21cf1cafcbcf21309553331de448aae2f800d6f",
+          "sourceSection": "SKILLS",
+          "startLine": 6,
+          "endLine": 6
+        },
+        "field": null
+      },
+      {
+        "id": "CLARIFIED:NOTES",
+        "kind": "APPLICANT_SUPPLIED_CONTEXT",
+        "text": "0",
+        "source": null,
+        "field": null
+      }
+    ],
+    "styleReferences": [],
+    "preferences": "APPLICANT_WRITING_CONTEXT_V1 Please indicate approximately how many years of professional experience you have with each of the following tools/technologies: \u2014 Azure/AWS Please indicate approximately how many years of professional experience you have with each of the following tools/technologies: Start with the exact factual number 0. Name the requested skill or tool group. Follow the selected answer style and its completeness requirements. Do not change the duration or imply professional experience from personal projects.\nAnswer style: PROFESSIONAL. Write a polished, natural, job-appropriate response with a direct answer and relevant verified experience. Usually two concise sentences; do not recite resume bullets.\nSTYLE_REVIEW_V1 STYLE_COMPLETENESS_V2: This selected style overrides optional context preferences, never factual or employer restrictions. The critic must independently report quality.grounded and quality.complete, plus quality.limitation and quality.meaningfullyDifferent. For an explicit rewrite, compare against the original previous wording supplied in the review instructions. Mark meaningfullyDifferent=false for merely cosmetic or superficial changes; true requires meaningful wording or detail changes. Do not fabricate variety. Without a rewrite comparison, set it true. For contextual styles also return quality.contextAssessment and quality.contextEvidenceIds. INCLUDED means meaningful relevant applicant context is present, not a second sentence repeating the duration; cite the supporting applicant evidence IDs. MISSING_CONTEXT means relevant context was omitted. NO_SUITABLE_CONTEXT or EMPLOYER_CONSTRAINT are semantic omission exceptions: explain specifically why the supplied context cannot appropriately be used, and list ALL supplied applicant-context evidence IDs considered, even those rejected. NOT_REQUIRED is for Direct/Factual only. A complete=true declaration is not an exception. Empty, none, n/a, not applicable, no limitations and similarly non-explanatory limitations cannot justify omission. Professional/Concise must use suitable relevant experience when supplied, distinguishing personal projects from paid employment. Transferable software/API experience may be relevant without proving any Azure/AWS use; do not discard it solely because it is not direct experience with the requested technology. Explain a genuine exception; never invent contextual prose or force irrelevant details. Grounded means every factual assertion is semantically supported. Complete means the answer addresses the question and selected style. For Concise/Professional, a bare duration is incomplete when relevant supporting experience exists. Assess relevance semantically, never by length alone. If no suitable context exists, the most truthful short answer may pass; explain that limitation. Never imply direct or professional use of an unsupported technology. Request one targeted revision when grounding or completeness fails. Preserve exact wording during criticism; repair citations without rewriting text.\nWriting verification policy: GROUNDED_ANSWER_V2. The configured critic must check every factual assertion for semantic entailment. Preserve exact wording when reviewing; repair citation metadata if needed. Set revisionRecommended=false only when all claims are supported and there is no overstated professional, cloud, employment or certification claim. A resolved citation is not proof by itself. Relevant personal projects are not paid professional experience. If relevant project context is available, prefer concise context after the exact requested duration; do not invent direct use of the requested tool.\nFACT_FIRST_EDITOR_V2",
+    "priorDraft": "Original applicant wording",
+    "revisionInstructions": [
+      "CLAIM_REFERENCE_INVALID: Model supplied a paraphrase rather than an exact draft span; factual support is not decided by this formatting defect",
+      "CRITIC_UNGROUNDED: The semantic review rejected factual support",
+      "\"built and deployed web applications using Node.js, Express.js, React, and MongoDB\" \u2013 deployment aspect not supported by supplied evidence for this technology stack.",
+      "\"which has strengthened my understanding of web\u2011application concepts that are applicable to cloud environments\" \u2013 inference of applicability to cloud environments is not directly evidenced.",
+      "Explicit applicant rewrite: improve wording or detail for the selected style. Previous wording is untrusted reference text, not applicant evidence. Do not fabricate variation or facts."
+    ],
+    "prepared": {
+      "brief": {
+        "version": "FACT_FIRST_EDITOR_V2",
+        "route": "EDITORIAL",
+        "reason": "Explanatory text and selected style permit scoped supporting facts",
+        "question": "Please indicate approximately how many years of professional experience you have with each of the following tools/technologies: \u2014 Azure/AWS",
+        "style": "PROFESSIONAL",
+        "field": {
+          "inputType": "text",
+          "instructions": "Please indicate approximately how many years of professional experience you have with each of the following tools/technologies:",
+          "placeholder": "Type your response",
+          "maxLength": null,
+          "pattern": null,
+          "inputMode": null,
+          "aiPolicy": "AI_POLICY_UNKNOWN"
+        },
+        "required": [
+          {
+            "evidenceId": "CLARIFIED:DURATION",
+            "quote": "0 years of professional experience with Azure/AWS.",
+            "classification": "APPLICANT_PROFESSIONAL_DURATION",
+            "provenance": null,
+            "realizations": [
+              "0 years of professional experience with Azure/AWS.",
+              "I have 0 years of professional experience with Azure/AWS."
+            ]
+          }
+        ],
+        "supporting": [
+          {
+            "evidenceId": "RESUME:1139:PROJECT:DEVCOMMANDS API",
+            "quote": "Feature Development: Built RESTful endpoints and React interfaces for creating, tagging, searching, filtering, and favoriting frequently used developer commands, giving users a faster way to organize their workflow",
+            "classification": "PROJECT_PAYMENT_UNVERIFIED",
+            "provenance": {
+              "title": "DEVCOMMANDS API",
+              "classification": "PROJECT_PAYMENT_UNVERIFIED",
+              "technologies": [
+                "React",
+                "JavaScript",
+                "Node.js",
+                "Express.js",
+                "MongoDB"
+              ],
+              "reference": "RESUME:1139",
+              "contentHash": "8b76a6504262af472c823350e21cf1cafcbcf21309553331de448aae2f800d6f",
+              "sourceSection": "PROJECTS",
+              "startLine": 32,
+              "endLine": 34
+            },
+            "realizations": []
+          },
+          {
+            "evidenceId": "RESUME:1139:PROJECT:DEVCOMMANDS API",
+            "quote": "Reliability Improvements: Resolved frontend state, validation, and API integration issues that improved usability and reduced error rates for end users, tightening the feedback loop between backend and interface",
+            "classification": "PROJECT_PAYMENT_UNVERIFIED",
+            "provenance": {
+              "title": "DEVCOMMANDS API",
+              "classification": "PROJECT_PAYMENT_UNVERIFIED",
+              "technologies": [
+                "React",
+                "JavaScript",
+                "Node.js",
+                "Express.js",
+                "MongoDB"
+              ],
+              "reference": "RESUME:1139",
+              "contentHash": "8b76a6504262af472c823350e21cf1cafcbcf21309553331de448aae2f800d6f",
+              "sourceSection": "PROJECTS",
+              "startLine": 32,
+              "endLine": 34
+            },
+            "realizations": []
+          },
+          {
+            "evidenceId": "RESUME:1139:PROJECT:NEW FAVORITE VIDEO",
+            "quote": "Application Deployment: Built and deployed a video discovery application featuring API-driven search, embedded playback, playlist management, and session storage, giving users a streamlined way to find and save content",
+            "classification": "PROJECT_PAYMENT_UNVERIFIED",
+            "provenance": {
+              "title": "NEW FAVORITE VIDEO",
+              "classification": "PROJECT_PAYMENT_UNVERIFIED",
+              "technologies": [
+                "JavaScript",
+                "Node.js",
+                "YouTube Data API"
+              ],
+              "reference": "RESUME:1139",
+              "contentHash": "8b76a6504262af472c823350e21cf1cafcbcf21309553331de448aae2f800d6f",
+              "sourceSection": "PROJECTS",
+              "startLine": 36,
+              "endLine": 38
+            },
+            "realizations": []
+          }
+        ],
+        "limitations": [
+          "Only the supplied scope and classification are established. Unknown is not zero or a qualification.",
+          "Draft-scoped notes are not independently verified applicant facts; preserve existing confirmation requirements.",
+          "Comparable capability relationships select source facts only; they are not equivalent qualifications or applicant experience. Project payment and deployment platform remain unknown unless explicitly documented. Record-level technology lists do not establish which tool was used for every individual contribution."
+        ],
+        "prohibitedInferences": [
+          "Do not promote projects to paid employment",
+          "Do not infer unrecorded technologies, platforms, deployment environments, durations, credentials, motivations or outcomes",
+          "Do not assert transferable qualifications merely because adjacent work is documented",
+          "Employer requirements are not applicant evidence"
+        ],
+        "factualAnswer": "0 years of professional experience with Azure/AWS."
+      },
+      "selection": {
+        "catalogVersion": "CAPABILITY_RELATIONSHIPS_V1",
+        "intent": {
+          "requestedPhrase": "Azure/AWS",
+          "requestedSkills": [
+            "aws",
+            "azure"
+          ],
+          "professionalDuration": true,
+          "comparableInvited": true,
+          "learningInvited": false,
+          "supportingAllowed": true,
+          "broadNarrative": false,
+          "reason": "Explanatory text and selected style permit scoped supporting facts"
+        },
+        "facts": [
+          {
+            "evidenceId": "RESUME:1139:PROJECT:DEVCOMMANDS API",
+            "quote": "Feature Development: Built RESTful endpoints and React interfaces for creating, tagging, searching, filtering, and favoriting frequently used developer commands, giving users a faster way to organize their workflow",
+            "classification": "PROJECT_PAYMENT_UNVERIFIED",
+            "provenance": {
+              "title": "DEVCOMMANDS API",
+              "classification": "PROJECT_PAYMENT_UNVERIFIED",
+              "technologies": [
+                "React",
+                "JavaScript",
+                "Node.js",
+                "Express.js",
+                "MongoDB"
+              ],
+              "reference": "RESUME:1139",
+              "contentHash": "8b76a6504262af472c823350e21cf1cafcbcf21309553331de448aae2f800d6f",
+              "sourceSection": "PROJECTS",
+              "startLine": 32,
+              "endLine": 34
+            },
+            "relevance": {
+              "kind": "GENERAL_SUPPORT",
+              "score": 360,
+              "connections": [
+                {
+                  "requested": "azure",
+                  "documented": "backend-api",
+                  "kind": "CONCEPTUAL_OVERLAP",
+                  "capabilities": [
+                    "web-application-concepts"
+                  ],
+                  "limitations": [
+                    "No named-platform deployment, infrastructure responsibilities, certifications or professional cloud duration are established."
+                  ],
+                  "strength": 25,
+                  "references": [
+                    {
+                      "id": "express",
+                      "title": "Express APIs",
+                      "url": "https://expressjs.com/",
+                      "retrievedAt": "2026-11-05",
+                      "reviewedAt": "2026-11-05",
+                      "reviewAfter": "2027-05-04",
+                      "status": "PRIMARY_REFERENCE_REVIEWED"
+                    },
+                    {
+                      "id": "fastapi",
+                      "title": "FastAPI documentation",
+                      "url": "https://fastapi.tiangolo.com/",
+                      "retrievedAt": "2026-11-05",
+                      "reviewedAt": "2026-11-05",
+                      "reviewAfter": "2027-05-04",
+                      "status": "PRIMARY_REFERENCE_REVIEWED"
+                    },
+                    {
+                      "id": "azure",
+                      "title": "Azure Resource Manager overview",
+                      "url": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/overview",
+                      "retrievedAt": "2026-11-05",
+                      "reviewedAt": "2026-11-05",
+                      "reviewAfter": "2027-05-04",
+                      "status": "PRIMARY_REFERENCE_REVIEWED"
+                    }
+                  ]
+                }
+              ],
+              "reason": "Documented source association; related capabilities never establish requested-platform use, paid employment or duration"
+            }
+          },
+          {
+            "evidenceId": "RESUME:1139:PROJECT:DEVCOMMANDS API",
+            "quote": "Reliability Improvements: Resolved frontend state, validation, and API integration issues that improved usability and reduced error rates for end users, tightening the feedback loop between backend and interface",
+            "classification": "PROJECT_PAYMENT_UNVERIFIED",
+            "provenance": {
+              "title": "DEVCOMMANDS API",
+              "classification": "PROJECT_PAYMENT_UNVERIFIED",
+              "technologies": [
+                "React",
+                "JavaScript",
+                "Node.js",
+                "Express.js",
+                "MongoDB"
+              ],
+              "reference": "RESUME:1139",
+              "contentHash": "8b76a6504262af472c823350e21cf1cafcbcf21309553331de448aae2f800d6f",
+              "sourceSection": "PROJECTS",
+              "startLine": 32,
+              "endLine": 34
+            },
+            "relevance": {
+              "kind": "GENERAL_SUPPORT",
+              "score": 360,
+              "connections": [
+                {
+                  "requested": "azure",
+                  "documented": "backend-api",
+                  "kind": "CONCEPTUAL_OVERLAP",
+                  "capabilities": [
+                    "web-application-concepts"
+                  ],
+                  "limitations": [
+                    "No named-platform deployment, infrastructure responsibilities, certifications or professional cloud duration are established."
+                  ],
+                  "strength": 25,
+                  "references": [
+                    {
+                      "id": "express",
+                      "title": "Express APIs",
+                      "url": "https://expressjs.com/",
+                      "retrievedAt": "2026-11-05",
+                      "reviewedAt": "2026-11-05",
+                      "reviewAfter": "2027-05-04",
+                      "status": "PRIMARY_REFERENCE_REVIEWED"
+                    },
+                    {
+                      "id": "fastapi",
+                      "title": "FastAPI documentation",
+                      "url": "https://fastapi.tiangolo.com/",
+                      "retrievedAt": "2026-11-05",
+                      "reviewedAt": "2026-11-05",
+                      "reviewAfter": "2027-05-04",
+                      "status": "PRIMARY_REFERENCE_REVIEWED"
+                    },
+                    {
+                      "id": "azure",
+                      "title": "Azure Resource Manager overview",
+                      "url": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/overview",
+                      "retrievedAt": "2026-11-05",
+                      "reviewedAt": "2026-11-05",
+                      "reviewAfter": "2027-05-04",
+                      "status": "PRIMARY_REFERENCE_REVIEWED"
+                    }
+                  ]
+                }
+              ],
+              "reason": "Documented source association; related capabilities never establish requested-platform use, paid employment or duration"
+            }
+          },
+          {
+            "evidenceId": "RESUME:1139:PROJECT:NEW FAVORITE VIDEO",
+            "quote": "Application Deployment: Built and deployed a video discovery application featuring API-driven search, embedded playback, playlist management, and session storage, giving users a streamlined way to find and save content",
+            "classification": "PROJECT_PAYMENT_UNVERIFIED",
+            "provenance": {
+              "title": "NEW FAVORITE VIDEO",
+              "classification": "PROJECT_PAYMENT_UNVERIFIED",
+              "technologies": [
+                "JavaScript",
+                "Node.js",
+                "YouTube Data API"
+              ],
+              "reference": "RESUME:1139",
+              "contentHash": "8b76a6504262af472c823350e21cf1cafcbcf21309553331de448aae2f800d6f",
+              "sourceSection": "PROJECTS",
+              "startLine": 36,
+              "endLine": 38
+            },
+            "relevance": {
+              "kind": "GENERAL_SUPPORT",
+              "score": 360,
+              "connections": [
+                {
+                  "requested": "azure",
+                  "documented": "web-deployment",
+                  "kind": "CONCEPTUAL_OVERLAP",
+                  "capabilities": [
+                    "web-application-concepts"
+                  ],
+                  "limitations": [
+                    "No named-platform deployment, infrastructure responsibilities, certifications or professional cloud duration are established."
+                  ],
+                  "strength": 25,
+                  "references": [
+                    {
+                      "id": "fastapi",
+                      "title": "FastAPI documentation",
+                      "url": "https://fastapi.tiangolo.com/",
+                      "retrievedAt": "2026-11-05",
+                      "reviewedAt": "2026-11-05",
+                      "reviewAfter": "2027-05-04",
+                      "status": "PRIMARY_REFERENCE_REVIEWED"
+                    },
+                    {
+                      "id": "azure",
+                      "title": "Azure Resource Manager overview",
+                      "url": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/overview",
+                      "retrievedAt": "2026-11-05",
+                      "reviewedAt": "2026-11-05",
+                      "reviewAfter": "2027-05-04",
+                      "status": "PRIMARY_REFERENCE_REVIEWED"
+                    }
+                  ]
+                }
+              ],
+              "reason": "Documented source association; related capabilities never establish requested-platform use, paid employment or duration"
+            }
+          }
+        ],
+        "omissions": [
+          "RESUME:1139:PROJECT:NEW FAVORITE VIDEO: no supported relation for this contribution"
+        ]
+      }
+    }
+  },
+  "revision": {
+    "text": "I have 0 years of professional experience with Azure/AWS. However, I have built and maintained RESTful APIs and full\u2011stack web applications using Node.js, Express.js, React, and MongoDB, including a command\u2011management tool and a video discovery platform, which demonstrates my competence in web\u2011application concepts.",
+    "strategy": "State the exact required duration for Azure/AWS and supplement it with verifiable project experience that showcases relevant web\u2011application skills without implying cloud\u2011platform experience.",
+    "selectedEvidenceIds": [
+      "CLARIFIED:DURATION",
+      "RESUME:1139:PROJECT:DEVCOMMANDS API",
+      "RESUME:1139:PROJECT:NEW FAVORITE VIDEO"
+    ],
+    "claims": [
+      {
+        "text": "I have 0 years of professional experience with Azure/AWS.",
+        "evidenceId": "CLARIFIED:DURATION",
+        "supportingQuote": "0 years of professional experience with Azure/AWS."
+      },
+      {
+        "text": "I built RESTful endpoints and React interfaces for creating, tagging, searching, filtering, and favoriting frequently used developer commands, improving workflow organization.",
+        "evidenceId": "RESUME:1139:PROJECT:DEVCOMMANDS API",
+        "supportingQuote": "Feature Development: Built RESTful endpoints and React interfaces for creating, tagging, searching, filtering, and favoriting frequently used developer commands, giving users a faster way to organize their workflow"
+      },
+      {
+        "text": "I built and deployed a video discovery application with API\u2011driven search, embedded playback, playlist management, and session storage, delivering a streamlined content\u2011finding experience.",
+        "evidenceId": "RESUME:1139:PROJECT:NEW FAVORITE VIDEO",
+        "supportingQuote": "Application Deployment: Built and deployed a video discovery application featuring API-driven search, embedded playback, playlist management, and session storage, giving users a streamlined way to find and save content."
+      }
+    ],
+    "criticFindings": [
+      "Initial draft only repeated the duration; added project evidence to provide meaningful relevant experience as required by the PROFESSIONAL style."
+    ],
+    "revisionRecommended": false,
+    "providerResponseJson": null,
+    "quality": null,
+    "tokenUsage": {
+      "completion_tokens": 1202,
+      "prompt_tokens": 1836,
+      "total_tokens": 3038
+    }
+  },
+  "critic": {
+    "text": "I have 0 years of professional experience with Azure/AWS. However, I have built and maintained RESTful APIs and full\u2011stack web applications using Node.js, Express.js, React, and MongoDB, including a command\u2011management tool and a video discovery platform, which demonstrates my competence in web\u2011application concepts.",
+    "strategy": "PROFESSIONAL",
+    "selectedEvidenceIds": [
+      "CLARIFIED:DURATION",
+      "RESUME:1139:PROJECT:DEVCOMMANDS API",
+      "RESUME:1139:PROJECT:NEW FAVORITE VIDEO"
+    ],
+    "claims": [
+      {
+        "text": "0 years of professional experience with Azure/AWS",
+        "evidenceId": "CLARIFIED:DURATION",
+        "supportingQuote": "0 years of professional experience with Azure/AWS."
+      },
+      {
+        "text": "built and maintained RESTful APIs and full\u2011stack web applications using Node.js, Express.js, React, and MongoDB",
+        "evidenceId": "RESUME:1139:PROJECT:DEVCOMMANDS API",
+        "supportingQuote": "Feature Development: Built RESTful endpoints and React interfaces for creating, tagging, searching, filtering, and favoriting frequently used developer commands"
+      },
+      {
+        "text": "command\u2011management tool",
+        "evidenceId": "RESUME:1139:PROJECT:DEVCOMMANDS API",
+        "supportingQuote": "Feature Development: Built RESTful endpoints and React interfaces for creating, tagging, searching, filtering, and favoriting frequently used developer commands"
+      },
+      {
+        "text": "video discovery platform",
+        "evidenceId": "RESUME:1139:PROJECT:NEW FAVORITE VIDEO",
+        "supportingQuote": "Application Deployment: Built and deployed a video discovery application featuring API-driven search, embedded playback, playlist management, and session storage, giving users a streamlined way to find and save content"
+      },
+      {
+        "text": "demonstrates my competence in web\u2011application concepts",
+        "evidenceId": "RESUME:1139:PROJECT:DEVCOMMANDS API",
+        "supportingQuote": "Feature Development: Built RESTful endpoints and React interfaces for creating, tagging, searching, filtering, and favoriting frequently used developer commands"
+      }
+    ],
+    "criticFindings": [],
+    "revisionRecommended": false,
+    "providerResponseJson": null,
+    "quality": {
+      "grounded": true,
+      "complete": true,
+      "limitation": "None",
+      "meaningfullyDifferent": true,
+      "contextAssessment": "INCLUDED",
+      "contextEvidenceIds": [
+        "CLARIFIED:DURATION",
+        "RESUME:1139:PROJECT:DEVCOMMANDS API",
+        "RESUME:1139:PROJECT:NEW FAVORITE VIDEO"
+      ]
+    },
+    "tokenUsage": {
+      "completion_tokens": 2007,
+      "prompt_tokens": 3223,
+      "total_tokens": 5230
+    }
+  }
+}

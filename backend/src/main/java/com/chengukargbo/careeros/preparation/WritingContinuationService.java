@@ -56,6 +56,16 @@ public class WritingContinuationService implements AutoCloseable {
  /** Read-only: observing progress never enrolls, retries or generates writing. */
  @Transactional(readOnly=true)
  public Status get(Long app,String external,String fingerprint){clarification.get(app,external,fingerprint);var control=latest(app,external);if(control==null||!control.fingerprint().equals(fingerprint))return null;return status(control);}
+ @Transactional
+ public Status recheck(Long app,String external,String fingerprint){
+  var control=latest(app,external);
+  if(control==null||!control.state().equals("REJECTED")||!control.fingerprint().equals(fingerprint)||!control.command().kind().equals("GENERAL"))throw new BusinessValidationException("A complete rejected writing result for this question is required for local recheck.");
+  if(!Boolean.TRUE.equals(jdbc.queryForObject("select pg_try_advisory_xact_lock(?)",Boolean.class,key(app,external))))throw new BusinessValidationException("This answer is already being checked.");
+  var locked=latest(app,external);if(locked==null||!locked.id().equals(control.id())||!locked.state().equals("REJECTED"))throw new BusinessValidationException("Writing changed before recheck. Review its current status.");
+  var prior=status(control).result();var result=clarification.recheckGeneral(app,control.id(),json.treeToValue(control.command().input(),ApplicantClarificationService.GeneralInput.class),prior==null?null:prior.knowledgeId());
+  record(copy(control,result.generated()?"COMPLETED":"REJECTED",control.attempts(),control.waitedMillis(),null,result.message()),result);
+  return status(byId(app,control.id()));
+ }
  private String question(Long app,String external,String fingerprint){return jdbc.queryForObject("select q.question_text from observed_questions q join form_observation_snapshots s on s.id=q.snapshot_id join application_form_targets t on t.id=s.form_target_id where t.application_id=? and q.external_question_id=? and q.question_fingerprint=? order by q.id desc limit 1",String.class,app,external,fingerprint);}
  @Scheduled(fixedDelayString="${careeros.writing.continuation.scan-ms:2000}")
  public void dispatch(){

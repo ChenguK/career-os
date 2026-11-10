@@ -1,6 +1,6 @@
 import {useEffect,useImperativeHandle,useRef,useState,type Ref} from 'react';
 import type {ReviewItem,ReviewPacket} from './questionReviewApi';
-import {getClarification,getWritingStatus,suggestClarification,confirmClarification,suggestContextualAnswer,suggestGeneralAnswer,type ClarificationDecision,type ClarificationSuggestion,type ExperienceContext,type AnswerStyle,type WritingStatus} from './applicantClarificationApi';
+import {getClarification,getWritingStatus,confirmExperience,recheckWriting,suggestClarification,confirmClarification,suggestContextualAnswer,suggestGeneralAnswer,type ClarificationDecision,type ClarificationSuggestion,type ExperienceContext,type AnswerStyle,type WritingStatus} from './applicantClarificationApi';
 import WritingProgress from './WritingProgress';
 
 /** Native disclosure keeps focus and expanded state while the answer is edited. */
@@ -31,7 +31,7 @@ const contexts:{value:ExperienceContext;label:string}[]=[
  {value:'TRAINING_COURSEWORK',label:'Training or coursework'},
  {value:'VOLUNTEER',label:'Volunteer experience'},
 ];
-export interface ClarificationEdits {duration:string;context:ExperienceContext|'';approximate:boolean;description:string;organization:string;engagement:string;notes:string;suggestion:ClarificationSuggestion|null;contextMessage:string;dirty:boolean;style?:AnswerStyle;hasVerifiedDraft?:boolean;stylePending?:boolean;previousAnswer?:string|null;operation?:WritingStatus|null}
+export interface ClarificationEdits {testimony?:{open:boolean;topic:string;statement:string;context:ExperienceContext;reusable:boolean};duration:string;context:ExperienceContext|'';approximate:boolean;description:string;organization:string;engagement:string;notes:string;suggestion:ClarificationSuggestion|null;contextMessage:string;dirty:boolean;style?:AnswerStyle;hasVerifiedDraft?:boolean;stylePending?:boolean;previousAnswer?:string|null;operation?:WritingStatus|null}
 export interface ClarificationHandle { save:()=>Promise<ReviewPacket|null>; snapshot:()=>ClarificationEdits }
 /** Save & Continue confirms local facts and the answer through the existing approval service. */
 export default function ApplicantClarification({applicationId,item,answer,onDraft,onPending,onUnsaved,onHandling,restored,ref}:{restored?:ClarificationEdits;ref?:Ref<ClarificationHandle>;applicationId:number;item:ReviewItem;answer:string;onDraft:(text:string)=>void;onPending:(pending:boolean)=>void;onUnsaved?:(dirty:boolean)=>void;onHandling?:(key:string,value:ClarificationDecision|null)=>void}){
@@ -40,6 +40,7 @@ export default function ApplicantClarification({applicationId,item,answer,onDraf
 
  const answerNow=useRef(answer);answerNow.current=answer;const editsVersion=useRef(0),alive=useRef(true),inFlight=useRef(false),requestVersion=useRef(0);
  useEffect(()=>{alive.current=true;inFlight.current=false;requestVersion.current++;return()=>{alive.current=false;};},[applicationId,externalId,fingerprint]);
+ const [addingExperience,setAddingExperience]=useState(restored?.testimony?.open??false),[experienceTopic,setExperienceTopic]=useState(restored?.testimony?.topic??''),[experienceStatement,setExperienceStatement]=useState(restored?.testimony?.statement??''),[experienceContext,setExperienceContext]=useState<ExperienceContext>(restored?.testimony?.context??'UNSPECIFIED_EXPERIENCE'),[reuseExperience,setReuseExperience]=useState(restored?.testimony?.reusable??false),[experienceMessage,setExperienceMessage]=useState('');
  const [previousAnswer,setPreviousAnswer]=useState<string|null>(restored?.previousAnswer??null);
  const [retryNow,setRetryNow]=useState(Date.now()),[retryAt,setRetryAt]=useState<string|null>(restored?.suggestion?.retryAt??null);
  const [decision,setDecision]=useState<ClarificationDecision|null>(null),[duration,setDuration]=useState(restored?.duration??''),[context,setContext]=useState<ExperienceContext|''>(restored?.context??'');
@@ -133,7 +134,8 @@ export default function ApplicantClarification({applicationId,item,answer,onDraf
  async function experienceSuggestion(value:string,generate=true){return suggestClarification(applicationId,{externalId:item.externalId,expectedFingerprint:item.fingerprint,duration:Number(value),unit:decision?.experience?.unit??(/months/i.test(item.questionText)?'MONTHS':'YEARS'),approximate,context:context||null,organization:organization||null,workDescription:description,scope:decision?.experience?.scope??'GLOBAL',startDate:decision?.experience?.startDate??null,endDate:decision?.experience?.endDate??null,engagementRevisionId:engagement?Number(engagement):null,parentRevisionId:decision?.knowledgeId??null,generate,...(generate?{style:selectedStyle,fresh,rewrite,previousAnswer:answerNow.current}:{})});}
 
  // The wizard owns the single approval action and its navigation/duplicate-click guard.
- useImperativeHandle(ref,()=>({snapshot:()=>({operation,duration,context,approximate,description,organization,engagement,notes,suggestion,contextMessage,dirty:localDirty,style:selectedStyle,hasVerifiedDraft,stylePending,previousAnswer}),save:async()=>{
+ useImperativeHandle(ref,()=>({snapshot:()=>({testimony:{open:addingExperience,topic:experienceTopic,statement:experienceStatement,context:experienceContext,reusable:reuseExperience},operation,duration,context,approximate,description,organization,engagement,notes,suggestion,contextMessage,dirty:localDirty,style:selectedStyle,hasVerifiedDraft,stylePending,previousAnswer}),save:async()=>{
+  if(addingExperience)throw new Error('Confirm or cancel the experience entry before saving your application answer.');
   if(!decision){if(['BOOLEAN','SINGLE_SELECT','MULTI_SELECT'].includes(item.answerType))return null;throw new Error('Load question guidance before saving.');}
   const format=decision.handling?.format??(decision.topic?(decision.narrative?'NARRATIVE':'NUMBER'):item.answerType);
   const direct=decision.kind==='ANSWER_KNOWN'&&!decision.topic||['APPLICANT_DECISION','EXPLICIT_DISCLOSURE','BROWSER_INTERACTION','UNCLEAR'].includes(decision.kind)||['BOOLEAN','SINGLE_SELECT','MULTI_SELECT'].includes(format);
@@ -160,6 +162,24 @@ export default function ApplicantClarification({applicationId,item,answer,onDraf
  }}));
  async function enrich(){await requestSuggestion(()=>suggestContextualAnswer(applicationId,item,fresh,selectedStyle,rewrite,answerNow.current),true,true);}
  async function prepareGeneral(generate=true){await requestSuggestion(()=>suggestGeneralAnswer(applicationId,item,notes,generate,fresh,selectedStyle,rewrite,answerNow.current),generate);}
+ async function saveExperience(){
+  if(busy||activeWriting)return;setBusy(true);setError('');
+  try{await confirmExperience(applicationId,item,experienceTopic,experienceStatement,experienceContext,reuseExperience);editsVersion.current++;setLocalDirty(false);onUnsaved?.(false);setAddingExperience(false);setExperienceMessage(reuseExperience?'Your experience was saved as applicant-confirmed information for future applications.':'Your experience was saved for this application question only.');setStylePending(true);setReload(v=>v+1);}
+  catch(e){setError(e instanceof Error?e.message:'Your experience could not be saved. Your answer was kept.');}finally{setBusy(false);}
+ }
+ const localRecheck=operation?.state==='REJECTED'?<button type="button" disabled={busy} onClick={()=>{setBusy(true);void recheckWriting(applicationId,item).then(value=>{delivered.current.delete(value.id);receiveOperation.current(value);}).catch(e=>setError(e instanceof Error?e.message:'Saved wording could not be rechecked. Your answer was kept.')).finally(()=>setBusy(false));}}>Recheck saved wording</button>:null;
+ const experienceIntake=<section aria-label="Add your experience">
+  {!addingExperience?<button type="button" disabled={busy||activeWriting} onClick={()=>{setExperienceStatement(answerNow.current);setAddingExperience(true);changed();setExperienceMessage('');}}>Add or correct my experience</button>:<>
+   <p>Tell CareerOS what you have done. No résumé match or external proof is required. Your answer below stays unchanged.</p>
+   <label>Skill or responsibility<input aria-label="Skill or responsibility" maxLength={100} value={experienceTopic} onChange={e=>{setExperienceTopic(e.target.value);changed();}}/></label>
+   <label>Your experience<textarea aria-label="Your experience" maxLength={1500} value={experienceStatement} onChange={e=>{setExperienceStatement(e.target.value);changed();}}/></label>
+   <label>Experience category<select aria-label="Experience category" value={experienceContext} onChange={e=>{setExperienceContext(e.target.value as ExperienceContext);changed();}}><option value="UNSPECIFIED_EXPERIENCE">General experience; details not specified</option>{contexts.filter(c=>c.value!=='UNSPECIFIED_EXPERIENCE').map(c=><option key={c.value} value={c.value}>{c.label}</option>)}</select></label>
+   <label><input type="checkbox" checked={reuseExperience} onChange={e=>{setReuseExperience(e.target.checked);changed();}}/>Use this information for future applications</label>
+   <p>Project experience does not change your professional duration. Save &amp; Continue still approves this application answer.</p>
+   <button type="button" disabled={busy||activeWriting||!experienceTopic.trim()||!experienceStatement.trim()} onClick={()=>void saveExperience()}>Confirm my experience</button>
+   <button type="button" disabled={busy} onClick={()=>setAddingExperience(false)}>Cancel</button>
+  </>}{experienceMessage&&<p role="status">{experienceMessage}</p>}{localRecheck}
+ </section>;
  if(!decision)return <section aria-label="Question guidance">{loadError?<><p>{loadError}</p><button type="button" onClick={()=>{setLoadError('');setReload(v=>v+1);}}>Retry question guidance</button></>:<p>Checking saved facts and question requirements…</p>}</section>;
  if(decision.handling?.format==='CONTEXTUAL_DURATION'){
   const fact=decision.topic?duration:notes;
@@ -169,7 +189,7 @@ export default function ApplicantClarification({applicationId,item,answer,onDraf
    <p>{decision.handling.prompt}</p>
    <p>You can add wording based on your saved experience. CareerOS will check whether the employer’s form accepts it before entering it.</p>
    <label>{/months/i.test(item.questionText)?'How many months?':'How many years?'}{' '}<input type="number" min="0" step="any" value={fact} onChange={e=>{if(decision.topic)setDuration(e.target.value);else setNotes(e.target.value);if(!answer||answer===fact)onDraft(e.target.value);changed();}}/></label>
-   <ExperienceEvidence references={decision.handling.references??decision.summary?.supporting} known={known}/>
+   <ExperienceEvidence references={decision.handling.references??decision.summary?.supporting} known={known}/>{experienceIntake}
    {decision.handling.message&&(!valid||decision.handling.contextAvailable===false||!decision.aiAllowed||!decision.writingAvailable)&&<p>{decision.handling.message}</p>}
    {styleSelector}{factualAction}{operation&&<WritingProgress operation={operation} now={Date.now()} problem={progressProblem}/>}{decision.aiAllowed&&decision.writingAvailable&&<button type="button" disabled={activeWriting||busy||coolingDown&&selectedStyle!=='DIRECT'||!valid} onClick={()=>void (decision.topic?suggest():prepareGeneral())}>{writingLabel}</button>}
    <button type="button" disabled={busy||!valid} onClick={()=>{onDraft(fact);changed();}}>Use just the number</button>
@@ -185,7 +205,7 @@ export default function ApplicantClarification({applicationId,item,answer,onDraf
   return <section aria-label="Question guidance">
    <h4>{decision.kind==='BROWSER_INTERACTION'?'Browser assistance':decision.kind==='UNCLEAR'?'Question identification needed':decision.kind==='EXPLICIT_DISCLOSURE'?'Your explicit choice':decision.kind==='APPLICANT_DECISION'?'Your decision':narrative?'Prepare your response':'What we still need'}</h4>
    <p>{handling?.prompt??decision.prompt}</p>
-   <ExperienceEvidence references={handling?.references} known={handling?.known??decision.known}/>
+   <ExperienceEvidence references={handling?.references} known={handling?.known??decision.known}/>{!direct&&experienceIntake}
    {handling?.message&&<p>{handling.message}</p>}
    {format==='NUMBER'&&<p>Use the factual number for this field. Optional writing is unavailable for the observed control.</p>}
    {narrative&&decision.aiAllowed&&decision.writingAvailable&&handling?.writingEligible&&<p>CareerOS can draft a professional answer using your verified information.</p>}
@@ -217,6 +237,7 @@ export default function ApplicantClarification({applicationId,item,answer,onDraf
    {styleSelector}{summary.narrativeAvailable&&decision.aiAllowed&&decision.writingAvailable&&<button type="button" disabled={activeWriting||busy||coolingDown&&selectedStyle!=='DIRECT'} onClick={()=>void enrich()}>{writingLabel}</button>}
    {!operation&&!busy&&!error&&!showClarification&&(suggestion?.message||contextMessage)&&<p role={suggestion?.failureCategory?"alert":"status"}>{suggestion?.message||contextMessage}</p>}{coolingDown&&<p role="status">You can try again after {new Date(retryAt!).toLocaleTimeString()}.</p>}
   </section>}
+  {!numeric&&experienceIntake}
   {numeric&&<p>Use the factual number for this field. Optional writing is unavailable for the observed control.</p>}
   {showClarification&&<>
   {numeric&&<p>Enter your duration in “Your answer” below. Save & Continue confirms the fact and answer together.</p>}

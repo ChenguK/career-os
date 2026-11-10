@@ -72,6 +72,7 @@ public class WritingIntelligenceService {
   com.chengukargbo.careeros.preparation.ExperienceQuestion.parse(question,com.chengukargbo.careeros.questions.QuestionEnums.AnswerType.TEXT).ifPresent(q->topics.add(com.chengukargbo.careeros.preparation.ExperienceQuestion.topicKey(q.topic())));
   Set<Long> includedKnowledge=new HashSet<>();
   for(String topic:topics)for(var v:knowledge.approvedFor(topic)){
+   if(v.meaning().usageContexts().contains("APPLICANT_TESTIMONY")&&!v.meaning().usageContexts().contains("GLOBAL"))continue;
    if(!includedKnowledge.add(v.id()))continue;
    if(v.meaning().experience()==null)evidence.add(new Evidence("KNOWLEDGE:"+v.id(),"APPLICANT_APPROVED_KNOWLEDGE",v.originalLanguage()));
    var experience=v.meaning().experience();
@@ -174,17 +175,25 @@ public class WritingIntelligenceService {
  }
  private List<String> savedLimitations(tools.jackson.databind.JsonNode outcome){var values=new ArrayList<String>();outcome.path("limitations").forEach(n->values.add(n.asText()));return List.copyOf(values);}
  private List<String> reviewInstructions(Request request,List<String> findings){var values=new ArrayList<>(findings);if(ApplicantWritingContext.from(request)!=null)values.add(ApplicantWritingContext.RELATIONSHIP_REVIEW);if(request.priorDraft()!=null)values.add("Original previous wording for rewrite comparison, not factual evidence: "+request.priorDraft());return List.copyOf(values);}
- private boolean qualityPassed(Request request,Result critic){
+ boolean qualityPassed(Request request,Result critic){
   if(!Objects.toString(request.preferences(),"").contains("STYLE_REVIEW_V1"))return true;
   var quality=critic.quality();if(quality==null||!quality.complete()||request.priorDraft()!=null&&quality.meaningfullyDifferent()==null)return false;
   var selected=ApplicantWritingContext.style(request);if(selected==null)return false;
   boolean contextualStyle=Set.of(AnswerStyle.CONCISE,AnswerStyle.PROFESSIONAL,AnswerStyle.NARRATIVE).contains(selected);
   if(!contextualStyle)return true;
   var available=request.evidence().stream().filter(e->e.kind().startsWith("APPLICANT")&&!e.id().equals("CLARIFIED:DURATION")&&!e.id().equals("CLARIFIED:CONTEXT")&&!e.text().isBlank()).map(Evidence::id).collect(java.util.stream.Collectors.toSet());
-  var assessed=quality.contextEvidenceIds();
-  if(assessed==null||!available.containsAll(assessed))return false;
+  Set<String> required=request.evidence().stream().filter(e->Set.of("CLARIFIED:DURATION","CLARIFIED:CONTEXT").contains(e.id())).map(Evidence::id).collect(java.util.stream.Collectors.toSet());
+  if(FactFirstAnswer.current(request)){
+   var brief=FactFirstAnswer.prepare(request);
+   required=brief.required().stream().map(FactFirstAnswer.Fact::evidenceId).collect(java.util.stream.Collectors.toSet());
+   available=brief.supporting().stream().map(FactFirstAnswer.Fact::evidenceId).collect(java.util.stream.Collectors.toSet());
+   if(FactFirstAnswer.check(brief,critic.text()).hardFailure())return false;
+  }
+  var assessed=quality.contextEvidenceIds();var authorized=new HashSet<>(available);authorized.addAll(required);
+  if(assessed==null||!authorized.containsAll(assessed))return false;
+  var supporting=new HashSet<>(assessed);supporting.retainAll(available);
   boolean bare=request.evidence().stream().filter(e->e.id().equals("CLARIFIED:DURATION")).anyMatch(e->critic.text().strip().equalsIgnoreCase(e.text().strip())||critic.text().strip().equalsIgnoreCase("I have "+e.text().strip()));
-  if("INCLUDED".equals(quality.contextAssessment()))return !bare&&!assessed.isEmpty()&&critic.claims()!=null&&critic.claims().stream().anyMatch(c->assessed.contains(c.evidenceId())&&critic.text().contains(c.text()));
+  if("INCLUDED".equals(quality.contextAssessment()))return !bare&&!supporting.isEmpty()&&critic.claims()!=null&&critic.claims().stream().anyMatch(c->supporting.contains(c.evidenceId())&&c.text()!=null&&critic.text().contains(c.text()));
   // Relevance is assessed by the existing semantic critic. Validate its explicit
   // exception and evidence coverage, rather than interpreting arbitrary prose here.
   return Set.of("NO_SUITABLE_CONTEXT","EMPLOYER_CONSTRAINT").contains(Objects.toString(quality.contextAssessment(),""))
@@ -211,6 +220,22 @@ public class WritingIntelligenceService {
   var outcome=json.readValue((String)rows.getFirst().get("outcome_json"),Map.class);outcome.put("answerValidation",Map.of("passed",category.equals("ACCEPTED"),"category",category));
   jdbc.update("update writing_intelligence_runs set outcome_json=?,status=? where id=? and application_id=?",json.writeValueAsString(outcome),category.equals("ACCEPTED")?"DRAFT_REQUIRES_USER_REVIEW":"FACTUALITY_REVIEW_REQUIRED",draft.runId(),app);
   if(steps!=null&&draft.recommended()&&outcome.get("invocationId") instanceof String id){Runnable terminal=()->steps.record(app,UUID.fromString(id),category.equals("ACCEPTED")?"READY_FOR_USER_REVIEW":"VERIFICATION_REJECTED",provider(),draft.evidencePacket(),draft.revision()==null?draft.firstDraft():draft.revision(),category);if(org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive())org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(new org.springframework.transaction.support.TransactionSynchronization(){@Override public void afterCommit(){terminal.run();}});else terminal.run();}
+ }
+ /** Explicit local recheck: immutable historical run, saved critic, no provider invocation. */
+ public Draft recheckSavedAnswer(Long app,UUID invocation,List<Evidence> currentEvidence){
+  var rows=jdbc.queryForList("select id,evidence_packet_json,outcome_json,provider,model from writing_intelligence_runs where application_id=? and capability='ANSWER_WRITER' and outcome_json::jsonb->>'invocationId'=? order by id desc limit 1",app,invocation.toString());
+  if(rows.size()!=1)throw new Failure("WRITING_RECHECK_UNAVAILABLE","No complete saved writing result is available for local review.");
+  var row=rows.getFirst();var request=json.readValue((String)row.get("evidence_packet_json"),Request.class);var outcome=json.readTree((String)row.get("outcome_json"));
+  var current=new Request(request.capability(),request.question(),request.controlType(),currentEvidence,request.styleReferences(),request.preferences(),request.priorDraft(),request.revisionInstructions());
+  if(!FactFirstAnswer.current(request)||!sameAnswerScope(request,current))throw new Failure("WRITING_CONTEXT_CHANGED","Saved wording uses different facts. Review it before explicitly requesting new writing.");
+  var candidate=outcome.path("revision").has("text")?json.treeToValue(outcome.path("revision"),Result.class):json.treeToValue(outcome.path("firstDraft"),Result.class);
+  var criticNode=outcome.path("revision").has("text")?outcome.path("revisionCritic"):outcome.path("critic");
+  if(!criticNode.has("text"))throw new Failure("WRITING_RECHECK_UNAVAILABLE","The saved draft does not have a completed semantic review. No new AI call was made.");
+  var critic=json.treeToValue(criticNode,Result.class);var facts=verifier.reviewed(request,candidate,critic);
+  boolean accepted=facts.passed()&&!critic.revisionRecommended()&&qualityPassed(request,critic);
+  var savedProvider=providers.stream().filter(p->p.id().equals(row.get("provider"))&&p.model().equals(row.get("model"))).findFirst().orElseThrow(()->new Failure("WRITING_RECHECK_UNAVAILABLE","The saved provider identity is unavailable for local audit. No AI request was made."));
+  if(steps!=null)steps.record(app,invocation,accepted?"LOCAL_RECHECK_ACCEPTED":"LOCAL_RECHECK_REJECTED",savedProvider,request,candidate,accepted?"CHECKED_PENDING_APPLICANT_REVIEW":"CURRENT_POLICY_REJECTED");
+  return new Draft(((Number)row.get("id")).longValue(),candidate.text(),(String)row.get("provider"),(String)row.get("model"),request,candidate,critic,null,facts,false,accepted,"EXISTING_SAVED_REVIEW",List.of("Explicit local recheck; historical model outputs and rejection records remain unchanged"));
  }
  public Result suggest(Long app,UUID invocation,Request request){return infer(app,invocation,"SEMANTIC_SUGGESTIONS",provider(),request);}
  private Draft finish(Long app,UUID invocation,WritingIntelligenceProvider provider,Request request,Result first,Result savedCritic,Result savedRevision,WritingContent.AiPolicy policy){return finish(app,invocation,provider,request,first,savedCritic,savedRevision,policy,null);}

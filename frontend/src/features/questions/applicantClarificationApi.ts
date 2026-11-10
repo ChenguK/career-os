@@ -21,3 +21,6 @@ async function queueWriting(app:number,kind:string,input:unknown,answerAtStart?:
  const operation=await apiRequest<WritingStatus>(`${base(app)}/writing`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,input,answerAtStart:answerAtStart??''})});
  return {knowledgeId:null,text:'',message:operation.message,generated:false,provider:null,model:null,writingState:'BACKGROUND',operation};
 }
+
+export const confirmExperience=(app:number,item:Pick<ReviewItem,'externalId'|'fingerprint'>,topic:string,statement:string,context:ExperienceContext,reusable:boolean)=>apiRequest<{id:number}>(`${base(app)}/experience`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({externalId:item.externalId,expectedFingerprint:item.fingerprint,topic,statement,context,reusable,confirmed:true,parentRevisionId:null})});
+export const recheckWriting=(app:number,item:Pick<ReviewItem,'externalId'|'fingerprint'>)=>apiRequest<WritingStatus>(`${base(app)}/writing/recheck`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({externalId:item.externalId,expectedFingerprint:item.fingerprint})});

@@ -50,6 +50,25 @@ public class ApplicantClarificationService {
         public Suggested(Long id,String text,String message,boolean generated,String provider,String model){this(id,text,message,generated,provider,model,true);}
     }
     public record Confirmation(String externalId,String expectedFingerprint,Long knowledgeId,String answer,boolean factsConfirmed) {}
+    public record TestimonyInput(String externalId,String expectedFingerprint,String topic,String statement,
+        ExperienceContext context,boolean reusable,boolean confirmed,Long parentRevisionId) {}
+    /** Explicit applicant testimony. No résumé match, AI interpretation or duration inference. */
+    public View confirmTestimony(Long app,TestimonyInput input){
+        requireActive(app);var q=current(app,input.externalId(),input.expectedFingerprint());
+        if(!input.confirmed()||input.context()==null||input.context()==ExperienceContext.UNVERIFIED_RESUME_INFERENCE)throw error("Confirm your description and its experience context.");
+        if(input.statement()==null||input.statement().isBlank()||input.statement().length()>1500||input.topic()==null||input.topic().isBlank()||input.topic().length()>100)throw error("Supply the skill or responsibility and your description, within the displayed limits.");
+        var contexts=new ArrayList<String>(List.of("APPLICANT_TESTIMONY","ORIGIN_APPLICATION:"+app,"CONTEXT:"+input.context().name()));
+        if(input.reusable())contexts.add("GLOBAL");else contexts.addAll(List.of("APPLICATION:"+app,"QUESTION:"+q.getQuestionFingerprint()));
+        if(input.parentRevisionId()!=null){var prior=knowledge.history().stream().filter(v->v.id().equals(input.parentRevisionId())).findFirst().orElseThrow(()->error("This saved experience is unavailable."));
+            if(prior.meaning().usageContexts().stream().anyMatch(v->v.startsWith("QUESTION:")&&!v.equals("QUESTION:"+q.getQuestionFingerprint())))throw error("This correction belongs to another question version.");
+            if(prior.meaning().usageContexts().contains("GLOBAL")&&!input.reusable())throw error("A reusable correction must explicitly retain future-use scope. You can add a separate question-only description instead.");
+            if(prior.meaning().experience()!=null)throw error("Correct the saved duration through its existing experience clarification, keeping duration and context separate.");
+            if(!prior.meaning().usageContexts().contains("GLOBAL")&&!prior.meaning().usageContexts().contains("APPLICATION:"+app))throw error("This correction belongs to another application.");
+        }
+        var meaning=new Meaning(null,null,null,null,null,contexts,List.of(),List.of(),null,List.of());
+        return knowledge.save(new ApplicantKnowledgeService.Input(input.topic(),ApplicantKnowledgeService.Kind.SKILL,input.statement(),meaning,Disposition.APPROVED,input.parentRevisionId(),null));
+    }
+
     private com.chengukargbo.careeros.questions.QuestionAnswerHistoryService answerHistory;
     @org.springframework.beans.factory.annotation.Autowired void answerHistory(com.chengukargbo.careeros.questions.QuestionAnswerHistoryService value){answerHistory=value;}
     private final ApplicantFactResolutionService facts;
@@ -184,7 +203,7 @@ public class ApplicantClarificationService {
     }
     private boolean sameWording(String a,String b){return a.toLowerCase(Locale.ROOT).replaceAll("[\\p{P}\\p{Z}\\s]+","").equals(b.toLowerCase(Locale.ROOT).replaceAll("[\\p{P}\\p{Z}\\s]+",""));}
     private Suggested rejected(WritingIntelligenceService.Draft draft,Long id,boolean confirm){
-        String message=!draft.factuality().passed()?"CareerOS could not confirm part of this answer using your saved experience. Your current answer was kept.":!draft.recommended()?"CareerOS could not finish wording that meets the selected style. Your current answer was kept. Choose another compatible style or try a new rewrite.":"The suggested wording does not fit this employer's answer requirements. Your current answer was kept.";
+        String message=!draft.factuality().passed()?"CareerOS could not confirm the AI-edited wording. Your answer was kept.":!draft.recommended()?"The edited answer did not include the supporting context requested by this style. Your answer was kept.":"The suggested wording does not fit this employer's answer requirements. Your current answer was kept.";
         return new Suggested(id,"",message,false,draft.provider(),draft.model(),confirm,"ANSWER_VALIDATION_REJECTED",false,"REJECTED",null);
     }
     private Suggested writingFailure(Long id,boolean confirm,WritingIntelligenceProvider.Failure failure){
@@ -257,8 +276,8 @@ public class ApplicantClarificationService {
                     if(!"APPLICANT_CONFIRMED".equals(experience.verificationStatus())||!"GLOBAL".equals(experience.scope())||Objects.toString(experience.workDescription(),"").isBlank())continue;
                     result.add(new WritingIntelligenceProvider.Evidence("KNOWLEDGE:"+fact.id(),"APPLICANT_EXPERIENCE_CONTEXT",experience.context().name().toLowerCase(Locale.ROOT).replace('_',' ')+": "+experience.workDescription(),new WritingIntelligenceProvider.EvidenceSource(topic,experience.context().name(),List.of(),"KNOWLEDGE:"+fact.id(),null,null,null,null)));
                 }else{
-                    if(fact.meaning().usageContexts().stream().anyMatch(v->v.startsWith("APPLICATION:")&&!v.equals("APPLICATION:"+app)))continue;
-                    result.add(new WritingIntelligenceProvider.Evidence("KNOWLEDGE:"+fact.id(),"APPLICANT_CONFIRMED_CONTEXT",fact.originalLanguage(),new WritingIntelligenceProvider.EvidenceSource(topic,"APPLICANT_CONFIRMED_FACT",List.of(),"KNOWLEDGE:"+fact.id(),null,null,null,null)));
+                    if(fact.meaning().usageContexts().stream().anyMatch(v->v.startsWith("APPLICATION:")&&!v.equals("APPLICATION:"+app)||v.startsWith("QUESTION:")&&!v.equals("QUESTION:"+q.getQuestionFingerprint())))continue;
+                    result.add(new WritingIntelligenceProvider.Evidence("KNOWLEDGE:"+fact.id(),"APPLICANT_CONFIRMED_CONTEXT",fact.originalLanguage(),new WritingIntelligenceProvider.EvidenceSource(topic,fact.meaning().usageContexts().contains("APPLICANT_TESTIMONY")?fact.meaning().usageContexts().stream().filter(v->v.startsWith("CONTEXT:")).map(v->"APPLICANT_CONFIRMED_"+v.substring(8)).findFirst().orElse("APPLICANT_CONFIRMED_FACT"):"APPLICANT_CONFIRMED_FACT",List.of(),"KNOWLEDGE:"+fact.id(),null,fact.meaning().usageContexts().contains("APPLICANT_TESTIMONY")?"APPLICANT_TESTIMONY":null,null,null)));
                 }
                 retained++;
             }
@@ -296,6 +315,14 @@ public class ApplicantClarificationService {
             if(!valid)return rejected(draft,proposal==null?null:proposal.id(),proposal!=null);
             return completed(new Suggested(proposal==null?null:proposal.id(),draft.text(),"Review or edit the suggested answer. Only new factual notes need confirmation; existing verified facts remain approved.",true,draft.provider(),draft.model(),proposal!=null),draft,Boolean.TRUE.equals(input.rewrite()),input.previousAnswer());
         }catch(WritingIntelligenceProvider.Failure failure){return writingFailure(proposal==null?null:proposal.id(),proposal!=null,failure);}
+    }
+    public Suggested recheckGeneral(Long app,UUID invocation,GeneralInput input,Long knowledgeId){
+        requireActive(app);var q=current(app,input.externalId(),input.expectedFingerprint());var decision=get(app,input.externalId(),input.expectedFingerprint(),invocation);
+        if(!decision.aiAllowed())throw error("This employer requires your own writing. Your answer is preserved.");
+        boolean contextual=decision.handling().format().equals("CONTEXTUAL_DURATION");
+        var evidence=generalWritingEvidence(app,q,input.notes(),contextual,invocation);var draft=writing.recheckSavedAnswer(app,invocation,evidence);
+        if(!draft.recommended()||!draft.factuality().passed()||!fits(q,draft.text())||contextual&&!contextualAnswer(q,draft.text(),input.notes(),evidence))return rejected(draft,knowledgeId,knowledgeId!=null);
+        return new Suggested(knowledgeId,draft.text(),"Your edited answer is ready to review. CareerOS rechecked the saved result without a new AI request.",true,draft.provider(),draft.model(),knowledgeId!=null);
     }
     private void validateGeneralValue(ObservedQuestion q,Decision decision,String answer){
         String format=decision.handling().format();
@@ -375,7 +402,7 @@ public class ApplicantClarificationService {
             boolean valid=!(!draft.recommended()||!draft.factuality().passed()||!fits(q,draft.text())||contextual&&!contextualAnswer(q,draft.text(),proposal.meaning().experience().duration().toPlainString(),evidence));
             writing.clarifiedValidation(app,draft,valid?"ACCEPTED":"ANSWER_VALIDATION_REJECTED");
             if(!valid)return rejected(draft,proposal.id(),!proposal.disposition().equals("APPROVED"));
-            return completed(new Suggested(proposal.id(),draft.text(),proposal.disposition().equals("APPROVED")?"Suggested wording requires your review. Your saved facts remain confirmed; only this answer needs approval.":"Suggested wording requires your review. Your facts are not verified until you confirm them.",true,draft.provider(),draft.model(),!proposal.disposition().equals("APPROVED")),draft,Boolean.TRUE.equals(input.rewrite()),input.previousAnswer());
+            return completed(new Suggested(proposal.id(),draft.text(),proposal.disposition().equals("APPROVED")?"Suggested wording requires your review. Your saved facts remain confirmed; only this answer needs approval.":"Suggested wording requires your review. Confirm your own experience with Save & Continue; no external proof is required.",true,draft.provider(),draft.model(),!proposal.disposition().equals("APPROVED")),draft,Boolean.TRUE.equals(input.rewrite()),input.previousAnswer());
         }catch(WritingIntelligenceProvider.Failure unavailable){return writingFailure(proposal.id(),!proposal.disposition().equals("APPROVED"),unavailable);}
     }
     private ExperienceSummary experienceSummary(Long app,ObservedQuestion q,ExperienceQuestion meaning,Decision decision) {
