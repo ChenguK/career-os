@@ -30,6 +30,44 @@ public class WritingEvidenceVerifier {
   }
   return new Outcome(findings.isEmpty(),List.copyOf(findings),List.copyOf(checks));
  }
+ record LabelCorrection(String text,String opening,String originalLabel,String employerLabel) {}
+
+ /** Restore the employer label only within an otherwise identical zero-duration opening. */
+ Optional<LabelCorrection> employerLabelCorrection(WritingIntelligenceProvider.Request request,String text){
+  if(!FactFirstAnswer.current(request)||!"TEXT".equals(request.controlType()))return Optional.empty();
+  var subject=com.chengukargbo.careeros.preparation.ExperienceQuestion.requestedSubject(request.question());
+  if(subject==null||!subject.matches("[A-Za-z0-9]+/[A-Za-z0-9]+"))return Optional.empty();
+  var parts=subject.split("/");
+  var catalog=com.chengukargbo.careeros.evidence.SkillRelationshipCatalog.DEFAULT;
+  if(catalog.recognize(parts[0]).size()!=1||catalog.recognize(parts[1]).size()!=1||catalog.recognize(subject).size()!=2)
+   return Optional.empty();
+  if(Pattern.compile("(?i)\\b(?:separately|respectively|combined|total)\\b").matcher(request.question()).find())return Optional.empty();
+  var required=FactFirstAnswer.prepare(request).required();
+  String exact="0 years of professional experience with "+subject+".";
+  if(required.size()!=1||!required.getFirst().quote().equals(exact)
+      ||!"CLARIFIED:DURATION".equals(required.getFirst().evidenceId()))return Optional.empty();
+  String variant=String.join(" or ",parts);
+  String prefix=text.startsWith("I have ")?"I have ":"";
+  String opening=prefix+exact.replace(subject,variant);
+  if(!text.startsWith(opening)||text.indexOf(variant,opening.length())>=0)return Optional.empty();
+  return Optional.of(new LabelCorrection(prefix+exact+text.substring(opening.length()),opening,variant,subject));
+ }
+
+ Optional<WritingIntelligenceProvider.Result> restoreEmployerLabel(WritingIntelligenceProvider.Request request,
+     WritingIntelligenceProvider.Result draft,WritingIntelligenceProvider.Result critic){
+  if(!draft.text().equals(critic.text())||critic.quality()==null||!critic.quality().grounded()||critic.revisionRecommended())
+   return Optional.empty();
+  return employerLabelCorrection(request,draft.text()).map(correction->{
+   var claims=critic.claims().stream().map(claim->{
+    if(!"CLARIFIED:DURATION".equals(claim.evidenceId())||claim.text()==null||!correction.opening().contains(claim.text()))return claim;
+    return new WritingIntelligenceProvider.Claim(claim.text().replace(correction.originalLabel(),correction.employerLabel()),
+        claim.evidenceId(),claim.supportingQuote());
+   }).toList();
+   return new WritingIntelligenceProvider.Result(correction.text(),critic.strategy(),critic.selectedEvidenceIds(),
+       claims,critic.criticFindings(),false,null,critic.quality());
+  });
+ }
+
  /** Semantic entailment comes from the configured critic, never from keyword overlap. */
  public Outcome reviewed(WritingIntelligenceProvider.Request packet,WritingIntelligenceProvider.Result draft,WritingIntelligenceProvider.Result critic){
   if(!Objects.equals(draft.text(),critic.text()))return new Outcome(false,List.of("CRITIC_CHANGED_DRAFT: The preserved wording was changed"),List.of());

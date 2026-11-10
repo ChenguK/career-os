@@ -23,4 +23,30 @@ class WritingCitationRolesTest {
 
  @Test void evenUnusedSelectedIdsMustBelongToTheAuthorizedBrief(){var s=saved();var c=s.critic();var invalid=new Result(c.text(),c.strategy(),List.of("RESUME:1139:SKILL:RESTful API Design"),c.claims(),List.of(),false,null,c.quality());assertThat(new WritingEvidenceVerifier().reviewed(s.request(),s.revision(),invalid).passed()).isFalse();}
 
+ @Test void compoundLabelsKeepDistinctCanonicalTechnologies(){
+  var catalog=com.chengukargbo.careeros.evidence.SkillRelationshipCatalog.DEFAULT;
+  assertThat(catalog.recognize("AWS/Azure")).containsExactlyInAnyOrder("aws","azure");
+  assertThat(catalog.recognize("React/Vue")).containsExactlyInAnyOrder("react","vue");
+  assertThat(catalog.recognize("JavaScript/TypeScript")).containsExactlyInAnyOrder("javascript","typescript");
+  assertThat(catalog.recognize("MySQL/PostgreSQL")).containsExactlyInAnyOrder("mysql","postgresql");
+  assertThat(catalog.recognize("Docker/Kubernetes")).containsExactlyInAnyOrder("docker","kubernetes");
+  assertThat(catalog.recognize("Python/Django/FastAPI")).containsExactlyInAnyOrder("python","django","fastapi");
+  assertThat(catalog.recognize("Amazon Web Services experience")).containsExactly("aws");
+ }
+
+ @Test void restoresOnlyTheExactZeroDurationOpening(){
+  var fixture=saved();
+  var verifier=new WritingEvidenceVerifier();
+  String canonical=fixture.revision().text();
+  String variant=canonical.replace("Azure/AWS","Azure or AWS");
+  assertThat(verifier.employerLabelCorrection(fixture.request(),variant)).hasValueSatisfying(correction->
+      assertThat(correction.text()).isEqualTo(canonical));
+  assertThat(verifier.employerLabelCorrection(fixture.request(),variant.replace("0 years","2 years"))).isEmpty();
+  assertThat(verifier.employerLabelCorrection(fixture.request(),variant.replace("Azure or AWS","AWS"))).isEmpty();
+  var request=fixture.request();
+  var separate=new Request(request.capability(),"Report each duration separately. "+request.question(),request.controlType(),
+      request.evidence(),request.styleReferences(),request.preferences(),request.priorDraft(),request.revisionInstructions(),request.prepared());
+  assertThat(verifier.employerLabelCorrection(separate,variant)).isEmpty();
+ }
+
 }

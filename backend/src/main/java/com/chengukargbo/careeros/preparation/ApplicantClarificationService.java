@@ -56,7 +56,7 @@ public class ApplicantClarificationService {
     public View confirmTestimony(Long app,TestimonyInput input){
         requireActive(app);var q=current(app,input.externalId(),input.expectedFingerprint());
         if(!input.confirmed()||input.context()==null||input.context()==ExperienceContext.UNVERIFIED_RESUME_INFERENCE)throw error("Confirm your description and its experience context.");
-        if(input.statement()==null||input.statement().isBlank()||input.statement().length()>1500||input.topic()==null||input.topic().isBlank()||input.topic().length()>100)throw error("Supply the skill or responsibility and your description, within the displayed limits.");
+        if(input.statement()==null||input.statement().isBlank()||input.statement().length()>1500||input.topic()==null||input.topic().isBlank())throw error("Enter a skill or responsibility and a description of up to 1,500 characters.");
         var contexts=new ArrayList<String>(List.of("APPLICANT_TESTIMONY","ORIGIN_APPLICATION:"+app,"CONTEXT:"+input.context().name()));
         if(input.reusable())contexts.add("GLOBAL");else contexts.addAll(List.of("APPLICATION:"+app,"QUESTION:"+q.getQuestionFingerprint()));
         if(input.parentRevisionId()!=null){var prior=knowledge.history().stream().filter(v->v.id().equals(input.parentRevisionId())).findFirst().orElseThrow(()->error("This saved experience is unavailable."));
@@ -267,8 +267,11 @@ public class ApplicantClarificationService {
         // Reuse current applicant-confirmed accounts as well as résumé evidence;
         // question-scoped notes never acquire global scope through writing.
         var topics=knowledge.history().stream().map(View::topic).distinct().toList();int retained=0;
+        var catalog=com.chengukargbo.careeros.evidence.SkillRelationshipCatalog.DEFAULT;
+        var requestedSkills=writing.questionAwareEvidence(app,invocation)?catalog.recognize(q.getQuestionText()):Set.<String>of();
         for(String topic:topics){
-            if(!query.contains(" "+ApplicantFactSemanticResolver.normalize(topic)+" "))continue;
+            if(!query.contains(" "+ApplicantFactSemanticResolver.normalize(topic)+" ")
+                &&Collections.disjoint(requestedSkills,catalog.recognize(topic)))continue;
             for(var fact:knowledge.approvedFor(topic)){
                 if(retained>=6)break;
                 var experience=fact.meaning().experience();
@@ -316,6 +319,15 @@ public class ApplicantClarificationService {
             return completed(new Suggested(proposal==null?null:proposal.id(),draft.text(),"Review or edit the suggested answer. Only new factual notes need confirmation; existing verified facts remain approved.",true,draft.provider(),draft.model(),proposal!=null),draft,Boolean.TRUE.equals(input.rewrite()),input.previousAnswer());
         }catch(WritingIntelligenceProvider.Failure failure){return writingFailure(proposal==null?null:proposal.id(),proposal!=null,failure);}
     }
+    boolean applicantEvidenceChanged(Long app,String external,String fingerprint,UUID invocation,List<WritingIntelligenceProvider.Evidence> saved){
+        var question=current(app,external,fingerprint);
+        var current=generalEvidence(app,question,null,invocation);
+        return !confirmedWritingFacts(saved).equals(confirmedWritingFacts(current));
+    }
+    private Set<WritingIntelligenceProvider.Evidence> confirmedWritingFacts(List<WritingIntelligenceProvider.Evidence> evidence){
+        return evidence.stream().filter(fact->fact.id().matches("KNOWLEDGE:[0-9]+")).collect(java.util.stream.Collectors.toSet());
+    }
+
     public Suggested recheckGeneral(Long app,UUID invocation,GeneralInput input,Long knowledgeId){
         requireActive(app);var q=current(app,input.externalId(),input.expectedFingerprint());var decision=get(app,input.externalId(),input.expectedFingerprint(),invocation);
         if(!decision.aiAllowed())throw error("This employer requires your own writing. Your answer is preserved.");

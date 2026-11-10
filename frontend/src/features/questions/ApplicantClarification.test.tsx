@@ -140,3 +140,34 @@ it('requires a separate explicit choice for reusable facts and permits declining
 it('offers an explicit local recheck without starting another AI rewrite or approving the answer',async()=>{
  vi.mocked(getClarification).mockResolvedValue(narrative());vi.mocked(getWritingStatus).mockResolvedValue({id:'saved',state:'REJECTED',stage:'REJECTED',message:'The earlier wording was rejected.',retryAt:null,style:'PROFESSIONAL',answerAtStart:'',result:null});vi.mocked(recheckWriting).mockResolvedValue({id:'saved',state:'COMPLETED',stage:'COMPLETED',message:'Your edited answer is ready to review.',retryAt:null,style:'PROFESSIONAL',answerAtStart:'',result:{knowledgeId:null,text:'I used AWS in personal projects.',message:'Rechecked locally.',generated:true,provider:'GROQ',model:'fixture',writingState:'VERIFIED'}});render(<Harness/>);await userEvent.click(await screen.findByRole('button',{name:'Recheck saved wording'}));expect(await screen.findByDisplayValue('I used AWS in personal projects.')).toBeVisible();expect(suggestGeneralAnswer).not.toHaveBeenCalled();expect(confirmClarification).not.toHaveBeenCalled();
 });
+
+it('shows a rejected draft separately and copies a checked correction only after an explicit action',async()=>{
+ vi.mocked(getClarification).mockResolvedValue(narrative());
+ const status={id:'review',state:'REJECTED',stage:'REJECTED',message:'Review the draft',retryAt:null,style:'PROFESSIONAL' as const,answerAtStart:'Previous wording',result:null};
+ const corrected='I have 0 years of professional experience with Azure/AWS.';
+ vi.mocked(getWritingStatus).mockResolvedValue({...status,draftReview:{text:'I have 0 years of professional experience with Azure or AWS.',issues:['Restore the employer’s technology label.'],correction:corrected}});
+ vi.mocked(recheckWriting).mockResolvedValue({...status,state:'COMPLETED',result:{knowledgeId:null,text:corrected,message:'Checked',generated:true,provider:'CONTROLLED',model:'fixture',writingState:'VERIFIED'}});
+ render(<Harness question={{...item,answer:'Previous wording'}}/>);
+ await screen.findByText('Restore the employer’s technology label.');
+ expect(screen.getByLabelText('Your answer')).toHaveValue('Previous wording');
+ await userEvent.click(screen.getByRole('button',{name:'Apply suggested correction'}));
+ await waitFor(()=>expect(screen.getByLabelText('Your answer')).toHaveValue(corrected));
+ expect(recheckWriting).toHaveBeenCalledWith(42,expect.objectContaining({externalId:item.externalId}),'review');
+ expect(confirmClarification).not.toHaveBeenCalled();
+ expect(suggestGeneralAnswer).not.toHaveBeenCalled();
+});
+
+it('requires an explicit transfer from an edited draft to the current answer',async()=>{
+ vi.mocked(getClarification).mockResolvedValue(narrative());
+ vi.mocked(getWritingStatus).mockResolvedValue({id:'material',state:'REJECTED',stage:'REJECTED',message:'Review the draft',retryAt:null,style:'PROFESSIONAL',answerAtStart:'My current wording',result:null,draftReview:{text:'I have 2 years of professional AWS experience.',issues:['The draft changed your confirmed duration.'],correction:null}});
+ render(<Harness question={{...item,answer:'My current wording'}}/>);
+ await userEvent.click(await screen.findByRole('button',{name:'Edit draft'}));
+ expect(screen.getByRole('button',{name:'Use my edited wording'})).toBeDisabled();
+ const editor=screen.getByRole('textbox',{name:'Edit AI draft'});
+ await userEvent.clear(editor);
+ await userEvent.type(editor,'I used AWS during training.');
+ expect(screen.getByLabelText('Your answer')).toHaveValue('My current wording');
+ await userEvent.click(screen.getByRole('button',{name:'Use my edited wording'}));
+ expect(screen.getByLabelText('Your answer')).toHaveValue('I used AWS during training.');
+ expect(confirmClarification).not.toHaveBeenCalled();
+});

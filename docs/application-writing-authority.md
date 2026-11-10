@@ -516,3 +516,26 @@ It makes no provider request and grants no answer approval, reusable-fact author
 or employer execution authority. A result appears only under the existing manual-edit
 protection; Save & Continue remains the answer approval boundary. Missing review or
 changed evidence cannot be repaired by silently generating another draft.
+
+### Review of saved AI drafts
+
+The question controller reads completed drafts and validation findings from the
+writing journal. It displays a draft that needs review separately from the
+application answer. A provider failure can have a saved draft when generation
+finished before verification failed. The applicant can inspect that wording,
+edit a copy, or request another rewrite. Save & Continue remains the approval
+boundary.
+
+Question writing matches confirmed knowledge against each canonical technology
+in a compound employer label. Each technology keeps its own identity.
+Applicant-confirmed AWS training supports AWS training experience. Confirmed
+professional duration and the employer’s question scope remain separate.
+The operation retains its evidence packet, and a later change in relevant
+confirmed knowledge makes that result stale for delivery.
+
+A saved semantic review can support a narrow local correction of a zero-duration
+opening when only the separator between two known technologies differs from
+the employer’s original label. The controller shows the proposed wording and
+lets the applicant apply it. CareerOS reruns local validation and checks the
+current evidence before delivering the correction. The journal retains the
+original AI wording and records the correction separately.

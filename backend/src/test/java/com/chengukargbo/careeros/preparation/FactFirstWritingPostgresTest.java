@@ -31,13 +31,15 @@ class FactFirstWritingPostgresTest {
   var b=FactFirstAnswer.prepare(r);var direct=b.required().getFirst();var project=b.supporting().getFirst();
   String text="I have "+b.factualAnswer()+" "+(project.realizations().isEmpty()?"My personal project work includes building RESTful endpoints and React interfaces with Node.js and Express.":project.realizations().getLast());
   if(mode.equals("TESTIMONY"))text="I have "+b.factualAnswer()+" "+project.quote();
+  if(mode.equals("LABEL"))text=text.replace("Azure/AWS","Azure or AWS");
   if(mode.equals("NUMBER"))text=text.replace("0 years","5 years");
   if(mode.equals("IMPLICATION"))text+=" This makes me ready for AWS infrastructure responsibilities.";
   if(mode.equals("INVENTED"))text+=" I managed Kubernetes production clusters.";
   if(mode.equals("PARAPHRASE"))text="I have "+b.factualAnswer()+" My personal project involved building RESTful endpoints and React interfaces with Node.js and Express.";
   if(r.capability()==Capability.WRITING_CRITIC)text=r.priorDraft();
   String contextual=text.substring(text.indexOf(". ")+2);
-  var claims=List.of(new Claim(direct.quote(),direct.evidenceId(),direct.quote()),new Claim(contextual,project.evidenceId(),project.quote()));
+  String directSpan=mode.equals("LABEL")?direct.quote().replace("Azure/AWS","Azure or AWS"):direct.quote();
+  var claims=List.of(new Claim(directSpan,direct.evidenceId(),direct.quote()),new Claim(contextual,project.evidenceId(),project.quote()));
   boolean rejected=mode.equals("IMPLICATION")||mode.equals("INVENTED");
   return new Result(text,"Controlled editor",List.of(direct.evidenceId(),project.evidenceId()),claims,rejected?List.of("Unsupported platform-specific relationship; project evidence does not establish that responsibility"):List.of(),rejected,null,new QualityReview(!rejected,true,"",true,"INCLUDED",mode.equals("TESTIMONY")?List.of(direct.evidenceId(),project.evidenceId()):List.of(project.evidenceId())));
  }
@@ -110,6 +112,47 @@ class FactFirstWritingPostgresTest {
  @Test void localRecheckRejectsChangedEvidenceWithoutAProviderCall(){
   mode="PARAPHRASE";var done=run("PROFESSIONAL");jdbc.update("update writing_intelligence_steps set provider_request_metadata_json=jsonb_set(provider_request_metadata_json::jsonb,'{state}',to_jsonb('REJECTED'::text))::text where application_id=? and invocation_id=? and purpose='CONTINUATION_COMPLETED'",app,done.id());int count=calls.size();testimony("AWS","I used AWS in Moods.",ApplicantKnowledgeService.ExperienceContext.PERSONAL_PROJECT,false,null);
   assertThatThrownBy(()->continuation.recheck(app,external,fingerprint)).isInstanceOfSatisfying(Failure.class,e->assertThat(e.code()).isEqualTo("WRITING_CONTEXT_CHANGED"));assertThat(calls).hasSize(count);noExecution();
+ }
+
+ @Test void bootcampTestimonyWithAnExtendedTopicReachesTheEditor(){
+  var fact=testimony("AWS experience","0 professional experience, but I used AWS in my Boot Camp training and have lots of experience with similar storage software",ApplicantKnowledgeService.ExperienceContext.BOOTCAMP_PROJECT,true,null);
+  mode="TESTIMONY";
+  var done=run("PROFESSIONAL");
+  var brief=FactFirstAnswer.prepare(calls.getFirst());
+  assertThat(brief.required().getFirst().quote()).contains("0 years","Azure/AWS");
+  assertThat(brief.supporting().getFirst().evidenceId()).isEqualTo("KNOWLEDGE:"+fact.id());
+  assertThat(brief.supporting().getFirst().classification()).isEqualTo("APPLICANT_CONFIRMED_BOOTCAMP_PROJECT");
+  assertThat(done.result().text()).contains("I used AWS in my Boot Camp training");
+  noExecution();
+ }
+
+ @Test void savedRejectedLabelCanBeCorrectedWithoutInferenceOrApproval(){
+  mode="LABEL";
+  var done=run("PROFESSIONAL");
+  assertThat(done.state()).isEqualTo("REJECTED");
+  assertThat(done.result().text()).isEmpty();
+  assertThat(done.draftReview().text()).contains("Azure or AWS");
+  assertThat(done.draftReview().correction()).contains("Azure/AWS");
+  int count=calls.size();
+  var corrected=continuation.recheck(app,external,fingerprint,done.id());
+  assertThat(corrected.result().text()).isEqualTo(done.draftReview().correction());
+  assertThat(calls).hasSize(count);
+  assertThat(jdbc.queryForObject("select count(*) from writing_intelligence_steps where invocation_id=? and purpose='VERIFICATION_REJECTED'",Integer.class,done.id())).isEqualTo(1);
+  noExecution();
+ }
+
+ @Test void newTestimonyMakesACompletedDraftStaleWithoutChangingItsSnapshot(){
+  mode="PARAPHRASE";
+  var done=run("PROFESSIONAL");
+  var original=calls.getFirst();
+  testimony("Amazon Web Services experience","I used AWS in my training.",ApplicantKnowledgeService.ExperienceContext.BOOTCAMP_PROJECT,true,null);
+  var stale=continuation.get(app,external,fingerprint);
+  assertThat(stale.id()).isEqualTo(done.id());
+  assertThat(stale.staleEvidence()).isTrue();
+  assertThat(stale.draftReview().text()).isEqualTo(done.result().text());
+  assertThat(original.evidence()).noneMatch(e->e.text().contains("I used AWS in my training."));
+  assertThat(calls).hasSize(2);
+  noExecution();
  }
 
 }

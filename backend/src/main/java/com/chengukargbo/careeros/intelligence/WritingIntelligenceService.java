@@ -221,28 +221,107 @@ public class WritingIntelligenceService {
   jdbc.update("update writing_intelligence_runs set outcome_json=?,status=? where id=? and application_id=?",json.writeValueAsString(outcome),category.equals("ACCEPTED")?"DRAFT_REQUIRES_USER_REVIEW":"FACTUALITY_REVIEW_REQUIRED",draft.runId(),app);
   if(steps!=null&&draft.recommended()&&outcome.get("invocationId") instanceof String id){Runnable terminal=()->steps.record(app,UUID.fromString(id),category.equals("ACCEPTED")?"READY_FOR_USER_REVIEW":"VERIFICATION_REJECTED",provider(),draft.evidencePacket(),draft.revision()==null?draft.firstDraft():draft.revision(),category);if(org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive())org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(new org.springframework.transaction.support.TransactionSynchronization(){@Override public void afterCommit(){terminal.run();}});else terminal.run();}
  }
- /** Explicit local recheck: immutable historical run, saved critic, no provider invocation. */
- public Draft recheckSavedAnswer(Long app,UUID invocation,List<Evidence> currentEvidence){
+ public record DraftReview(String text,List<String> issues,String correction) {}
+ private record SavedReview(Long id,String provider,String model,Request request,Result candidate,Result critic,
+     tools.jackson.databind.JsonNode outcome) {}
+ private Optional<SavedReview> savedReview(Long app,UUID invocation){
   var rows=jdbc.queryForList("select id,evidence_packet_json,outcome_json,provider,model from writing_intelligence_runs where application_id=? and capability='ANSWER_WRITER' and outcome_json::jsonb->>'invocationId'=? order by id desc limit 1",app,invocation.toString());
-  if(rows.size()!=1)throw new Failure("WRITING_RECHECK_UNAVAILABLE","No complete saved writing result is available for local review.");
-  var row=rows.getFirst();var request=json.readValue((String)row.get("evidence_packet_json"),Request.class);var outcome=json.readTree((String)row.get("outcome_json"));
+  if(rows.isEmpty())return Optional.empty();
+  var row=rows.getFirst();
+  var outcome=json.readTree((String)row.get("outcome_json"));
+  boolean revised=outcome.path("revision").has("text");
+  var candidate=outcome.path(revised?"revision":"firstDraft");
+  if(!candidate.has("text"))return Optional.empty();
+  var critic=outcome.path(revised?"revisionCritic":"critic");
+  return Optional.of(new SavedReview(((Number)row.get("id")).longValue(),(String)row.get("provider"),(String)row.get("model"),
+      json.readValue((String)row.get("evidence_packet_json"),Request.class),json.treeToValue(candidate,Result.class),
+      critic.has("text")?json.treeToValue(critic,Result.class):null,outcome));
+ }
+ private Optional<Result> checkedLabelCorrection(SavedReview saved){
+  if(saved.critic()==null)return Optional.empty();
+  return checkedLabelCorrection(saved.request(),saved.candidate(),saved.critic());
+ }
+ private Optional<Result> checkedLabelCorrection(Request request,Result candidate,Result critic){
+  return verifier.restoreEmployerLabel(request,candidate,critic)
+      .filter(corrected->verifier.reviewed(request,corrected,corrected).passed()&&qualityPassed(request,corrected));
+ }
+
+ public Optional<DraftReview> rejectedDraftReview(Long app,UUID invocation,boolean offerCorrection){
+  var review=savedReview(app,invocation);
+  if(review.isEmpty()){
+   var drafts=jdbc.queryForList("select output_json from writing_intelligence_steps where application_id=? and invocation_id=? and provider<>'CAREEROS' and purpose in ('FIRST_DRAFT','SINGLE_REVISION') and outcome='GENERATED_REQUIRES_VALIDATION' and output_json is not null order by id desc limit 1",app,invocation);
+   return drafts.stream().map(row->json.readTree((String)row.get("output_json")).path("text").asText())
+       .filter(text->!text.isBlank()).map(text->new DraftReview(text,List.of("CareerOS has a saved draft and still needs to finish checking it."),null)).findFirst();
+  }
+  var saved=review.get();
+  var correction=checkedLabelCorrection(saved);
+  var issues=new LinkedHashSet<String>();
+  if(correction.isPresent()){
+   String subject=com.chengukargbo.careeros.preparation.ExperienceQuestion.requestedSubject(saved.request().question());
+   issues.add("The draft says “"+subject.replace("/"," or ")+".” The employer’s label is “"+subject+".” Your confirmed duration is still zero.");
+  }else{
+   saved.outcome().path("factuality").path("findings").forEach(finding->issues.add(explainDraftFinding(finding.asText())));
+   changedProfessionalDuration(saved).ifPresent(issues::add);
+   if(issues.isEmpty()&&saved.critic()!=null&&!qualityPassed(saved.request(),saved.critic()))
+    issues.add("The draft needs more relevant supporting experience for the selected style.");
+   if(issues.isEmpty()&&saved.critic()!=null&&saved.critic().revisionRecommended())
+    issues.add("The review flagged claims or wording that need revision. Check the draft against your confirmed experience.");
+   if(issues.isEmpty()&&!saved.outcome().path("answerValidation").path("passed").asBoolean())
+    issues.add("CareerOS could not confirm that this draft meets the question’s answer requirements.");
+  }
+  return Optional.of(new DraftReview(saved.candidate().text(),List.copyOf(issues),offerCorrection?correction.map(Result::text).orElse(null):null));
+ }
+ private Optional<String> changedProfessionalDuration(SavedReview saved){
+  if(!FactFirstAnswer.applies(saved.request()))return Optional.empty();
+  var duration=java.util.regex.Pattern.compile("(?i)^(?:I have )?([0-9]+(?:\\.[0-9]+)?) (years?|months?) of professional experience");
+  var actual=duration.matcher(saved.candidate().text());
+  if(!actual.find())return Optional.empty();
+  for(var fact:FactFirstAnswer.prepare(saved.request()).required()){
+   if(!"CLARIFIED:DURATION".equals(fact.evidenceId()))continue;
+   var expected=duration.matcher(fact.quote());
+   if(expected.find()&&actual.group(2).replaceAll("s$","").equalsIgnoreCase(expected.group(2).replaceAll("s$",""))
+       &&new java.math.BigDecimal(actual.group(1)).compareTo(new java.math.BigDecimal(expected.group(1)))!=0)
+    return Optional.of("The draft changed your confirmed professional duration from "+expected.group(1)+" "+expected.group(2)
+        +" to "+actual.group(1)+" "+actual.group(2)+".");
+  }
+  return Optional.empty();
+ }
+ private String explainDraftFinding(String finding){
+  if(finding.startsWith("Professional duration differs"))return "The draft gives a different professional duration (“"+finding.substring(finding.lastIndexOf(':')+1).strip()+"”) from the duration you confirmed.";
+  if(finding.contains("PROTECTED_FACT_CHANGED_OR_MISSING")||finding.startsWith("Professional duration requires"))
+   return "The draft changed or omitted part of the required experience statement. Check the duration, experience category and employer’s technology label.";
+  if(finding.contains("Named platform/service is absent"))return "The draft names a technology absent from the facts supplied for that claim (“"+finding.substring(finding.lastIndexOf(':')+1).strip()+"”).";
+  if(finding.contains("Project testimony"))return "The draft presents project or training experience as professional work.";
+  if(finding.contains("CLAIM_REFERENCE_INVALID")||finding.startsWith("Selected evidence"))
+   return "CareerOS could not connect a claim in the draft to its cited applicant evidence.";
+  if(finding.contains("FIELD_LENGTH"))return "The draft exceeds the employer’s field length limit.";
+  if(finding.contains("STYLE_CONTEXT_MISSING"))return "The draft needs relevant supporting experience for the selected style.";
+  if(finding.startsWith("Unsupported quantitative applicant claim"))return "The draft includes a quantity that the supplied experience does not support (“"+finding.substring(finding.lastIndexOf(':')+1).strip()+"”).";
+  return "A claim in the draft needs review against your confirmed information.";
+ }
+
+ /** Explicit local recheck preserves the historical run and makes no provider invocation. */
+ public Draft recheckSavedAnswer(Long app,UUID invocation,List<Evidence> currentEvidence){
+  var saved=savedReview(app,invocation).orElseThrow(()->new Failure("WRITING_RECHECK_UNAVAILABLE","No complete saved writing result is available for local review."));
+  var request=saved.request();
   var current=new Request(request.capability(),request.question(),request.controlType(),currentEvidence,request.styleReferences(),request.preferences(),request.priorDraft(),request.revisionInstructions());
   if(!FactFirstAnswer.current(request)||!sameAnswerScope(request,current))throw new Failure("WRITING_CONTEXT_CHANGED","Saved wording uses different facts. Review it before explicitly requesting new writing.");
-  var candidate=outcome.path("revision").has("text")?json.treeToValue(outcome.path("revision"),Result.class):json.treeToValue(outcome.path("firstDraft"),Result.class);
-  var criticNode=outcome.path("revision").has("text")?outcome.path("revisionCritic"):outcome.path("critic");
-  if(!criticNode.has("text"))throw new Failure("WRITING_RECHECK_UNAVAILABLE","The saved draft does not have a completed semantic review. No new AI call was made.");
-  var critic=json.treeToValue(criticNode,Result.class);var facts=verifier.reviewed(request,candidate,critic);
+  if(saved.critic()==null)throw new Failure("WRITING_RECHECK_UNAVAILABLE","The saved draft does not have a completed semantic review. No new AI call was made.");
+  var correction=checkedLabelCorrection(saved);
+  var candidate=correction.orElse(saved.candidate());
+  var critic=correction.orElse(saved.critic());
+  var facts=verifier.reviewed(request,candidate,critic);
   boolean accepted=facts.passed()&&!critic.revisionRecommended()&&qualityPassed(request,critic);
-  var savedProvider=providers.stream().filter(p->p.id().equals(row.get("provider"))&&p.model().equals(row.get("model"))).findFirst().orElseThrow(()->new Failure("WRITING_RECHECK_UNAVAILABLE","The saved provider identity is unavailable for local audit. No AI request was made."));
-  if(steps!=null)steps.record(app,invocation,accepted?"LOCAL_RECHECK_ACCEPTED":"LOCAL_RECHECK_REJECTED",savedProvider,request,candidate,accepted?"CHECKED_PENDING_APPLICANT_REVIEW":"CURRENT_POLICY_REJECTED");
-  return new Draft(((Number)row.get("id")).longValue(),candidate.text(),(String)row.get("provider"),(String)row.get("model"),request,candidate,critic,null,facts,false,accepted,"EXISTING_SAVED_REVIEW",List.of("Explicit local recheck; historical model outputs and rejection records remain unchanged"));
+  var savedProvider=providers.stream().filter(p->p.id().equals(saved.provider())&&p.model().equals(saved.model())).findFirst().orElseThrow(()->new Failure("WRITING_RECHECK_UNAVAILABLE","The saved provider identity is unavailable for local audit. No AI request was made."));
+  if(steps!=null)steps.record(app,invocation,accepted?(correction.isPresent()?"LOCAL_LABEL_CORRECTION_ACCEPTED":"LOCAL_RECHECK_ACCEPTED"):"LOCAL_RECHECK_REJECTED",savedProvider,request,candidate,accepted?"CHECKED_PENDING_APPLICANT_REVIEW":"CURRENT_POLICY_REJECTED");
+  return new Draft(saved.id(),candidate.text(),saved.provider(),saved.model(),request,candidate,critic,null,facts,false,accepted,"EXISTING_SAVED_REVIEW",List.of("Explicit local recheck; historical model outputs and rejection records remain unchanged"));
  }
  public Result suggest(Long app,UUID invocation,Request request){return infer(app,invocation,"SEMANTIC_SUGGESTIONS",provider(),request);}
  private Draft finish(Long app,UUID invocation,WritingIntelligenceProvider provider,Request request,Result first,Result savedCritic,Result savedRevision,WritingContent.AiPolicy policy){return finish(app,invocation,provider,request,first,savedCritic,savedRevision,policy,null);}
  private Draft finish(Long app,UUID invocation,WritingIntelligenceProvider provider,Request request,Result first,Result savedCritic,Result savedRevision,WritingContent.AiPolicy policy,Result savedRevisionCritic){
   if(FactFirstAnswer.applies(request)&&savedCritic==null&&savedRevision==null){
    var check=checkFactFirst(app,invocation,provider,request,first.text());
-   if(check.passed()||check.hardFailure())return factFirstResult(app,invocation,provider,request,first,policy,check);
+   if(check.passed()||check.hardFailure()&&verifier.employerLabelCorrection(request,first.text()).isEmpty())return factFirstResult(app,invocation,provider,request,first,policy,check);
    if(steps!=null)steps.record(app,invocation,"SEMANTIC_REVIEW_REQUIRED",provider,request,null,check.reason());
   }
   boolean answer=request.capability()==Capability.ANSWER_WRITER&&request.preferences().contains(ANSWER_POLICY);
@@ -253,7 +332,8 @@ public class WritingIntelligenceService {
   if(answer)facts=verifier.reviewed(request,first,critic);
   List<String> flags=new ArrayList<>(facts.findings());flags.addAll(critic.criticFindings());
   if(answer&&ApplicantWritingContext.from(request)!=null&&(!facts.passed()||critic.revisionRecommended()))flags.add(ApplicantWritingContext.RELATIONSHIP_REPAIR);
-  if(!facts.passed()||critic.revisionRecommended()||!qualityPassed(request,critic)){
+  boolean localCorrection=answer&&checkedLabelCorrection(request,first,critic).isPresent();
+  if(!localCorrection&&(!facts.passed()||critic.revisionRecommended()||!qualityPassed(request,critic))){
    if(!qualityPassed(request,critic)){flags.add(ApplicantWritingContext.revisionFeedback(request,critic));flags.add("STYLE_INCOMPLETE: The selected contextual style needs meaningful relevant experience, not repetition of the duration. Use supplied applicant-context evidence and preserve exact factual values and personal-project/employment classifications. If omission is genuinely necessary, the critic must return an explicit semantic context assessment, all considered context evidence IDs and a substantive explanation; completeness alone or a placeholder is insufficient. Keep within employer field requirements.");}
    if(revision==null)revision=infer(app,invocation,"SINGLE_REVISION",provider,new Request(capability,question,type,request.evidence(),request.styleReferences(),request.preferences(),first.text(),List.copyOf(new LinkedHashSet<>(flags)),request.prepared()));revised=true;facts=verifier.verify(request,revision);
    // One revision only. Remaining critic concerns stay visible, not recursively re-evaluated.

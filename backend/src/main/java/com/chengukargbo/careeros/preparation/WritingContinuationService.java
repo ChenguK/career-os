@@ -23,7 +23,8 @@ import static com.chengukargbo.careeros.intelligence.WritingIntelligenceProvider
 public class WritingContinuationService implements AutoCloseable {
  public static final String VERSION="WRITING_CONTINUATION_V1";
  public record Start(String kind,JsonNode input,String answerAtStart) {}
- public record Status(UUID id,String state,String stage,String message,Instant retryAt,String style,String answerAtStart,ApplicantClarificationService.Suggested result,String factualAnswer) {}
+ public record Status(UUID id,String state,String stage,String message,Instant retryAt,String style,String answerAtStart,ApplicantClarificationService.Suggested result,String factualAnswer,
+     WritingIntelligenceService.DraftReview draftReview,boolean staleEvidence) {}
  record Control(String version,Long app,UUID id,String externalId,String fingerprint,String question,String provider,String model,String style,Start command,String state,int attempts,long waitedMillis,Instant nextAt,String reason,String writingContract) {}
  private static final Set<String> ACTIVE=Set.of("QUEUED","RUNNING","WAITING");
  private final JdbcTemplate jdbc;private final ObjectMapper json;private final ApplicantClarificationService clarification;private final WritingIntelligenceService writing;private final WritingIntelligenceStepService steps;private final Clock clock;
@@ -57,9 +58,11 @@ public class WritingContinuationService implements AutoCloseable {
  @Transactional(readOnly=true)
  public Status get(Long app,String external,String fingerprint){clarification.get(app,external,fingerprint);var control=latest(app,external);if(control==null||!control.fingerprint().equals(fingerprint))return null;return status(control);}
  @Transactional
- public Status recheck(Long app,String external,String fingerprint){
+ public Status recheck(Long app,String external,String fingerprint){return recheck(app,external,fingerprint,null);}
+ @Transactional
+ public Status recheck(Long app,String external,String fingerprint,UUID expectedOperation){
   var control=latest(app,external);
-  if(control==null||!control.state().equals("REJECTED")||!control.fingerprint().equals(fingerprint)||!control.command().kind().equals("GENERAL"))throw new BusinessValidationException("A complete rejected writing result for this question is required for local recheck.");
+  if(control==null||expectedOperation!=null&&!expectedOperation.equals(control.id())||!control.state().equals("REJECTED")||!control.fingerprint().equals(fingerprint)||!control.command().kind().equals("GENERAL"))throw new BusinessValidationException("A complete rejected writing result for this question is required for local recheck.");
   if(!Boolean.TRUE.equals(jdbc.queryForObject("select pg_try_advisory_xact_lock(?)",Boolean.class,key(app,external))))throw new BusinessValidationException("This answer is already being checked.");
   var locked=latest(app,external);if(locked==null||!locked.id().equals(control.id())||!locked.state().equals("REJECTED"))throw new BusinessValidationException("Writing changed before recheck. Review its current status.");
   var prior=status(control).result();var result=clarification.recheckGeneral(app,control.id(),json.treeToValue(control.command().input(),ApplicantClarificationService.GeneralInput.class),prior==null?null:prior.knowledgeId());
@@ -129,7 +132,19 @@ public class WritingContinuationService implements AutoCloseable {
   }
   String factual=null;
   if(FactFirstAnswer.supportedContract(control.writingContract())){var briefs=jdbc.queryForList("select request_json from writing_intelligence_steps where application_id=? and invocation_id=? and purpose='ANSWER_BRIEF' order by id desc limit 1",control.app(),control.id());if(!briefs.isEmpty()){var brief=FactFirstAnswer.prepare(json.readValue((String)briefs.getFirst().get("request_json"),Request.class));if(brief.route()!=FactFirstAnswer.Route.NEEDS_INFORMATION&&!brief.required().isEmpty()&&brief.factualAnswer()!=null&&(brief.field()==null||brief.field().maxLength()==null||brief.factualAnswer().length()<=brief.field().maxLength()))factual=brief.factualAnswer();}}
-  return new Status(control.id(),state,stage,message,state.equals("WAITING")?control.nextAt():null,control.style(),control.command().answerAtStart(),result,factual);
+  boolean stale=false;
+  WritingIntelligenceService.DraftReview review=null;
+  if(Set.of("COMPLETED","REJECTED","PAUSED","FAILED","SUPERSEDED").contains(state)){
+   var snapshots=jdbc.queryForList("select request_json from writing_intelligence_steps where application_id=? and invocation_id=? and purpose='FIRST_DRAFT' order by id limit 1",control.app(),control.id());
+   if(!snapshots.isEmpty()){
+    var packet=json.readValue((String)snapshots.getFirst().get("request_json"),Request.class);
+    stale=clarification.applicantEvidenceChanged(control.app(),control.externalId(),control.fingerprint(),control.id(),packet.evidence());
+   }
+   if(stale)message="This draft used earlier experience. Rewrite with AI to use your current information.";
+   if(stale||!state.equals("COMPLETED"))
+    review=writing.rejectedDraftReview(control.app(),control.id(),!stale&&control.command().kind().equals("GENERAL")).orElse(null);
+  }
+  return new Status(control.id(),state,stage,message,state.equals("WAITING")?control.nextAt():null,control.style(),control.command().answerAtStart(),result,factual,review,stale);
  }
  private static long key(Long app,String external){return UUID.nameUUIDFromBytes(("careeros:writing-continuation:"+app+":"+external).getBytes(StandardCharsets.UTF_8)).getMostSignificantBits();}
  @Override @PreDestroy public void close(){closed=true;executor.shutdownNow();}
