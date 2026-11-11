@@ -147,6 +147,7 @@
     }
   ],
   "skills": [
+    {"id": "ci-cd", "aliases": ["ci/cd", "ci/cd pipeline", "ci/cd pipelines"], "category": "TECHNOLOGY_IDENTITY", "capabilities": [], "taskSignals": [], "sourceIds": []},
     {"id": "typescript", "aliases": ["typescript"], "category": "TECHNOLOGY_IDENTITY", "capabilities": [], "taskSignals": [], "sourceIds": []},
     {"id": "docker", "aliases": ["docker"], "category": "TECHNOLOGY_IDENTITY", "capabilities": [], "taskSignals": [], "sourceIds": []},
     {"id": "kubernetes", "aliases": ["kubernetes", "k8s"], "category": "TECHNOLOGY_IDENTITY", "capabilities": [], "taskSignals": [], "sourceIds": []},

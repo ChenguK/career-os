@@ -264,8 +264,13 @@ public class WritingIntelligenceService {
    String subject=com.chengukargbo.careeros.preparation.ExperienceQuestion.requestedSubject(saved.request().question());
    issues.add("The draft says “"+subject.replace("/"," or ")+".” The employer’s label is “"+subject+".” Your confirmed duration is still zero.");
   }else{
-   saved.outcome().path("factuality").path("findings").forEach(finding->issues.add(explainDraftFinding(finding.asText())));
-   changedProfessionalDuration(saved).ifPresent(issues::add);
+   var changedDuration=changedProfessionalDuration(saved);
+   saved.outcome().path("factuality").path("findings").forEach(finding->{
+    String code=finding.asText();
+    if(changedDuration.isPresent()&&code.equals("PROTECTED_FACT_CHANGED_OR_MISSING"))issues.add(changedDuration.get());
+    else issues.add(explainDraftFinding(code));
+   });
+   changedDuration.ifPresent(issues::add);
    if(issues.isEmpty()&&saved.critic()!=null&&!qualityPassed(saved.request(),saved.critic()))
     issues.add("The draft needs more relevant supporting experience for the selected style.");
    if(issues.isEmpty()&&saved.critic()!=null&&saved.critic().revisionRecommended())
@@ -281,6 +286,9 @@ public class WritingIntelligenceService {
   String reviewed=saved.critic()==null?null:saved.critic().text();
   var findings=new ArrayList<DraftFinding>();
   for(String explanation:saved.critic()==null?List.<String>of():saved.critic().criticFindings()){
+   if(explanation.equals("PROTECTED_FACT_CHANGED_OR_MISSING")
+       &&java.util.stream.StreamSupport.stream(saved.outcome().path("factuality").path("findings").spliterator(),false)
+           .anyMatch(finding->explanation.equals(finding.asText())))continue;
    var quotation=java.util.regex.Pattern.compile("[\"“]([^\"”]+)[\"”]").matcher(explanation);
    String quote=quotation.find()?quotation.group(1):null;
    int start=quote==null?-1:original.indexOf(quote);
@@ -335,7 +343,7 @@ public class WritingIntelligenceService {
   if(finding.startsWith("CRITIC_CHANGED_DRAFT"))return "The reviewer changed the draft while checking it. The original draft was kept for review.";
   if(finding.startsWith("Professional duration differs"))return "The draft gives a different professional duration (“"+finding.substring(finding.lastIndexOf(':')+1).strip()+"”) from the duration you confirmed.";
   if(finding.contains("PROTECTED_FACT_CHANGED_OR_MISSING")||finding.startsWith("Professional duration requires"))
-   return "The draft changed or omitted part of the required experience statement. Check the duration, experience category and employer’s technology label.";
+   return "CareerOS could not verify the required duration, experience category, and employer technology in the draft.";
   if(finding.contains("Named platform/service is absent"))return "The draft names a technology absent from the facts supplied for that claim (“"+finding.substring(finding.lastIndexOf(':')+1).strip()+"”).";
   if(finding.contains("Project testimony"))return "The draft presents project or training experience as professional work.";
   if(finding.contains("CLAIM_REFERENCE_INVALID")||finding.startsWith("Selected evidence"))

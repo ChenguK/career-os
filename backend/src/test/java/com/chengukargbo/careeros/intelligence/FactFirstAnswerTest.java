@@ -41,4 +41,24 @@ class FactFirstAnswerTest {
       "I have two years of professional CI/CD experience.","I have no professional software development experience."))
    assertThat(FactFirstAnswer.check(brief,different).hardFailure()).as(different).isTrue();
  }
+ @Test void punctuationPreservesTheDurationButDoesNotVerifyTheRest(){
+  var packet=FactFirstAnswer.enroll(WritingIntelligenceService.answerRequest(
+      "Years of professional experience — CI/CD","TEXT",
+      List.of(new Evidence("CLARIFIED:DURATION","APPLICANT_PROFESSIONAL_DURATION","0 years of professional experience with CI/CD.")),
+      ApplicantWritingContext.VERSION+AnswerStyle.PROFESSIONAL.instructions()));
+  var brief=FactFirstAnswer.prepare(packet);
+  for(String ending:List.of(", though I have worked with CI/CD in personal projects.",
+      ", though I have worked with CI/CD pipelines in personal projects.",", but I implemented a pipeline.")){
+   var text="I have 0 years of professional experience with CI/CD"+ending;
+   assertThat(FactFirstAnswer.check(brief,text).reason()).startsWith("SEMANTIC_REVIEW_REQUIRED");
+   var result=new Result(text,"fixture",List.of("CLARIFIED:DURATION"),
+       List.of(new Claim("0 years of professional experience with CI/CD","CLARIFIED:DURATION",
+           "0 years of professional experience with CI/CD.")),List.of(),false);
+   assertThat(new WritingEvidenceVerifier().verify(packet,result).findings())
+       .doesNotContain("Professional duration requires separately explicit evidence");
+  }
+  for(String opening:List.of("I have 1 year of professional experience with CI/CD","I have 0 years of professional experience with CI/CD tools",
+      "I have 0 years of personal experience with CI/CD","I do not have 0 years of professional experience with CI/CD"))
+   assertThat(FactFirstAnswer.check(brief,opening+", though I used it in personal projects.").hardFailure()).isTrue();
+ }
 }

@@ -31,6 +31,9 @@ class FactFirstWritingPostgresTest {
   var b=FactFirstAnswer.prepare(r);var direct=b.required().getFirst();var project=b.supporting().getFirst();
   String text="I have "+b.factualAnswer()+" "+(project.realizations().isEmpty()?"My personal project work includes building RESTful endpoints and React interfaces with Node.js and Express.":project.realizations().getLast());
   if(mode.equals("CICD"))text="I have no professional experience with CI/CD tools. I've used CI/CD practices in personal software projects.";
+  boolean pipeline=mode.startsWith("PIPELINE");
+  String pipelineClaim=mode.equals("PIPELINE_BUILD")?"I implemented CI/CD pipelines in personal projects.":"I have worked with CI/CD pipelines in personal projects.";
+  if(pipeline)text="I have "+b.factualAnswer().replaceFirst("[.]$","")+", though "+pipelineClaim;
   if(mode.equals("NODE"))text="I have "+b.factualAnswer()+" While I have not held a paid role involving Node.js, I have built several applications using Node.js.";
   if(mode.equals("TESTIMONY"))text="I have "+b.factualAnswer()+" "+project.quote();
   if(mode.equals("LABEL"))text=text.replace("Azure/AWS","Azure or AWS");
@@ -46,10 +49,12 @@ class FactFirstWritingPostgresTest {
   String directSpan=mode.equals("LABEL")?direct.quote().replace("Azure/AWS","Azure or AWS"):direct.quote();
   var claims=List.of(new Claim(directSpan,direct.evidenceId(),direct.quote()),new Claim(contextual,project.evidenceId(),project.quote()));
   if(mode.equals("CICD"))claims=List.of(new Claim("I have no professional experience with CI/CD tools.",direct.evidenceId(),direct.quote()),new Claim(contextual,project.evidenceId(),project.quote()));
+  if(pipeline)claims=List.of(new Claim(direct.quote().replaceFirst("[.]$",""),direct.evidenceId(),direct.quote()),
+      new Claim(pipelineClaim,project.evidenceId(),project.quote()));
   if(criticChanged)return new Result(text,"Controlled critic",List.of(direct.evidenceId(),project.evidenceId()),claims,
       List.of("The phrase \""+disclaimer+"\" is unsupported by any supplied evidence."),true,null,
       new QualityReview(true,true,"",true,"INCLUDED",List.of(project.evidenceId())));
-  boolean rejected=mode.equals("IMPLICATION")||mode.equals("INVENTED");
+  boolean rejected=mode.equals("IMPLICATION")||mode.equals("INVENTED")||mode.equals("PIPELINE_BUILD");
   return new Result(text,"Controlled editor",List.of(direct.evidenceId(),project.evidenceId()),claims,rejected?List.of("Unsupported platform-specific relationship; project evidence does not establish that responsibility"):List.of(),rejected,null,new QualityReview(!rejected,true,"",true,"INCLUDED",mode.equals("TESTIMONY")?List.of(direct.evidenceId(),project.evidenceId()):List.of(project.evidenceId())));
  }
  Result providerReply(Request r){return new Result(r.priorDraft()==null?"Legacy draft":r.priorDraft(),"legacy fixture",List.of(),List.of(),List.of(),false);}
@@ -66,7 +71,7 @@ class FactFirstWritingPostgresTest {
  void noExecution(){assertThat(fixture.review.get(app).approved()).isZero();fixture.noExecution();}
  @Test void professionalEditingUsesOneCallAndPreservesClassifiedFacts(){var done=run("PROFESSIONAL");assertThat(done.state()).isEqualTo("COMPLETED");assertThat(done.result().text()).contains("0 years","personal","RESTful","Node.js");assertThat(calls).hasSize(1);assertThat(FactFirstAnswer.applies(calls.getFirst())).isTrue();assertThat(jdbc.queryForObject("select outcome_json::jsonb->'factFirst'->>'semanticReviewRequired' from writing_intelligence_runs where application_id=? order by id desc limit 1",String.class,app)).isEqualTo("false");assertThat(fixture.clarification.get(app,external,fingerprint).handling().factualAnswer()).isEqualTo("0 years of professional experience with Azure/AWS.");noExecution();}
  @Test void factualAnswerHasZeroExternalCalls(){var done=run("FACTUAL");assertThat(done.state()).isEqualTo("COMPLETED");assertThat(done.result().text()).isEqualTo("0 years of professional experience with Azure/AWS.");assertThat(calls).isEmpty();noExecution();}
- @Test void changedProtectedNumberIsRejectedWithoutAnotherModelCall(){mode="NUMBER";var done=run("PROFESSIONAL");assertThat(done.state()).isEqualTo("REJECTED");assertThat(done.result().text()).isEmpty();assertThat(calls).hasSize(1);assertThat(jdbc.queryForObject("select outcome_json::jsonb->'factuality'->'findings'->>0 from writing_intelligence_runs where application_id=? order by id desc limit 1",String.class,app)).isEqualTo("PROTECTED_FACT_CHANGED_OR_MISSING");noExecution();}
+ @Test void changedProtectedNumberIsRejectedWithoutAnotherModelCall(){mode="NUMBER";var done=run("PROFESSIONAL");assertThat(done.state()).isEqualTo("REJECTED");assertThat(done.result().text()).isEmpty();assertThat(done.draftReview().findings()).isEmpty();assertThat(done.draftReview().issues()).noneMatch(issue->issue.contains("PROTECTED_FACT_CHANGED_OR_MISSING"));assertThat(calls).hasSize(1);assertThat(jdbc.queryForObject("select outcome_json::jsonb->'factuality'->'findings'->>0 from writing_intelligence_runs where application_id=? order by id desc limit 1",String.class,app)).isEqualTo("PROTECTED_FACT_CHANGED_OR_MISSING");noExecution();}
  @ParameterizedTest @ValueSource(strings={"IMPLICATION","INVENTED"}) void unsupportedWordingRequiresSemanticReviewAndIsNeverDelivered(String failure){mode=failure;var done=run("PROFESSIONAL");assertThat(done.state()).isEqualTo("REJECTED");assertThat(done.result().text()).isEmpty();assertThat(calls).hasSize(4);assertThat(calls.stream().filter(r->r.capability()==Capability.WRITING_CRITIC)).hasSize(2);assertThat(jdbc.queryForObject("select count(*) from writing_intelligence_steps where application_id=? and purpose='SEMANTIC_REVIEW_REQUIRED'",Integer.class,app)).isEqualTo(1);noExecution();}
  @Test void validNonEquivalentParaphraseUsesTheExistingSemanticCritic(){mode="PARAPHRASE";var done=run("PROFESSIONAL");assertThat(done.state()).isEqualTo("COMPLETED");assertThat(calls).hasSize(2);assertThat(jdbc.queryForObject("select outcome_json::jsonb->'factFirst'->>'semanticReviewRequired' from writing_intelligence_runs where application_id=? order by id desc limit 1",String.class,app)).isEqualTo("true");noExecution();}
  @Test void editorRateLimitSurvivesRebuiltDispatcherAndLeavesFactualAnswerAvailable(){mode="LIMIT";var started=continuation.start(app,command("PROFESSIONAL"));continuation.runOnce(app,started.id());var waiting=continuation.get(app,external,fingerprint);assertThat(waiting.state()).isEqualTo("WAITING");assertThat(waiting.factualAnswer()).isEqualTo("0 years of professional experience with Azure/AWS.");assertThat(fixture.clarification.get(app,external,fingerprint).handling().factualAnswer()).startsWith("0 years");assertThat(calls).hasSize(1);clock.advance(Duration.between(clock.instant(),waiting.retryAt()).plusSeconds(1));try(var rebuilt=new WritingContinuationService(jdbc,json,fixture.clarification,writer,steps,clock,false,8,1800,1)){rebuilt.runOnce(app,started.id());}assertThat(continuation.get(app,external,fingerprint).state()).isEqualTo("COMPLETED");assertThat(calls).hasSize(2);assertThat(jdbc.queryForObject("select count(distinct invocation_id) from writing_intelligence_steps where application_id=?",Integer.class,app)).isEqualTo(1);noExecution();}
@@ -214,4 +219,25 @@ class FactFirstWritingPostgresTest {
   assertThat(fixture.review.get(app).items().getFirst().answer()).isEqualTo(write.answer());
   fixture.noExecution();
  }
+ @ParameterizedTest @ValueSource(strings={"PIPELINE_USE","PIPELINE_BUILD"})
+ void commaContinuationReachesTheCriticAndPreservesPipelineUseScope(String scenario){
+  new TransactionTemplate(fixture.transactionManager).execute(tx->{fixture.observe(fixture.contextualDurationField("LEVER","CI/CD"));return null;});
+  fingerprint=fixture.current().getQuestionFingerprint();
+  String projectUse="I have used CI/CD pipeline in personal projects.";
+  var fact=testimony("CI/CD pipeline","I have 0 years of professional experience with CI/CD pipeline. "+projectUse,
+      ApplicantKnowledgeService.ExperienceContext.UNSPECIFIED_EXPERIENCE,false,null);
+  testimony("CI/CD","I have used CI/CD pipeline in personal projects.",
+      ApplicantKnowledgeService.ExperienceContext.UNSPECIFIED_EXPERIENCE,false,null);
+  mode=scenario;
+  var done=runExperience();
+  assertThat(calls).anyMatch(request->request.capability()==Capability.WRITING_CRITIC);
+  var supporting=FactFirstAnswer.prepare(calls.getFirst()).supporting();
+  assertThat(supporting).noneMatch(item->item.quote().contains("0 years of professional experience"));
+  assertThat(supporting).filteredOn(item->item.quote().equals(projectUse)).singleElement()
+      .satisfies(item->assertThat(item.classification()).isEqualTo("APPLICANT_CONFIRMED_UNSPECIFIED_EXPERIENCE"));
+  assertThat(calls.getFirst().evidence()).anyMatch(item->item.id().equals("KNOWLEDGE:"+fact.id()));
+  assertThat(done.state()).isEqualTo(scenario.equals("PIPELINE_BUILD")?"REJECTED":"COMPLETED");
+  noExecution();
+ }
+
 }

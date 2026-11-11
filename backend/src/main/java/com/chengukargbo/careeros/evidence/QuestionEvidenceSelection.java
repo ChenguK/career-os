@@ -35,20 +35,39 @@ public final class QuestionEvidenceSelection {
   if(intent.broadNarrative())return new Relevance("GENERAL_SUPPORT",300,List.of(),"Broad question; canonical contribution is context, not a requested qualification");
   return new Relevance("UNKNOWN",0,List.of(),"No documented direct or reviewed capability relationship");
  }
+ private boolean repeatsProtectedDuration(Intent intent,String protectedDuration,String quote){
+  String subject=Objects.toString(intent.requestedPhrase(),"");
+  if(subject.isBlank()||!protectedDuration.endsWith(" with "+subject+"."))return false;
+  String prefix=protectedDuration.substring(0,protectedDuration.length()-subject.length()-1);
+  String statement=quote.startsWith("I have ")?quote.substring("I have ".length()):quote;
+  if(!statement.startsWith(prefix)||!statement.endsWith("."))return false;
+  String mentioned=statement.substring(prefix.length(),statement.length()-1);
+  return mentioned.equals(subject)||intent.requestedSkills().size()==1
+      &&catalog.recognize(mentioned).equals(intent.requestedSkills())
+      &&catalog.data().skills().stream().filter(skill->intent.requestedSkills().contains(skill.id()))
+          .flatMap(skill->skill.aliases().stream()).anyMatch(alias->
+              SkillRelationshipCatalog.normalize(alias).equals(SkillRelationshipCatalog.normalize(mentioned)));
+ }
  private static int tier(String kind){return switch(kind){case "DIRECT"->900;case "COMPARABLE"->600;default->300;};}
  public Selection select(Request request){
   var style=Objects.requireNonNullElse(ApplicantWritingContext.style(request),AnswerStyle.PROFESSIONAL);var field=request.evidence().stream().filter(e->e.kind().equals("EMPLOYER_QUESTION")).map(Evidence::field).filter(Objects::nonNull).findFirst().orElse(null);var intent=interpret(request.question(),request.controlType(),field,style);var candidates=new ArrayList<Selected>();var omitted=new ArrayList<String>();
   if(!intent.supportingAllowed())return new Selection(catalog.data().version(),intent,List.of(),List.of(intent.reason()));
+  var protectedDuration=request.evidence().stream()
+      .filter(item->"CLARIFIED:DURATION".equals(item.id())&&"APPLICANT_PROFESSIONAL_DURATION".equals(item.kind()))
+      .map(Evidence::text).findFirst().orElse("");
   for(var evidence:request.evidence()){
    if(evidence.kind().equals("APPLICANT_SUPPLIED_CONTEXT")&&evidence.id().equals("CLARIFIED:NOTES")&&evidence.text().matches("(?s).*\\p{L}.*")&&evidence.text().length()<=1500){candidates.add(new Selected(evidence.id(),evidence.text(),"DRAFT_SCOPED_APPLICANT_INPUT",null,new Relevance("APPLICANT_SUPPLIED_CONTEXT",750,List.of(),"Explicit notes for this question only; existing fact confirmation remains required")));continue;}
    if(!Set.of("APPLICANT_PROJECT","APPLICANT_EMPLOYMENT","APPLICANT_EXPERIENCE_CONTEXT","APPLICANT_CONFIRMED_CONTEXT","APPLICANT_EDUCATION").contains(evidence.kind())||evidence.source()==null)continue;
    String source=evidence.text();String prefix=Objects.toString(evidence.source().title(),"")+": ";if(source.startsWith(prefix))source=source.substring(prefix.length());String suffix=" Technologies: "+String.join(", ",evidence.source().technologies())+".";if(source.endsWith(suffix))source=source.substring(0,source.length()-suffix.length());
    for(String block:source.split("\\R+|(?<=[.!?])\\s+(?=[A-Z])")){
     String quote=block.strip();if(quote.isBlank()||quote.length()>700||!evidence.text().contains(quote))continue;
+    if("APPLICANT_TESTIMONY".equals(evidence.source().sourceSection())
+        &&repeatsProtectedDuration(intent,protectedDuration,quote))continue;
     var relevance=assess(intent,quote,evidence.source().technologies());
     String topic=SkillRelationshipCatalog.normalize(evidence.source().title());
     if(relevance.score()==0&&"APPLICANT_TESTIMONY".equals(evidence.source().sourceSection())
-        &&!topic.isBlank()&&topic.equals(SkillRelationshipCatalog.normalize(intent.requestedPhrase())))
+        &&!topic.isBlank()&&(topic.equals(SkillRelationshipCatalog.normalize(intent.requestedPhrase()))
+            ||!intent.requestedSkills().isEmpty()&&catalog.recognize(topic).equals(intent.requestedSkills())))
       relevance=new Relevance("DIRECT",900,List.of(),"Applicant confirmed this account for the exact requested topic");
     if(relevance.score()==0){omitted.add(evidence.id()+": no supported relation for this contribution");continue;}
     int reliability=evidence.source().contentHash()!=null&&evidence.source().sourceSection()!=null?10:Objects.toString(evidence.source().reference(),"").startsWith("KNOWLEDGE:")?10:2;

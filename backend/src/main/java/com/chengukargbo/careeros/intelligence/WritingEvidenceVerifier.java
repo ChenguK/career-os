@@ -20,7 +20,8 @@ public class WritingEvidenceVerifier {
   for(String selected:draft.selectedEvidenceIds())if(!evidence.containsKey(selected))findings.add("Selected evidence is not in the supplied packet: "+selected);
   Matcher quantities=Pattern.compile("\\b\\d+(?:\\.\\d+)?\\s*(?:years?|months?|%)\\b",Pattern.CASE_INSENSITIVE).matcher(draft.text());
   while(quantities.find())if(packet.evidence().stream().filter(e->e.kind().startsWith("APPLICANT")).noneMatch(e->e.text().contains(quantities.group()))){String span=quantities.group();findings.add("Unsupported quantitative applicant claim: "+span);checks.add(new ClaimCheck(span,null,ClaimStatus.CLAIM_UNSUPPORTED,"Core-extracted quantitative span has no matching applicant evidence"));}
-  if(Pattern.compile("(?i)\\b\\d+\\s+years?\\s+(?:of\\s+)?professional").matcher(draft.text()).find()&&packet.evidence().stream().noneMatch(e->e.kind().equals("APPLICANT_PROFESSIONAL_DURATION")&&draft.text().contains(e.text())))findings.add("Professional duration requires separately explicit evidence");
+  if(Pattern.compile("(?i)\\b\\d+\\s+years?\\s+(?:of\\s+)?professional").matcher(draft.text()).find()&&packet.evidence().stream().noneMatch(e->e.kind().equals("APPLICANT_PROFESSIONAL_DURATION")&&(draft.text().contains(e.text())||FactFirstAnswer.current(packet)&&"CLARIFIED:DURATION".equals(e.id())
+      &&(FactFirstAnswer.durationClauseMatches(e.text(),draft.text())||FactFirstAnswer.durationClauseMatches("I have "+e.text(),draft.text())))))findings.add("Professional duration requires separately explicit evidence");
   // Nonprofessional quantities must never be promoted to professional duration.
   Matcher professional=Pattern.compile("(?i)\\b(\\d+(?:\\.\\d+)?)\\s+(years?|months?)\\s+(?:of\\s+)?professional").matcher(draft.text());
   while(professional.find()){
