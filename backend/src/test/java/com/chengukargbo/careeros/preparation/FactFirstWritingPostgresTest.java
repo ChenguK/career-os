@@ -30,6 +30,8 @@ class FactFirstWritingPostgresTest {
 
   var b=FactFirstAnswer.prepare(r);var direct=b.required().getFirst();var project=b.supporting().getFirst();
   String text="I have "+b.factualAnswer()+" "+(project.realizations().isEmpty()?"My personal project work includes building RESTful endpoints and React interfaces with Node.js and Express.":project.realizations().getLast());
+  if(mode.equals("CICD"))text="I have no professional experience with CI/CD tools. I've used CI/CD practices in personal software projects.";
+  if(mode.equals("NODE"))text="I have "+b.factualAnswer()+" While I have not held a paid role involving Node.js, I have built several applications using Node.js.";
   if(mode.equals("TESTIMONY"))text="I have "+b.factualAnswer()+" "+project.quote();
   if(mode.equals("LABEL"))text=text.replace("Azure/AWS","Azure or AWS");
   if(mode.equals("NUMBER"))text=text.replace("0 years","5 years");
@@ -37,9 +39,16 @@ class FactFirstWritingPostgresTest {
   if(mode.equals("INVENTED"))text+=" I managed Kubernetes production clusters.";
   if(mode.equals("PARAPHRASE"))text="I have "+b.factualAnswer()+" My personal project involved building RESTful endpoints and React interfaces with Node.js and Express.";
   if(r.capability()==Capability.WRITING_CRITIC)text=r.priorDraft();
+  String disclaimer="While I have not held a paid role involving Node.js,";
+  boolean criticChanged=mode.equals("NODE")&&r.capability()==Capability.WRITING_CRITIC;
+  if(criticChanged)text=text.replace(disclaimer+" ","");
   String contextual=text.substring(text.indexOf(". ")+2);
   String directSpan=mode.equals("LABEL")?direct.quote().replace("Azure/AWS","Azure or AWS"):direct.quote();
   var claims=List.of(new Claim(directSpan,direct.evidenceId(),direct.quote()),new Claim(contextual,project.evidenceId(),project.quote()));
+  if(mode.equals("CICD"))claims=List.of(new Claim("I have no professional experience with CI/CD tools.",direct.evidenceId(),direct.quote()),new Claim(contextual,project.evidenceId(),project.quote()));
+  if(criticChanged)return new Result(text,"Controlled critic",List.of(direct.evidenceId(),project.evidenceId()),claims,
+      List.of("The phrase \""+disclaimer+"\" is unsupported by any supplied evidence."),true,null,
+      new QualityReview(true,true,"",true,"INCLUDED",List.of(project.evidenceId())));
   boolean rejected=mode.equals("IMPLICATION")||mode.equals("INVENTED");
   return new Result(text,"Controlled editor",List.of(direct.evidenceId(),project.evidenceId()),claims,rejected?List.of("Unsupported platform-specific relationship; project evidence does not establish that responsibility"):List.of(),rejected,null,new QualityReview(!rejected,true,"",true,"INCLUDED",mode.equals("TESTIMONY")?List.of(direct.evidenceId(),project.evidenceId()):List.of(project.evidenceId())));
  }
@@ -47,6 +56,13 @@ class FactFirstWritingPostgresTest {
  @AfterEach void clean(){jdbc.update("delete from applicant_knowledge_revisions where structured_meaning_json::jsonb->\'usageContexts\' @> ?::jsonb",json.writeValueAsString(List.of("ORIGIN_APPLICATION:"+app)));doCallRealMethod().when(provider).generate(any());assertThat(jdbc.queryForObject("select current_database()",String.class)).startsWith("career_os_dry_run_");jdbc.update("delete from writing_intelligence_steps where application_id=?",app);jdbc.update("delete from writing_intelligence_runs where application_id=?",app);jdbc.update("delete from applicant_knowledge_revisions where disposition='PROPOSED' and structured_meaning_json::jsonb->'usageContexts' @> ?::jsonb",json.writeValueAsString(List.of("APPLICATION:"+app)));}
  WritingContinuationService.Start command(String style){return new WritingContinuationService.Start("GENERAL",json.valueToTree(new ApplicantClarificationService.GeneralInput(external,fingerprint,"0",true,true,style,false,null)),"Original applicant wording");}
  WritingContinuationService.Status run(String style){var start=continuation.start(app,command(style));continuation.runOnce(app,start.id());return continuation.get(app,external,fingerprint);}
+ WritingContinuationService.Status runExperience(){
+  var input=new ApplicantClarificationService.Input(external,fingerprint,java.math.BigDecimal.ZERO,"YEARS",true,
+      null,null,"",null,null,"GLOBAL",null,null,true,true,"PROFESSIONAL",false,null);
+  var start=continuation.start(app,new WritingContinuationService.Start("EXPERIENCE",json.valueToTree(input),"0"));
+  continuation.runOnce(app,start.id());
+  return continuation.get(app,external,fingerprint);
+ }
  void noExecution(){assertThat(fixture.review.get(app).approved()).isZero();fixture.noExecution();}
  @Test void professionalEditingUsesOneCallAndPreservesClassifiedFacts(){var done=run("PROFESSIONAL");assertThat(done.state()).isEqualTo("COMPLETED");assertThat(done.result().text()).contains("0 years","personal","RESTful","Node.js");assertThat(calls).hasSize(1);assertThat(FactFirstAnswer.applies(calls.getFirst())).isTrue();assertThat(jdbc.queryForObject("select outcome_json::jsonb->'factFirst'->>'semanticReviewRequired' from writing_intelligence_runs where application_id=? order by id desc limit 1",String.class,app)).isEqualTo("false");assertThat(fixture.clarification.get(app,external,fingerprint).handling().factualAnswer()).isEqualTo("0 years of professional experience with Azure/AWS.");noExecution();}
  @Test void factualAnswerHasZeroExternalCalls(){var done=run("FACTUAL");assertThat(done.state()).isEqualTo("COMPLETED");assertThat(done.result().text()).isEqualTo("0 years of professional experience with Azure/AWS.");assertThat(calls).isEmpty();noExecution();}
@@ -155,4 +171,47 @@ class FactFirstWritingPostgresTest {
   noExecution();
  }
 
+ @Test void confirmedExactTopicCicdTestimonyReachesProfessionalEditorAndParaphrasePasses(){
+  new TransactionTemplate(fixture.transactionManager).execute(tx->{fixture.observe(fixture.contextualDurationField("LEVER","CI/CD"));return null;});
+  fingerprint=fixture.current().getQuestionFingerprint();
+  var fact=testimony("CI/CD","I have experience with this in personal projects.",ApplicantKnowledgeService.ExperienceContext.UNSPECIFIED_EXPERIENCE,true,null);
+  mode="CICD";
+  var done=runExperience();
+  assertThat(done.state()).isEqualTo("COMPLETED");
+  assertThat(done.result().text()).contains("no professional experience with CI/CD tools","personal software projects");
+  assertThat(FactFirstAnswer.prepare(calls.getFirst()).supporting()).anyMatch(item->item.evidenceId().equals("KNOWLEDGE:"+fact.id()));
+  assertThat(calls).hasSize(2);
+  noExecution();
+ }
+ @Test void changedNodeCriticRetainsUniqueFindingAndOnlyProposesTheDeletion(){
+  new TransactionTemplate(fixture.transactionManager).execute(tx->{fixture.observe(fixture.contextualDurationField("LEVER","Node.js"));return null;});
+  fingerprint=fixture.current().getQuestionFingerprint();
+  testimony("Node.js","I have built several applications using Node.js.",ApplicantKnowledgeService.ExperienceContext.UNSPECIFIED_EXPERIENCE,true,null);
+  mode="NODE";
+  var done=runExperience();
+  assertThat(done.state()).as("%s %s",done.message(),jdbc.queryForList(
+      "select purpose,outcome from writing_intelligence_steps where application_id=? order by id",app)).isEqualTo("REJECTED");
+  assertThat(done.result().text()).isEmpty();
+  assertThat(done.draftReview().correction()).isNull();
+  assertThat(done.draftReview().issues()).anyMatch(issue->issue.contains("reviewer changed"));
+  var finding=done.draftReview().findings().getFirst();
+  assertThat(done.draftReview().text().substring(finding.start(),finding.end())).isEqualTo(finding.quote());
+  assertThat(finding.locallyProposed()).isTrue();
+  assertThat(finding.suggestion()).isEqualTo("I have 0 years of professional experience with Node.js. I have built several applications using Node.js.");
+  noExecution();
+ }
+ @Test void changedPersistedAnswerVersionKeepsCheckedWritingSeparate(){
+  var done=run("PROFESSIONAL");
+  assertThat(done.result().generated()).isTrue();
+  assertThat(done.targetChanged()).isFalse();
+  var write=new QuestionReviewService.Write(external,fingerprint,"I have 0 years of professional experience with Azure/AWS.");
+  fixture.review.save(app,write);
+  var afterEdit=continuation.get(app,external,fingerprint);
+  assertThat(afterEdit.id()).isEqualTo(done.id());
+  assertThat(afterEdit.targetChanged()).isTrue();
+  fixture.review.approve(app,write);
+  assertThat(continuation.get(app,external,fingerprint).targetChanged()).isTrue();
+  assertThat(fixture.review.get(app).items().getFirst().answer()).isEqualTo(write.answer());
+  fixture.noExecution();
+ }
 }

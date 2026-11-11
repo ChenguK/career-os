@@ -26,4 +26,19 @@ class FactFirstAnswerTest {
  @Test void markerIsVersionedAndLegacyScopeIsUnchanged(){var r=request(AnswerStyle.PROFESSIONAL);assertThat(FactFirstAnswer.applies(r)).isTrue();assertThat(FactFirstAnswer.scope(r.preferences())).doesNotContain(FactFirstAnswer.VERSION);}
  @Test void conflictingRequiredFactsAreNotCombinedIntoAConfidentAnswer(){var r=request(AnswerStyle.FACTUAL);var evidence=new ArrayList<>(r.evidence());evidence.add(new Evidence("CLARIFIED:DURATION","APPLICANT_PROFESSIONAL_DURATION","5 years of professional experience with Azure/AWS."));var conflict=new Request(r.capability(),r.question(),r.controlType(),evidence,r.styleReferences(),r.preferences(),null,List.of());var brief=FactFirstAnswer.prepare(conflict);assertThat(brief.route()).isEqualTo(FactFirstAnswer.Route.NEEDS_INFORMATION);assertThat(FactFirstAnswer.check(brief,"0 years of professional experience with Azure/AWS. 5 years of professional experience with Azure/AWS.").passed()).isFalse();}
 
+ @Test void zeroDurationEquivalencePreservesExactProfessionalScope(){
+  var packet=FactFirstAnswer.enroll(WritingIntelligenceService.answerRequest(
+      "Years of professional experience — CI/CD","TEXT",
+      List.of(new Evidence("CLARIFIED:DURATION","APPLICANT_PROFESSIONAL_DURATION","0 years of professional experience with CI/CD.")),
+      ApplicantWritingContext.VERSION+AnswerStyle.PROFESSIONAL.instructions()));
+  var brief=FactFirstAnswer.prepare(packet);
+  for(String equivalent:List.of("I have no professional experience with CI/CD tools.","No professional experience with CI/CD.",
+      "I do not have professional experience with CI/CD.","Zero years of professional CI/CD experience.")){
+   assertThat(FactFirstAnswer.check(brief,equivalent).passed()).as(equivalent).isTrue();
+   assertThat(FactFirstAnswer.equivalentZeroDurationAnswer(brief,brief.factualAnswer(),equivalent)).isTrue();
+  }
+  for(String different:List.of("I have never used CI/CD.","No CI/CD experience.","I have no experience with CI/CD.",
+      "I have two years of professional CI/CD experience.","I have no professional software development experience."))
+   assertThat(FactFirstAnswer.check(brief,different).hardFailure()).as(different).isTrue();
+ }
 }

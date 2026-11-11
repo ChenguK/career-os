@@ -24,8 +24,9 @@ public class WritingContinuationService implements AutoCloseable {
  public static final String VERSION="WRITING_CONTINUATION_V1";
  public record Start(String kind,JsonNode input,String answerAtStart) {}
  public record Status(UUID id,String state,String stage,String message,Instant retryAt,String style,String answerAtStart,ApplicantClarificationService.Suggested result,String factualAnswer,
-     WritingIntelligenceService.DraftReview draftReview,boolean staleEvidence) {}
- record Control(String version,Long app,UUID id,String externalId,String fingerprint,String question,String provider,String model,String style,Start command,String state,int attempts,long waitedMillis,Instant nextAt,String reason,String writingContract) {}
+     WritingIntelligenceService.DraftReview draftReview,boolean staleEvidence,boolean targetChanged) {}
+ record Control(String version,Long app,UUID id,String externalId,String fingerprint,String question,String provider,String model,String style,Start command,String state,int attempts,long waitedMillis,Instant nextAt,String reason,String writingContract,String answerVersion) {}
+ private record AnswerVersion(String value,boolean approved) {}
  private static final Set<String> ACTIVE=Set.of("QUEUED","RUNNING","WAITING");
  private final JdbcTemplate jdbc;private final ObjectMapper json;private final ApplicantClarificationService clarification;private final WritingIntelligenceService writing;private final WritingIntelligenceStepService steps;private final Clock clock;
  private final boolean enabled;private final int maxAttempts,workers;private final long maxWaitMillis;
@@ -52,7 +53,11 @@ public class WritingContinuationService implements AutoCloseable {
   if(existing!=null&&existing.state().equals("PAUSED")&&!fresh){id=existing.id();}
   else {var pending=!fresh?steps.pendingAnswer(app,question(app,external,fingerprint)):null;id=pending==null?UUID.randomUUID():pending.invocation();}
   if(existing!=null&&!existing.id().equals(id)&&existing.state().equals("PAUSED"))record(copy(existing,"SUPERSEDED",existing.attempts(),existing.waitedMillis(),null,"A new explicit writing request replaced this paused continuation."),null);
-  var control=new Control(VERSION,app,id,external,fingerprint,question(app,external,fingerprint),identity.provider(),identity.model(),style,command,"QUEUED",0,0,null,null,existing!=null&&existing.id().equals(id)?existing.writingContract():writing.answerContract());record(control,null);return status(control);
+  boolean resuming=existing!=null&&existing.id().equals(id);
+  var control=new Control(VERSION,app,id,external,fingerprint,question(app,external,fingerprint),identity.provider(),identity.model(),style,
+      command,"QUEUED",0,0,null,null,resuming?existing.writingContract():writing.answerContract(),
+      resuming?existing.answerVersion():answerVersion(app,external,fingerprint).value());
+  record(control,null);return status(control);
  }
  /** Read-only: observing progress never enrolls, retries or generates writing. */
  @Transactional(readOnly=true)
@@ -114,7 +119,7 @@ public class WritingContinuationService implements AutoCloseable {
  private Control latest(Long app,String external){var rows=jdbc.queryForList("select provider_request_metadata_json from writing_intelligence_steps where application_id=? and purpose like 'CONTINUATION_%' and provider_request_metadata_json::jsonb->>'externalId'=? order by id desc limit 1",app,external);return rows.isEmpty()?null:decode(rows.getFirst());}
  private Control byId(Long app,UUID id){var rows=jdbc.queryForList("select provider_request_metadata_json from writing_intelligence_steps where application_id=? and invocation_id=? and purpose like 'CONTINUATION_%' order by id desc limit 1",app,id);return rows.isEmpty()?null:decode(rows.getFirst());}
  private Control decode(Map<String,Object> row){try{var control=json.readValue((String)row.get("provider_request_metadata_json"),Control.class);return VERSION.equals(control.version())?control:null;}catch(Exception invalid){return null;}}
- private Control copy(Control c,String state,int attempts,long waited,Instant next,String reason){return new Control(VERSION,c.app(),c.id(),c.externalId(),c.fingerprint(),c.question(),c.provider(),c.model(),c.style(),c.command(),state,attempts,waited,next,reason,c.writingContract());}
+ private Control copy(Control c,String state,int attempts,long waited,Instant next,String reason){return new Control(VERSION,c.app(),c.id(),c.externalId(),c.fingerprint(),c.question(),c.provider(),c.model(),c.style(),c.command(),state,attempts,waited,next,reason,c.writingContract(),c.answerVersion());}
  private void record(Control control,ApplicantClarificationService.Suggested result){
   var request=new Request(Capability.ANSWER_WRITER,control.question(),"TEXT",List.of(),List.of(),VERSION,null,List.of());String packet=json.writeValueAsString(request);
   try{String fingerprint=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(packet.getBytes(StandardCharsets.UTF_8)));jdbc.update("insert into writing_intelligence_steps(application_id,invocation_id,purpose,provider,model,evidence_fingerprint,request_json,output_json,outcome,provider_request_metadata_json) values(?,?,?,?,?,?,?,?,?,?)",control.app(),control.id(),"CONTINUATION_"+control.state(),control.provider(),control.model(),fingerprint,packet,result==null?null:json.writeValueAsString(result),control.state(),json.writeValueAsString(control));}catch(java.security.NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}
@@ -144,7 +149,19 @@ public class WritingContinuationService implements AutoCloseable {
    if(stale||!state.equals("COMPLETED"))
     review=writing.rejectedDraftReview(control.app(),control.id(),!stale&&control.command().kind().equals("GENERAL")).orElse(null);
   }
-  return new Status(control.id(),state,stage,message,state.equals("WAITING")?control.nextAt():null,control.style(),control.command().answerAtStart(),result,factual,review,stale);
+  boolean targetChanged=false;
+  if(state.equals("COMPLETED")&&result!=null&&result.generated()){
+   var current=answerVersion(control.app(),control.externalId(),control.fingerprint());
+   targetChanged=current.approved()||control.answerVersion()!=null&&!control.answerVersion().equals(current.value());
+  }
+  return new Status(control.id(),state,stage,message,state.equals("WAITING")?control.nextAt():null,
+      control.style(),control.command().answerAtStart(),result,factual,review,stale,targetChanged);
+ }
+ private AnswerVersion answerVersion(Long app,String external,String fingerprint){
+  var rows=jdbc.query("select id,updated_at,status from application_questions where application_id=? and external_question_key=? and observed_fingerprint=? order by id desc limit 1",
+      (row,index)->new AnswerVersion(row.getLong("id")+"@"+row.getTimestamp("updated_at").toInstant(),"APPROVED".equals(row.getString("status"))),
+      app,external,fingerprint);
+  return rows.isEmpty()?new AnswerVersion("",false):rows.getFirst();
  }
  private static long key(Long app,String external){return UUID.nameUUIDFromBytes(("careeros:writing-continuation:"+app+":"+external).getBytes(StandardCharsets.UTF_8)).getMostSignificantBits();}
  @Override @PreDestroy public void close(){closed=true;executor.shutdownNow();}

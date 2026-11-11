@@ -10,7 +10,7 @@ vi.mock('./applicantClarificationApi',()=>({confirmExperience:vi.fn(),recheckWri
 const item:ReviewItem={externalId:'combined',fingerprint:'current',questionId:12,questionText:'Years of professional experience — Azure/AWS',answerType:'TEXT',required:true,context:null,options:[],state:'UNANSWERED',answer:null,reason:''};
 const base:ClarificationDecision={kind:'MISSING_FACT',topic:null,prompt:'Enter your reported combined duration.',known:[],missing:['Duration'],narrative:false,aiAllowed:true,writingAvailable:true,parentQuestionId:null,knowledgeId:null,experience:null,engagements:[],handling:{format:'NUMBER',prompt:'Enter your reported combined duration.',known:[],savedDraft:null,proposedFactId:null,savedNotes:null,writingEligible:false,message:''}};
 const completed=vi.fn(),pending=vi.fn();
-function Harness({question=item}:{question?:ReviewItem}){const [answer,setAnswer]=useState(question.answer??'');const [error,setError]=useState('');const ref=useRef<ClarificationHandle>(null);return <><ApplicantClarification ref={ref} applicationId={42} item={question} answer={answer} onDraft={setAnswer} onPending={pending}/><label>Your answer<input aria-label="Your answer" value={answer} onChange={e=>setAnswer(e.target.value)}/></label><button onClick={()=>void ref.current?.save().then(completed).catch(e=>setError(e.message))}>Save &amp; Continue</button>{error&&<p role="alert">{error}</p>}</>;}
+function Harness({question=item}:{question?:ReviewItem}){const [answer,setAnswer]=useState(question.answer??'');const [answerVersion,setAnswerVersion]=useState(0);const [error,setError]=useState('');const ref=useRef<ClarificationHandle>(null);return <><ApplicantClarification ref={ref} applicationId={42} item={question} answer={answer} answerVersion={answerVersion} onDraft={setAnswer} onPending={pending}/><label>Your answer<input aria-label="Your answer" value={answer} onChange={e=>{setAnswer(e.target.value);setAnswerVersion(version=>version+1);}}/></label><button onClick={()=>void ref.current?.save().then(completed).catch(e=>setError(e.message))}>Save &amp; Continue</button>{error&&<p role="alert">{error}</p>}</>;}
 function narrative(extra:Partial<ClarificationDecision>={}){return {...base,kind:'WRITTEN_EXPLANATION',narrative:true,handling:{...base.handling!,format:'NARRATIVE',writingEligible:true},...extra};}
 beforeEach(()=>{vi.clearAllMocks();vi.mocked(getWritingStatus).mockResolvedValue(null);vi.mocked(getClarification).mockResolvedValue(base);vi.mocked(suggestGeneralAnswer).mockResolvedValue({knowledgeId:71,text:'0',message:'Value prepared.',generated:false,provider:null,model:null});vi.mocked(suggestClarification).mockResolvedValue({knowledgeId:72,text:'3',message:'Duration prepared.',generated:false,provider:null,model:null});vi.mocked(confirmClarification).mockResolvedValue({applicationId:42,company:'Fixture',role:'Engineer',items:[],approved:1,skipped:0,unresolved:0,historicalUncertain:false});});
 afterEach(cleanup);
@@ -169,5 +169,38 @@ it('requires an explicit transfer from an edited draft to the current answer',as
  expect(screen.getByLabelText('Your answer')).toHaveValue('My current wording');
  await userEvent.click(screen.getByRole('button',{name:'Use my edited wording'}));
  expect(screen.getByLabelText('Your answer')).toHaveValue('I used AWS during training.');
+ expect(confirmClarification).not.toHaveBeenCalled();
+});
+
+it('keeps a newer manual version even if the applicant restores the original characters',async()=>{
+ vi.mocked(getClarification).mockResolvedValue(styled());
+ let finish!:(value:Awaited<ReturnType<typeof suggestGeneralAnswer>>)=>void;
+ vi.mocked(suggestGeneralAnswer).mockReturnValue(new Promise(resolve=>{finish=resolve;}));
+ render(<Harness/>);
+ await userEvent.click(await screen.findByRole('button',{name:'Rewrite with AI'}));
+ fireEvent.change(screen.getByLabelText('Your answer'),{target:{value:'New edit'}});
+ fireEvent.change(screen.getByLabelText('Your answer'),{target:{value:'Earlier checked wording'}});
+ finish({knowledgeId:null,text:'A different checked draft',message:'Checked',generated:true,provider:'FIXTURE',model:'fixture',writingState:'VERIFIED'});
+ expect(await screen.findByText('Your checked answer is saved. Your newer edits were kept.')).toBeVisible();
+ expect(screen.getByLabelText('Your answer')).toHaveValue('Earlier checked wording');
+});
+it('highlights the exact critic finding and keeps the suggested edit pending explicit adoption',async()=>{
+ const quote='While I have not held a paid role involving Node.js,';
+ const opening='I have 0 years of professional experience with Node.js. ';
+ const suggestion=opening+'I built several applications using Node.js.';
+ const draft=opening+quote+' I built several applications using Node.js.';
+ vi.mocked(getClarification).mockResolvedValue(narrative());
+ vi.mocked(getWritingStatus).mockResolvedValue({id:'node-review',state:'REJECTED',stage:'REJECTED',message:'Draft not accepted',retryAt:null,style:'PROFESSIONAL',answerAtStart:'Current answer',result:null,draftReview:{text:draft,issues:['The reviewer changed the draft.'],correction:null,findings:[{
+  type:'FACTUAL_SUPPORT',explanation:'The paid-role claim was unsupported.',quote,evidenceIds:[],start:opening.length,end:opening.length+quote.length,suggestion,locallyProposed:true
+ }]}});
+ render(<Harness question={{...item,answer:'Current answer'}}/>);
+ const draftRegion=await screen.findByRole('region',{name:'AI draft needs review'});
+ expect(draftRegion.querySelector('mark')).toHaveTextContent(quote);
+ await userEvent.click(screen.getByRole('button',{name:'Review suggested edit'}));
+ expect(screen.getByLabelText('Edit AI draft')).toHaveValue(suggestion);
+ expect(screen.getByLabelText('Your answer')).toHaveValue('Current answer');
+ await userEvent.click(screen.getByRole('button',{name:'Use my edited wording'}));
+ expect(screen.getByLabelText('Your answer')).toHaveValue(suggestion);
+ expect(recheckWriting).not.toHaveBeenCalled();
  expect(confirmClarification).not.toHaveBeenCalled();
 });

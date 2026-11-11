@@ -46,12 +46,23 @@ class ApplicantClarificationPostgresTest {
  Long app,target,session;boolean holdWritingDispatch;
  @TestConfiguration static class ProviderConfiguration {@Bean FixtureProvider fixtureProvider(){return new FixtureProvider();}}
  static class FixtureProvider implements WritingIntelligenceProvider {
-  String criticFailure="INTELLIGENCE_RATE_LIMITED",extraClaim="",failStage;boolean unavailable,unsupported,includeJobInContext,criticLimited,natural,bareDuration,incompleteFirst,placeholderCompleteness,rich,factualOnly,richVariant,relationship,relationshipExhausted,employerLabelVariant;List<Request> calls=new ArrayList<>();
+  String criticFailure="INTELLIGENCE_RATE_LIMITED",extraClaim="",failStage;boolean unavailable,unsupported,includeJobInContext,criticLimited,natural,bareDuration,incompleteFirst,placeholderCompleteness,rich,factualOnly,richVariant,relationship,relationshipExhausted,employerLabelVariant,paidRoleVariant;List<Request> calls=new ArrayList<>();
   public String id(){return "CLARIFICATION_FIXTURE";}public String model(){return "controlled-response";}public boolean available(){return !unavailable;}
   public Result generate(Request request){
    if(FactFirstAnswer.applies(request)){
     calls.add(request);var brief=FactFirstAnswer.prepare(request);var fact=brief.required().getFirst();var project=brief.supporting().getFirst();String text=request.capability()==Capability.WRITING_CRITIC?request.priorDraft():"I have "+brief.factualAnswer()+" "+(project.provenance()!=null&&"APPLICANT_TESTIMONY".equals(project.provenance().sourceSection())?project.quote():project.realizations().isEmpty()?"My personal project work includes building RESTful endpoints and React interfaces with Node.js and Express.":project.realizations().get(calls.size()%project.realizations().size()));
     var claims=project.realizations().isEmpty()?List.of(new Claim(fact.quote(),fact.evidenceId(),fact.quote()),new Claim(text.substring(text.indexOf(". ")+2),project.evidenceId(),project.quote())):List.of(new Claim(fact.quote(),fact.evidenceId(),fact.quote()));
+    if(paidRoleVariant){
+     String clause="While I have not held a paid role involving Node.js,";
+     String support=project.quote();
+     boolean critic=request.capability()==Capability.WRITING_CRITIC;
+     String opening="I have "+brief.factualAnswer()+" ";
+     text=critic?opening+support:opening+clause+" "+support;
+     claims=List.of(new Claim(fact.quote(),fact.evidenceId(),fact.quote()),new Claim(support,project.evidenceId(),support));
+     return new Result(text,"Controlled read-only critic violation",List.of(fact.evidenceId(),project.evidenceId()),claims,
+         critic?List.of("The phrase \""+clause+"\" is unsupported by any supplied evidence."):List.of(),critic,null,
+         critic?new QualityReview(true,true,"",true,"INCLUDED",List.of(project.evidenceId())):null);
+    }
     if(employerLabelVariant){
      text=text.replace("Azure/AWS","Azure or AWS");
      claims=List.of(new Claim(fact.quote().replace("Azure/AWS","Azure or AWS"),fact.evidenceId(),fact.quote()),
@@ -98,7 +109,7 @@ class ApplicantClarificationPostgresTest {
  }
  @BeforeEach void fixture(){
   writerService.setSteps(steps);
-  assertThat(jdbc.queryForObject("select current_database()",String.class)).startsWith("career_os_dry_run_");provider.failStage=null;provider.unavailable=false;provider.unsupported=false;provider.includeJobInContext=false;provider.criticLimited=false;provider.criticFailure="INTELLIGENCE_RATE_LIMITED";provider.natural=false;provider.bareDuration=false;provider.incompleteFirst=false;provider.placeholderCompleteness=false;provider.rich=false;provider.factualOnly=false;provider.richVariant=false;provider.relationship=false;provider.relationshipExhausted=false;provider.employerLabelVariant=false;provider.extraClaim="";provider.calls.clear();
+  assertThat(jdbc.queryForObject("select current_database()",String.class)).startsWith("career_os_dry_run_");provider.failStage=null;provider.unavailable=false;provider.unsupported=false;provider.includeJobInContext=false;provider.criticLimited=false;provider.criticFailure="INTELLIGENCE_RATE_LIMITED";provider.natural=false;provider.bareDuration=false;provider.incompleteFirst=false;provider.placeholderCompleteness=false;provider.rich=false;provider.factualOnly=false;provider.richVariant=false;provider.relationship=false;provider.relationshipExhausted=false;provider.employerLabelVariant=false;provider.paidRoleVariant=false;provider.extraClaim="";provider.calls.clear();
   jdbc.update("insert into applicant_profiles(profile_key,first_name,last_name,email,city,state_region,country,verified,last_verified_at) values('PRIMARY','Synthetic','Applicant','fixture195@example.invalid','Reading','PA','United States',true,now()) on conflict(profile_key) do update set first_name='Synthetic',last_name='Applicant',email='fixture195@example.invalid',city='Reading',state_region='PA',country='United States',verified=true,last_verified_at=now()");
   newApplication();
  }
@@ -426,6 +437,15 @@ class ApplicantClarificationPostgresTest {
   @org.springframework.web.bind.annotation.PostMapping("/fixture/fact-first-label-variant") public Map<String,Object> factFirstLabelVariant(){
    var result=factFirstLabelled();
    provider.employerLabelVariant=true;
+   return result;
+  }
+  @org.springframework.web.bind.annotation.PostMapping("/fixture/fact-first-node-review") public Map<String,Object> factFirstNodeReview(){
+   var result=factFirst();
+   provider.employerLabelVariant=false;
+   provider.paidRoleVariant=true;
+   observe(contextualDurationField("LEVER","Node.js"));
+   clarification.confirmTestimony(app,new ApplicantClarificationService.TestimonyInput("javascript",current().getQuestionFingerprint(),
+       "Node.js","I have built several applications using Node.js.",ExperienceContext.UNSPECIFIED_EXPERIENCE,false,true,null));
    return result;
   }
   @org.springframework.web.bind.annotation.PostMapping("/fixture/fact-first-dispatch") public Map<String,Object> factFirstDispatch(@org.springframework.web.bind.annotation.RequestBody Map<String,Boolean> input){holdWritingDispatch=Boolean.TRUE.equals(input.get("hold"));return Map.of("held",holdWritingDispatch);}

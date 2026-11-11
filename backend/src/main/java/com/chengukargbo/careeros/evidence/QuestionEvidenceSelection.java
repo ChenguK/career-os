@@ -45,7 +45,12 @@ public final class QuestionEvidenceSelection {
    String source=evidence.text();String prefix=Objects.toString(evidence.source().title(),"")+": ";if(source.startsWith(prefix))source=source.substring(prefix.length());String suffix=" Technologies: "+String.join(", ",evidence.source().technologies())+".";if(source.endsWith(suffix))source=source.substring(0,source.length()-suffix.length());
    for(String block:source.split("\\R+|(?<=[.!?])\\s+(?=[A-Z])")){
     String quote=block.strip();if(quote.isBlank()||quote.length()>700||!evidence.text().contains(quote))continue;
-    var relevance=assess(intent,quote,evidence.source().technologies());if(relevance.score()==0){omitted.add(evidence.id()+": no supported relation for this contribution");continue;}
+    var relevance=assess(intent,quote,evidence.source().technologies());
+    String topic=SkillRelationshipCatalog.normalize(evidence.source().title());
+    if(relevance.score()==0&&"APPLICANT_TESTIMONY".equals(evidence.source().sourceSection())
+        &&!topic.isBlank()&&topic.equals(SkillRelationshipCatalog.normalize(intent.requestedPhrase())))
+      relevance=new Relevance("DIRECT",900,List.of(),"Applicant confirmed this account for the exact requested topic");
+    if(relevance.score()==0){omitted.add(evidence.id()+": no supported relation for this contribution");continue;}
     int reliability=evidence.source().contentHash()!=null&&evidence.source().sourceSection()!=null?10:Objects.toString(evidence.source().reference(),"").startsWith("KNOWLEDGE:")?10:2;
     int classification=intent.professionalDuration()&&evidence.kind().equals("APPLICANT_EMPLOYMENT")?4:0; // Ranking only; never a paid-duration inference.
     candidates.add(new Selected(evidence.id(),quote,evidence.source().classification(),evidence.source(),new Relevance(relevance.kind(),relevance.score()+(evidence.source().sourceSection()!=null&&evidence.source().sourceSection().equals("APPLICANT_TESTIMONY")?100:0)+Math.min(25,quote.split("\\s+").length)+reliability+classification,relevance.connections(),relevance.reason())));

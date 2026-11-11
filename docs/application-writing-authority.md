@@ -539,3 +539,22 @@ the employer’s original label. The controller shows the proposed wording and
 lets the applicant apply it. CareerOS reruns local validation and checks the
 current evidence before delivering the correction. The journal retains the
 original AI wording and records the correction separately.
+
+Explicit question writing targets the answer text recorded at enrollment and
+the saved application answer version and the editor's current manual-edit
+version. A checked result can replace an
+unapproved answer while that target is current. Newer manual edits, including
+edits that restore the original characters, keep the checked result separate.
+Save & Continue remains the approval boundary.
+
+Professional duration verification accepts a limited set of zero-duration
+openings with the employer's subject and professional scope intact. An
+applicant-confirmed account saved under the exact requested topic can supply
+context even when its wording refers back to the topic. The saved experience
+classification and application or question scope still govern its use.
+
+A critic that changes the candidate fails the exact-text check. The original
+draft and critic output remain in the journal. Draft review maps uniquely
+quoted findings to the original text. A narrow unsupported-clause deletion
+can be proposed after local checks, with semantic review still unresolved.
+The applicant can edit or explicitly copy it as their own pending wording.

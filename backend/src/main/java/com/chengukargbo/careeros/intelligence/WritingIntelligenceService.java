@@ -221,7 +221,11 @@ public class WritingIntelligenceService {
   jdbc.update("update writing_intelligence_runs set outcome_json=?,status=? where id=? and application_id=?",json.writeValueAsString(outcome),category.equals("ACCEPTED")?"DRAFT_REQUIRES_USER_REVIEW":"FACTUALITY_REVIEW_REQUIRED",draft.runId(),app);
   if(steps!=null&&draft.recommended()&&outcome.get("invocationId") instanceof String id){Runnable terminal=()->steps.record(app,UUID.fromString(id),category.equals("ACCEPTED")?"READY_FOR_USER_REVIEW":"VERIFICATION_REJECTED",provider(),draft.evidencePacket(),draft.revision()==null?draft.firstDraft():draft.revision(),category);if(org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive())org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(new org.springframework.transaction.support.TransactionSynchronization(){@Override public void afterCommit(){terminal.run();}});else terminal.run();}
  }
- public record DraftReview(String text,List<String> issues,String correction) {}
+ public record DraftFinding(String type,String explanation,String quote,List<String> evidenceIds,
+     Integer start,Integer end,String suggestion,boolean locallyProposed) {}
+ public record DraftReview(String text,List<String> issues,String correction,List<DraftFinding> findings) {
+  DraftReview(String text,List<String> issues,String correction){this(text,issues,correction,List.of());}
+ }
  private record SavedReview(Long id,String provider,String model,Request request,Result candidate,Result critic,
      tools.jackson.databind.JsonNode outcome) {}
  private Optional<SavedReview> savedReview(Long app,UUID invocation){
@@ -269,7 +273,48 @@ public class WritingIntelligenceService {
    if(issues.isEmpty()&&!saved.outcome().path("answerValidation").path("passed").asBoolean())
     issues.add("CareerOS could not confirm that this draft meets the question’s answer requirements.");
   }
-  return Optional.of(new DraftReview(saved.candidate().text(),List.copyOf(issues),offerCorrection?correction.map(Result::text).orElse(null):null));
+  return Optional.of(new DraftReview(saved.candidate().text(),List.copyOf(issues),
+      offerCorrection?correction.map(Result::text).orElse(null):null,criticDraftFindings(saved)));
+ }
+ private List<DraftFinding> criticDraftFindings(SavedReview saved){
+  String original=saved.candidate().text();
+  String reviewed=saved.critic()==null?null:saved.critic().text();
+  var findings=new ArrayList<DraftFinding>();
+  for(String explanation:saved.critic()==null?List.<String>of():saved.critic().criticFindings()){
+   var quotation=java.util.regex.Pattern.compile("[\"“]([^\"”]+)[\"”]").matcher(explanation);
+   String quote=quotation.find()?quotation.group(1):null;
+   int start=quote==null?-1:original.indexOf(quote);
+   boolean unique=start>=0&&original.indexOf(quote,start+1)<0;
+   var references=saved.critic().claims().stream().filter(claim->quote!=null&&quote.equals(claim.text()))
+       .map(WritingIntelligenceProvider.Claim::evidenceId).filter(Objects::nonNull).distinct().toList();
+   String suggestion=null;
+   if(unique&&FactFirstAnswer.current(saved.request())&&"TEXT".equals(saved.request().controlType())
+       &&explanation.contains("unsupported")&&quote.matches("While I have not held a paid role[^,]+,")
+       &&start>1&&original.substring(0,start).endsWith(". ")){
+    String tail=original.substring(start+quote.length()).stripLeading();
+    String candidate=original.substring(0,start)+tail;
+    if(!tail.isBlank()&&candidate.equals(reviewed)&&!FactFirstAnswer.check(FactFirstAnswer.prepare(saved.request()),candidate).hardFailure()
+        // A pass here is only a veto for local defects. This critic changed its input,
+        // so the suggested wording still needs independent review.
+        &&verifier.reviewed(saved.request(),saved.critic(),saved.critic()).passed())
+     suggestion=candidate;
+   }
+   findings.add(new DraftFinding(explanation.contains("unsupported")?"FACTUAL_SUPPORT":"SEMANTIC_REVIEW",
+       explanation,quote,references,unique?start:null,unique?start+quote.length():null,suggestion,suggestion!=null));
+  }
+  for(var claim:saved.outcome().path("factuality").path("claims")){
+   String type=claim.path("status").asText();
+   if(!Set.of("CLAIM_UNSUPPORTED","CLAIM_REFERENCE_INVALID").contains(type))continue;
+   String quote=claim.path("text").asText();
+   if(quote.isBlank()||findings.stream().anyMatch(finding->quote.equals(finding.quote())))continue;
+   int start=original.indexOf(quote);
+   boolean unique=start>=0&&original.indexOf(quote,start+1)<0;
+   String evidence=claim.path("evidenceId").asText("");
+   findings.add(new DraftFinding(type.equals("CLAIM_UNSUPPORTED")?"FACTUAL_SUPPORT":"SOURCE_REFERENCE",
+       claim.path("explanation").asText(),quote,evidence.isBlank()?List.of():List.of(evidence),
+       unique?start:null,unique?start+quote.length():null,null,false));
+  }
+  return List.copyOf(findings);
  }
  private Optional<String> changedProfessionalDuration(SavedReview saved){
   if(!FactFirstAnswer.applies(saved.request()))return Optional.empty();
@@ -287,6 +332,7 @@ public class WritingIntelligenceService {
   return Optional.empty();
  }
  private String explainDraftFinding(String finding){
+  if(finding.startsWith("CRITIC_CHANGED_DRAFT"))return "The reviewer changed the draft while checking it. The original draft was kept for review.";
   if(finding.startsWith("Professional duration differs"))return "The draft gives a different professional duration (“"+finding.substring(finding.lastIndexOf(':')+1).strip()+"”) from the duration you confirmed.";
   if(finding.contains("PROTECTED_FACT_CHANGED_OR_MISSING")||finding.startsWith("Professional duration requires"))
    return "The draft changed or omitted part of the required experience statement. Check the duration, experience category and employer’s technology label.";
@@ -328,12 +374,13 @@ public class WritingIntelligenceService {
   var facts=verifier.verify(request,first);String question=request.question(),type=request.controlType();Capability capability=request.capability();
   Request critique=new Request(Capability.WRITING_CRITIC,question,type,request.evidence(),request.styleReferences(),request.preferences(),first.text(),reviewInstructions(request,facts.findings()),request.prepared());
   Result critic=savedCritic==null?infer(app,invocation,"FIRST_CRITIC",provider,critique):savedCritic,revision=savedRevision;boolean revised=savedRevision!=null;
-  if(!first.text().equals(critic.text()))throw new Failure("INTELLIGENCE_CRITIC_INVALID","The critic changed the preserved draft instead of reviewing it. Saved outputs remain available; no revision was attempted.");
+  boolean changedByCritic=!first.text().equals(critic.text());
+  if(changedByCritic&&!FactFirstAnswer.current(request))throw new Failure("INTELLIGENCE_CRITIC_INVALID","The critic changed the preserved draft instead of reviewing it. Saved outputs remain available; no revision was attempted.");
   if(answer)facts=verifier.reviewed(request,first,critic);
   List<String> flags=new ArrayList<>(facts.findings());flags.addAll(critic.criticFindings());
   if(answer&&ApplicantWritingContext.from(request)!=null&&(!facts.passed()||critic.revisionRecommended()))flags.add(ApplicantWritingContext.RELATIONSHIP_REPAIR);
   boolean localCorrection=answer&&checkedLabelCorrection(request,first,critic).isPresent();
-  if(!localCorrection&&(!facts.passed()||critic.revisionRecommended()||!qualityPassed(request,critic))){
+  if(!changedByCritic&&!localCorrection&&(!facts.passed()||critic.revisionRecommended()||!qualityPassed(request,critic))){
    if(!qualityPassed(request,critic)){flags.add(ApplicantWritingContext.revisionFeedback(request,critic));flags.add("STYLE_INCOMPLETE: The selected contextual style needs meaningful relevant experience, not repetition of the duration. Use supplied applicant-context evidence and preserve exact factual values and personal-project/employment classifications. If omission is genuinely necessary, the critic must return an explicit semantic context assessment, all considered context evidence IDs and a substantive explanation; completeness alone or a placeholder is insufficient. Keep within employer field requirements.");}
    if(revision==null)revision=infer(app,invocation,"SINGLE_REVISION",provider,new Request(capability,question,type,request.evidence(),request.styleReferences(),request.preferences(),first.text(),List.copyOf(new LinkedHashSet<>(flags)),request.prepared()));revised=true;facts=verifier.verify(request,revision);
    // One revision only. Remaining critic concerns stay visible, not recursively re-evaluated.

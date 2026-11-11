@@ -196,7 +196,11 @@ public class ApplicantClarificationService {
     private Suggested completed(Suggested result,WritingIntelligenceService.Draft draft,boolean rewrite,String previous){
         if(com.chengukargbo.careeros.intelligence.FactFirstAnswer.applies(draft.evidencePacket())&&com.chengukargbo.careeros.intelligence.FactFirstAnswer.prepare(draft.evidencePacket()).route()==com.chengukargbo.careeros.intelligence.FactFirstAnswer.Route.FACTUAL)result=new Suggested(result.knowledgeId(),result.text(),"Factual answer prepared from your saved information without AI polishing. Review it, then Save & Continue.",result.generated(),"CAREEROS","FACTUAL",result.requiresFactConfirmation());
         if(draft.evidencePacket().priorDraft()!=null){previous=draft.evidencePacket().priorDraft();rewrite=true;}
-        if(result.generated()&&rewrite&&previous!=null&&(sameWording(result.text(),previous)||draft.limitations().contains("UNCHANGED_REWRITE")))return new Suggested(result.knowledgeId(),"","AI checked a new attempt but did not produce meaningfully different wording. Your current answer was kept.",false,result.provider(),result.model(),result.requiresFactConfirmation(),null,false,"UNCHANGED",null);
+        if(result.generated()&&rewrite&&previous!=null&&(sameWording(result.text(),previous)||(
+                com.chengukargbo.careeros.intelligence.FactFirstAnswer.current(draft.evidencePacket())
+                &&com.chengukargbo.careeros.intelligence.FactFirstAnswer.equivalentZeroDurationAnswer(
+                    com.chengukargbo.careeros.intelligence.FactFirstAnswer.prepare(draft.evidencePacket()),result.text(),previous))
+                ||draft.limitations().contains("UNCHANGED_REWRITE")))return new Suggested(result.knowledgeId(),"","AI checked a new attempt but did not produce meaningfully different wording. Your current answer was kept.",false,result.provider(),result.model(),result.requiresFactConfirmation(),null,false,"UNCHANGED",null);
         String note=draft.limitations().stream().filter(v->v.startsWith("STYLE_LIMITATION: ")).map(v->v.substring("STYLE_LIMITATION: ".length())).findFirst().orElse("");
         if(!note.isBlank())return new Suggested(result.knowledgeId(),result.text(),result.message()+" "+note,result.generated(),result.provider(),result.model(),result.requiresFactConfirmation(),result.failureCategory(),result.retryable(),result.writingState(),result.retryAt());
         return result;
@@ -224,7 +228,7 @@ public class ApplicantClarificationService {
         return new Suggested(id,"",message,false,null,null,confirm,category,retry,checking?"VERIFICATION_PENDING":category.equals("WRITING_IN_PROGRESS")?"CHECKING":"GENERATION_FAILED",failure.retryAt());
     }
     private boolean contextualAnswer(ObservedQuestion q,String text,String fact,List<WritingIntelligenceProvider.Evidence> evidence){
-        if(!durationMatches(text,fact))return false;String subject=ExperienceQuestion.requestedSubject(q.getQuestionText());
+        if(!contextualDurationMatches(q,text,fact))return false;String subject=ExperienceQuestion.requestedSubject(q.getQuestionText());
         if(subject!=null&&!ApplicantFactSemanticResolver.normalize(text).contains(ApplicantFactSemanticResolver.normalize(subject)))return false;
         return true;
     }
@@ -232,6 +236,11 @@ public class ApplicantClarificationService {
     private Optional<View> approvedDurationNotes(Long app,ObservedQuestion q){return knowledge.history().stream().filter(v->v.disposition().equals("APPROVED")&&v.topic().equals(generalTopic(q))&&v.meaning().usageContexts().contains("APPLICATION:"+app)&&v.meaning().usageContexts().contains("QUESTION:"+q.getQuestionFingerprint())&&numericFact(v.originalLanguage())!=null).reduce((a,b)->b);}
     private String numericFact(String text){try{var value=new BigDecimal(text.strip());return value.signum()<0||Math.abs((long)value.scale())>1000||value.precision()>3000?null:value.stripTrailingZeros().toPlainString();}catch(Exception invalid){return null;}}
     private boolean durationMatches(String answer,String fact){String number=numericFact(fact);return number!=null&&(number.equals(numericFact(answer))||answer.matches("(?is)(?:I have\\s+)?"+java.util.regex.Pattern.quote(number)+"(?:\\s|[,;:]|\\.(?!\\d)).*"));}
+    private boolean contextualDurationMatches(ObservedQuestion q,String text,String fact){
+        return durationMatches(text,fact)||numericFact(fact)!=null
+            &&com.chengukargbo.careeros.intelligence.FactFirstAnswer.sameZeroProfessionalDuration(
+                q.getQuestionText(),durationEvidence(q,fact).text(),text);
+    }
     private WritingIntelligenceProvider.Evidence durationEvidence(ObservedQuestion q,String fact){String number=numericFact(fact);return new WritingIntelligenceProvider.Evidence("CLARIFIED:DURATION",ExperienceQuestion.category(q.getQuestionText())==ExperienceQuestion.Category.PROFESSIONAL?"APPLICANT_PROFESSIONAL_DURATION":"APPLICANT_EXPERIENCE_DURATION",number+" "+(q.getQuestionText().toLowerCase(Locale.ROOT).contains("months")?"months":"years")+" of "+(ExperienceQuestion.category(q.getQuestionText())==ExperienceQuestion.Category.PROFESSIONAL?"professional ":"")+"experience"+(ExperienceQuestion.requestedSubject(q.getQuestionText())==null?" for this question":" with "+ExperienceQuestion.requestedSubject(q.getQuestionText()))+".");}
     private List<WritingIntelligenceProvider.Evidence> generalWritingEvidence(Long app,ObservedQuestion q,String notes,boolean contextual,UUID invocation){var result=new ArrayList<>(generalEvidence(app,q,notes,invocation));if((contextual||ExperienceAnswerFormat.requestsDuration(q))&&numericFact(notes)!=null)result.addFirst(durationEvidence(q,notes));return List.copyOf(result);}
     private List<WritingIntelligenceProvider.Evidence> experienceWritingEvidence(Long app,ObservedQuestion q,ExperienceQuestion meaning,Experience experience,boolean contextual,UUID invocation){var result=new ArrayList<>(evidence(meaning,experience));if(contextual)result.set(0,durationEvidence(q,experience.duration().toPlainString()));result.addAll(generalEvidence(app,q,null,invocation));return List.copyOf(result);}
@@ -268,9 +277,12 @@ public class ApplicantClarificationService {
         // question-scoped notes never acquire global scope through writing.
         var topics=knowledge.history().stream().map(View::topic).distinct().toList();int retained=0;
         var catalog=com.chengukargbo.careeros.evidence.SkillRelationshipCatalog.DEFAULT;
-        var requestedSkills=writing.questionAwareEvidence(app,invocation)?catalog.recognize(q.getQuestionText()):Set.<String>of();
+        boolean questionAware=writing.questionAwareEvidence(app,invocation);
+        var requestedSkills=questionAware?catalog.recognize(q.getQuestionText()):Set.<String>of();
+        String subject=ApplicantFactSemanticResolver.normalize(ExperienceQuestion.requestedSubject(q.getQuestionText()));
         for(String topic:topics){
             if(!query.contains(" "+ApplicantFactSemanticResolver.normalize(topic)+" ")
+                &&!(questionAware&&!subject.isBlank()&&subject.equals(ApplicantFactSemanticResolver.normalize(topic)))
                 &&Collections.disjoint(requestedSkills,catalog.recognize(topic)))continue;
             for(var fact:knowledge.approvedFor(topic)){
                 if(retained>=6)break;
@@ -347,7 +359,7 @@ public class ApplicantClarificationService {
         if(!input.factsConfirmed())throw error("Confirm the factual information before retaining it.");
         var decision=get(app,q.getExternalQuestionId(),q.getQuestionFingerprint());validateGeneralValue(q,decision,input.answer());
         String format=decision.handling().format();
-        if(format.equals("CONTEXTUAL_DURATION")&&!durationMatches(input.answer(),proposal.originalLanguage()))throw error("Keep the exact factual duration at the start of this answer. The wording cannot change it.");
+        if(format.equals("CONTEXTUAL_DURATION")&&!contextualDurationMatches(q,input.answer(),proposal.originalLanguage()))throw error("Keep the exact factual duration at the start of this answer. The wording cannot change it.");
         if(!Set.of("NARRATIVE","CONTEXTUAL_DURATION").contains(format)){
             boolean unchanged=format.equals("NUMBER")?new BigDecimal(input.answer()).compareTo(new BigDecimal(proposal.originalLanguage()))==0:input.answer().strip().equals(proposal.originalLanguage().strip());
             if(!unchanged)throw error("The factual value changed. Update the missing value and prepare it again before confirming.");
@@ -512,7 +524,7 @@ public class ApplicantClarificationService {
         if(!Set.of("PROPOSED","APPROVED").contains(proposal.disposition()))throw error("This clarification is unavailable.");
         var question=ExperienceQuestion.parse(q.getQuestionText(),q.getAnswerType()).orElseThrow(()->error("The question meaning changed."));
         if(!ExperienceAnswerFormat.forDrafting(q,question).permitsProse()&&!Objects.equals(QuestionReviewValues.valid(q,input.answer(),false),formatValue(q,question,proposal.meaning().experience())))throw error("The answer must match the duration you confirmed.");
-        if(ExperienceAnswerFormat.forDrafting(q,question)==ExperienceAnswerFormat.CONTEXTUAL_DURATION&&!durationMatches(input.answer(),proposal.meaning().experience().duration().toPlainString()))throw error("Keep the exact factual duration at the start of this answer.");
+        if(ExperienceAnswerFormat.forDrafting(q,question)==ExperienceAnswerFormat.CONTEXTUAL_DURATION&&!contextualDurationMatches(q,input.answer(),proposal.meaning().experience().duration().toPlainString()))throw error("Keep the exact factual duration at the start of this answer.");
         if(!fits(q,input.answer()))throw error("Your answer exceeds the employer control’s observed length limit.");
         var write=new QuestionReviewService.Write(input.externalId(),input.expectedFingerprint(),input.answer());
         review.save(app,write);review.approve(app,write);
