@@ -48,6 +48,10 @@ public final class QuestionEvidenceSelection {
           .flatMap(skill->skill.aliases().stream()).anyMatch(alias->
               SkillRelationshipCatalog.normalize(alias).equals(SkillRelationshipCatalog.normalize(mentioned)));
  }
+ // A small ranking bonus within the existing relevance tiers. It never establishes a claim.
+ private static final java.util.regex.Pattern CONCRETE_ACTION=java.util.regex.Pattern.compile(
+     "(?i)\\b(?:ran|run|built|implemented|configured|managed|automated|troubleshot|connected|tested|integrated|migrated)\\s+(?=\\p{L})");
+
  private static int tier(String kind){return switch(kind){case "DIRECT"->900;case "COMPARABLE"->600;default->300;};}
  public Selection select(Request request){
   var style=Objects.requireNonNullElse(ApplicantWritingContext.style(request),AnswerStyle.PROFESSIONAL);var field=request.evidence().stream().filter(e->e.kind().equals("EMPLOYER_QUESTION")).map(Evidence::field).filter(Objects::nonNull).findFirst().orElse(null);var intent=interpret(request.question(),request.controlType(),field,style);var candidates=new ArrayList<Selected>();var omitted=new ArrayList<String>();
@@ -72,7 +76,10 @@ public final class QuestionEvidenceSelection {
     if(relevance.score()==0){omitted.add(evidence.id()+": no supported relation for this contribution");continue;}
     int reliability=evidence.source().contentHash()!=null&&evidence.source().sourceSection()!=null?10:Objects.toString(evidence.source().reference(),"").startsWith("KNOWLEDGE:")?10:2;
     int classification=intent.professionalDuration()&&evidence.kind().equals("APPLICANT_EMPLOYMENT")?4:0; // Ranking only; never a paid-duration inference.
-    candidates.add(new Selected(evidence.id(),quote,evidence.source().classification(),evidence.source(),new Relevance(relevance.kind(),relevance.score()+(evidence.source().sourceSection()!=null&&evidence.source().sourceSection().equals("APPLICANT_TESTIMONY")?100:0)+Math.min(25,quote.split("\\s+").length)+reliability+classification,relevance.connections(),relevance.reason())));
+    boolean documentedContribution=evidence.source().contentHash()!=null
+        ||"APPLICANT_TESTIMONY".equals(evidence.source().sourceSection());
+    int specificity=style==AnswerStyle.PROFESSIONAL&&documentedContribution&&CONCRETE_ACTION.matcher(quote).find()?30:0;
+    candidates.add(new Selected(evidence.id(),quote,evidence.source().classification(),evidence.source(),new Relevance(relevance.kind(),relevance.score()+(evidence.source().sourceSection()!=null&&evidence.source().sourceSection().equals("APPLICANT_TESTIMONY")?100:0)+Math.min(25,quote.split("\\s+").length)+reliability+classification+specificity,relevance.connections(),relevance.reason())));
    }
   }
   candidates.sort(Comparator.comparingInt((Selected f)->f.relevance().score()).reversed());int count=field!=null&&field.maxLength()!=null&&field.maxLength()<180?1:field!=null&&field.maxLength()!=null&&field.maxLength()<400?2:3;var selected=new ArrayList<Selected>();var counts=new HashMap<String,Integer>();int bytes=0;

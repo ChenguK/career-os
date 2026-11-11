@@ -34,6 +34,10 @@ class FactFirstWritingPostgresTest {
   boolean pipeline=mode.startsWith("PIPELINE");
   String pipelineClaim=mode.equals("PIPELINE_BUILD")?"I implemented CI/CD pipelines in personal projects.":"I have worked with CI/CD pipelines in personal projects.";
   if(pipeline)text="I have "+b.factualAnswer().replaceFirst("[.]$","")+", though "+pipelineClaim;
+  boolean docker=mode.startsWith("DOCKER");
+  String dockerClaim="I used Docker Compose to run a PostgreSQL 17 container for my personal CareerOS project.";
+  if(mode.equals("DOCKER_UNSUPPORTED"))dockerClaim+=" The project has never been deployed.";
+  if(docker)text="I have "+b.factualAnswer()+" "+dockerClaim;
   if(mode.equals("NODE"))text="I have "+b.factualAnswer()+" While I have not held a paid role involving Node.js, I have built several applications using Node.js.";
   if(mode.equals("TESTIMONY"))text="I have "+b.factualAnswer()+" "+project.quote();
   if(mode.equals("LABEL"))text=text.replace("Azure/AWS","Azure or AWS");
@@ -51,10 +55,12 @@ class FactFirstWritingPostgresTest {
   if(mode.equals("CICD"))claims=List.of(new Claim("I have no professional experience with CI/CD tools.",direct.evidenceId(),direct.quote()),new Claim(contextual,project.evidenceId(),project.quote()));
   if(pipeline)claims=List.of(new Claim(direct.quote().replaceFirst("[.]$",""),direct.evidenceId(),direct.quote()),
       new Claim(pipelineClaim,project.evidenceId(),project.quote()));
+  if(docker)claims=List.of(new Claim(direct.quote(),direct.evidenceId(),direct.quote()),
+      new Claim(dockerClaim,project.evidenceId(),project.quote()));
   if(criticChanged)return new Result(text,"Controlled critic",List.of(direct.evidenceId(),project.evidenceId()),claims,
       List.of("The phrase \""+disclaimer+"\" is unsupported by any supplied evidence."),true,null,
       new QualityReview(true,true,"",true,"INCLUDED",List.of(project.evidenceId())));
-  boolean rejected=mode.equals("IMPLICATION")||mode.equals("INVENTED")||mode.equals("PIPELINE_BUILD");
+  boolean rejected=mode.equals("IMPLICATION")||mode.equals("INVENTED")||mode.equals("PIPELINE_BUILD")||mode.equals("DOCKER_UNSUPPORTED");
   return new Result(text,"Controlled editor",List.of(direct.evidenceId(),project.evidenceId()),claims,rejected?List.of("Unsupported platform-specific relationship; project evidence does not establish that responsibility"):List.of(),rejected,null,new QualityReview(!rejected,true,"",true,"INCLUDED",mode.equals("TESTIMONY")?List.of(direct.evidenceId(),project.evidenceId()):List.of(project.evidenceId())));
  }
  Result providerReply(Request r){return new Result(r.priorDraft()==null?"Legacy draft":r.priorDraft(),"legacy fixture",List.of(),List.of(),List.of(),false);}
@@ -240,4 +246,29 @@ class FactFirstWritingPostgresTest {
   noExecution();
  }
 
+ @ParameterizedTest @ValueSource(strings={"DOCKER_CONTRIBUTION","DOCKER_UNSUPPORTED"})
+ void professionalDockerUsesConfirmedContributionsAndChecksDeploymentClaims(String scenario){
+  new TransactionTemplate(fixture.transactionManager).execute(tx->{fixture.observe(fixture.contextualDurationField("LEVER","Docker"));return null;});
+  fingerprint=fixture.current().getQuestionFingerprint();
+  testimony("Docker","I have used Docker in a personal project.",ApplicantKnowledgeService.ExperienceContext.PERSONAL_PROJECT,false,null);
+  var contribution=testimony("Docker / Docker Compose","I used Docker Compose to run a PostgreSQL 17 container for CareerOS.",
+      ApplicantKnowledgeService.ExperienceContext.PERSONAL_PROJECT,false,null);
+  mode=scenario;
+  var done=runExperience();
+  var brief=FactFirstAnswer.prepare(calls.getFirst());
+  assertThat(brief.supporting().getFirst().evidenceId()).isEqualTo("KNOWLEDGE:"+contribution.id());
+  assertThat(brief.supporting().getFirst().classification()).isEqualTo("APPLICANT_CONFIRMED_PERSONAL_PROJECT");
+  assertThat(brief.factualAnswer()).isEqualTo("0 years of professional experience with Docker.");
+  assertThat(FactFirstAnswer.editorInstructions(calls.getFirst())).contains("Omit even documented deployment status");
+  assertThat(calls).anyMatch(request->request.capability()==Capability.WRITING_CRITIC);
+  if(scenario.equals("DOCKER_CONTRIBUTION")){
+   assertThat(done.state()).isEqualTo("COMPLETED");
+   assertThat(done.result().text()).contains("Docker Compose to run a PostgreSQL 17 container").doesNotContain("deployed");
+   assertThat(calls).hasSize(2);
+  }else{
+   assertThat(done.state()).isEqualTo("REJECTED");
+   assertThat(done.result().text()).isEmpty();
+  }
+  noExecution();
+ }
 }
