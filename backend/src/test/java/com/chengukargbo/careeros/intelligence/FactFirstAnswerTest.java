@@ -61,4 +61,34 @@ class FactFirstAnswerTest {
       "I have 0 years of personal experience with CI/CD","I do not have 0 years of professional experience with CI/CD"))
    assertThat(FactFirstAnswer.check(brief,opening+", though I used it in personal projects.").hardFailure()).isTrue();
  }
+ @Test void registeredSpellingPreservesScopeAndProfessionalCompleteness(){
+  for(String subject:List.of("Microservices","Docker","Node.js","CI/CD","JavaScript","PostgreSQL")){
+   var request=FactFirstAnswer.enroll(WritingIntelligenceService.answerRequest(
+       "Years of professional experience — "+subject,"TEXT",
+       List.of(new Evidence("CLARIFIED:DURATION","APPLICANT_PROFESSIONAL_DURATION","0 years of professional experience with "+subject+".")),
+       ApplicantWritingContext.VERSION+AnswerStyle.PROFESSIONAL.instructions()));
+   var brief=FactFirstAnswer.prepare(request);
+   String lower="I have 0 years of professional experience with "+subject.toLowerCase(Locale.ROOT)+".";
+   assertThat(FactFirstAnswer.check(brief,lower).passed()).as(subject).isTrue();
+   assertThat(FactFirstAnswer.check(brief,lower.replace("0 years","2 years")).hardFailure()).isTrue();
+   assertThat(FactFirstAnswer.check(brief,lower.replace("professional","personal")).hardFailure()).isTrue();
+   assertThat(FactFirstAnswer.check(brief,lower.replace("with ","with other ")).hardFailure()).isTrue();
+   assertThat(FactFirstAnswer.check(brief,lower+" I built production systems.").passed()).isFalse();
+  }
+ }
+ @Test void spellingDoesNotExpandUnknownOrCompoundSubjects(){
+  for(var pair:List.of(List.of("Java","JavaScript"),List.of("React","React Native"),List.of("AWS","Azure"),
+      List.of("PostgreSQL","MySQL"),List.of("C","C++"),List.of("C","C#"),List.of("Azure/AWS","AWS"),
+      List.of("ZetaTech","zetatech"))){
+   String subject=pair.getFirst();
+   var packet=FactFirstAnswer.enroll(WritingIntelligenceService.answerRequest(
+       "Years of professional experience — "+subject,"TEXT",
+       List.of(new Evidence("CLARIFIED:DURATION","APPLICANT_PROFESSIONAL_DURATION","0 years of professional experience with "+subject+".")),
+       ApplicantWritingContext.VERSION+AnswerStyle.PROFESSIONAL.instructions()));
+   var brief=FactFirstAnswer.prepare(packet);
+   assertThat(FactFirstAnswer.check(brief,brief.factualAnswer()).passed()).isTrue();
+   assertThat(FactFirstAnswer.check(brief,"0 years of professional experience with "+pair.getLast()+".").hardFailure())
+       .as(pair.toString()).isTrue();
+  }
+ }
 }

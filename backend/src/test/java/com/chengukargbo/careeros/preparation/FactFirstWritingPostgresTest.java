@@ -318,4 +318,33 @@ class FactFirstWritingPostgresTest {
   assertThat(FactFirstAnswer.selection(calls.getFirst()).facts().getFirst().relevance().kind()).isEqualTo("RELATED");
   noExecution();
  }
+ @Test void lowercaseMicroservicesOpeningReachesBoundedProfessionalRevision(){
+  new TransactionTemplate(fixture.transactionManager).execute(tx->{fixture.observe(fixture.contextualDurationField("LEVER","Microservices"));return null;});
+  fingerprint=fixture.current().getQuestionFingerprint();
+  var fact=testimony("Microservices architecture / Modular backend development",
+      "I have experience related to microservices through developing RESTful APIs in personal projects. I have not established independently deployable services.",
+      ApplicantKnowledgeService.ExperienceContext.UNSPECIFIED_EXPERIENCE,false,null);
+  String opening="I have 0 years of professional experience with microservices.";
+  String contribution="I developed RESTful APIs in personal projects.";
+  doAnswer(call->{
+   Request request=call.getArgument(0);
+   calls.add(request);
+   String id="KNOWLEDGE:"+fact.id();
+   boolean critic=request.capability()==Capability.WRITING_CRITIC;
+   String text=critic?request.priorDraft():calls.size()==1?opening:opening+" "+contribution;
+   boolean complete=text.contains(contribution);
+   var claims=new ArrayList<Claim>();
+   claims.add(new Claim(opening,"CLARIFIED:DURATION","0 years of professional experience with Microservices."));
+   if(complete)claims.add(new Claim(contribution,id,fact.originalLanguage()));
+   return new Result(text,"Fixture",complete?List.of("CLARIFIED:DURATION",id):List.of("CLARIFIED:DURATION"),
+       claims,List.of(),critic&&!complete,null,critic?new QualityReview(true,complete,"",true,
+           complete?"INCLUDED":"MISSING_CONTEXT",List.of(id)):null);
+  }).when(provider).generate(any());
+  var done=runExperience();
+  assertThat(done.state()).isEqualTo("COMPLETED");
+  assertThat(done.result().text()).isEqualTo(opening+" "+contribution);
+  assertThat(calls).hasSize(4);
+  assertThat(FactFirstAnswer.prepare(calls.getFirst()).supporting()).anyMatch(item->item.evidenceId().equals("KNOWLEDGE:"+fact.id()));
+  noExecution();
+ }
 }

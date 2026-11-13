@@ -54,7 +54,13 @@ public record ApplicantWritingContext(String version,Question employerQuestion,D
  private static List<Reference> select(Request r,String kind){return r.evidence().stream().filter(e->e.kind().equals(kind)).map(ApplicantWritingContext::reference).toList();}
  public static Object wirePacket(Request r,ObjectMapper json){if(FactFirstAnswer.applies(r)){
   var brief=FactFirstAnswer.prepare(r);var packet=new LinkedHashMap<String,Object>();packet.put("capability",r.capability());packet.put("answerBrief",brief);boolean correction=r.revisionInstructions().stream().anyMatch(v->v.startsWith("RELATIONSHIP_REPAIR_V1:")||v.contains("STYLE_INCOMPLETE"));packet.put("candidateToVerify",r.capability()==Capability.WRITING_CRITIC?r.priorDraft():null);packet.put("draftToRevise",r.capability()==Capability.ANSWER_WRITER&&correction?r.priorDraft():null);packet.put("previousWording",r.capability()==Capability.WRITING_CRITIC?r.revisionInstructions().stream().filter(v->v.startsWith("Original previous wording for rewrite comparison, not factual evidence: ")).map(v->v.substring("Original previous wording for rewrite comparison, not factual evidence: ".length())).findFirst().orElse(null):correction?null:r.priorDraft());packet.put("feedback",r.revisionInstructions());
-  if(FactFirstAnswer.current(r))packet.put("evidenceSelection",FactFirstAnswer.selectionForEditor(r));
+  if(FactFirstAnswer.current(r)){
+   packet.put("evidenceSelection",FactFirstAnswer.selectionForEditor(r));
+   String subject=com.chengukargbo.careeros.preparation.ExperienceQuestion.requestedSubject(r.question());
+   if(subject!=null)com.chengukargbo.careeros.evidence.SkillRelationshipCatalog.DEFAULT.exactSpelling(subject)
+       .filter(skill->subject.equalsIgnoreCase(skill.displayName()))
+       .ifPresent(skill->packet.put("preferredTechnologyDisplay",skill.displayName()));
+  }
   if((!FactFirstAnswer.current(r)&&r.capability()==Capability.WRITING_CRITIC)||brief.route()==FactFirstAnswer.Route.SEMANTIC)packet.put("canonicalApplicantEvidence",r.evidence().stream().filter(e->e.kind().startsWith("APPLICANT")||e.id().equals("CLARIFIED:DURATION")).toList());
   return packet;
  }var context=from(r);if(context==null)return r;var packet=new LinkedHashMap<String,Object>(json.convertValue(r,Map.class));packet.put("writingContext",context);

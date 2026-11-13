@@ -8,7 +8,9 @@ import tools.jackson.databind.ObjectMapper;
 /** Public capability knowledge only. Never applicant evidence or an equivalence graph. */
 public final class SkillRelationshipCatalog {
  public record Source(String id,String title,String url,LocalDate retrievedAt,LocalDate reviewedAt,LocalDate reviewAfter,String status) {}
- public record Skill(String id,List<String> aliases,String category,List<String> capabilities,List<String> taskSignals,List<String> sourceIds) {}
+ public record Skill(String id,List<String> aliases,String category,List<String> capabilities,List<String> taskSignals,List<String> sourceIds,String displayName) {
+  public Skill(String id,List<String> aliases,String category,List<String> capabilities,List<String> taskSignals,List<String> sourceIds){this(id,aliases,category,capabilities,taskSignals,sourceIds,null);}
+ }
  public record Relationship(String fromId,String toId,String type,String direction,List<String> sharedCapabilities,List<String> differences,int strength,List<String> sourceIds,String reviewStatus,LocalDate reviewedAt,LocalDate reviewAfter) {}
  public record Catalog(String version,List<Source> sources,List<Skill> skills,List<Relationship> relationships) {}
  public record Connection(String requested,String documented,String kind,List<String> capabilities,List<String> limitations,int strength,List<Source> references) {}
@@ -28,5 +30,13 @@ public final class SkillRelationshipCatalog {
   return data.relationships().stream().filter(r->r.fromId().equals(documented)&&r.toId().equals(requested)||r.direction().equals("BOTH")&&r.toId().equals(documented)&&r.fromId().equals(requested)).filter(this::current).findFirst().map(r->new Connection(requested,documented,r.type(),r.sharedCapabilities(),r.differences(),r.strength(),r.sourceIds().stream().map(id->data.sources().stream().filter(s->s.id().equals(id)).findFirst().orElseThrow()).toList()));
  }
  private boolean current(Relationship r){var today=LocalDate.now(clock);return r.reviewStatus().equals("CURATED_COMPARISON")&&!today.isAfter(r.reviewAfter())&&r.sourceIds().stream().allMatch(id->data.sources().stream().anyMatch(s->s.id().equals(id)&&!today.isAfter(s.reviewAfter())));}
+ /** Match a complete registered spelling without dropping punctuation or expanding relationships. */
+ public Optional<Skill> exactSpelling(String label){
+  if(!label.matches("[A-Za-z0-9./+ #_-]+"))return Optional.empty();
+  var matches=data.skills().stream().filter(skill->
+      skill.displayName()!=null&&skill.displayName().equalsIgnoreCase(label)
+      ||skill.aliases().stream().anyMatch(alias->alias.equalsIgnoreCase(label))).toList();
+  return matches.size()==1?Optional.of(matches.getFirst()):Optional.empty();
+ }
  public static String normalize(String text){return Objects.toString(text,"").toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+"," ").strip();}
 }
