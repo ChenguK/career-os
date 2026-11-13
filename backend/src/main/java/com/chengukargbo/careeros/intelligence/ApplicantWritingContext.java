@@ -56,6 +56,14 @@ public record ApplicantWritingContext(String version,Question employerQuestion,D
   var brief=FactFirstAnswer.prepare(r);var packet=new LinkedHashMap<String,Object>();packet.put("capability",r.capability());packet.put("answerBrief",brief);boolean correction=r.revisionInstructions().stream().anyMatch(v->v.startsWith("RELATIONSHIP_REPAIR_V1:")||v.contains("STYLE_INCOMPLETE"));packet.put("candidateToVerify",r.capability()==Capability.WRITING_CRITIC?r.priorDraft():null);packet.put("draftToRevise",r.capability()==Capability.ANSWER_WRITER&&correction?r.priorDraft():null);packet.put("previousWording",r.capability()==Capability.WRITING_CRITIC?r.revisionInstructions().stream().filter(v->v.startsWith("Original previous wording for rewrite comparison, not factual evidence: ")).map(v->v.substring("Original previous wording for rewrite comparison, not factual evidence: ".length())).findFirst().orElse(null):correction?null:r.priorDraft());packet.put("feedback",r.revisionInstructions());
   if(FactFirstAnswer.current(r)){
    packet.put("evidenceSelection",FactFirstAnswer.selectionForEditor(r));
+   if(r.capability()==Capability.ANSWER_WRITER&&r.prepared()!=null&&r.prepared().draftInput()!=null){
+    var draft=r.prepared().draftInput();
+    packet.put("factualDraft",draft.text());
+    packet.put("factualDraftComplete",draft.complete());
+    if(draft.limitation()!=null)packet.put("factualDraftLimitation",draft.limitation());
+   }
+   if(r.capability()==Capability.WRITING_CRITIC)packet.put("feedback",r.revisionInstructions().stream()
+       .filter(item->!item.equals(RELATIONSHIP_REVIEW)&&!item.startsWith("Original previous wording for rewrite comparison, not factual evidence: ")).toList());
    String subject=com.chengukargbo.careeros.preparation.ExperienceQuestion.requestedSubject(r.question());
    if(subject!=null)com.chengukargbo.careeros.evidence.SkillRelationshipCatalog.DEFAULT.exactSpelling(subject)
        .filter(skill->subject.equalsIgnoreCase(skill.displayName()))

@@ -91,4 +91,36 @@ class FactFirstAnswerTest {
        .as(pair.toString()).isTrue();
   }
  }
+ @Test void editorGetsFactualDraftAndCriticGetsOnlyAnswerReviewInstructions(){
+  var editor=request(AnswerStyle.PROFESSIONAL);
+  var json=new ObjectMapper();
+  var wire=json.valueToTree(ApplicantWritingContext.wirePacket(editor,json));
+  assertThat(wire.path("factualDraftComplete").asBoolean()).isTrue();
+  assertThat(wire.path("factualDraft").asText()).contains("0 years","RESTful APIs");
+  var critic=new Request(Capability.WRITING_CRITIC,editor.question(),editor.controlType(),
+      editor.evidence(),editor.styleReferences(),editor.preferences(),"Candidate",
+      List.of(ApplicantWritingContext.RELATIONSHIP_REVIEW),editor.prepared());
+  var review=json.valueToTree(ApplicantWritingContext.wirePacket(critic,json));
+  assertThat(review.path("candidateToVerify").asText()).isEqualTo("Candidate");
+  assertThat(review.path("feedback").size()).isZero();
+  assertThat(FactFirstAnswer.reviewInstructions(critic)).contains("return it verbatim")
+      .doesNotContain("SEMANTIC_WRITING_IMPROVEMENTS","canonicalApplicantEvidence");
+ }
+ @Test void microservicesDraftPreservesRelatedScopeAndExplicitlyMarksIncompleteFragments(){
+  String duration="0 years of professional experience with Microservices.";
+  String testimony="In my personal projects, I developed RESTful APIs and organized modular backend components related to microservices. Independent deployment is unconfirmed.";
+  var source=new EvidenceSource("Microservices architecture","APPLICANT_CONFIRMED_UNSPECIFIED_EXPERIENCE",
+      List.of(),"KNOWLEDGE:fixture",null,"APPLICANT_TESTIMONY",null,null);
+  var field=new Evidence("q","EMPLOYER_QUESTION","Question",null,new AnswerField("text",null,null,900,null,null,null));
+  for(String quote:List.of(testimony,"Related to microservices: RESTful APIs and modular backend components")){
+   var request=FactFirstAnswer.enroll(WritingIntelligenceService.answerRequest(
+       "Years of professional experience — Microservices","TEXT",List.of(field,
+           new Evidence("CLARIFIED:DURATION","APPLICANT_PROFESSIONAL_DURATION",duration),
+           new Evidence("KNOWLEDGE:fixture","APPLICANT_CONFIRMED_CONTEXT",quote,source)),
+       ApplicantWritingContext.VERSION+AnswerStyle.PROFESSIONAL.instructions()));
+   var input=request.prepared().draftInput();
+   assertThat(input.complete()).isEqualTo(quote.equals(testimony));
+   assertThat(input.text()).isEqualTo(quote.equals(testimony)?duration+" "+testimony:duration);
+  }
+ }
 }
