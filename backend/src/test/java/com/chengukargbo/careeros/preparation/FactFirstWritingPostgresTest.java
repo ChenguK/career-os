@@ -271,4 +271,30 @@ class FactFirstWritingPostgresTest {
   }
   noExecution();
  }
+ @Test void professionalDockerWithGenericTestimonyKeepsDeploymentAdviceOptional(){
+  new TransactionTemplate(fixture.transactionManager).execute(tx->{fixture.observe(fixture.contextualDurationField("LEVER","Docker"));return null;});
+  fingerprint=fixture.current().getQuestionFingerprint();
+  var fact=testimony("Docker","I used Docker in my personal CareerOS project. I have not deployed CareerOS.",
+      ApplicantKnowledgeService.ExperienceContext.PERSONAL_PROJECT,false,null);
+  String opening="0 years of professional experience with Docker.";
+  String usage="I used Docker in my personal CareerOS project.";
+  doAnswer(call->{
+   Request request=call.getArgument(0);
+   calls.add(request);
+   boolean critic=request.capability()==Capability.WRITING_CRITIC;
+   var brief=FactFirstAnswer.prepare(request);
+   assertThat(brief.supporting()).noneMatch(item->item.quote().contains("PostgreSQL")||item.quote().contains("Docker Compose"));
+   if(critic)assertThat(FactFirstAnswer.reviewInstructions(request)).contains("do not recommend a revision solely for a prose preference");
+   return new Result(opening+" "+usage,"Controlled generic Docker",
+       List.of("CLARIFIED:DURATION","KNOWLEDGE:"+fact.id()),
+       List.of(new Claim(opening,"CLARIFIED:DURATION",opening),new Claim(usage,"KNOWLEDGE:"+fact.id(),usage)),
+       List.of(),false,null,critic?new QualityReview(true,true,
+           "Mention deployment only if the employer asks.",true,"INCLUDED",List.of("KNOWLEDGE:"+fact.id())):null);
+  }).when(provider).generate(any());
+  var done=runExperience();
+  assertThat(done.state()).isEqualTo("COMPLETED");
+  assertThat(done.result().text()).isEqualTo(opening+" "+usage);
+  assertThat(calls).hasSize(2);
+  noExecution();
+ }
 }
