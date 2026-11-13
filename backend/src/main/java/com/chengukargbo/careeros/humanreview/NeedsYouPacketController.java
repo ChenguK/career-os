@@ -10,4 +10,9 @@ public class NeedsYouPacketController {
     @GetMapping public NeedsYouPacketService.Packet current(@PathVariable Long applicationId){return service.current(applicationId);}
     @PostMapping("/reconcile") public NeedsYouPacketService.Packet reconcile(@PathVariable Long applicationId){return service.reconcile(applicationId);}
     @PostMapping("/submit") public NeedsYouPacketService.Packet submit(@PathVariable Long applicationId,@RequestBody NeedsYouPacketService.Submit request){return service.submit(applicationId,request);}
+    public record CoverLetterChoice(boolean skip) {}
+    @PostMapping("/cover-letter") public NeedsYouPacketService.CoverLetterChoice coverLetter(
+        @PathVariable Long applicationId,@RequestBody CoverLetterChoice choice){
+        return service.chooseCoverLetter(applicationId,choice.skip());
+    }
 }

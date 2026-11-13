@@ -65,3 +65,30 @@ it('waits for the existing readiness task without granting preparation twice',as
  const open=vi.spyOn(window,'open').mockReturnValue({focus:vi.fn(),location:{replace:vi.fn()}} as unknown as Window);
  render(<ApplicationContinuationPanel {...props()} initial={decision}/>);await userEvent.click(screen.getByRole('button',{name:'Continue to pre-filled application'}));await waitFor(()=>expect(decideSupervisedReadiness).toHaveBeenCalledWith(9354,'owned',true));expect(continuePreparedApplication).toHaveBeenCalledTimes(1);expect(presentSupervisedController).toHaveBeenCalledTimes(2);open.mockRestore();
 });
+
+const incompleteMaterials: ContinuationDecision = {
+ ...blocked, state: 'PREPARATION_INCOMPLETE', currentStep: 'Application preparation',
+ preparationComplete: false, action: 'REVIEW_APPLICATION', actionLabel: 'Review Application',
+ materials: blocked.materials.slice(0, 1),
+};
+
+it('opens the existing cover-letter workspace when cover-letter review is available', async () => {
+ vi.mocked(getApplicationContinuation).mockResolvedValue(incompleteMaterials);
+ const p = props(), onCoverLetter = vi.fn();
+ render(<ApplicationContinuationPanel {...p} initial={incompleteMaterials} onCoverLetter={onCoverLetter}/>);
+ await userEvent.click(screen.getByRole('button', {name: 'Review Cover Letter'}));
+ expect(onCoverLetter).toHaveBeenCalledOnce();
+ expect(p.onMaterials).not.toHaveBeenCalled();
+ expect(continuePreparedApplication).not.toHaveBeenCalled();
+});
+
+it('routes approved answers that still need form verification to the questions activity', async () => {
+ vi.mocked(getApplicationContinuation).mockResolvedValue(incompleteMaterials);
+ const p = props();
+ render(<ApplicationContinuationPanel {...p} initial={incompleteMaterials} verifyApprovedAnswers/>);
+ expect(screen.queryByText('Cover letter needs review')).not.toBeInTheDocument();
+ await userEvent.click(screen.getByRole('button', {name: 'Review Employer Form'}));
+ expect(p.onQuestions).toHaveBeenCalledOnce();
+ expect(p.onMaterials).not.toHaveBeenCalled();
+ expect(continuePreparedApplication).not.toHaveBeenCalled();
+});

@@ -14,7 +14,7 @@ public class NeedsYouPacketService {
     public record Packet(Long applicationId,String company,String role,String state,List<Item> items,
         Long preparationApprovalId,List<String> errors,int totalQuestions,int completedQuestions,boolean questionsComplete,String continuationMessage,
         com.chengukargbo.careeros.generation.JobContextAcquisitionService.Result jobContext,boolean continuationAccepted,
-        com.chengukargbo.careeros.writing.ApplicationCoverLetterSelectionService.Selection coverLetter,List<String> remainingPreparationBlockers,PreparationNextBoundaryService.Boundary nextBoundary,ApplicationContinuationService.Decision continuation) {}
+        com.chengukargbo.careeros.writing.ApplicationCoverLetterSelectionService.Selection coverLetter,List<String> remainingPreparationBlockers,PreparationNextBoundaryService.Boundary nextBoundary,ApplicationContinuationService.Decision continuation,HumanReviewService.CoverLetterStep coverLetterStep) {}
     public record Answer(Long taskId,String requirementId,String text,List<String> externalOptionIds,boolean reuse) {}
     public record Submit(List<Answer> answers) {}
 
@@ -102,6 +102,11 @@ public class NeedsYouPacketService {
         if(continuation!=null&&workflow.get(applicationId).humanRequests().isEmpty())return continuation.resumeForApplication(applicationId,List.copyOf(owners));
         return "Your answer is saved. CareerOS will check the remaining application requirements before continuing.";
     }
+    public record CoverLetterChoice(Long taskId) {}
+    public CoverLetterChoice chooseCoverLetter(Long applicationId,boolean skip){
+        return new CoverLetterChoice(reviews.chooseCoverLetter(applicationId,skip));
+    }
+
     public Packet current(Long applicationId){return packet(applicationId,List.of(),null,false);}
 
     public synchronized Packet submit(Long applicationId,Submit request){List<String> errors=new ArrayList<>();
@@ -140,7 +145,7 @@ public class NeedsYouPacketService {
         if(run.advanced()==null&&run.state()==PreparationWorkflowDtos.WorkflowState.PREPARATION_NOT_STARTED)
             return new Packet(applicationId,run.company(),run.role(),run.state().name(),List.of(),null,errors,0,0,false,
                 "The employer form has not been identified. Return to the application editor to check progress and available retry options.",
-                null,false,selections==null?null:selections.current(applicationId,"application/pdf",com.chengukargbo.careeros.materials.HumanCoverLetterService.MAXIMUM_BYTES),List.of(),null,null);
+                null,false,selections==null?null:selections.current(applicationId,"application/pdf",com.chengukargbo.careeros.materials.HumanCoverLetterService.MAXIMUM_BYTES),List.of(),null,null,new HumanReviewService.CoverLetterStep("UNKNOWN",false,false));
 
         if(continuationMessage==null&&java.util.stream.Stream.concat(run.humanRequests().stream(),run.optionalRequests().stream()).anyMatch(r->r.requirementId().startsWith("survey:")))continuationMessage="Review employer survey answers in Application questions. CareerOS can continue only with a verified control and current application authorization.";
         Map<String,PreparationWorkflowDtos.HumanRequest> requests=new LinkedHashMap<>();run.humanRequests().forEach(item->requests.put(item.requirementId(),item));run.optionalRequests().forEach(item->requests.put(item.requirementId(),item));
@@ -162,7 +167,7 @@ public class NeedsYouPacketService {
         var review=questionReview==null?null:questionReview.get(applicationId);if(review!=null&&!review.items().isEmpty()){total=review.items().size();completed=review.approved();}
         var selected=selections==null?null:selections.current(applicationId,"application/pdf",com.chengukargbo.careeros.materials.HumanCoverLetterService.MAXIMUM_BYTES);
         var plan=selections==null?null:plans.get(applicationId);
-        return new Packet(applicationId,run.company(),run.role(),state,List.copyOf(items),approval.approvalId(),errors,total,completed,review!=null&&!review.items().isEmpty()?review.items().stream().noneMatch(i->i.required()&&!"APPROVED".equals(i.state())):run.humanRequests().isEmpty(),continuationMessage,jobContexts==null?null:acquireContext?jobContexts.ensure(applicationId):jobContexts.current(applicationId),errors.isEmpty()&&continuationMessage!=null&&continuationMessage.contains("CareerOS resumed your batch"),selected,plan==null?List.of():plan.summary().blockers(),boundaries==null?null:boundaries.project(applicationId),applicationContinuation==null?null:applicationContinuation.get(applicationId));
+        return new Packet(applicationId,run.company(),run.role(),state,List.copyOf(items),approval.approvalId(),errors,total,completed,review!=null&&!review.items().isEmpty()?review.items().stream().noneMatch(i->i.required()&&!"APPROVED".equals(i.state())):run.humanRequests().isEmpty(),continuationMessage,jobContexts==null?null:acquireContext?jobContexts.ensure(applicationId):jobContexts.current(applicationId),errors.isEmpty()&&continuationMessage!=null&&continuationMessage.contains("CareerOS resumed your batch"),selected,plan==null?List.of():plan.summary().blockers(),boundaries==null?null:boundaries.project(applicationId),applicationContinuation==null?null:applicationContinuation.get(applicationId),reviews.coverLetterStep(applicationId,plan));
     }
 
     private String value(ObservedControlContractService.Control control,Answer answer){String type=control.answerType();

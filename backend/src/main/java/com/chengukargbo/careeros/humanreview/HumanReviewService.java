@@ -13,6 +13,7 @@ import com.chengukargbo.careeros.preparation.PreparationWorkflowDtos.WorkflowSta
 public class HumanReviewService {
     public static final String PREPARATION_APPROVAL_CONTROL="CAREEROS_PREPARATION_APPROVAL";
     public static final String COVER_LETTER_WRITING_CONTROL="CAREEROS_COVER_LETTER_WRITING";
+    public static final String OPTIONAL_COVER_LETTER_CONTROL="CAREEROS_OPTIONAL_COVER_LETTER";
     public static final String RESUME_SELECTION_CONTROL="CAREEROS_RESUME_SELECTION";
     public static final String UPLOAD_AUTHORITY_CONTROL="CAREEROS_PROVIDER_UPLOAD_AUTHORITY";
     private com.chengukargbo.careeros.preparation.AtsPreparationPlanService preparationPlans;
@@ -54,7 +55,7 @@ public class HumanReviewService {
     }
     public TaskView localWritingTask(Long applicationId){return tasks.findByApplicationIdAndStateNotOrderByCreatedAtAsc(applicationId,HumanReviewTask.State.RESOLVED).stream().filter(t->COVER_LETTER_WRITING_CONTROL.equals(t.getExternalControlId())).findFirst().map(this::view).orElseThrow(()->new BusinessValidationException("Local writing work is unavailable"));}
     @Transactional(readOnly=true) public List<TaskView> writingTasks(Long applicationId){return active(applicationId).stream().map(this::view).toList();}
-    private List<HumanReviewTask> visible(Long applicationId){var current=active(applicationId);if(boundaries==null||current.isEmpty())return current;var boundary=boundaries.get(applicationId);if(!boundary.actionableUserWork())return current.stream().filter(t->t.getExternalControlId()!=null&&(t.getExternalControlId().startsWith("CAREEROS_READ_ONLY_INSPECTION:")||SupervisedBrowserSessionService.CONTROLLER_READINESS.equals(t.getExternalControlId()))).toList();return current.stream().filter(t->t.getCategory()!=Category.REVIEW_GENERATED_WRITTEN_RESPONSE||"APPLICATION_QUESTIONS".equals(boundary.kind())).toList();}
+    private List<HumanReviewTask> visible(Long applicationId){var current=active(applicationId).stream().filter(t->!OPTIONAL_COVER_LETTER_CONTROL.equals(t.getExternalControlId())).toList();if(boundaries==null||current.isEmpty())return current;var boundary=boundaries.get(applicationId);if(!boundary.actionableUserWork())return current.stream().filter(t->t.getExternalControlId()!=null&&(t.getExternalControlId().startsWith("CAREEROS_READ_ONLY_INSPECTION:")||SupervisedBrowserSessionService.CONTROLLER_READINESS.equals(t.getExternalControlId()))).toList();return current.stream().filter(t->t.getCategory()!=Category.REVIEW_GENERATED_WRITTEN_RESPONSE||"APPLICATION_QUESTIONS".equals(boundary.kind())).toList();}
     public TaskView start(Long applicationId,Long taskId){HumanReviewTask task=owned(applicationId,taskId);task.start();return view(task);}
     public record CompletionReceipt(boolean completed,String message){}
     @Transactional(readOnly=true) public CompletionReceipt completion(Long app,Long taskId){
@@ -91,6 +92,60 @@ public class HumanReviewService {
     }
     private com.chengukargbo.careeros.preparation.ApplicantFactResolutionService applicantFacts;
     @org.springframework.beans.factory.annotation.Autowired void applicantFacts(com.chengukargbo.careeros.preparation.ApplicantFactResolutionService value){applicantFacts=value;}
+    @org.springframework.beans.factory.annotation.Value("${careeros.cover-letter.recommend-optional:true}")
+    private boolean recommendOptionalCoverLetters=true;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.chengukargbo.careeros.narratives.ApplicationWritingPolicyService writingPolicies;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.chengukargbo.careeros.applications.lock.ApplicationLockGuard materialLocks;
+
+    public record CoverLetterStep(String availability, boolean recommended, boolean skipped) {}
+
+    @Transactional(readOnly=true)
+    public CoverLetterStep coverLetterStep(Long app, com.chengukargbo.careeros.preparation.AtsPreparationPlanDtos.Response plan) {
+        if(plan==null)return new CoverLetterStep("UNKNOWN",false,false);
+        var fields=plan.items().stream().filter(item->"UPLOAD_COVER_LETTER".equals(item.inputType())).toList();
+        if(fields.isEmpty())return new CoverLetterStep("ABSENT",false,false);
+        if(fields.stream().anyMatch(item->item.required()))return new CoverLetterStep("REQUIRED",false,false);
+        boolean skipped=jdbc!=null&&Boolean.TRUE.equals(jdbc.queryForObject("""
+            select exists(select 1 from human_intervention_events e
+            join application_human_review_tasks t on t.id=e.human_review_task_id
+            where t.application_id=? and e.event_type='OPTIONAL_COVER_LETTER_SKIPPED')
+            """,Boolean.class,app));
+        return new CoverLetterStep("OPTIONAL",recommendOptionalCoverLetters,skipped);
+    }
+
+    public Long chooseCoverLetter(Long app, boolean skip) {
+        var application=applications.lockForMaterialSelectionById(app).orElseThrow();
+        if(!Set.of("SAVED","PREPARING").contains(application.getStatus().name()))
+            throw new BusinessValidationException("This application is no longer open for material changes.");
+        var plan=preparationPlans.get(app);
+        var step=coverLetterStep(app,plan);
+        if(!"OPTIONAL".equals(step.availability()))
+            throw new BusinessValidationException("The current form does not accept an optional cover letter.");
+        if(skip&&step.skipped())return null;
+        if(skip&&plan.items().stream().anyMatch(item->"UPLOAD_COVER_LETTER".equals(item.inputType())&&item.artifactId()!=null))
+            throw new BusinessValidationException("A cover letter is already selected for this application.");
+        materialLocks.requireMaterialChange(app);
+        var run=workflow.get(app);
+        var activeTask=active(app).stream().filter(t->OPTIONAL_COVER_LETTER_CONTROL.equals(t.getExternalControlId())).findFirst();
+        var task=activeTask.orElseGet(()->{
+            boolean humanOnly=writingPolicies.resolve(app,null).policy()
+                ==com.chengukargbo.careeros.narratives.ApplicationWritingSemantics.EmployerWritingPolicy.USER_AUTHORED_REQUIRED
+                ||localPlans!=null&&localPlans.findFirstByApplicationIdOrderByIdDesc(app)
+                .map(savedPlan->savedPlan.getJson().contains("NEEDS_USER_AUTHORED_MATERIAL")).orElse(false);
+            return tasks.save(new HumanReviewTask(app,null,Category.VERIFY_REQUIRED_MATERIAL,
+                humanOnly?"Write this cover letter without AI assistance.":"Cover letter",
+                OPTIONAL_COVER_LETTER_CONTROL,
+                run.advanced()==null?null:run.advanced().sessionId()));
+        });
+        if(!skip)return task.getId();
+        task.resolve();
+        recordTaskEvent(task,"APPLICANT_SKIPPED_OPTIONAL_COVER_LETTER","OPTIONAL_COVER_LETTER_SKIPPED");
+        return null;
+    }
+
     public TaskView reconcileQueue(Long applicationId){
         return reconcileQueue(applicationId,null);
     }
@@ -99,7 +154,8 @@ public class HumanReviewService {
         supersedeObsoleteTasks(applicationId);
         if(!Set.of("SAVED","PREPARING").contains(applications.findById(applicationId).orElseThrow().getStatus().name()))return null;
         if(applicantFacts!=null)applicantFacts.reconcile(applicationId);
-        List<HumanReviewTask> current=new ArrayList<>(active(applicationId));
+        List<HumanReviewTask> current=new ArrayList<>(active(applicationId).stream()
+            .filter(t->!OPTIONAL_COVER_LETTER_CONTROL.equals(t.getExternalControlId())).toList());
         // A cancelled owner's consent request cannot authorize or resume a new run.
         for(var task:current)if(PREPARATION_APPROVAL_CONTROL.equals(task.getExternalControlId())&&task.getBatchId()!=null&&batches.findById(task.getBatchId()).map(b->b.getStatus()==AutomationBatch.Status.CANCELLED).orElse(false)){
             task.resolve();recordTaskEvent(task,"LEGACY_PREPARATION_APPROVAL_SUPERSEDED","TASK_SUPERSEDED");

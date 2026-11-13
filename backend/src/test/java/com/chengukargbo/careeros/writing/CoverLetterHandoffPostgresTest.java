@@ -13,6 +13,40 @@ class CoverLetterHandoffPostgresTest {
  @BeforeEach void fixture(){Long company=jdbc.queryForObject("insert into companies(name) values(?) returning id",Long.class,"Synthetic cover-letter handoff "+UUID.randomUUID());Long job=jdbc.queryForObject("insert into job_opportunities(company_id,position_title,remote_type,salary_currency,priority,created_at,updated_at) values(?,'Synthetic handoff role','REMOTE','USD',3,now(),now()) returning id",Long.class,company);app=jdbc.queryForObject("insert into applications(job_opportunity_id,status,cover_letter_needed,created_at,updated_at) values(?,'SAVED',true,now(),now()) returning id",Long.class,job);materials.findByApplication_IdAndMaterialTypeOrderByGenerationVersionDescIdDesc(app,CareerMaterial.MaterialType.COVER_LETTER).forEach(CareerMaterial::deactivate);var owner=contents.saveAndFlush(new WritingContent(app,null,"HANDOFF:"+UUID.randomUUID(),"Cover Letter","Fixture cover letter",WritingContent.AiPolicy.AI_ALLOWED,WritingContent.RequestType.STANDARD_COVER_LETTER));workspace=owner.getId();revision=revisions.saveAndFlush(new WritingRevision(owner,1,null,null,body,WritingRevision.Authorship.USER_AUTHORED)).getId();writing.approve(app,workspace,revision);}
  @AfterEach void cleanup()throws Exception{for(String key:keys)storage.delete(key);}
  WritingArtifact generate(WritingArtifact.Format format){writing.generate(app,workspace,format);var a=artifacts.findByRevision_IdAndFormat(revision,format).orElseThrow();keys.add(a.getMaterial().getStorageKey());return a;}
+ @Autowired HumanReviewService humanReviews;
+ @Autowired HumanReviewTaskRepository humanTasks;
+ @Autowired com.chengukargbo.careeros.applications.lock.ApplicationLockGuard materialLocks;
+ @Autowired com.chengukargbo.careeros.narratives.ApplicationWritingPolicyService writingPolicies;
+ @Test void optionalSkipPersistsWithoutChangingDraftAndDoesNotApplyToRequiredField(){
+  var optional=new AtsPreparationPlanDtos.Item(AtsPreparationPlanDtos.ItemKind.UPLOAD,"cover","Cover letter",false,
+      "UPLOAD_COVER_LETTER",null,null,null,AtsPreparationPlanDtos.ItemStatus.OPTIONAL_UNRESOLVED,false,null,null,null,null,0);
+  var plan=new AtsPreparationPlanDtos.Response(app,1L,"fixture",List.of(optional),null);
+  var planService=mock(AtsPreparationPlanService.class);
+  when(planService.get(app)).thenReturn(plan);
+  var workflow=mock(ApplicationPreparationWorkflowService.class);
+  when(workflow.get(app)).thenReturn(mock(PreparationWorkflowDtos.RunView.class));
+  var reviews=new HumanReviewService(humanTasks,null,applications,workflow);
+  ReflectionTestUtils.setField(reviews,"preparationPlans",planService);
+  ReflectionTestUtils.setField(reviews,"jdbc",jdbc);
+  ReflectionTestUtils.setField(reviews,"materialLocks",materialLocks);
+  ReflectionTestUtils.setField(reviews,"writingPolicies",writingPolicies);
+  assertThat(humanReviews.coverLetterStep(app,plan).recommended()).isTrue();
+  assertThat(humanReviews.coverLetterStep(app,plan).skipped()).isFalse();
+  long task=reviews.chooseCoverLetter(app,false);
+  reviews.chooseCoverLetter(app,true);
+  entities.flush();
+  entities.clear();
+  assertThat(humanReviews.coverLetterStep(app,plan).skipped()).isTrue();
+  assertThat(reviews.chooseCoverLetter(app,false)).isNotEqualTo(task);
+  assertThat(revisions.findById(revision).orElseThrow().getContent()).isEqualTo(body);
+  var required=new AtsPreparationPlanDtos.Item(AtsPreparationPlanDtos.ItemKind.UPLOAD,"cover","Cover letter",true,
+      "UPLOAD_COVER_LETTER",null,null,null,AtsPreparationPlanDtos.ItemStatus.BLOCKED_AUTHORITY,true,null,null,null,null,0);
+  var changed=new AtsPreparationPlanDtos.Response(app,2L,"changed",List.of(required),null);
+  when(planService.get(app)).thenReturn(changed);
+  assertThat(humanReviews.coverLetterStep(app,changed).skipped()).isFalse();
+  assertThatThrownBy(()->reviews.chooseCoverLetter(app,true)).hasMessageContaining("does not accept an optional");
+  assertThat(humanReviews.coverLetterStep(app,new AtsPreparationPlanDtos.Response(app,3L,"absent",List.of(),null)).availability()).isEqualTo("ABSENT");
+ }
  @Test void generatedSelectionConvergesOnMaterialReadinessAndNeedsYouWithoutDuplicatingOrContinuing(){
   var a=generate(WritingArtifact.Format.PDF);assertThat(selections.current(app,"application/pdf",HumanCoverLetterService.MAXIMUM_BYTES).ready()).isFalse();long materialsBefore=jdbc.queryForObject("SELECT count(*) FROM career_materials",Long.class),inference=jdbc.queryForObject("SELECT count(*) FROM writing_intelligence_steps",Long.class),uploads=jdbc.queryForObject("SELECT count(*) FROM material_upload_authorizations",Long.class),submissions=jdbc.queryForObject("SELECT count(*) FROM submission_authorizations",Long.class);writing.select(app,workspace,a.getId());
   var selected=selections.current(app,"application/pdf",HumanCoverLetterService.MAXIMUM_BYTES);assertThat(selected.ready()).isTrue();assertThat(selected.materialId()).isEqualTo(a.getMaterial().getId());assertThat(selected.source()).isEqualTo("WRITING_WORKSPACE");assertThat(selected.artifactId()).isEqualTo(a.getId());assertThat(selected.revisionId()).isEqualTo(revision);assertThat(selected.approvalStatus()).isEqualTo("APPROVED");assertThat(selected.approvedAt()).isNotNull();

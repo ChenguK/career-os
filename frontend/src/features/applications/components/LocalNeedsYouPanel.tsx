@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  getNeedsYouPacket, reconcileNeedsYouPacket, saveHumanCoverLetter, saveHumanReviewTask, submitNeedsYouPacket,
+  chooseOptionalCoverLetter, getNeedsYouPacket, reconcileNeedsYouPacket, saveHumanCoverLetter, saveHumanReviewTask, submitNeedsYouPacket,
   type NeedsYouAnswer, type NeedsYouItem, type NeedsYouPacket,
 } from "../api/applicationsApi";
 import ApplicationQuestionWizard from "../../questions/ApplicationQuestionWizard";
@@ -51,16 +51,42 @@ export default function LocalNeedsYouPanel({applicationId,onClose,onResolved,onQ
   function update(id:string,change:Partial<Draft>){setDrafts(current=>({...current,[id]:{...(current[id]??emptyDraft()),...change}}));}
   function answer(item:NeedsYouItem):NeedsYouAnswer{const draft=drafts[item.requirementId]??emptyDraft();return{taskId:item.taskId,requirementId:item.requirementId,text:draft.text,externalOptionIds:draft.selected,reuse:draft.reuse};}
   async function submit(confirmed=false,expectedReplacement?:number){if(!packet)return;const current=packet.items.find(item=>item.kind!=="LOCAL_MATERIAL")??packet.items[0];if(!current)return;if(current.kind==="LOCAL_MATERIAL"&&file&&packet.coverLetter?.selected&&packet.coverLetter.materialId!==null&&!confirmed){setReplaceConfirmed({materialId:packet.coverLetter.materialId,filename:packet.coverLetter.deliveryFilename??packet.coverLetter.originalFilename??"Current cover letter"});return;}setBusy(true);setReplaceConfirmed(null);setError("");try{if(current.kind==="LOCAL_MATERIAL"&&file){await saveHumanCoverLetter(applicationId,file,expectedReplacement??packet.coverLetter?.materialId??undefined);setFile(null);if(packet.continuation){await load();setEditPreparation(false);return;}}const next=await submitNeedsYouPacket(applicationId,current.kind==="LOCAL_MATERIAL"?[]:[answer(current)]);setPacket(next);setDrafts(drafts=>Object.fromEntries(next.items.map(item=>[item.requirementId,drafts[item.requirementId]??emptyDraft(item)])));if(next.errors.length){setError(next.errors.join(" "));return;}if(onResolved&&!next.items.some(item=>item.taskId===current.taskId)){onResolved("Answer saved. CareerOS can continue this application.");return;}window.opener?.postMessage({type:"CAREEROS_HUMAN_REVIEW_UPDATED"},window.location.origin);if(next.questionsComplete&&next.continuationAccepted){setClosingIn(10);}}catch(reason){setError(reason instanceof Error?reason.message:"The Needs You answer could not be saved.");}finally{setBusy(false);}}
-  async function returnFromWriting(){if(returning.current)return;returning.current=true;try{const current=await getNeedsYouPacket(applicationId);let continued=false;if(current.coverLetter?.ready&&current.questionsComplete&&current.remainingPreparationBlockers?.length===0){const result=await submitNeedsYouPacket(applicationId,[]);if(result.errors.length)throw new Error(result.errors.join(" "));continued=!!result.continuationAccepted;}await load();setWritingTask(null);setError("");if(continued)onResolved?.("Writing saved. CareerOS is continuing this application.");}catch{setRefreshError("CareerOS couldn't refresh the selected document. Your selection is preserved. Retry returning to Needs You; no continuation was performed.");}finally{returning.current=false;}}
+  async function returnFromWriting(){if(returning.current)return;returning.current=true;try{const current=await getNeedsYouPacket(applicationId);let continued=false;if(current.coverLetterStep?.availability!=="OPTIONAL"&&current.coverLetter?.ready&&current.questionsComplete&&current.remainingPreparationBlockers?.length===0){const result=await submitNeedsYouPacket(applicationId,[]);if(result.errors.length)throw new Error(result.errors.join(" "));continued=!!result.continuationAccepted;}await load();setWritingTask(null);setError("");if(continued)onResolved?.("Writing saved. CareerOS is continuing this application.");}catch{setRefreshError("CareerOS couldn't refresh the selected document. Your selection is preserved. Retry returning to Needs You; no continuation was performed.");}finally{returning.current=false;}}
   async function finishMaterials(){setBusy(true);setError("");try{const next=await submitNeedsYouPacket(applicationId,[]);setPacket(next);if(next.errors.length)setError(next.errors.join(" "));if(next.continuationAccepted)setClosingIn(10);}catch(reason){setError(reason instanceof Error?reason.message:"Couldn't continue preparation.");}finally{setBusy(false);}}
   async function saveForLater(){if(!packet)return;setBusy(true);try{if(packet.continuation){const saved=await deferApplicationContinuation(applicationId);if(!saved.saved)throw new Error("CareerOS could not confirm saving for later.");}else await Promise.all(packet.items.map(item=>saveHumanReviewTask(applicationId,item.taskId)));onClose();}catch(reason){setError(reason instanceof Error?reason.message:"The packet could not be deferred.");setBusy(false);}}
+  async function chooseLetter(skip:boolean){
+    setBusy(true);
+    setError("");
+    try{
+      const result=await chooseOptionalCoverLetter(applicationId,skip);
+      if(skip)await load();
+      else if(result.taskId!==null)setWritingTask(result.taskId);
+    }catch(reason){
+      setError(reason instanceof Error?reason.message:"CareerOS could not save your cover-letter choice.");
+    }finally{setBusy(false);}
+  }
   if(!packet)return <section>{error||loadError||refreshError?<p role="alert">{error||loadError||refreshError}</p>:<p>Loading this application’s input packet…</p>}</section>;
   if(packet.nextBoundary?.kind==="APPLIED")return <section><h2>Application submitted</h2><p role="status">CareerOS has recorded this application as submitted.</p><p>Return to CareerOS to view your submitted application.</p></section>;
-  if(writingTask!==null)return <>{refreshError&&<p role="alert">{refreshError}</p>}<WritingWorkspace applicationId={applicationId} taskId={writingTask} onReady={()=>void returnFromWriting()}/></>;
+  if(writingTask!==null)return <>{refreshError&&<p role="alert">{refreshError}</p>}<button type="button" onClick={()=>setWritingTask(null)}>Return to Application Preparation</button><WritingWorkspace applicationId={applicationId} taskId={writingTask} onReady={()=>void returnFromWriting()}/></>;
   if(acceptedReviewComplete&&!onResolved)return <CompletionCountdown message="Answers saved. Your application is ready for its next step." onClose={onClose}/>;
   if(closingAllowed)return <CompletionCountdown message="Answer saved. CareerOS can continue this application." onClose={onClose}/>;
   if(reviewing&&review)return <ApplicationQuestionWizard applicationId={applicationId} initial={review} showEmployer={false} onChanged={value=>void reviewChanged(value)} onExit={()=>setReviewActive(false)} evidence={id=>{const item=packet.items.find(i=>i.requirementId===id);return item?<>{item.answerType==='TEXT'&&item.assistance?.suggestion&&item.kind!=='HUMAN_ONLY_NARRATIVE'&&<p>{item.assistance.suggestion}</p>}{item.assistance?.relevantFacts.map(fact=><p key={fact}>{fact}</p>)}{item.sources&&<QuestionSupport item={item}/>}</>:<p>No additional verified evidence is available. Supply your own answer.</p>;}}/>;
-  if(packet.continuation&&!editPreparation)return <ApplicationContinuationPanel applicationId={applicationId} initial={packet.continuation} onQuestions={()=>setReviewActive(true)} onMaterials={()=>setEditPreparation(true)} onClose={onClose}/>;
+  const coverLetterTask=packet.items.find(item=>item.kind==="LOCAL_MATERIAL");
+  const letterStep=packet.coverLetterStep;
+  const optionalLetter=letterStep?.availability==="OPTIONAL"&&(letterStep.recommended||letterStep.skipped||packet.coverLetter?.ready);
+  const coverLetterControls=letterStep&&<section aria-label="Cover letter preparation">
+    {optionalLetter&&packet.questionsComplete&&<>
+      <h3>{packet.coverLetter?.ready?"Cover letter ready":letterStep.skipped?"Cover letter skipped":"Cover letter recommended"}</h3>
+      {!letterStep.skipped&&!packet.coverLetter?.ready&&<p>A tailored cover letter can provide context for your experience. You can prepare one now or skip this step.</p>}
+      <button type="button" disabled={busy} onClick={()=>void chooseLetter(false)}>{packet.coverLetter?.ready?"Edit Cover Letter":packet.coverLetter?.workspaceId?"Review Cover Letter":"Create Cover Letter"}</button>
+      {!letterStep.skipped&&!packet.coverLetter?.selected&&<button type="button" disabled={busy} onClick={()=>void chooseLetter(true)}>Skip Cover Letter</button>}
+    </>}
+    {letterStep.availability==="REQUIRED"&&editPreparation&&<h3>{packet.coverLetter?.ready?"Cover letter ready":"Cover letter required"}</h3>}
+    {letterStep.availability==="ABSENT"&&<p>No cover-letter field was found in the saved employer form.</p>}
+    {letterStep.availability==="UNKNOWN"&&<p>Cover-letter availability has not been confirmed.</p>}
+    {error&&!editPreparation&&<p role="alert">{error}</p>}
+  </section>;
+  if(packet.continuation&&!editPreparation)return <ApplicationContinuationPanel applicationId={applicationId} initial={packet.continuation} coverLetterStep={coverLetterControls} onQuestions={()=>setReviewActive(true)} onMaterials={()=>setEditPreparation(true)} verifyApprovedAnswers={!!review?.items.length&&review.unresolved===0&&packet.nextBoundary?.kind==="APPLICATION_QUESTIONS"} onCoverLetter={coverLetterTask&&letterStep?.availability!=="OPTIONAL"?()=>setWritingTask(coverLetterTask.taskId):undefined} onClose={onClose}/>;
   const hasHumanOnly=packet.items.some(item=>item.kind==="HUMAN_ONLY_NARRATIVE");
   const questions=review?.items.length?[]:packet.items.filter(item=>item.kind!=="LOCAL_MATERIAL");
   const current=questions[0]??packet.items.find(item=>item.kind==="LOCAL_MATERIAL");
@@ -79,6 +105,7 @@ export default function LocalNeedsYouPanel({applicationId,onClose,onResolved,onQ
       {packet.continuationMessage&&<p role="status">{packet.continuationMessage}</p>}
 
     </header>
+    {coverLetterControls}
     {current&&<article key={current.requirementId} className="needs-you-item"><h3>{current.kind==="LOCAL_MATERIAL"?selected?.ready?"Cover letter — ready":"Cover letter":cleanQuestion(current.question)}{current.required?" *":""}</h3>
       {current.kind==="HUMAN_ONLY_NARRATIVE"&&<p>Write this response yourself, using the employer’s original instructions.</p>}
       {current.answerType==="TEXT"&&current.assistance?.suggestion&&<details><summary>Suggested starting point</summary><section aria-label="CareerOS first suggestion"><h4>CareerOS suggestion</h4><p>{current.assistance.suggestion}</p><p>Edit or replace this starting point below. Saving is your approval of the answer, not permission to submit.</p></section></details>}
