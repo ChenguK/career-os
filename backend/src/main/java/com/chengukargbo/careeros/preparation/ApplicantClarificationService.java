@@ -24,7 +24,8 @@ public class ApplicantClarificationService {
         public Decision(Kind kind,String topic,String prompt,List<String> known,List<String> missing,boolean narrative,boolean aiAllowed,boolean writingAvailable,String parent,Long knowledge,Experience experience,List<Engagement> engagements,ExperienceSummary summary){this(kind,topic,prompt,known,missing,narrative,aiAllowed,writingAvailable,parent,knowledge,experience,engagements,summary,null);}
         public Decision(Kind kind,String topic,String prompt,List<String> known,List<String> missing,boolean narrative,boolean aiAllowed,boolean writingAvailable,String parent,Long knowledge,Experience experience,List<Engagement> engagements){this(kind,topic,prompt,known,missing,narrative,aiAllowed,writingAvailable,parent,knowledge,experience,engagements,null);}
     }
-    public record Handling(String format,String prompt,List<String> known,String savedDraft,Long proposedFactId,String savedNotes,boolean writingEligible,String message,boolean contextAvailable,List<WritingIntelligenceProvider.Evidence> references,WritingIntelligenceStepService.AnswerProgress writingProgress,List<AnswerStyle> answerStyles,AnswerStyle recommendedStyle,boolean hasVerifiedDraft,String savedStyle,AnswerStyle selectedStyle,String factualAnswer) {}
+    public record SavedTestimony(Long id,String topic,String statement,String context,boolean reusable) {}
+    public record Handling(String format,String prompt,List<String> known,String savedDraft,Long proposedFactId,String savedNotes,boolean writingEligible,String message,boolean contextAvailable,List<WritingIntelligenceProvider.Evidence> references,WritingIntelligenceStepService.AnswerProgress writingProgress,List<AnswerStyle> answerStyles,AnswerStyle recommendedStyle,boolean hasVerifiedDraft,String savedStyle,AnswerStyle selectedStyle,String factualAnswer,List<SavedTestimony> savedTestimony) {}
     public record GeneralInput(String externalId,String expectedFingerprint,String notes,Boolean generate,Boolean fresh,String style,Boolean rewrite,String previousAnswer) {
         public GeneralInput(String id,String fingerprint,String notes,Boolean generate,Boolean fresh){this(id,fingerprint,notes,generate,fresh,null,null,null);}
         public GeneralInput(String id,String fingerprint,String notes,Boolean generate){this(id,fingerprint,notes,generate,null);}
@@ -59,14 +60,36 @@ public class ApplicantClarificationService {
         if(input.statement()==null||input.statement().isBlank()||input.statement().length()>1500||input.topic()==null||input.topic().isBlank())throw error("Enter a skill or responsibility and a description of up to 1,500 characters.");
         var contexts=new ArrayList<String>(List.of("APPLICANT_TESTIMONY","ORIGIN_APPLICATION:"+app,"CONTEXT:"+input.context().name()));
         if(input.reusable())contexts.add("GLOBAL");else contexts.addAll(List.of("APPLICATION:"+app,"QUESTION:"+q.getQuestionFingerprint()));
+        jdbc.queryForList("select pg_advisory_xact_lock(19520, hashtext(?))", input.topic().strip().toLowerCase(Locale.ROOT));
+        var active=knowledge.approvedFor(input.topic());
+        var unchanged=active.stream().filter(v->v.kind().equals("SKILL")
+            &&v.originalLanguage().strip().equals(input.statement().strip())
+            &&testimonyScope(v).equals(testimonyScope(contexts))
+            &&(input.parentRevisionId()==null||v.id().equals(input.parentRevisionId())||input.parentRevisionId().equals(v.parentRevisionId())))
+            .findFirst();
+        if(unchanged.isPresent())return unchanged.get();
         if(input.parentRevisionId()!=null){var prior=knowledge.history().stream().filter(v->v.id().equals(input.parentRevisionId())).findFirst().orElseThrow(()->error("This saved experience is unavailable."));
             if(prior.meaning().usageContexts().stream().anyMatch(v->v.startsWith("QUESTION:")&&!v.equals("QUESTION:"+q.getQuestionFingerprint())))throw error("This correction belongs to another question version.");
             if(prior.meaning().usageContexts().contains("GLOBAL")&&!input.reusable())throw error("A reusable correction must explicitly retain future-use scope. You can add a separate question-only description instead.");
-            if(prior.meaning().experience()!=null)throw error("Correct the saved duration through its existing experience clarification, keeping duration and context separate.");
+            if(!prior.meaning().usageContexts().contains("APPLICANT_TESTIMONY")||active.stream().noneMatch(v->v.id().equals(prior.id()))||prior.meaning().experience()!=null)throw error("Correct the saved duration through its existing experience clarification, keeping duration and context separate.");
             if(!prior.meaning().usageContexts().contains("GLOBAL")&&!prior.meaning().usageContexts().contains("APPLICATION:"+app))throw error("This correction belongs to another application.");
         }
         var meaning=new Meaning(null,null,null,null,null,contexts,List.of(),List.of(),null,List.of());
         return knowledge.save(new ApplicantKnowledgeService.Input(input.topic(),ApplicantKnowledgeService.Kind.SKILL,input.statement(),meaning,Disposition.APPROVED,input.parentRevisionId(),null));
+    }
+
+    private Set<String> testimonyScope(View fact){return testimonyScope(fact.meaning().usageContexts());}
+    private Set<String> testimonyScope(List<String> contexts){
+        return contexts.stream().filter(value->!value.startsWith("ORIGIN_APPLICATION:")).collect(java.util.stream.Collectors.toSet());
+    }
+    private List<SavedTestimony> savedTestimony(List<WritingIntelligenceProvider.Evidence> evidence){
+        var byId=knowledge.history().stream().collect(java.util.stream.Collectors.toMap(v->"KNOWLEDGE:"+v.id(),v->v));
+        return evidence.stream().filter(e->e.source()!=null&&"APPLICANT_TESTIMONY".equals(e.source().sourceSection()))
+            .map(e->byId.get(e.id())).filter(Objects::nonNull)
+            .map(v->new SavedTestimony(v.id(),v.topic(),v.originalLanguage(),
+                v.meaning().usageContexts().stream().filter(c->c.startsWith("CONTEXT:")).findFirst()
+                    .map(c->c.substring(8)).orElse("UNSPECIFIED_EXPERIENCE"),v.meaning().usageContexts().contains("GLOBAL")))
+            .toList();
     }
 
     private com.chengukargbo.careeros.questions.QuestionAnswerHistoryService answerHistory;
@@ -186,7 +209,7 @@ public class ApplicantClarificationService {
         if(saved==null&&prior!=null&&fits(q,prior.text()))saved=prior.text();
         if(prior!=null&&progress!=null&&progress.state().equals("SUPERSEDED"))progress=new WritingIntelligenceStepService.AnswerProgress("SUPERSEDED","Your saved answer is kept. Rewrite with AI to use the selected style and current writing requirements.",null);
         if(prior!=null&&!prior.limitation().isBlank())message=prior.limitation();
-        return new Handling(format,prompt,List.copyOf(known),saved,notes.filter(v->v.disposition().equals("PROPOSED")).map(View::id).orElse(null),notes.map(View::originalLanguage).orElse(null),eligible,message,contextAvailable,evidence.stream().filter(e->e.kind().startsWith("APPLICANT")&&!e.id().startsWith("CLARIFIED:")).toList(),progress,styles.available(),styles.recommended(),prior!=null,prior==null?null:prior.style(),activeStyle,contextual&&numericFact(factual)!=null&&fits(q,durationEvidence(q,factual).text())?durationEvidence(q,factual).text():null);
+        return new Handling(format,prompt,List.copyOf(known),saved,notes.filter(v->v.disposition().equals("PROPOSED")).map(View::id).orElse(null),notes.map(View::originalLanguage).orElse(null),eligible,message,contextAvailable,evidence.stream().filter(e->e.kind().startsWith("APPLICANT")&&!e.id().startsWith("CLARIFIED:")).toList(),progress,styles.available(),styles.recommended(),prior!=null,prior==null?null:prior.style(),activeStyle,contextual&&numericFact(factual)!=null&&fits(q,durationEvidence(q,factual).text())?durationEvidence(q,factual).text():null,savedTestimony(evidence));
     }
     private WritingIntelligenceService.Draft writeAnswer(Long app,ObservedQuestion q,List<WritingIntelligenceProvider.Evidence> evidence,String instruction,boolean fresh,String requested,boolean rewrite,String previous,UUID invocation){
         var d=classify(app,q);var styles=AnswerStylePolicy.options(q,answerFormat(q,d),d.aiAllowed(),relevantContext(evidence));var style=AnswerStylePolicy.select(styles,requested);
@@ -275,7 +298,8 @@ public class ApplicantClarificationService {
         String query=" "+ApplicantFactSemanticResolver.normalize(new com.chengukargbo.careeros.humanreview.ApplicantEvidenceRetriever().writingQuery(q.getQuestionText(),jobText))+" ";
         // Reuse current applicant-confirmed accounts as well as résumé evidence;
         // question-scoped notes never acquire global scope through writing.
-        var topics=knowledge.history().stream().map(View::topic).distinct().toList();int retained=0;
+        var topics=knowledge.history().stream().map(View::topic).map(t->t.toLowerCase(Locale.ROOT)).distinct().toList();int retained=0;
+        var seen=new HashSet<List<Object>>();
         var catalog=com.chengukargbo.careeros.evidence.SkillRelationshipCatalog.DEFAULT;
         boolean questionAware=writing.questionAwareEvidence(app,invocation);
         var requestedSkills=questionAware?catalog.recognize(q.getQuestionText()):Set.<String>of();
@@ -286,13 +310,18 @@ public class ApplicantClarificationService {
                 &&Collections.disjoint(requestedSkills,catalog.recognize(topic)))continue;
             for(var fact:knowledge.approvedFor(topic)){
                 if(retained>=6)break;
+                boolean testimony=fact.meaning().usageContexts().contains("APPLICANT_TESTIMONY");
+                if(questionAware&&testimony&&!subject.isBlank()&&!requestedSkills.isEmpty()
+                    &&!subject.equals(ApplicantFactSemanticResolver.normalize(fact.topic()))
+                    &&Collections.disjoint(requestedSkills,catalog.recognize(fact.topic())))continue;
+                if(testimony&&!seen.add(List.of(topic,fact.originalLanguage(),testimonyScope(fact))))continue;
                 var experience=fact.meaning().experience();
                 if(experience!=null){
                     if(!"APPLICANT_CONFIRMED".equals(experience.verificationStatus())||!"GLOBAL".equals(experience.scope())||Objects.toString(experience.workDescription(),"").isBlank())continue;
-                    result.add(new WritingIntelligenceProvider.Evidence("KNOWLEDGE:"+fact.id(),"APPLICANT_EXPERIENCE_CONTEXT",experience.context().name().toLowerCase(Locale.ROOT).replace('_',' ')+": "+experience.workDescription(),new WritingIntelligenceProvider.EvidenceSource(topic,experience.context().name(),List.of(),"KNOWLEDGE:"+fact.id(),null,null,null,null)));
+                    result.add(new WritingIntelligenceProvider.Evidence("KNOWLEDGE:"+fact.id(),"APPLICANT_EXPERIENCE_CONTEXT",experience.context().name().toLowerCase(Locale.ROOT).replace('_',' ')+": "+experience.workDescription(),new WritingIntelligenceProvider.EvidenceSource(fact.topic(),experience.context().name(),List.of(),"KNOWLEDGE:"+fact.id(),null,null,null,null)));
                 }else{
                     if(fact.meaning().usageContexts().stream().anyMatch(v->v.startsWith("APPLICATION:")&&!v.equals("APPLICATION:"+app)||v.startsWith("QUESTION:")&&!v.equals("QUESTION:"+q.getQuestionFingerprint())))continue;
-                    result.add(new WritingIntelligenceProvider.Evidence("KNOWLEDGE:"+fact.id(),"APPLICANT_CONFIRMED_CONTEXT",fact.originalLanguage(),new WritingIntelligenceProvider.EvidenceSource(topic,fact.meaning().usageContexts().contains("APPLICANT_TESTIMONY")?fact.meaning().usageContexts().stream().filter(v->v.startsWith("CONTEXT:")).map(v->"APPLICANT_CONFIRMED_"+v.substring(8)).findFirst().orElse("APPLICANT_CONFIRMED_FACT"):"APPLICANT_CONFIRMED_FACT",List.of(),"KNOWLEDGE:"+fact.id(),null,fact.meaning().usageContexts().contains("APPLICANT_TESTIMONY")?"APPLICANT_TESTIMONY":null,null,null)));
+                    result.add(new WritingIntelligenceProvider.Evidence("KNOWLEDGE:"+fact.id(),"APPLICANT_CONFIRMED_CONTEXT",fact.originalLanguage(),new WritingIntelligenceProvider.EvidenceSource(fact.topic(),fact.meaning().usageContexts().contains("APPLICANT_TESTIMONY")?fact.meaning().usageContexts().stream().filter(v->v.startsWith("CONTEXT:")).map(v->"APPLICANT_CONFIRMED_"+v.substring(8)).findFirst().orElse("APPLICANT_CONFIRMED_FACT"):"APPLICANT_CONFIRMED_FACT",List.of(),"KNOWLEDGE:"+fact.id(),null,fact.meaning().usageContexts().contains("APPLICANT_TESTIMONY")?"APPLICANT_TESTIMONY":null,null,null)));
                 }
                 retained++;
             }

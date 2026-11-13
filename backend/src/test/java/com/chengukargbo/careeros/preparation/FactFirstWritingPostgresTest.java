@@ -297,4 +297,25 @@ class FactFirstWritingPostgresTest {
   assertThat(calls).hasSize(2);
   noExecution();
  }
+ @Test void confirmedMicroservicesTestimonyIsIdempotentAndKeepsItsScope(){
+  new TransactionTemplate(fixture.transactionManager).execute(tx->{fixture.observe(fixture.contextualDurationField("LEVER","Microservices"));return null;});
+  fingerprint=fixture.current().getQuestionFingerprint();
+  String topic="Microservices architecture / Modular backend development";
+  String statement="I've worked with concepts related to microservices in personal projects. I built RESTful APIs and modular backends. I have not established independent deployment.";
+  var first=testimony(topic,statement,ApplicantKnowledgeService.ExperienceContext.UNSPECIFIED_EXPERIENCE,true,null);
+  assertThat(testimony(topic,statement,ApplicantKnowledgeService.ExperienceContext.UNSPECIFIED_EXPERIENCE,true,null).id()).isEqualTo(first.id());
+  var restored=fixture.clarification.get(app,external,fingerprint).handling().savedTestimony();
+  assertThat(restored).singleElement().satisfies(record->{
+   assertThat(record.statement()).isEqualTo(statement);
+   assertThat(record.reusable()).isTrue();
+  });
+  mode="TESTIMONY";
+  runExperience();
+  assertThat(FactFirstAnswer.prepare(calls.getFirst()).supporting()).singleElement().satisfies(fact->{
+   assertThat(fact.quote()).isEqualTo(statement);
+   assertThat(fact.evidenceId()).isEqualTo("KNOWLEDGE:"+first.id());
+  });
+  assertThat(FactFirstAnswer.selection(calls.getFirst()).facts().getFirst().relevance().kind()).isEqualTo("RELATED");
+  noExecution();
+ }
 }

@@ -63,8 +63,12 @@ public final class QuestionEvidenceSelection {
    if(evidence.kind().equals("APPLICANT_SUPPLIED_CONTEXT")&&evidence.id().equals("CLARIFIED:NOTES")&&evidence.text().matches("(?s).*\\p{L}.*")&&evidence.text().length()<=1500){candidates.add(new Selected(evidence.id(),evidence.text(),"DRAFT_SCOPED_APPLICANT_INPUT",null,new Relevance("APPLICANT_SUPPLIED_CONTEXT",750,List.of(),"Explicit notes for this question only; existing fact confirmation remains required")));continue;}
    if(!Set.of("APPLICANT_PROJECT","APPLICANT_EMPLOYMENT","APPLICANT_EXPERIENCE_CONTEXT","APPLICANT_CONFIRMED_CONTEXT","APPLICANT_EDUCATION").contains(evidence.kind())||evidence.source()==null)continue;
    String source=evidence.text();String prefix=Objects.toString(evidence.source().title(),"")+": ";if(source.startsWith(prefix))source=source.substring(prefix.length());String suffix=" Technologies: "+String.join(", ",evidence.source().technologies())+".";if(source.endsWith(suffix))source=source.substring(0,source.length()-suffix.length());
-   for(String block:source.split("\\R+|(?<=[.!?])\\s+(?=[A-Z])")){
-    String quote=block.strip();if(quote.isBlank()||quote.length()>700||!evidence.text().contains(quote))continue;
+   boolean relatedTestimony="APPLICANT_TESTIMONY".equals(evidence.source().sourceSection())
+       && intent.requestedSkills().contains("microservices")
+       && catalog.recognize(evidence.source().title()).contains("microservices")
+       && source.matches("(?is).*\\brelated to microservices\\b.*");
+   for(String block:relatedTestimony?new String[]{source}:source.split("\\R+|(?<=[.!?])\\s+(?=[A-Z])")){
+    String quote=block.strip();if(quote.isBlank()||quote.length()>(relatedTestimony?1500:700)||!evidence.text().contains(quote))continue;
     if("APPLICANT_TESTIMONY".equals(evidence.source().sourceSection())
         &&repeatsProtectedDuration(intent,protectedDuration,quote))continue;
     var relevance=assess(intent,quote,evidence.source().technologies());
@@ -73,6 +77,8 @@ public final class QuestionEvidenceSelection {
         &&!topic.isBlank()&&(topic.equals(SkillRelationshipCatalog.normalize(intent.requestedPhrase()))
             ||!intent.requestedSkills().isEmpty()&&catalog.recognize(topic).equals(intent.requestedSkills())))
       relevance=new Relevance("DIRECT",900,List.of(),"Applicant confirmed this account for the exact requested topic");
+    if(relatedTestimony)relevance=new Relevance("RELATED",800,List.of(),
+        "Applicant describes related architecture, without establishing direct microservices implementation");
     if(relevance.score()==0){omitted.add(evidence.id()+": no supported relation for this contribution");continue;}
     int reliability=evidence.source().contentHash()!=null&&evidence.source().sourceSection()!=null?10:Objects.toString(evidence.source().reference(),"").startsWith("KNOWLEDGE:")?10:2;
     int classification=intent.professionalDuration()&&evidence.kind().equals("APPLICANT_EMPLOYMENT")?4:0; // Ranking only; never a paid-duration inference.

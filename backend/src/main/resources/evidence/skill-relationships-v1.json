@@ -147,6 +147,7 @@
     }
   ],
   "skills": [
+    {"id":"microservices","aliases":["microservices","microservices architecture"],"category":"TECHNOLOGY_IDENTITY","capabilities":[],"taskSignals":[],"sourceIds":[]},
     {"id": "ci-cd", "aliases": ["ci/cd", "ci/cd pipeline", "ci/cd pipelines"], "category": "TECHNOLOGY_IDENTITY", "capabilities": [], "taskSignals": [], "sourceIds": []},
     {"id": "typescript", "aliases": ["typescript"], "category": "TECHNOLOGY_IDENTITY", "capabilities": [], "taskSignals": [], "sourceIds": []},
     {"id": "docker", "aliases": ["docker"], "category": "TECHNOLOGY_IDENTITY", "capabilities": [], "taskSignals": [], "sourceIds": []},

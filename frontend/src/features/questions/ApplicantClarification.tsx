@@ -1,6 +1,6 @@
 import {useEffect,useLayoutEffect,useImperativeHandle,useRef,useState,type Ref} from 'react';
 import type {ReviewItem,ReviewPacket} from './questionReviewApi';
-import {getClarification,getWritingStatus,confirmExperience,recheckWriting,suggestClarification,confirmClarification,suggestContextualAnswer,suggestGeneralAnswer,type ClarificationDecision,type ClarificationSuggestion,type ExperienceContext,type AnswerStyle,type WritingStatus,type DraftFinding} from './applicantClarificationApi';
+import {getClarification,getWritingStatus,confirmExperience,recheckWriting,suggestClarification,confirmClarification,suggestContextualAnswer,suggestGeneralAnswer,type ClarificationDecision,type ClarificationSuggestion,type ExperienceContext,type AnswerStyle,type WritingStatus,type SavedTestimony,type DraftFinding} from './applicantClarificationApi';
 import WritingProgress from './WritingProgress';
 
 /** Native disclosure keeps focus and expanded state while the answer is edited. */
@@ -46,7 +46,7 @@ function highlightDraft(text:string,findings:DraftFinding[]){
  return [...parts,text.slice(cursor)];
 }
 type ReviewEdit={id:string;text:string;originalText:string;originalAnswer:string;answerVersion:number};
-export interface ClarificationEdits {reviewEdit?:ReviewEdit|null;dismissedReview?:string|null;testimony?:{open:boolean;topic:string;statement:string;context:ExperienceContext;reusable:boolean};duration:string;context:ExperienceContext|'';approximate:boolean;description:string;organization:string;engagement:string;notes:string;suggestion:ClarificationSuggestion|null;contextMessage:string;dirty:boolean;style?:AnswerStyle;hasVerifiedDraft?:boolean;stylePending?:boolean;previousAnswer?:string|null;operation?:WritingStatus|null}
+export interface ClarificationEdits {reviewEdit?:ReviewEdit|null;dismissedReview?:string|null;testimony?:{open:boolean;topic:string;statement:string;context:ExperienceContext;reusable:boolean;id?:number|null;initialized?:boolean};duration:string;context:ExperienceContext|'';approximate:boolean;description:string;organization:string;engagement:string;notes:string;suggestion:ClarificationSuggestion|null;contextMessage:string;dirty:boolean;style?:AnswerStyle;hasVerifiedDraft?:boolean;stylePending?:boolean;previousAnswer?:string|null;operation?:WritingStatus|null}
 export interface ClarificationHandle { save:()=>Promise<ReviewPacket|null>; snapshot:()=>ClarificationEdits }
 /** Save & Continue confirms local facts and the answer through the existing approval service. */
 export default function ApplicantClarification({applicationId,item,answer,answerVersion=0,onDraft,onPending,onUnsaved,onHandling,restored,ref}:{restored?:ClarificationEdits;ref?:Ref<ClarificationHandle>;applicationId:number;item:ReviewItem;answer:string;answerVersion?:number;onDraft:(text:string)=>void;onPending:(pending:boolean)=>void;onUnsaved?:(dirty:boolean)=>void;onHandling?:(key:string,value:ClarificationDecision|null)=>void}){
@@ -58,6 +58,8 @@ export default function ApplicantClarification({applicationId,item,answer,answer
  const approvedNow=useRef(item.state==='APPROVED');const editsVersion=useRef(0),alive=useRef(true),inFlight=useRef(false),requestVersion=useRef(0);
  useEffect(()=>{alive.current=true;inFlight.current=false;requestVersion.current++;return()=>{alive.current=false;};},[applicationId,externalId,fingerprint]);
  const [addingExperience,setAddingExperience]=useState(restored?.testimony?.open??false),[experienceTopic,setExperienceTopic]=useState(restored?.testimony?.topic??''),[experienceStatement,setExperienceStatement]=useState(restored?.testimony?.statement??''),[experienceContext,setExperienceContext]=useState<ExperienceContext>(restored?.testimony?.context??'UNSPECIFIED_EXPERIENCE'),[reuseExperience,setReuseExperience]=useState(restored?.testimony?.reusable??false),[experienceMessage,setExperienceMessage]=useState('');
+ const [testimonyId,setTestimonyId]=useState(restored?.testimony?.id??null);
+ const [testimonyInitialized,setTestimonyInitialized]=useState(restored?.testimony?.initialized??false);
  const [reviewEdit,setReviewEdit]=useState<ReviewEdit|null>(restored?.reviewEdit??null);
  const [dismissedReview,setDismissedReview]=useState<string|null>(restored?.dismissedReview??null);
  const [previousAnswer,setPreviousAnswer]=useState<string|null>(restored?.previousAnswer??null);
@@ -180,7 +182,7 @@ export default function ApplicantClarification({applicationId,item,answer,answer
  async function experienceSuggestion(value:string,generate=true){return suggestClarification(applicationId,{externalId:item.externalId,expectedFingerprint:item.fingerprint,duration:Number(value),unit:decision?.experience?.unit??(/months/i.test(item.questionText)?'MONTHS':'YEARS'),approximate,context:context||null,organization:organization||null,workDescription:description,scope:decision?.experience?.scope??'GLOBAL',startDate:decision?.experience?.startDate??null,endDate:decision?.experience?.endDate??null,engagementRevisionId:engagement?Number(engagement):null,parentRevisionId:decision?.knowledgeId??null,generate,...(generate?{style:selectedStyle,fresh,rewrite,previousAnswer:answerNow.current}:{})});}
 
  // The wizard owns the single approval action and its navigation/duplicate-click guard.
- useImperativeHandle(ref,()=>({snapshot:()=>({reviewEdit,dismissedReview,testimony:{open:addingExperience,topic:experienceTopic,statement:experienceStatement,context:experienceContext,reusable:reuseExperience},operation,duration,context,approximate,description,organization,engagement,notes,suggestion,contextMessage,dirty:localDirty,style:selectedStyle,hasVerifiedDraft,stylePending,previousAnswer}),save:async()=>{
+ useImperativeHandle(ref,()=>({snapshot:()=>({reviewEdit,dismissedReview,testimony:{open:addingExperience,topic:experienceTopic,statement:experienceStatement,context:experienceContext,reusable:reuseExperience,id:testimonyId,initialized:testimonyInitialized},operation,duration,context,approximate,description,organization,engagement,notes,suggestion,contextMessage,dirty:localDirty,style:selectedStyle,hasVerifiedDraft,stylePending,previousAnswer}),save:async()=>{
   if(addingExperience)throw new Error('Confirm or cancel the experience entry before saving your application answer.');
   if(!decision){if(['BOOLEAN','SINGLE_SELECT','MULTI_SELECT'].includes(item.answerType))return null;throw new Error('Load question guidance before saving.');}
   const format=decision.handling?.format??(decision.topic?(decision.narrative?'NARRATIVE':'NUMBER'):item.answerType);
@@ -210,7 +212,7 @@ export default function ApplicantClarification({applicationId,item,answer,answer
  async function prepareGeneral(generate=true){await requestSuggestion(()=>suggestGeneralAnswer(applicationId,item,notes,generate,fresh,selectedStyle,rewrite,answerNow.current),generate);}
  async function saveExperience(){
   if(busy||activeWriting)return;setBusy(true);setError('');
-  try{await confirmExperience(applicationId,item,experienceTopic,experienceStatement,experienceContext,reuseExperience);editsVersion.current++;setLocalDirty(false);onUnsaved?.(false);setAddingExperience(false);setExperienceMessage(reuseExperience?'Your experience was saved as applicant-confirmed information for future applications.':'Your experience was saved for this application question only.');setStylePending(true);setReload(v=>v+1);setPollVersion(v=>v+1);}
+  try{const saved=await confirmExperience(applicationId,item,experienceTopic,experienceStatement,experienceContext,reuseExperience,...(testimonyId===null?[]:[testimonyId]));setTestimonyId(saved.id);editsVersion.current++;setLocalDirty(false);onUnsaved?.(false);setAddingExperience(false);setExperienceMessage(reuseExperience?'Your experience was saved as applicant-confirmed information for future applications.':'Your experience was saved for this application question only.');setStylePending(true);setReload(v=>v+1);setPollVersion(v=>v+1);}
   catch(e){setError(e instanceof Error?e.message:'Your experience could not be saved. Your answer was kept.');}finally{setBusy(false);}
  }
  const localRecheck=operation?.state==='REJECTED'&&!operation.draftReview&&!operation.staleEvidence&&decision?.aiAllowed?<button type="button" disabled={busy} onClick={()=>{setBusy(true);void recheckWriting(applicationId,item).then(value=>{delivered.current.delete(value.id);receiveOperation.current(value);}).catch(e=>setError(e instanceof Error?e.message:'Saved wording could not be rechecked. Your answer was kept.')).finally(()=>setBusy(false));}}>Recheck saved wording</button>:null;
@@ -260,10 +262,25 @@ export default function ApplicantClarification({applicationId,item,answer,answer
   </div>:<button type="button" disabled={busy} onClick={()=>setReviewEdit({id:operation.id,text:review.text,originalText:review.text,originalAnswer:answerNow.current,answerVersion:answerVersionNow.current})}>Edit draft</button>)}
   <button type="button" onClick={()=>{setDismissedReview(operation.id);setReviewEdit(null);}}>Keep current answer</button>
  </section>:review&&operation?<><p role="status">Your current answer was kept.</p><button type="button" onClick={()=>setDismissedReview(null)}>Show AI draft</button></>:null;
+ const savedTestimony=decision?.handling?.savedTestimony??[];
+ function loadTestimony(record?:SavedTestimony){
+  setTestimonyId(record?.id??null);
+  setExperienceTopic(record?.topic??decision?.topic??'');
+  setExperienceStatement(record?.statement??'');
+  setExperienceContext(record?.context??'UNSPECIFIED_EXPERIENCE');
+  setReuseExperience(record?.reusable??false);
+  setTestimonyInitialized(true);
+ }
  const experienceIntake=<section aria-label="Add your experience">
-  {!addingExperience?<button type="button" disabled={busy||activeWriting} onClick={()=>{setExperienceStatement(answerNow.current);setAddingExperience(true);changed();setExperienceMessage('');}}>Add or correct my experience</button>:<>
+  {!addingExperience?<button type="button" disabled={busy||activeWriting} onClick={()=>{if(!testimonyInitialized)loadTestimony(savedTestimony.length===1?savedTestimony[0]:undefined);setAddingExperience(true);changed();setExperienceMessage('');}}>Add or correct my experience</button>:<>
    <p>Tell CareerOS what you have done. No résumé match or external proof is required. Your answer below stays unchanged.</p>
-   <label>Skill or responsibility<input aria-label="Skill or responsibility" value={experienceTopic} onChange={e=>{setExperienceTopic(e.target.value);changed();}}/></label>
+   {savedTestimony.length>0&&<label>Saved experience<select value={testimonyId??''} onChange={event=>{
+    loadTestimony(savedTestimony.find(record=>String(record.id)===event.target.value));changed();
+   }}><option value="">New experience</option>{savedTestimony.map(record=><option key={record.id} value={record.id}>
+    {record.topic} · {record.statement.slice(0,55)}
+   </option>)}</select></label>}
+   {testimonyId===null&&answer&&<button type="button" onClick={()=>{setExperienceStatement(answer);changed();}}>Use current answer as a starting point</button>}
+   <label>Skill or responsibility<input readOnly={testimonyId!==null} aria-label="Skill or responsibility" value={experienceTopic} onChange={e=>{setExperienceTopic(e.target.value);changed();}}/></label>
    <label>Your experience<textarea aria-label="Your experience" maxLength={1500} value={experienceStatement} onChange={e=>{setExperienceStatement(e.target.value);changed();}}/></label>
    <label>Experience category<select aria-label="Experience category" value={experienceContext} onChange={e=>{setExperienceContext(e.target.value as ExperienceContext);changed();}}><option value="UNSPECIFIED_EXPERIENCE">General experience; details not specified</option>{contexts.filter(c=>c.value!=='UNSPECIFIED_EXPERIENCE').map(c=><option key={c.value} value={c.value}>{c.label}</option>)}</select></label>
    <label><input type="checkbox" checked={reuseExperience} onChange={e=>{setReuseExperience(e.target.checked);changed();}}/>Use this information for future applications</label>
