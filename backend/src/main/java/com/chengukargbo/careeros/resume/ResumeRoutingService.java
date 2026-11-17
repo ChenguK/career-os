@@ -58,7 +58,7 @@ public class ResumeRoutingService {
 
     @Transactional
     public ResumeRouting.Profile save(Long id, ResumeRouting.Profile request) {
-        var material = materials.requireOwnedActive(id);
+        var material = materials.lockOwnedActiveResume(id);
         var profile = new ResumeRouting.Profile(clean(request.primaryFamily()), clean(request.additionalFamilies()),
             clean(request.specialties()), clean(request.titles()));
         jdbc.update("""

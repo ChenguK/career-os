@@ -15,6 +15,7 @@ public class ResumeExtraction {
  @Column(name="extracted_at",nullable=false) private OffsetDateTime extractedAt;
  @Column(name="stale_at") private OffsetDateTime staleAt;
  protected ResumeExtraction(){} public ResumeExtraction(Long materialId,String digest,OffsetDateTime updated,String schema,String text,String json){careerMaterialId=materialId;materialDigest=digest;materialUpdatedAt=updated;extractionSchemaVersion=schema;extractedText=text;structuredJson=json;status=Status.CURRENT;extractedAt=OffsetDateTime.now();}
+ void rebind(OffsetDateTime updated){materialUpdatedAt=updated;status=Status.CURRENT;staleAt=null;}
  public OffsetDateTime getMaterialUpdatedAt(){return materialUpdatedAt;}
  public Long getId(){return id;}public Long getCareerMaterialId(){return careerMaterialId;}public String getMaterialDigest(){return materialDigest;}public String getExtractionSchemaVersion(){return extractionSchemaVersion;}public Status getStatus(){return status;}public String getExtractedText(){return extractedText;}public String getStructuredJson(){return structuredJson;}public OffsetDateTime getExtractedAt(){return extractedAt;}public void stale(){if(status==Status.CURRENT){status=Status.STALE;staleAt=OffsetDateTime.now();}}
 }

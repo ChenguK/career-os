@@ -61,6 +61,48 @@ class ApplicationResumeSelectionPostgresTest {
   assertThat(jdbc.queryForObject("select count(*) from material_upload_authorizations where application_id=?",Long.class,app)).isZero();
  }
 
+ @Autowired CareerMaterialService library;
+
+ @Test void libraryDeletionKeepsSelectionHistoryAndClearsAnUnapprovedSelection() throws Exception {
+  var resume=material("deletion.pdf","application/pdf");
+  library.rename(resume.getId(),"Renamed fixture");
+  library.deactivate(resume.getId());
+  assertThat(library.restore(resume.getId()).displayName()).isEqualTo("Renamed fixture");
+  selections.select(app,new ApplicationResumeSelectionService.Select(resume.getId(),null,true));
+  library.setDefault(resume.getId());
+  assertThat(library.deletionImpact(resume.getId()).selectionEvents()).isEqualTo(1);
+  library.delete(resume.getId());
+  entities.clear();
+  assertThat(library.list()).noneMatch(row->row.id().equals(resume.getId()));
+  assertThat(selections.current(app).selectedMaterialId()).isNull();
+  assertThat(materials.findById(resume.getId()).orElseThrow().getDeletedAt()).isNotNull();
+  assertThat(jdbc.queryForObject("select count(*) from application_resume_selection_events where selected_material_id=?",Long.class,resume.getId())).isEqualTo(1);
+  assertThat(profiles.findByProfileKey(ApplicantProfile.PRIMARY_PROFILE_KEY).orElseThrow().getDefaultResumeMaterial()).isNull();
+ }
+
+ @Test void replacementUsesNewIdentityAndKeepsPriorRoutingForReview() throws Exception {
+  var old=material("original.pdf","application/pdf");
+  var profile=new com.chengukargbo.careeros.resume.ResumeRouting.Profile(
+      "Software Engineering",List.of(),List.of(),List.of());
+  routing.save(old.getId(),profile);
+  byte[] content;
+  try(var document=new org.apache.poi.xwpf.usermodel.XWPFDocument(); var bytes=new ByteArrayOutputStream()){
+   document.createParagraph().createRun().setText("Synthetic résumé with Java experience");
+   document.write(bytes);
+   content=bytes.toByteArray();
+  }
+  var file=new org.springframework.mock.web.MockMultipartFile("file","replacement.docx",null,content);
+  var replaced=library.replace(old.getId(),file);
+  var newMaterial=materials.findById(replaced.id()).orElseThrow();
+  keys.add(newMaterial.getStorageKey());
+  assertThat(replaced.id()).isNotEqualTo(old.getId());
+  assertThat(old.isActive()).isFalse();
+  assertThat(replaced.routing().current()).isFalse();
+  assertThat(routing.approved(newMaterial)).isNull();
+  assertThat(routing.analyze(replaced.id()).approved()).isEqualTo(profile);
+  assertThat(library.download(replaced.id()).content()).isEqualTo(content);
+ }
+
  @Test void equalMatchesRequireReviewAndExplicitChoiceStaysSelected()throws Exception{
   jdbc.update("update job_opportunities set position_title='Software Developer' where id=(select job_opportunity_id from applications where id=?)",app);
   var first=material("first.pdf","application/pdf");

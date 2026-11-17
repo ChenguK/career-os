@@ -19,7 +19,7 @@ const groups = [
   ["titles", "Representative job titles"],
 ] as const;
 
-export default function ResumeRoutingEditor({ material }: { material: CareerMaterial }) {
+export default function ResumeRoutingEditor({ material, onSaved }: { material: CareerMaterial; onSaved?: () => Promise<void> }) {
   const [review, setReview] = useState<Review | null>(null);
   const [primary, setPrimary] = useState("");
   const [draft, setDraft] = useState({ additionalFamilies: "", specialties: "", titles: "" });
@@ -70,7 +70,9 @@ export default function ResumeRoutingEditor({ material }: { material: CareerMate
         }),
       });
       edit(profile);
+      setReview(current=>current ? {...current,approved:profile} : current);
       setSaved(true);
+      await onSaved?.();
     } catch (error) {
       setError(error instanceof Error ? error.message : "Résumé routing could not be saved.");
     } finally {
@@ -78,6 +80,25 @@ export default function ResumeRoutingEditor({ material }: { material: CareerMate
     }
   }
 
+  type Match = NonNullable<NonNullable<NonNullable<Review["suggested"]>["recommendations"]>>[number];
+  const associations = (value:string) => value.split("\n").map(item=>item.trim()).filter(Boolean);
+  const identity = (value:string) => value.toLocaleLowerCase();
+  const contains = (values:string[], candidate:string) => values.some(value=>identity(value)===identity(candidate));
+  function addMatches(matches:Match[]) {
+    const main=primary || matches[0]?.family || "";
+    const append=(text:string, values:string[])=>{
+      const result=associations(text);
+      for(const value of values)if(!contains(result,value))result.push(value);
+      return result.join("\n");
+    };
+    setPrimary(main);
+    setDraft(previous=>({
+      additionalFamilies:append(previous.additionalFamilies,matches.map(match=>match.family).filter(family=>identity(family)!==identity(main))),
+      specialties:append(previous.specialties,matches.map(match=>match.specialty)),
+      titles:append(previous.titles,matches.flatMap(match=>match.titles)),
+    }));
+    setSaved(false);
+  }
   return <div>
     {!review && <button type="button" disabled={busy} onClick={() => void analyze()}>
       {busy ? "Reading résumé…" : "Review job matches"}
@@ -85,21 +106,20 @@ export default function ResumeRoutingEditor({ material }: { material: CareerMate
     {review && <fieldset disabled={busy}>
       <legend>Suggested job matches for this résumé</legend>
       {review.notice && <p>{review.notice}</p>}
-      {review.suggested?.recommendations?.map(match => <section key={match.specialty}>
-        <h4>{match.specialty} · {{STRONG:"Strong match",RELATED:"Related match",POSSIBLE:"Possible match"}[match.strength]}</h4>
-        <p>{match.family}. {match.reason}</p>
-        <p>{match.titles.join(", ")}</p>
-        <button type="button" onClick={() => {
-          const append=(text:string, values:string[])=>[...new Set([...text.split("\n").filter(Boolean),...values])].join("\n");
-          if (!primary) setPrimary(match.family);
-          setDraft(previous => ({
-            additionalFamilies: primary && primary !== match.family ? append(previous.additionalFamilies,[match.family]) : previous.additionalFamilies,
-            specialties: append(previous.specialties,[match.specialty]),
-            titles: append(previous.titles,match.titles),
-          }));
-          setSaved(false);
-        }}>Add {match.specialty}</button>
-      </section>)}
+      {review.suggested?.recommendations?.some(match=>match.strength==="STRONG") &&
+        <button type="button" onClick={()=>addMatches(review.suggested?.recommendations?.filter(match=>match.strength==="STRONG")??[])}>Add All Strong Matches</button>}
+      {review.suggested?.recommendations?.map(match => {
+        const approved=review.approved;
+        const covered=approved && contains([approved.primaryFamily,...approved.additionalFamilies],match.family);
+        const accepted=approved && contains(approved.specialties, match.specialty);
+        return <section key={match.specialty}>
+          <h4>{match.specialty} · {{STRONG:"Strong match",RELATED:"Related match",POSSIBLE:"Possible match"}[match.strength]}</h4>
+          <p>{match.family}. {match.reason}</p>
+          <p>{accepted ? "Specialty approved" : covered ? "Family approved. Specialty available to add." : "Suggested association"}</p>
+          <p>{match.titles.join(", ")}</p>
+          <button type="button" onClick={()=>addMatches([match])}>Add {match.specialty}</button>
+        </section>;
+      })}
       {review.suggested?.evidence.length ? <details>
         <summary>Evidence from your résumé</summary>
         <ul>{review.suggested.evidence.map((item, index) => <li key={index}>{item}</li>)}</ul>

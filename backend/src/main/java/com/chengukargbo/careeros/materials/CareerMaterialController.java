@@ -20,7 +20,13 @@ public class CareerMaterialController {
         @RequestParam(required=false) String versionLabel,@RequestParam(required=false) String notes){return service.upload(file,displayName,targetJobFamily,targetSeniority,versionLabel,notes);}
     @PostMapping("/{id}/default") public Response setDefault(@PathVariable Long id){return service.setDefault(id);}
     @PostMapping("/{id}/deactivate") public Response deactivate(@PathVariable Long id){return service.deactivate(id);}
-    @DeleteMapping("/{id}") @ResponseStatus(HttpStatus.NO_CONTENT) public void delete(@PathVariable Long id){service.delete(id);}
+    public record Rename(String displayName) {}
+    @PatchMapping("/{id}") public Response rename(@PathVariable Long id,@RequestBody Rename request){return service.rename(id,request.displayName());}
+    @PostMapping("/{id}/restore") public Response restore(@PathVariable Long id){return service.restore(id);}
+    @PostMapping(value="/{id}/replace",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
+    public Response replace(@PathVariable Long id,@RequestPart("file") MultipartFile file){return service.replace(id,file);}
+    @GetMapping("/{id}/deletion-impact") public CareerMaterialService.DeletionImpact deletionImpact(@PathVariable Long id){return service.deletionImpact(id);}
+    @DeleteMapping("/{id}") public CareerMaterialService.Deletion delete(@PathVariable Long id){return service.delete(id);}
     @GetMapping("/{id}/download") public ResponseEntity<byte[]> download(@PathVariable Long id){var d=service.download(id);
         ContentDisposition disposition=ContentDisposition.attachment().filename(d.filename(),StandardCharsets.UTF_8).build();
         return ResponseEntity.ok().contentType(MediaType.parseMediaType(d.mimeType())).header(HttpHeaders.CONTENT_DISPOSITION,disposition.toString()).body(d.content());}

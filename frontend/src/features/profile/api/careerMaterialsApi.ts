@@ -14,5 +14,5 @@ export function uploadCareerMaterial(file: File, fields: {
 }
 export const setDefaultCareerMaterial = (id:number) => apiRequest<CareerMaterial>(`/api/applicant-profile/materials/${id}/default`,{method:"POST"});
 export const deactivateCareerMaterial = (id:number) => apiRequest<CareerMaterial>(`/api/applicant-profile/materials/${id}/deactivate`,{method:"POST"});
-export const deleteCareerMaterial = (id:number) => apiRequest<void>(`/api/applicant-profile/materials/${id}`,{method:"DELETE"});
+export const deleteCareerMaterial = (id:number) => apiRequest<{bytes:string}>(`/api/applicant-profile/materials/${id}`,{method:"DELETE"});
 export const careerMaterialDownloadUrl = (id:number) => `/api/applicant-profile/materials/${id}/download`;

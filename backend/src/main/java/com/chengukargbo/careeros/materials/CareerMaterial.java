@@ -88,6 +88,7 @@ public class CareerMaterial {
         value.artifactScope="APPLICATION_USER";value.versionLabel="User writing";value.generationLineageJson=lineage;
         value.generatedText=authoritativeText;return value;}
 
+    void rename(String name){displayName=name;}
     public void activate(){active=true;}
     public void deactivate(){active=false;}
     void generatedLineage(String json){if(generationLineageJson!=null)throw new IllegalStateException("Generated material lineage is immutable");generationLineageJson=json;}

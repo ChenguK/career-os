@@ -9,10 +9,10 @@ class ResumeExtractionServiceTest {
   var extractions=mock(ResumeExtractionRepository.class);var material=mock(CareerMaterial.class);
   byte[] bytes=docx("Experience\nFixture Corp | Engineer | Remote | 2024 - Present\n- Built Java APIs\nSkills\nJava, SQL");
   String digest=HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
-  when(material.getId()).thenReturn(1L);when(material.getContentSha256()).thenReturn(digest);
+  when(material.isActive()).thenReturn(true);when(material.getId()).thenReturn(1L);when(material.getContentSha256()).thenReturn(digest);
   when(material.getUpdatedAt()).thenReturn(OffsetDateTime.now());when(material.getStorageKey()).thenReturn("fixture");
   when(material.getMimeType()).thenReturn("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
-  when(materials.findById(1L)).thenReturn(Optional.of(material));when(extractions.findByCareerMaterialId(1L)).thenReturn(List.of());
+  when(materials.lockById(1L)).thenReturn(Optional.of(material));when(extractions.findByCareerMaterialId(1L)).thenReturn(List.of());
   when(extractions.findFirstByCareerMaterialIdAndStatusOrderByExtractedAtDesc(1L,ResumeExtraction.Status.CURRENT)).thenReturn(Optional.empty());
   when(storage.read("fixture")).thenReturn(new CareerMaterialStorage.StoredMaterial(new ByteArrayInputStream(bytes),bytes.length));
   when(extractions.save(any())).thenAnswer(i->i.getArgument(0));

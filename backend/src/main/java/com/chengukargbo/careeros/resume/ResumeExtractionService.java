@@ -5,9 +5,17 @@ import com.chengukargbo.careeros.common.exception.BusinessValidationException;im
 @Service @Transactional public class ResumeExtractionService {
  public static final String SCHEMA="1.1";private final CareerMaterialRepository materials;private final CareerMaterialStorage storage;private final ResumeExtractionRepository extractions;private final StructuredResumeParser parser;private final ObjectMapper json;
  public ResumeExtractionService(CareerMaterialRepository m,CareerMaterialStorage s,ResumeExtractionRepository e,StructuredResumeParser p,ObjectMapper j){materials=m;storage=s;extractions=e;parser=p;json=j;}
- public View extract(Long materialId){CareerMaterial m=materials.findById(materialId).orElseThrow(()->new BusinessValidationException("Resume material not found"));if(m.getContentSha256()==null)throw new BusinessValidationException("Resume material requires a verified content digest");
-  for(var old:extractions.findByCareerMaterialId(materialId))if(old.getStatus()==ResumeExtraction.Status.CURRENT&&(!old.getMaterialDigest().equals(m.getContentSha256())||!SCHEMA.equals(old.getExtractionSchemaVersion())||!Objects.equals(old.getMaterialUpdatedAt(),m.getUpdatedAt())))old.stale();
-  var existing=extractions.findFirstByCareerMaterialIdAndStatusOrderByExtractedAtDesc(materialId,ResumeExtraction.Status.CURRENT);if(existing.isPresent()&&existing.get().getMaterialDigest().equals(m.getContentSha256())&&SCHEMA.equals(existing.get().getExtractionSchemaVersion())&&Objects.equals(existing.get().getMaterialUpdatedAt(),m.getUpdatedAt()))return view(existing.get());
+ public View extract(Long materialId){CareerMaterial m=materials.lockById(materialId).orElseThrow(()->new BusinessValidationException("Resume material not found"));if(!m.isActive()||m.getDeletedAt()!=null)throw new BusinessValidationException("Resume is unavailable");if(m.getContentSha256()==null)throw new BusinessValidationException("Resume material requires a verified content digest");
+  var history=extractions.findByCareerMaterialId(materialId);
+  for(var old:history)if(!old.getMaterialDigest().equals(m.getContentSha256())||!SCHEMA.equals(old.getExtractionSchemaVersion()))old.stale();
+  var existing=history.stream().filter(old->old.getStatus()!=ResumeExtraction.Status.FAILED
+      && old.getMaterialDigest().equals(m.getContentSha256())&&SCHEMA.equals(old.getExtractionSchemaVersion())).findFirst();
+  if(existing.isPresent()){
+      var cached=existing.get();
+      if(cached.getStatus()!=ResumeExtraction.Status.CURRENT||!Objects.equals(cached.getMaterialUpdatedAt(),m.getUpdatedAt()))
+          cached.rebind(m.getUpdatedAt());
+      return view(cached);
+  }
   try(var stored=storage.read(m.getStorageKey())){byte[] bytes=stored.content().readAllBytes();String digest=HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));if(!digest.equals(m.getContentSha256()))throw new BusinessValidationException("Resume artifact digest mismatch");String text=extractText(m.getMimeType(),bytes);if(text.isBlank())throw new BusinessValidationException("Resume contains no extractable text");StructuredResume structure=parser.parse(text);ResumeExtraction value=extractions.save(new ResumeExtraction(m.getId(),m.getContentSha256(),m.getUpdatedAt(),SCHEMA,text,json.writeValueAsString(structure)));return view(value);}catch(BusinessValidationException ex){throw ex;}catch(Exception ex){throw new BusinessValidationException("Resume text could not be extracted safely");}}
  @Transactional(readOnly=true) public Optional<View> currentIfValid(Long materialId){
   var extraction=extractions.findFirstByCareerMaterialIdAndStatusOrderByExtractedAtDesc(materialId,ResumeExtraction.Status.CURRENT);

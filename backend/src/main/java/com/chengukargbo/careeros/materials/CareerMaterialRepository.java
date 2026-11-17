@@ -9,6 +9,12 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface CareerMaterialRepository extends JpaRepository<CareerMaterial,Long> {
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select m from CareerMaterial m where m.id=:id")
+    Optional<CareerMaterial> lockById(@Param("id") Long id);
+
+    boolean existsByStorageKeyAndIdNotAndDeletedAtIsNull(String storageKey, Long id);
+
     List<CareerMaterial> findByApplicantProfileIdOrderByActiveDescDisplayNameAscIdAsc(Long profileId);
     List<CareerMaterial> findByApplication_IdAndMaterialTypeOrderByGenerationVersionDescIdDesc(Long applicationId,CareerMaterial.MaterialType type);
     Optional<CareerMaterial> findFirstByApplication_IdAndMaterialTypeAndActiveTrueOrderByGenerationVersionDescIdDesc(Long applicationId,CareerMaterial.MaterialType type);

@@ -45,3 +45,20 @@ it("separates occupational recommendations from source evidence and makes possib
   await user.click(screen.getByRole("button", { name: "Add Test Automation" }));
   expect(screen.getByLabelText("Representative job titles")).toHaveValue("Software Engineer\nSoftware QA Analyst");
 });
+
+it("adds strong specialties without duplicating titles or adding weaker recommendations", async () => {
+  const approved = {primaryFamily:"Software Engineering",additionalFamilies:[],specialties:[],titles:["Software Engineer"]};
+  vi.mocked(apiRequest).mockResolvedValueOnce({approved,notice:null,suggested:{profile:approved,evidence:[],recommendations:[
+    {family:"Software Engineering",specialty:"Full-Stack Development",strength:"STRONG",reason:"Application work.",titles:["Software Engineer","Full-Stack Developer"]},
+    {family:"Technical Operations",specialty:"Application Support",strength:"RELATED",reason:"Maintenance work.",titles:["Application Support Specialist"]},
+    {family:"Software Quality Assurance",specialty:"Test Automation",strength:"POSSIBLE",reason:"Listed tools.",titles:["QA Analyst"]},
+  ]}});
+  const user=userEvent.setup();
+  render(<ResumeRoutingEditor material={{id:9} as CareerMaterial}/>);
+  await user.click(screen.getByRole("button",{name:"Review job matches"}));
+  expect(await screen.findByText("Family approved. Specialty available to add.")).toBeVisible();
+  await user.click(screen.getByRole("button",{name:"Add All Strong Matches"}));
+  expect(screen.getByLabelText("Specialties")).toHaveValue("Full-Stack Development");
+  expect(screen.getByLabelText("Representative job titles")).toHaveValue("Software Engineer\nFull-Stack Developer");
+  expect(screen.getByLabelText("Additional job families")).toHaveValue("");
+});
