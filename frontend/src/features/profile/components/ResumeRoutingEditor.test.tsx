@@ -23,3 +23,25 @@ it("starts from applicant-approved routing and saves edits without reuploading",
   expect(vi.mocked(apiRequest)).toHaveBeenLastCalledWith("/api/applicant-profile/materials/9/resume-routing",
     expect.objectContaining({ method: "PUT", body: JSON.stringify({ ...approved, titles: ["Web Developer"] }) }));
 });
+
+it("separates occupational recommendations from source evidence and makes possible matches opt-in", async () => {
+  vi.mocked(apiRequest).mockResolvedValueOnce({
+    approved: null, notice: null,
+    suggested: {
+      profile: { primaryFamily: "Software Engineering", additionalFamilies: [], specialties: [], titles: ["Software Engineer"] },
+      evidence: ["Project: Example portal"],
+      recommendations: [{
+        family: "Software Quality Assurance", specialty: "Test Automation", strength: "POSSIBLE",
+        reason: "Your résumé lists testing tools.", titles: ["Software QA Analyst"],
+      }],
+    },
+  });
+  const user = userEvent.setup();
+  render(<ResumeRoutingEditor material={{ id: 9 } as CareerMaterial}/>);
+  await user.click(screen.getByRole("button", { name: "Review job matches" }));
+  expect(await screen.findByRole("heading", { name: /Test Automation.*Possible match/ })).toBeVisible();
+  expect(screen.getByText("Evidence from your résumé").closest("details")).not.toHaveAttribute("open");
+  expect(screen.getByLabelText("Representative job titles")).toHaveValue("Software Engineer");
+  await user.click(screen.getByRole("button", { name: "Add Test Automation" }));
+  expect(screen.getByLabelText("Representative job titles")).toHaveValue("Software Engineer\nSoftware QA Analyst");
+});

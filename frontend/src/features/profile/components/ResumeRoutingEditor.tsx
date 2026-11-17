@@ -10,7 +10,7 @@ type RoutingProfile = {
 };
 type Review = {
   approved: RoutingProfile | null;
-  suggested: { profile: RoutingProfile; evidence: string[] } | null;
+  suggested: { profile: RoutingProfile; evidence: string[]; recommendations?: {family: string; specialty: string; strength: "STRONG" | "RELATED" | "POSSIBLE"; reason: string; titles: string[]}[] } | null;
   notice: string | null;
 };
 const groups = [
@@ -85,11 +85,25 @@ export default function ResumeRoutingEditor({ material }: { material: CareerMate
     {review && <fieldset disabled={busy}>
       <legend>Suggested job matches for this résumé</legend>
       {review.notice && <p>{review.notice}</p>}
-      {review.suggested?.evidence.length ? <ul>{review.suggested.evidence.map((item, index) =>
-        <li key={index}>{item}</li>)}</ul> : null}
-      {review.approved && review.suggested && <button type="button" onClick={() => edit(review.suggested!.profile)}>
-        Load current suggestions
-      </button>}
+      {review.suggested?.recommendations?.map(match => <section key={match.specialty}>
+        <h4>{match.specialty} · {{STRONG:"Strong match",RELATED:"Related match",POSSIBLE:"Possible match"}[match.strength]}</h4>
+        <p>{match.family}. {match.reason}</p>
+        <p>{match.titles.join(", ")}</p>
+        <button type="button" onClick={() => {
+          const append=(text:string, values:string[])=>[...new Set([...text.split("\n").filter(Boolean),...values])].join("\n");
+          if (!primary) setPrimary(match.family);
+          setDraft(previous => ({
+            additionalFamilies: primary && primary !== match.family ? append(previous.additionalFamilies,[match.family]) : previous.additionalFamilies,
+            specialties: append(previous.specialties,[match.specialty]),
+            titles: append(previous.titles,match.titles),
+          }));
+          setSaved(false);
+        }}>Add {match.specialty}</button>
+      </section>)}
+      {review.suggested?.evidence.length ? <details>
+        <summary>Evidence from your résumé</summary>
+        <ul>{review.suggested.evidence.map((item, index) => <li key={index}>{item}</li>)}</ul>
+      </details> : null}
       <label>Primary job family <input value={primary} maxLength={160} onChange={event => {
         setPrimary(event.target.value);
         setSaved(false);
