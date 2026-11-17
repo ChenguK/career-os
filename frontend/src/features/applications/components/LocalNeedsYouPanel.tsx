@@ -35,10 +35,11 @@ export default function LocalNeedsYouPanel({applicationId,onClose,onResolved,onQ
   const [replaceConfirmed,setReplaceConfirmed]=useState<{materialId:number;filename:string}|null>(null);const returning=useRef(false);
   const [closingIn,setClosingIn]=useState<number|null>(null);
   const closingAllowed=closingIn!==null&&!packet?.nextBoundary?.actionableUserWork&&!error;
-  const load=useCallback(async(initial=false)=>{const [value,questionReview]=await Promise.all([initial?reconcileNeedsYouPacket(applicationId):getNeedsYouPacket(applicationId),getQuestionReview(applicationId)]);setReview(questionReview);setReviewActive(current=>current??questionReview.unresolved>0);setPacket(value);setDrafts(current=>Object.fromEntries(value.items.map(item=>[item.requirementId,current[item.requirementId]??emptyDraft(item)])));setRefreshError("");setLoadError("");},[applicationId]);
+  const load=useCallback(async(initial=false)=>{const [value,questionReview]=await Promise.all([initial?reconcileNeedsYouPacket(applicationId,true):getNeedsYouPacket(applicationId),getQuestionReview(applicationId)]);setReview(questionReview);setReviewActive(current=>current??questionReview.unresolved>0);setPacket(value);setDrafts(current=>Object.fromEntries(value.items.map(item=>[item.requirementId,current[item.requirementId]??emptyDraft(item)])));setRefreshError("");setLoadError("");},[applicationId]);
   useEffect(()=>{let active=true;const timer=window.setTimeout(()=>void load(true).catch(reason=>{console.error("Needs You packet unavailable",reason);if(active)setLoadError("CareerOS couldn't load this step. Nothing was submitted.");}),0);return()=>{active=false;window.clearTimeout(timer);};},[load]);
   useEffect(()=>{if(busy||writingTask!==null||closingAllowed)return;const refresh=()=>void load().catch(reason=>{console.error("Needs You snapshot refresh failed",reason);setRefreshError("CareerOS couldn't refresh this step. Your saved work is unchanged; your edits are retained.");});const timer=window.setInterval(refresh,5000);window.addEventListener("focus",refresh);return()=>{window.clearInterval(timer);window.removeEventListener("focus",refresh);};},[busy,writingTask,closingAllowed,load]);
-  const reviewing=!!review?.items.length&&(reviewActive??review.unresolved>0);
+  const checkingForm=packet?.continuation?.action===null&&["Checking employer form","Employer form check pending"].includes(packet.continuation.currentStep);
+  const reviewing=!checkingForm&&!!review?.items.length&&(reviewActive??review.unresolved>0);
   const focusedActivity=reviewing||!!packet?.continuation;
   useEffect(()=>{onQuestionReviewChange?.(focusedActivity);return()=>onQuestionReviewChange?.(false);},[focusedActivity,onQuestionReviewChange]);
   const completionNotified=useRef(false);

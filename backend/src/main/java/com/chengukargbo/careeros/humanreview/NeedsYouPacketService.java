@@ -48,6 +48,14 @@ public class NeedsYouPacketService {
         this.plans=plans;this.controls=controls;this.assistance=assistance;this.sources=sources;
         this.approvals=approvals;this.json=json;}
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private AutomaticFormVerification formVerification;
+
+    public Packet open(Long applicationId){
+        formVerification.requestOnOpen(applicationId);
+        return reconcile(applicationId);
+    }
+
     public synchronized Packet reconcile(Long applicationId){
         if(jobContexts!=null)jobContexts.ensure(applicationId);
         var before=reviews.writingTasks(applicationId);

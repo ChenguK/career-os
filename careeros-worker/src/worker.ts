@@ -34,12 +34,14 @@ export interface UploadExecutionIdentity {sessionId:number;authorizationId:numbe
 export interface RetentionVerificationIdentity {resultId:number;}
 
 /** Same browser/adapter observation path, no field plans, document fetches or execution authority. */
-export async function reinspectPublicForm(url:string,deps:WorkerDependencies):Promise<import('./domain.js').FormObservation&{identity:import('./domain.js').FormIdentity}>{
+export async function reinspectPublicForm(url:string,deps:WorkerDependencies,automatic=false):Promise<import('./domain.js').FormObservation&{identity:import('./domain.js').FormIdentity}>{
  if(!readOnlyRequestAllowed({url:()=>url,method:()=> 'GET',resourceType:()=> 'document'}))throw new Error('Public form destination is unsafe');
  const registry=adapterRegistry(deps),adapter=registry.resolve(new URL(url));
  const declared=adapter.capabilities?.readOnlyObservation;
  const readOnly=declared?.inspectionSession?.(url)??declared;
- const observation=readOnly??registry.capability(adapter,'observation');
+ const publicDom=adapter.capabilities?.publicDomObservation;
+ if(automatic&&!readOnly&&!publicDom)throw new Error('Safe automatic observation is unavailable');
+ const observation=readOnly??publicDom??registry.capability(adapter,'observation');
  let browser:Browser|undefined,context:BrowserContext|undefined;
  try{
   browser=await (deps.launchBrowser??(()=>chromium.launch()))();context=await browser.newContext({serviceWorkers:'block'});
@@ -47,7 +49,7 @@ export async function reinspectPublicForm(url:string,deps:WorkerDependencies):Pr
   else await context.route('**/*',async route=>{const request=route.request();const main=request.isNavigationRequest()&&request.frame()===request.frame().page().mainFrame();if(!readOnlyRequestAllowed(request)||main&&request.url()!==url)return route.abort('blockedbyclient');return route.fallback();});
   const page=await context.newPage();await page.goto(readOnly?readOnly.navigationUrl(url):url,{waitUntil:'domcontentloaded',timeout:20000});
   if(readOnly){await readOnly.ensureApplicationView?.(page,12000);await readOnly.awaitForm(page,[],undefined,12000);}
-  else await registry.capability(adapter,'observation').openApplicationForm(page);
+  else if(!readOnly)await (publicDom??registry.capability(adapter,'observation')).openApplicationForm(page);
   const identity=await observation.inspectIdentity(page);
   if(!(readOnly?readOnly.equivalentDestination(identity.normalizedFormUrl,url):identity.normalizedFormUrl===url))throw new Error('Employer form identity changed');
   const result=await observation.collectObservation(page);await readOnly?.verifyInspectionRequests?.();

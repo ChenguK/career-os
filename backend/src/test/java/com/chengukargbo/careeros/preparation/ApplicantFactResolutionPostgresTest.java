@@ -13,7 +13,7 @@ import com.chengukargbo.careeros.questions.*;
 import com.chengukargbo.careeros.questions.QuestionEnums.*;
 import com.chengukargbo.careeros.preparation.ObservationDtos.*;
 
-@SpringBootTest @Transactional
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT) @Transactional
 class ApplicantFactResolutionPostgresTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired FormObservationService observations;
@@ -97,6 +97,308 @@ class ApplicantFactResolutionPostgresTest {
         assertThat(plans.get(app).items().getFirst().status()).isNotEqualTo(AtsPreparationPlanDtos.ItemStatus.READY);assertThat(review.get(app).unresolved()).isEqualTo(1);
         var current=review.get(app).items().getFirst();var write=new QuestionReviewService.Write(current.externalId(),current.fingerprint(),"9");review.save(app,write);review.approve(app,write);
         assertThat(queue.all(app).getFirst().canonicalQuestionKey()).isNull();assertThat(queue.reusableObserved(app,"id:experience")).isFalse();assertThat(plans.get(app).items().getFirst().canonicalKey()).isNull();assertThat(approvedAnswers.findAll().stream().filter(a->a.id().equals(answer.id())).findFirst().orElseThrow().resolvedNumberValue()).isEqualByComparingTo("4");assertNoExecution();
+    }
+    @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
+    @Autowired com.chengukargbo.careeros.applications.ApplicationRepository applications;
+    @Autowired PreparationAuthorityService authority;
+    @Autowired ApplicationContinuationService applicationContinuation;
+    @org.springframework.boot.test.web.server.LocalServerPort int fixturePort;
+    @Autowired com.chengukargbo.careeros.materials.CareerMaterialStorage fixtureStorage;
+    @Autowired ApplicationResumeSelectionService resumeSelection;
+    @Autowired ObservationWorkerLaunchService fixtureWorker;
+    @Autowired AutomaticFormVerification automaticVerification;
+
+    @Test
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named="PGDATABASE", matches="career_os_dry_run_195x")
+    void committedVerificationFixturePreflight() throws Exception {
+        assertThat(jdbc.queryForObject("select current_database()",String.class)).isEqualTo("career_os_dry_run_195x");
+        assertThat(jdbc.queryForObject("select current_user",String.class)).isEqualTo("fixture195x");
+        assertThat(jdbc.queryForObject("select current_setting('data_directory')",String.class))
+            .startsWith("/private/tmp/careeros-195x.").endsWith("/data");
+        boolean staleOpen="true".equals(System.getenv("FIXTURE_STALE_OPEN"));
+        boolean scheduled="true".equals(System.getenv("FIXTURE_USE_SCHEDULED_TRIGGER"));
+        var fields=java.util.stream.IntStream.range(0,11)
+            .mapToObj(index->field("id:fixture-"+index,fixtureQuestion(index),index)).toList();
+        var output=new java.io.ByteArrayOutputStream();
+        try(var pdf=new org.apache.pdfbox.pdmodel.PDDocument()){
+            pdf.addPage(new org.apache.pdfbox.pdmodel.PDPage());
+            pdf.save(output);
+        }
+        byte[] bytes=output.toByteArray();
+        String key=fixtureStorage.store(new java.io.ByteArrayInputStream(bytes));
+        String hash=HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+        Long resume=jdbc.queryForObject("""
+            insert into career_materials(applicant_profile_id,material_type,display_name,original_filename,
+                storage_key,mime_type,file_size,active,content_sha256,created_at,updated_at)
+            select id,'RESUME','Fixture resume','Fixture resume.pdf',?,'application/pdf',?,true,?,now(),now()
+            from applicant_profiles where profile_key='PRIMARY' returning id
+            """,Long.class,key,bytes.length,hash);
+        jdbc.update("update applications set resume_material_id=? where id=?",resume,app);
+        var snapshot=observations.reconcile(app,entities.find(ApplicationPreparationSession.class,session),
+            new SnapshotInput(null,fields,List.of(new MaterialRequirementInput("id:resume",
+                PreparationEnums.MaterialType.RESUME,"Resume",true,"application/pdf",11,"application"))));
+        jdbc.update("update application_preparation_sessions set checkpoint_snapshot_hash=? where id=?",snapshot.fingerprint(),session);
+        entities.clear();
+        assertThat(resumeSelection.current(app).ready()).isTrue();
+        for(var item:review.get(app).items()){
+            var answer=new QuestionReviewService.Write(item.externalId(),item.fingerprint(),"Approved fixture response");
+            review.save(app,answer);
+            if(!scheduled||!item.externalId().equals("id:fixture-10"))review.approve(app,answer);
+        }
+        assertThat(review.get(app).approved()).isEqualTo(scheduled?10:11);
+        org.springframework.test.context.transaction.TestTransaction.flagForCommit();
+        org.springframework.test.context.transaction.TestTransaction.end();
+        try(var connection=Objects.requireNonNull(jdbc.getDataSource()).getConnection();
+            var statement=connection.prepareStatement("select count(*) from applications where id=?")){
+            statement.setLong(1,app);
+            try(var rows=statement.executeQuery()){
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getInt(1)).isEqualTo(1);
+            }
+        }
+        assertThat(review.get(app).approved()).isEqualTo(scheduled?10:11);
+        var html=java.nio.file.Path.of(System.getenv("FIXTURE_FORM_HTML"));
+        java.nio.file.Files.writeString(html,"<form>"+java.util.stream.IntStream.range(0,11)
+            .mapToObj(n->"<label for='fixture-"+n+"'>"+fixtureQuestion(n)+"</label><input required id='fixture-"+n+"'>")
+            .collect(java.util.stream.Collectors.joining())+"<label for=resume>Resume</label><input id=resume type=file accept=application/pdf required></form>");
+        if("true".equals(System.getenv("FIXTURE_OPTIONAL_COVER"))){
+            java.nio.file.Files.writeString(html,java.nio.file.Files.readString(html).replace("</form>",
+                "<label for=cover>Cover Letter</label><input id=cover type=file accept=application/pdf></form>"));
+        }
+        var context=observations.reinspectionContext(app);
+        var scheduler=new AutomaticFormVerification(jdbc,transactionManager,applications,observations,
+            fixtureWorker,tasks,review,plans,authority,true,app);
+        assertThat(resumeSelection.current(app).selectedMaterialId()).isEqualTo(resume);
+        org.springframework.test.util.ReflectionTestUtils.setField(automaticVerification,"enabled",true);
+        org.springframework.test.util.ReflectionTestUtils.setField(automaticVerification,"activationApplication",app.longValue());
+        if(staleOpen){
+            assertThat(scheduled).isTrue();
+            tasks.reconcileQueue(app);
+            jdbc.update("update form_observation_snapshots set observed_at=now()-interval '2 hours' where id=?",context.snapshotId());
+            org.springframework.test.util.ReflectionTestUtils.setField(automaticVerification,"needsYouMaxAge",java.time.Duration.ofHours(1));
+        }else if(scheduled){
+            assertThat(automaticVerification.status(app,context.snapshotId())).isNull();
+            var last=review.get(app).items().stream().filter(item->item.externalId().equals("id:fixture-10")).findFirst().orElseThrow();
+            review.approve(app,new QuestionReviewService.Write(last.externalId(),last.fingerprint(),"Approved fixture response"));
+        }
+        var root=java.nio.file.Path.of(System.getProperty("user.dir")).toAbsolutePath().getParent();
+        var log=java.nio.file.Files.createTempFile("195x-controller-",".log");
+        var process=new ProcessBuilder(System.getenv("FIXTURE_NODE"),root.resolve("scripts/automatic-verification-controller.mjs").toString(),
+            "http://127.0.0.1:"+fixturePort,app.toString(),System.getenv("FIXTURE_FORM_LOG"))
+            .redirectErrorStream(true).redirectOutput(log.toFile()).start();
+        try(var executor=java.util.concurrent.Executors.newSingleThreadExecutor()){
+            var dispatched=scheduled?null:executor.submit(scheduler::dispatch);
+            if(scheduled){
+                var requestLog=java.nio.file.Path.of(System.getenv("FIXTURE_FORM_LOG"));
+                long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(20);
+                while(!java.nio.file.Files.exists(requestLog)&&System.nanoTime()<deadline)Thread.sleep(50);
+                assertThat(requestLog).exists();
+                assertThat(scheduler.verify(app)).isFalse();
+            }
+            assertThat(process.waitFor(75,java.util.concurrent.TimeUnit.SECONDS)).as(log.toString()).isTrue();
+            assertThat(process.exitValue()).as(java.nio.file.Files.readString(log)).isZero();
+            if(dispatched!=null)dispatched.get(10,java.util.concurrent.TimeUnit.SECONDS);
+        }finally{process.destroyForcibly();}
+        var completed=jdbc.queryForList("""
+            select t.id from application_human_review_tasks t
+            join human_intervention_events e on e.human_review_task_id=t.id
+            where t.application_id=? and e.event_type='FORM_VERIFICATION_SUCCEEDED'
+            """,Long.class,app);
+        assertThat(completed).hasSize(1);
+        assertThat(resumeSelection.current(app).selectedMaterialId()).isEqualTo(resume);
+        System.out.println("195X fixture verification task "+completed.getFirst()+" VERIFIED, successful outcomes="+completed.size());
+        assertThat(scheduler.status(app,context.snapshotId())).isEqualTo("VERIFIED");
+        if(staleOpen){
+            assertThat(review.get(app).approved()).isEqualTo(10);
+            assertThat(review.get(app).unresolved()).isEqualTo(1);
+        }else{
+        assertThat(applicationContinuation.get(app).action()).isEqualTo(ApplicationContinuationService.Action.REVIEW_APPLICATION);
+        assertThat(applicationContinuation.get(app).state()).isIn(ApplicationContinuationService.State.FINAL_REVIEW_NEEDED,
+            ApplicationContinuationService.State.READY_FOR_AUTHORIZATION);
+        assertThat(review.get(app).approved()).isEqualTo(11);
+        }
+        if(!scheduled)scheduler.dispatch();
+        assertThat(java.nio.file.Files.readAllLines(java.nio.file.Path.of(System.getenv("FIXTURE_FORM_LOG"))))
+            .containsExactly("fixture document served");
+    }
+
+    private String fixtureQuestion(int index){
+        return index==10?"Can you work weekends?":"Fixture application question "+index+"?";
+    }
+
+    @Test void connectedVerificationFixturePreflight() throws Exception {
+        try(var connection=Objects.requireNonNull(jdbc.getDataSource()).getConnection();
+            var statement=connection.prepareStatement("select exists(select 1 from applications where id=?)")){
+            statement.setLong(1,app);
+            try(var rows=statement.executeQuery()){
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getBoolean(1))
+                    .as("Fixture application must be visible on the scheduler's separate database connection")
+                    .isFalse();
+            }
+        }
+    }
+
+    @Test void automaticVerificationDeduplicatesAndPreservesApprovedAnswer(){
+        var fields=List.of(field("motivation","Why this company?",0));
+        observe(fields);
+        var question=review.get(app).items().getFirst();
+        var answer=new QuestionReviewService.Write(question.externalId(),question.fingerprint(),"My approved fixture answer");
+        review.save(app,answer);review.approve(app,answer);
+        var worker=org.mockito.Mockito.mock(ObservationWorkerLaunchService.class);
+        var expected=observations.reinspectionContext(app);
+        var verification=new AutomaticFormVerification(jdbc,transactionManager,applications,observations,
+            worker,tasks,review,plans,authority,true,app);
+        var competingDispatcher=new AutomaticFormVerification(jdbc,transactionManager,applications,observations,
+            worker,tasks,review,plans,authority,true,app);
+        org.mockito.Mockito.when(worker.reinspect(app,expected.url(),true))
+            .thenAnswer(invocation->{
+                assertThat(competingDispatcher.verify(app)).isFalse();
+                throw new com.chengukargbo.careeros.common.exception.BusinessValidationException("Fixture timeout");
+            })
+            .thenReturn(new SnapshotInput(new FormIdentityInput(expected.url(),null,null),fields));
+        assertThat(verification.verify(app)).isTrue();
+        assertThat(verification.status(app,expected.snapshotId())).isEqualTo("COOLDOWN");
+        assertThat(verification.verify(app)).isFalse();
+        jdbc.update("""
+            update human_intervention_events set created_at=now()-interval '3 minutes'
+            where human_review_task_id in (select id from application_human_review_tasks
+                where application_id=? and external_control_id like 'CAREEROS_FORM_VERIFICATION:%')
+            """,app);
+        var restarted=new AutomaticFormVerification(jdbc,transactionManager,applications,observations,
+            worker,tasks,review,plans,authority,true,app);
+        assertThat(restarted.verify(app)).isTrue();
+        assertThat(restarted.status(app,expected.snapshotId())).isEqualTo("VERIFIED");
+        assertThat(restarted.verify(app)).isFalse();
+        assertThat(jdbc.queryForObject("""
+            select count(*) from application_human_review_tasks
+            where application_id=? and external_control_id like 'CAREEROS_FORM_VERIFICATION:%'
+            """,Integer.class,app)).isEqualTo(1);
+        assertThat(review.get(app).items().getFirst().answer()).isEqualTo("My approved fixture answer");
+        assertThat(review.get(app).approved()).isEqualTo(1);
+        var decision=applicationContinuation.get(app);
+        assertThat(decision.state()).isIn(ApplicationContinuationService.State.FINAL_REVIEW_NEEDED,
+            ApplicationContinuationService.State.READY_FOR_AUTHORIZATION);
+        assertThat(decision.action()).isEqualTo(ApplicationContinuationService.Action.REVIEW_APPLICATION);
+        assertNoExecution();
+    }
+    @Test void coverLetterReinspectionRequiresNewMandatoryFieldAndClearsRemovedBlocker(){
+        var fields=List.of(field("motivation","Why this company?",0));
+        observe(fields);
+        var item=review.get(app).items().getFirst();
+        var answer=new QuestionReviewService.Write(item.externalId(),item.fingerprint(),"Approved fixture answer");
+        review.save(app,answer);
+        review.approve(app,answer);
+        var scope=observations.reinspectionContext(app);
+        var identity=new FormIdentityInput(scope.url(),null,null);
+        var optional=new MaterialRequirementInput("id:cover",PreparationEnums.MaterialType.COVER_LETTER,
+            "Cover Letter",false,"application/pdf",1,"application");
+        observations.saveReinspection(app,scope,new SnapshotInput(identity,fields,List.of(optional)));
+        tasks.chooseCoverLetter(app,true);
+        var required=new MaterialRequirementInput("id:cover",PreparationEnums.MaterialType.COVER_LETTER,
+            "Cover Letter",true,"application/pdf",1,"application");
+        observations.saveReinspection(app,observations.reinspectionContext(app),new SnapshotInput(identity,fields,List.of(required)));
+        tasks.reconcileQueue(app);
+        assertThat(tasks.coverLetterStep(app,plans.get(app)).skipped()).isFalse();
+        assertThat(plans.get(app).items()).anyMatch(row->row.externalId().equals("id:cover")&&row.required()&&row.blocker());
+        assertThat(applicationContinuation.get(app).preparationComplete()).isFalse();
+        observations.saveReinspection(app,observations.reinspectionContext(app),new SnapshotInput(identity,fields));
+        tasks.reconcileQueue(app);
+        assertThat(plans.get(app).items()).noneMatch(row->row.externalId().equals("id:cover"));
+        assertThat(applicationContinuation.get(app).preparationComplete()).isTrue();
+        assertThat(review.get(app).approved()).isEqualTo(1);
+        assertNoExecution();
+    }
+
+    @Test void staleExplicitOpeningQueuesOneCheckForUnansweredQuestions(){
+        var fields=List.of(field("motivation","Why this company?",0));
+        observe(fields);
+        tasks.reconcileQueue(app);
+        var scope=observations.reinspectionContext(app);
+        var worker=org.mockito.Mockito.mock(ObservationWorkerLaunchService.class);
+        var verification=new AutomaticFormVerification(jdbc,transactionManager,applications,observations,
+            worker,tasks,review,plans,authority,true,app);
+        org.springframework.test.util.ReflectionTestUtils.setField(verification,"needsYouMaxAge",java.time.Duration.ofHours(1));
+        verification.requestOnOpen(app);
+        assertThat(verification.status(app,scope.snapshotId())).isNull();
+        jdbc.update("update form_observation_snapshots set observed_at=now()-interval '2 hours' where id=?",scope.snapshotId());
+        verification.requestOnOpen(app);
+        verification.requestOnOpen(app);
+        assertThat(verification.status(app,scope.snapshotId())).isEqualTo("QUEUED");
+        org.mockito.Mockito.when(worker.reinspect(app,scope.url(),true))
+            .thenReturn(new SnapshotInput(new FormIdentityInput(scope.url(),null,null),fields));
+        verification.dispatch();
+        verification.dispatch();
+        assertThat(verification.status(app,scope.snapshotId())).isEqualTo("VERIFIED");
+        org.mockito.Mockito.verify(worker).reinspect(app,scope.url(),true);
+        Long verifiedSnapshot=observations.reinspectionContext(app).snapshotId();
+        for(int expected=2;expected<=3;expected++){
+            verification.requestOnOpen(app);
+            assertThat(verification.status(app,verifiedSnapshot)).isEqualTo("VERIFIED");
+            jdbc.update("""
+                update human_intervention_events set created_at=now()-interval '2 hours'
+                where event_type='FORM_VERIFICATION_SUCCEEDED' and human_review_task_id in
+                    (select id from application_human_review_tasks where application_id=?)
+                """,app);
+            verification.requestOnOpen(app);
+            verification.requestOnOpen(app);
+            assertThat(verification.status(app,verifiedSnapshot)).isEqualTo("QUEUED");
+            verification.dispatch();
+            assertThat(verification.status(app,verifiedSnapshot)).isEqualTo("VERIFIED");
+            assertThat(observations.reinspectionContext(app).snapshotId()).isEqualTo(verifiedSnapshot);
+            org.mockito.Mockito.verify(worker,org.mockito.Mockito.times(expected)).reinspect(app,scope.url(),true);
+        }
+        assertThat(review.get(app).unresolved()).isEqualTo(1);
+        assertNoExecution();
+    }
+
+    @Test void automaticVerificationRejectsDisabledAndUnlistedWork(){
+        var worker=org.mockito.Mockito.mock(ObservationWorkerLaunchService.class);
+        var disabled=new AutomaticFormVerification(jdbc,transactionManager,applications,observations,
+            worker,tasks,review,plans,authority,false,app);
+        var listed=new AutomaticFormVerification(jdbc,transactionManager,applications,observations,
+            worker,tasks,review,plans,authority,true,app);
+        var missing=new AutomaticFormVerification(jdbc,transactionManager,applications,observations,
+            worker,tasks,review,plans,authority,true,Long.MAX_VALUE);
+        assertThat(disabled.verify(app)).isFalse();
+        assertThat(listed.verify(Long.MAX_VALUE)).isFalse();
+        assertThat(missing.verify(Long.MAX_VALUE)).isFalse();
+        org.mockito.Mockito.verifyNoInteractions(worker);
+    }
+
+    @Test void lateVerificationResultCannotReplaceDurableSuccess(){
+        var fields=List.of(field("motivation","Why this company?",0));
+        observe(fields);
+        var question=review.get(app).items().getFirst();
+        var answer=new QuestionReviewService.Write(question.externalId(),question.fingerprint(),"Fixture answer");
+        review.save(app,answer);
+        review.approve(app,answer);
+        var scope=observations.reinspectionContext(app);
+        var identity=new FormIdentityInput(scope.url(),null,null);
+        var worker=org.mockito.Mockito.mock(ObservationWorkerLaunchService.class);
+        var recovery=new AutomaticFormVerification(jdbc,transactionManager,applications,observations,
+            worker,tasks,review,plans,authority,true,app);
+        org.mockito.Mockito.when(worker.reinspect(app,scope.url(),true))
+            .thenAnswer(invocation->{
+                jdbc.update("""
+                    update human_intervention_events set created_at=now()-interval '3 minutes'
+                    where event_type='FORM_VERIFICATION_STARTED' and human_review_task_id in
+                      (select id from application_human_review_tasks where application_id=?)
+                    """,app);
+                assertThat(recovery.verify(app)).isTrue();
+                return new SnapshotInput(identity,List.of(field("motivation","Superseded result?",0)));
+            }).thenReturn(new SnapshotInput(identity,fields));
+        assertThat(recovery.verify(app)).isTrue();
+        var restarted=new AutomaticFormVerification(jdbc,transactionManager,applications,observations,
+            worker,tasks,review,plans,authority,true,app);
+        assertThat(restarted.verify(app)).isFalse();
+        assertThat(restarted.status(app,scope.snapshotId())).isEqualTo("VERIFIED");
+        assertThat(review.get(app).approved()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+            select count(*) from human_intervention_events e join application_human_review_tasks t
+              on e.human_review_task_id=t.id where t.application_id=? and e.event_type='FORM_VERIFICATION_SUCCEEDED'
+            """,Integer.class,app)).isEqualTo(1);
+        assertNoExecution();
     }
     @Test void publicReinspectionPreservesApprovedAnswersUntilMeaningActuallyChanges(){
         observe(List.of(field("motivation","Why this company?",0),field("id:location-input","id:location-input",1)));

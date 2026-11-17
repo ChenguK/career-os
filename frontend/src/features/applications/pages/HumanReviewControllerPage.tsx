@@ -73,7 +73,11 @@ function NeedsYouWork({applicationId,tasks,taskId,forceLocal=false,preparationRe
  const cover=packet?.coverLetter;
  const submitted=packet?.nextBoundary?.kind==="APPLIED";
  const eligibility=packet?.nextBoundary?.kind==="ELIGIBILITY";
- const startRequired=packet?.nextBoundary?.action?["START","CONTINUE"].includes(packet.nextBoundary.action.kind):packet?.nextBoundary?.controllerType==="PREPARATION_APPROVAL"||(packet?.nextBoundary?.kind==="NONE"||packet?.state==="PREPARATION_NOT_STARTED")&&tasks.length===0;
+ const verifyingForm=packet?.continuation?.action===null&&["Checking employer form","Employer form check pending"].includes(packet.continuation.currentStep);
+ const finalReview=packet?.continuation?.action==="REVIEW_APPLICATION"&&["FINAL_REVIEW_NEEDED","READY_FOR_AUTHORIZATION"].includes(packet.continuation.state);
+ const optionalCoverReview=packet?.continuation?.state==="PREPARATION_INCOMPLETE"&&
+  packet.coverLetterStep?.recommended&&!packet.coverLetterStep.skipped&&!packet.coverLetter?.ready;
+ const startRequired=!verifyingForm&&!finalReview&&!optionalCoverReview&&(packet?.nextBoundary?.action?["START","CONTINUE"].includes(packet.nextBoundary.action.kind):packet?.nextBoundary?.controllerType==="PREPARATION_APPROVAL"||(packet?.nextBoundary?.kind==="NONE"||packet?.state==="PREPARATION_NOT_STARTED")&&tasks.length===0);
  const finishActivityRef=useRef(finishActivity);useEffect(()=>{finishActivityRef.current=finishActivity;});
  const watchedTasks=useRef(new Set<number>()),receivedTasks=useRef(new Set<number>());
  useEffect(()=>{if(taskId)watchedTasks.current.add(taskId);},[taskId]);

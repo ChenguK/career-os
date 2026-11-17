@@ -23,6 +23,7 @@ public class ApplicationContinuationService {
  private final ApplicationExecutionOperationService executions;private final HumanReviewService tasks;
  public ApplicationContinuationService(JdbcTemplate jdbc,QuestionReviewService q,AtsPreparationPlanService p,PreparationNextBoundaryService b,ProviderFormInspectionService r,ApplicationExecutionOperationService e,HumanReviewService t){this.jdbc=jdbc;questions=q;plans=p;boundaries=b;recovery=r;executions=e;tasks=t;}
  @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy private SupervisedPreparationContinuationService continuation;
+ @org.springframework.beans.factory.annotation.Autowired private AutomaticFormVerification verification;
  public Decision get(Long app){
   var review=questions.get(app);AtsPreparationPlanDtos.Response plan;
   try{plan=plans.get(app);}catch(BusinessValidationException unavailable){return new Decision(State.PREPARATION_INCOMPLETE,"Application preparation","The application requirements still need local preparation.",false,review.approved(),review.items().size(),review.skipped(),review.unresolved(),List.of(),Action.REVIEW_APPLICATION,"Review Application",null,false,List.of());}
@@ -57,6 +58,20 @@ public class ApplicationContinuationService {
    details.add("Saved evidence does not establish the earlier external outcome. A current form inspection cannot establish that earlier outcome.");
    details.add("Add existing employer confirmation or application-status evidence for independent review. If none exists, ask the employer whether an application, draft or attachments exist. No execution is authorized by evidence review.");
    return decide(context,State.HISTORICAL_RECOVERY_REQUIRED,"Verify Attachment","Earlier attachment completion is unknown. Check the attachments in the employer browser before another upload. CareerOS will not repeat an uncertain upload or submission.",null,null,id,false,List.of("Supported answer preparation is independent of the earlier upload. A current blank form does not establish what happened previously."));
+  }
+  String formCheck=verification==null?null:verification.status(app,plan.snapshotId());
+  if("CHECKING".equals(formCheck)||"QUEUED".equals(formCheck))return decide(context,State.PREPARATION_INCOMPLETE,"Checking employer form",
+      "CareerOS is checking the current employer form.",null,null,null,false,List.of());
+  if(Set.of("COOLDOWN","RETRY").contains(Objects.toString(formCheck,"")))return decide(context,State.PREPARATION_INCOMPLETE,"Employer form check pending",
+      "Employer-form verification is temporarily unavailable. CareerOS will retry.",null,null,null,false,List.of());
+  if("FAILED".equals(formCheck))return decide(context,State.PREPARATION_INCOMPLETE,"Employer form needs review",
+      "CareerOS could not verify the current employer form automatically. Open the questions to refresh it manually.",
+      Action.REVIEW_QUESTIONS,"Review Employer Form",null,false,List.of());
+  if(complete&&"VERIFIED".equals(formCheck)){
+   var cover=tasks.coverLetterStep(app,plan);
+   if(cover.recommended()&&!cover.skipped()&&materials.stream().noneMatch(m->"COVER_LETTER".equals(m.type())&&m.ready()))
+    return decide(context,State.PREPARATION_INCOMPLETE,"Application preparation",
+        "Review the optional cover letter before final review.",null,null,null,false,List.of());
   }
   if(!complete)return decide(context,State.PREPARATION_INCOMPLETE,"Application preparation",unresolved>0?unresolved+" required questions need review.":"Review the remaining required application materials.",unresolved>0?Action.REVIEW_QUESTIONS:Action.REVIEW_APPLICATION,unresolved>0?"Review Questions":"Review Application",null,false,List.of());
   if(operation!=null&&Set.of("INDETERMINATE","FAILED").contains(operation.state()))return decide(context,State.OUTCOME_INDETERMINATE,"Previous outcome needs verification","The employer outcome is not verified. CareerOS will not repeat the application. Obtain an identifiable employer confirmation or status response; no verified historical-status query is currently available.",null,null,null,false,details);

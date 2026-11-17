@@ -60,11 +60,14 @@ public class FormObservationService {
         return new ReinspectionContext(session.getId(),snapshot.getId(),snapshot.getSnapshotFingerprint(),url);
     }
     public SnapshotResponse saveReinspection(Long app,ReinspectionContext expected,SnapshotInput input){
+        return saveReinspection(app,expected,input,false);
+    }
+    public SnapshotResponse saveReinspection(Long app,ReinspectionContext expected,SnapshotInput input,boolean reuseUnchanged){
         applications.lockForMaterialSelectionById(app).orElseThrow();
         if(!expected.equals(reinspectionContext(app)))throw new BusinessValidationException("The saved form changed during refresh. Reload its current questions.");
         if(input==null||input.identity()==null||!expected.url().equals(input.identity().normalizedFormUrl()))throw new BusinessValidationException("The refreshed employer identity did not match this application.");
         var session=preparationSessions.findById(expected.sessionId()).orElseThrow();
-        var result=reconcile(app,session,input);session.refreshObservation(result.fingerprint());
+        var result=reconcile(app,session,input,reuseUnchanged);session.refreshObservation(result.fingerprint());
         // Existing queue rows retain IDs and authored history. A semantic contract change revokes only that question's answer authority.
         if(questionQueue!=null)for(var q:questions.findBySnapshotIdOrderByDisplayOrderAscExternalQuestionIdAsc(result.id())){
             var prior=questionQueue.all(app).stream().filter(a->Objects.equals(a.externalQuestionKey(),q.getExternalQuestionId())).findFirst().orElse(null);
@@ -82,6 +85,11 @@ public class FormObservationService {
     public SnapshotResponse reconcile(Long applicationId,
         ApplicationPreparationSession preparationSession,
         SnapshotInput input) {
+        return reconcile(applicationId,preparationSession,input,false);
+    }
+
+    private SnapshotResponse reconcile(Long applicationId,ApplicationPreparationSession preparationSession,
+        SnapshotInput input,boolean reuseUnchanged) {
         application(applicationId);
         ApplicationFormTarget target = targets.findByApplicationId(applicationId)
             .orElseThrow(() -> new BusinessValidationException(
@@ -130,6 +138,8 @@ public class FormObservationService {
             Objects.toString(target.getExternalFormKey(), ""), fingerprint(complete), incomingMaterials.toString());
         if(!evidence.isEmpty())snapshotHash=hash(snapshotHash,new tools.jackson.databind.ObjectMapper().writeValueAsString(evidence));
         if (customContract != null) snapshotHash = hash(snapshotHash, customContract);
+        if(reuseUnchanged&&previous!=null&&snapshotHash.equals(previous.getSnapshotFingerprint()))
+            return SnapshotResponse.from(previous);
         FormObservationSnapshot snapshot = new FormObservationSnapshot(
             target, preparationSession, sequence, snapshotHash
         );

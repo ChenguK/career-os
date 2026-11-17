@@ -11,9 +11,9 @@ export async function startWorker(
   dependencies?: WorkerDependencies,
 ): Promise<"idle" | "completed"> {
   if(environment.CAREEROS_PUBLIC_FORM_REINSPECTION_URL){
-    const allowed=new Set(['CAREEROS_PUBLIC_FORM_REINSPECTION_URL']);
+    const allowed=new Set(['CAREEROS_PUBLIC_FORM_REINSPECTION_URL','CAREEROS_AUTOMATIC_FORM_REINSPECTION']);
     if(Object.entries(environment).some(([key,value])=>key.startsWith('CAREEROS_')&&!!value&&!allowed.has(key)))throw new Error('Public form reinspection cannot include execution authority');
-    const result=await reinspectPublicForm(environment.CAREEROS_PUBLIC_FORM_REINSPECTION_URL,dependencies??defaultDependencies('http://127.0.0.1:8080'));
+    const result=await reinspectPublicForm(environment.CAREEROS_PUBLIC_FORM_REINSPECTION_URL,dependencies??defaultDependencies('http://127.0.0.1:8080'),environment.CAREEROS_AUTOMATIC_FORM_REINSPECTION==='true');
     console.log('CAREEROS_PUBLIC_FORM_OBSERVATION:'+JSON.stringify(result));return 'completed';
   }
   if(environment.CAREEROS_JOB_CONTEXT_SESSION_ID){

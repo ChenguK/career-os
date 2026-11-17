@@ -16,6 +16,7 @@ export class GenericHtmlAdapter implements AtsAdapter {
   private approvedOrigin: string | null = null;
   readonly capabilities: AtsCapabilities = {
     observation: this,
+    publicDomObservation: this,
     fieldPreparation: this,
     singleFileUpload: this,
     requiredStateVerification:this,

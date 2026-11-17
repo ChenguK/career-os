@@ -13,6 +13,7 @@ import com.chengukargbo.careeros.preparation.PreparationWorkflowDtos.WorkflowSta
 public class HumanReviewService {
     public static final String PREPARATION_APPROVAL_CONTROL="CAREEROS_PREPARATION_APPROVAL";
     public static final String COVER_LETTER_WRITING_CONTROL="CAREEROS_COVER_LETTER_WRITING";
+    public static final String FORM_VERIFICATION_PREFIX="CAREEROS_FORM_VERIFICATION:";
     public static final String OPTIONAL_COVER_LETTER_CONTROL="CAREEROS_OPTIONAL_COVER_LETTER";
     public static final String RESUME_SELECTION_CONTROL="CAREEROS_RESUME_SELECTION";
     public static final String UPLOAD_AUTHORITY_CONTROL="CAREEROS_PROVIDER_UPLOAD_AUTHORITY";
@@ -55,7 +56,11 @@ public class HumanReviewService {
     }
     public TaskView localWritingTask(Long applicationId){return tasks.findByApplicationIdAndStateNotOrderByCreatedAtAsc(applicationId,HumanReviewTask.State.RESOLVED).stream().filter(t->COVER_LETTER_WRITING_CONTROL.equals(t.getExternalControlId())).findFirst().map(this::view).orElseThrow(()->new BusinessValidationException("Local writing work is unavailable"));}
     @Transactional(readOnly=true) public List<TaskView> writingTasks(Long applicationId){return active(applicationId).stream().map(this::view).toList();}
-    private List<HumanReviewTask> visible(Long applicationId){var current=active(applicationId).stream().filter(t->!OPTIONAL_COVER_LETTER_CONTROL.equals(t.getExternalControlId())).toList();if(boundaries==null||current.isEmpty())return current;var boundary=boundaries.get(applicationId);if(!boundary.actionableUserWork())return current.stream().filter(t->t.getExternalControlId()!=null&&(t.getExternalControlId().startsWith("CAREEROS_READ_ONLY_INSPECTION:")||SupervisedBrowserSessionService.CONTROLLER_READINESS.equals(t.getExternalControlId()))).toList();return current.stream().filter(t->t.getCategory()!=Category.REVIEW_GENERATED_WRITTEN_RESPONSE||"APPLICATION_QUESTIONS".equals(boundary.kind())).toList();}
+    private boolean internalPreparationTask(HumanReviewTask task){
+        String key=Objects.toString(task.getExternalControlId(),"");
+        return OPTIONAL_COVER_LETTER_CONTROL.equals(key)||key.startsWith(FORM_VERIFICATION_PREFIX);
+    }
+    private List<HumanReviewTask> visible(Long applicationId){var current=active(applicationId).stream().filter(t->!internalPreparationTask(t)).toList();if(boundaries==null||current.isEmpty())return current;var boundary=boundaries.get(applicationId);if(!boundary.actionableUserWork())return current.stream().filter(t->t.getExternalControlId()!=null&&(t.getExternalControlId().startsWith("CAREEROS_READ_ONLY_INSPECTION:")||SupervisedBrowserSessionService.CONTROLLER_READINESS.equals(t.getExternalControlId()))).toList();return current.stream().filter(t->t.getCategory()!=Category.REVIEW_GENERATED_WRITTEN_RESPONSE||"APPLICATION_QUESTIONS".equals(boundary.kind())).toList();}
     public TaskView start(Long applicationId,Long taskId){HumanReviewTask task=owned(applicationId,taskId);task.start();return view(task);}
     public record CompletionReceipt(boolean completed,String message){}
     @Transactional(readOnly=true) public CompletionReceipt completion(Long app,Long taskId){
@@ -155,7 +160,7 @@ public class HumanReviewService {
         if(!Set.of("SAVED","PREPARING").contains(applications.findById(applicationId).orElseThrow().getStatus().name()))return null;
         if(applicantFacts!=null)applicantFacts.reconcile(applicationId);
         List<HumanReviewTask> current=new ArrayList<>(active(applicationId).stream()
-            .filter(t->!OPTIONAL_COVER_LETTER_CONTROL.equals(t.getExternalControlId())).toList());
+            .filter(t->!internalPreparationTask(t)).toList());
         // A cancelled owner's consent request cannot authorize or resume a new run.
         for(var task:current)if(PREPARATION_APPROVAL_CONTROL.equals(task.getExternalControlId())&&task.getBatchId()!=null&&batches.findById(task.getBatchId()).map(b->b.getStatus()==AutomationBatch.Status.CANCELLED).orElse(false)){
             task.resolve();recordTaskEvent(task,"LEGACY_PREPARATION_APPROVAL_SUPERSEDED","TASK_SUPERSEDED");

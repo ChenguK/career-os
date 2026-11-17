@@ -92,3 +92,22 @@ it('routes approved answers that still need form verification to the questions a
  expect(p.onMaterials).not.toHaveBeenCalled();
  expect(continuePreparedApplication).not.toHaveBeenCalled();
 });
+
+it('updates a checking controller to its existing final review without reopening questions', async () => {
+ const checking: ContinuationDecision = {
+  ...incompleteMaterials, currentStep: 'Checking employer form',
+  message: 'CareerOS is checking the current employer form.', action: null, actionLabel: null,
+ };
+ const final: ContinuationDecision = {
+  ...checking, state: 'FINAL_REVIEW_NEEDED', preparationComplete: true,
+  currentStep: 'Final application review', action: 'REVIEW_APPLICATION', actionLabel: 'Review Application',
+ };
+ vi.mocked(getApplicationContinuation).mockResolvedValue(final);
+ const p = props();
+ render(<ApplicationContinuationPanel {...p} initial={checking} verifyApprovedAnswers/>);
+ expect(screen.getByRole('heading', {name: /Checking employer form/})).toBeVisible();
+ await userEvent.click(await screen.findByRole('button', {name: 'Review Application'}));
+ expect(await screen.findByRole('region', {name: 'Exact final application review'})).toBeVisible();
+ expect(p.onQuestions).not.toHaveBeenCalled();
+ expect(continuePreparedApplication).not.toHaveBeenCalled();
+});

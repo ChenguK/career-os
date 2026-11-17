@@ -15,7 +15,7 @@ export class GreenhouseAdapter implements AtsAdapter {
  private readonly html=new GenericHtmlAdapter(FORM);
  private readonly expectedFiles=new WeakMap<Page,Map<string,string>>();
  constructor(private readonly options:{submissionTimeoutMs?:number;uploadTimeoutMs?:number}={}){}
- readonly capabilities:AtsCapabilities={observation:this,fieldPreparation:this,singleFileUpload:this,
+ readonly capabilities:AtsCapabilities={observation:this,publicDomObservation:this,fieldPreparation:this,singleFileUpload:this,
   materialRetentionVerification:this,requiredStateVerification:this,humanChallenge:this,humanAnswerCapture:this,submission:this};
  canHandle(url:URL){return url.protocol==='https:'&&!url.username&&!url.password&&(url.port===''||url.port==='443')&&["boards.greenhouse.io","job-boards.greenhouse.io"].includes(url.hostname);}
  async inspectIdentity(page:Page){const url=new URL(page.url());if(!this.canHandle(url)||!/^\/[^/]+\/jobs\/\d+\/?$/.test(url.pathname))throw new Error('Greenhouse job identity is unavailable');url.hash='';return{normalizedFormUrl:url.toString(),externalRequisitionId:url.pathname.split('/')[3]!,externalFormKey:`greenhouse:${url.pathname.split('/')[3]}`};}

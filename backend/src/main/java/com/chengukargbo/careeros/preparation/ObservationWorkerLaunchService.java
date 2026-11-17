@@ -47,10 +47,14 @@ public class ObservationWorkerLaunchService {
  }
  /** Public inspection reuses the existing worker and process registry; no execution credentials. */
  public ObservationDtos.SnapshotInput reinspect(Long app,String url){
+  return reinspect(app,url,false);
+ }
+ public ObservationDtos.SnapshotInput reinspect(Long app,String url,boolean automatic){
   runtimeVersion();Process process=null;
   try{
    var builder=new ProcessBuilder(node,"dist/index.js").directory(directory.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD);
    builder.environment().keySet().removeIf(key->key.startsWith("CAREEROS_"));builder.environment().put("CAREEROS_PUBLIC_FORM_REINSPECTION_URL",url);
+   if(automatic)builder.environment().put("CAREEROS_AUTOMATIC_FORM_REINSPECTION","true");
    synchronized(registry){if(registry.hasLiveWorker(app))throw new BusinessValidationException("Wait for this application's active browser before refreshing its questions.");process=builder.start();registry.register(app,process);}
    final Process owned=process;var output=java.util.concurrent.CompletableFuture.supplyAsync(()->{try{return new String(owned.getInputStream().readNBytes(262145),StandardCharsets.UTF_8);}catch(IOException failure){throw new java.io.UncheckedIOException(failure);}});
    if(!process.waitFor(45,java.util.concurrent.TimeUnit.SECONDS))throw new BusinessValidationException("The employer form could not be refreshed in time. Your saved work is unchanged; try again later.");

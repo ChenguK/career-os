@@ -151,6 +151,7 @@ export interface AtsCapabilities {
   guardedSelections?:import('../GuardedFieldExecution.js').GuardedSelectionCapability;
   observation?: ObservationCapability;
   readOnlyObservation?: ReadOnlyObservationCapability;
+  publicDomObservation?: ObservationCapability;
   customValidationObservation?: CustomValidationObservationCapability;
   fieldPreparation?: FieldPreparationCapability;
   singleFileUpload?: SingleFileUploadCapability;
