@@ -47,7 +47,14 @@ export class ProductionApplicationWorkflow {
     if (automation.state === "APPROVED_TO_SUBMIT") return claim?this.prepareFields(applicationId,claim):ready();
     if (automation.state === "BLOCKED") return blocked("Application automation is blocked before provider execution");
     if (preparation.session?.state === "READY_FOR_REVIEW" || automation.state === "READY_FOR_REVIEW") return claim?this.prepareFields(applicationId,claim):review();
-    if (preparation.session?.state === "FAILED") return failed("Existing preparation session is failed; no automatic provider retry was attempted");
+    if (preparation.session?.state === "FAILED") {
+      const boundary = await this.dependencies.client.getPreparationNextBoundary(applicationId);
+      if (boundary.actionableUserWork && ["CAPTCHA", "PROVIDER_INTERACTION", "MATERIAL"].includes(boundary.kind)) {
+        return { state: "WAITING_FOR_HUMAN", compactReason: boundary.compactReason,
+          resultCode: boundary.resultCode, safeReason: boundary.safeReason };
+      }
+      return failed("The previous preparation stopped. Review the saved attempt before repeating an employer action.");
+    }
 
     if (!preparation.session) preparation = await this.dependencies.client.initializePreparation(applicationId);
     if (preparation.session?.state !== "INITIALIZED") return this.prepareFields(applicationId,claim);

@@ -31,6 +31,18 @@ class BatchScopedPreparationTest {
   when(events.findByBatchIdOrderByOccurredAtAscIdAsc(300L)).thenAnswer(i->List.copyOf(journal));
   when(events.save(any())).thenAnswer(i->{journal.add(i.getArgument(0));return i.getArgument(0);});
  }
+ @Test void dateConflictBlocksPreviewAndIsRevalidatedBeforeAClaim()throws Exception{
+  var app=app(2L,"https://fixture.example/jobs/2");
+  when(humans.summary(2L)).thenReturn(HumanReviewService.Summary.empty());
+  assertThat(service.preview(List.of(2L)).eligible()).isEqualTo(1);
+  when(app.getApplicationDate()).thenReturn(java.time.LocalDate.of(2026,8,9));
+  var preview=service.preview(List.of(2L));
+  assertThat(preview.blockedBeforeProvider()).isEqualTo(1);
+  assertThat(preview.issues().getFirst().reasons()).anyMatch(reason->reason.contains("Date Applied"));
+  assertThat(service.claimNext(300L)).isNull();
+  assertThat(ordered.getFirst().getResultCode()).isEqualTo("APPLICATION_DATE_CONFLICT");
+  verify(automation,never()).approvePrep(anyLong());
+ }
  @Test void olderFullExecutionConsentDoesNotBecomeDelegatedWriting()throws Exception{
   app(2L,"https://fixture.example/old-writing");var item=ordered.getFirst();item.claim("token",java.time.OffsetDateTime.now().plusMinutes(5));
   journal.add(new ApplicationBatchEvent(300L,null,"BATCH_SUBMISSION_AUTHORIZED","Original full execution, without writing delegation"));

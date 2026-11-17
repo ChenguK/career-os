@@ -117,6 +117,12 @@ public class ImportRowNormalizer {
             ));
         }
 
+        LocalDate applicationDate = parseDate(fields.get("application_date"), "application_date", errors);
+        if (ApplicationStatus.conflictsWithApplicationDate(status, applicationDate)) {
+            errors.add(new ImportIssue("application_date",
+                "Date Applied requires a submitted application status. Clear the date or correct the status."));
+        }
+
         CanonicalImportRow values = new CanonicalImportRow(
             positionTitle,
             companyName,
@@ -146,7 +152,7 @@ public class ImportRowNormalizer {
             string(fields, "interview_topics", null, errors),
             string(fields, "recruiter_name", 200, errors),
             recruiterEmail,
-            parseDate(fields.get("application_date"), "application_date", errors),
+            applicationDate,
             parseDate(fields.get("follow_up_date"), "follow_up_date", errors),
             parseDateTime(fields.get("phone_screen_at"), "phone_screen_at", errors),
             parseDateTime(fields.get("interview_one_at"), "interview_one_at", errors),

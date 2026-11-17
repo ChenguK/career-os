@@ -65,7 +65,8 @@ public record ApplicationTrackerResponse(
     String humanReviewStatus,
     String humanReviewDetail,
     long pendingHumanReviewCount,
-    com.chengukargbo.careeros.preparation.PreparationNextBoundaryService.Boundary nextBoundary
+    com.chengukargbo.careeros.preparation.PreparationNextBoundaryService.Boundary nextBoundary,
+    OffsetDateTime importedAt
 ) {
 
     public ApplicationTrackerResponse(Long jobOpportunityId,Long companyId,String companyName,
@@ -89,7 +90,7 @@ public record ApplicationTrackerResponse(
             applicationId == null ? null : State.NOT_APPROVED,
             applicationId == null ? jobCreatedAt : resolveStatusDate(status, applicationDate,
                 phoneScreenAt, interviewOneAt, interviewTwoAt, offerAt, rejectedAt,
-                applicationCreatedAt, null), applicationId == null ? null : ApplicationLockState.NOT_SUBMITTED,null,null,0,null);}
+                null), applicationId == null ? null : ApplicationLockState.NOT_SUBMITTED,null,null,0,null,null);}
 
     public static ApplicationTrackerResponse from(
         JobOpportunity job,
@@ -115,6 +116,16 @@ public record ApplicationTrackerResponse(
         JobOpportunity job, Application application, State automationState, OffsetDateTime historyFallback,
         ApplicationLockState lockState, String humanReviewStatus, String humanReviewDetail, long pendingHumanReviewCount,
         com.chengukargbo.careeros.preparation.PreparationNextBoundaryService.Boundary nextBoundary
+    ) {
+        return from(job, application, automationState, historyFallback, lockState, humanReviewStatus,
+            humanReviewDetail, pendingHumanReviewCount, nextBoundary, null);
+    }
+
+    public static ApplicationTrackerResponse from(
+        JobOpportunity job, Application application, State automationState, OffsetDateTime historyFallback,
+        ApplicationLockState lockState, String humanReviewStatus, String humanReviewDetail, long pendingHumanReviewCount,
+        com.chengukargbo.careeros.preparation.PreparationNextBoundaryService.Boundary nextBoundary,
+        OffsetDateTime importedAt
     ) {
         Company company = job.getCompany();
 
@@ -178,17 +189,18 @@ public record ApplicationTrackerResponse(
             application == null ? job.getCreatedAt() : resolveStatusDate(
                 application.getStatus(), application.getApplicationDate(), application.getPhoneScreenAt(),
                 application.getInterviewOneAt(), application.getInterviewTwoAt(), application.getOfferAt(),
-                application.getRejectedAt(), application.getCreatedAt(), historyFallback),
-            application == null ? null : lockState,humanReviewStatus,humanReviewDetail,pendingHumanReviewCount,nextBoundary
+                application.getRejectedAt(), historyFallback),
+            application == null ? null : lockState,humanReviewStatus,humanReviewDetail,pendingHumanReviewCount,nextBoundary,importedAt
         );
     }
 
     private static OffsetDateTime resolveStatusDate(ApplicationStatus status, LocalDate applicationDate,
         OffsetDateTime phoneScreenAt, OffsetDateTime interviewOneAt, OffsetDateTime interviewTwoAt,
-        OffsetDateTime offerAt, OffsetDateTime rejectedAt, OffsetDateTime createdAt,
+        OffsetDateTime offerAt, OffsetDateTime rejectedAt,
         OffsetDateTime historyFallback) {
+        if (historyFallback != null) return historyFallback;
         OffsetDateTime milestone = switch (status) {
-            case SAVED -> applicationDate == null ? createdAt : applicationDate.atStartOfDay().atOffset(java.time.ZoneOffset.UTC);
+            case SAVED -> historyFallback;
             case APPLIED -> applicationDate == null ? null : applicationDate.atStartOfDay().atOffset(java.time.ZoneOffset.UTC);
             case PHONE_SCREEN -> phoneScreenAt;
             case INTERVIEW_ONE -> interviewOneAt;
@@ -197,6 +209,6 @@ public record ApplicationTrackerResponse(
             case REJECTED -> rejectedAt;
             default -> null;
         };
-        return milestone == null ? historyFallback : milestone;
+        return milestone;
     }
 }

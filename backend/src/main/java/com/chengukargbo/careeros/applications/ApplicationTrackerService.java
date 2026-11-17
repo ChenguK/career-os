@@ -142,7 +142,12 @@ public class ApplicationTrackerService {
             application,
             automationService.findExistingState(application.getId()),
             statusHistoryService.latestEventForStatus(application.getId(), application.getStatus()),
-            lockGuard.state(application.getId()),human.compactStatus(),human.detail(),human.pendingCount(),boundaries==null?null:boundaries.project(application.getId())
+            lockGuard.state(application.getId()),human.compactStatus(),human.detail(),human.pendingCount(),boundaries==null?null:boundaries.project(application.getId()),
+            queueJdbc == null ? null : queueJdbc.query("""
+                SELECT created_at FROM import_batch_rows
+                WHERE application_id = ? AND outcome IN ('CREATED', 'CREATED_WITH_WARNING')
+                ORDER BY id LIMIT 1
+                """, rs -> rs.next() ? rs.getObject(1, java.time.OffsetDateTime.class) : null, application.getId())
         );
     }
 }

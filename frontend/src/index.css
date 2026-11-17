@@ -609,8 +609,7 @@ button {
 .tracker-col-position { width: calc((100% - var(--tracker-controls-width)) * .26); }
 .tracker-col-company { width: calc((100% - var(--tracker-controls-width)) * .18); }
 .tracker-col-location { width: calc((100% - var(--tracker-controls-width)) * .18); }
-.tracker-col-status { width: calc((100% - var(--tracker-controls-width)) * .18); }
-.tracker-col-next { width: calc((100% - var(--tracker-controls-width)) * .20); }
+.tracker-col-status { width: calc((100% - var(--tracker-controls-width)) * .38); }
 .tracker-link, .tracker-history-toggle { padding: 0; border: 0; background: transparent; color: #1d4ed8; text-align: left; }
 .tracker-link { text-decoration: underline; }
 

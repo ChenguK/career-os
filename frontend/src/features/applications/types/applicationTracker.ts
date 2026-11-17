@@ -47,6 +47,7 @@ export interface ApplicationTrackerRow {
   offerAt: string | null;
   rejectedAt: string | null;
   applicationNotes: string | null;
+  importedAt?: string | null;
   applicationCreatedAt: string | null;
   applicationUpdatedAt: string | null;
   automationState?: "NOT_APPROVED" | "APPROVED_FOR_PREP" | "NEEDS_ANSWERS" |

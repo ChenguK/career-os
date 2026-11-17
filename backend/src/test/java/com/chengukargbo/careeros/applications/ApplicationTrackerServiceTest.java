@@ -53,6 +53,16 @@ class ApplicationTrackerServiceTest {
     private ApplicationTrackerService trackerService;
 
     @Test
+    void savedTrackerStatusDateDoesNotBorrowAnUnverifiedSubmissionDate() {
+        JobOpportunity job = job(1L, null, "Engineer", (short) 1);
+        Application application = application(101L, job, "legacy import");
+        org.springframework.test.util.ReflectionTestUtils.setField(application, "status", ApplicationStatus.SAVED);
+        assertThat(ApplicationTrackerResponse.from(job, application).applicationDate())
+            .isEqualTo(LocalDate.parse("2026-08-03"));
+        assertThat(ApplicationTrackerResponse.from(job, application).statusDate()).isNull();
+    }
+
+    @Test
     void returnsOneFullyMappedRowPerJobIncludingOptionalRelationships() {
         Company company = company(10L, "GitHub");
 
@@ -178,8 +188,7 @@ class ApplicationTrackerServiceTest {
             .isEqualTo(OffsetDateTime.parse("2026-08-04T10:00:00Z"));
         assertThat(complete.automationState()).isEqualTo(State.APPROVED_FOR_PREP);
         assertThat(complete.lockState()).isEqualTo(ApplicationLockState.NOT_SUBMITTED);
-        assertThat(complete.statusDate())
-            .isEqualTo(OffsetDateTime.parse("2026-08-03T00:00:00Z"));
+        assertThat(complete.statusDate()).isEqualTo(OffsetDateTime.parse("2026-08-03T00:00:00Z"));
 
         assertThat(rows.get(1).companyName()).isEqualTo("GitHub");
         assertThat(rows.get(1).applicationId()).isNull();

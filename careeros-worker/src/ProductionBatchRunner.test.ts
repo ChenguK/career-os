@@ -78,11 +78,30 @@ describe("production batch workflow", () => {
     expect(client.initializePreparation).not.toHaveBeenCalled();
   });
 
+  it("reports retained browser assistance instead of retrying a failed preparation", async () => {
+    const client = {
+      getPreparation: vi.fn().mockResolvedValue({session:{state:"FAILED"}}),
+      getAutomation: vi.fn().mockResolvedValue({state:"APPROVED_FOR_PREP"}),
+      getPreparationNextBoundary: vi.fn().mockResolvedValue({
+        kind:"CAPTCHA", actionableUserWork:true, compactReason:"CAPTCHA",
+        resultCode:"CAPTCHA_REQUIRED", safeReason:"Complete the challenge in the existing browser."
+      }),
+      initializePreparation: vi.fn()
+    };
+    const deps = dependencies(client);
+    expect(await new ProductionApplicationWorkflow(deps).process(8)).toMatchObject({
+      state:"WAITING_FOR_HUMAN", resultCode:"CAPTCHA_REQUIRED"
+    });
+    expect(client.initializePreparation).not.toHaveBeenCalled();
+    expect(deps.launchBrowser).not.toHaveBeenCalled();
+  });
+
   it("does not retry an existing failed preparation session", async () => {
     const client = {
       getPreparation: vi.fn().mockResolvedValue({ capability: "INSPECTION", session: { id: 2, applicationId: 8, state: "FAILED", normalizedFormUrl: "https://jobs.ashbyhq.com/simpleclosure/job" } }),
       getAutomation: vi.fn().mockResolvedValue({ state: "APPROVED_FOR_PREP", submissionMode: "PREPARE_ONLY" }),
       initializePreparation: vi.fn(),
+      getPreparationNextBoundary: vi.fn().mockResolvedValue({kind:"BLOCKED",actionableUserWork:false}),
     };
     const result = await new ProductionApplicationWorkflow(dependencies(client)).process(8);
     expect(result).toEqual(expect.objectContaining({ state: "FAILED", resultCode: "PREPARATION_SESSION_FAILED" }));

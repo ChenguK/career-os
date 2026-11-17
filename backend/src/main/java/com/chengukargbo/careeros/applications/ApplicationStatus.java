@@ -10,5 +10,9 @@ public enum ApplicationStatus {
     OFFER,
     REJECTED,
     WITHDRAWN,
-    CLOSED
+    CLOSED;
+
+    public static boolean conflictsWithApplicationDate(ApplicationStatus status, java.time.LocalDate date) {
+        return date != null && (status == null || status == SAVED || status == PREPARING);
+    }
 }

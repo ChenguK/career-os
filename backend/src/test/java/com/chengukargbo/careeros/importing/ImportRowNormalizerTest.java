@@ -19,6 +19,20 @@ class ImportRowNormalizerTest {
     );
 
     @Test
+    void flagsSubmissionDatesOnUnsubmittedImportedRows() {
+        for (String status : java.util.List.of("Saved", "Preparing", "")) {
+            assertThat(normalize(Map.of("position_title", "Engineer", "status", status,
+                "application_date", "2026-08-09")).errors())
+                .extracting(ImportIssue::field).contains("application_date");
+        }
+        for (String status : java.util.List.of("Applied", "Interview 1")) {
+            assertThat(normalize(Map.of("position_title", "Engineer", "status", status,
+                "application_date", "2026-08-09")).errors())
+                .extracting(ImportIssue::field).doesNotContain("application_date");
+        }
+    }
+
+    @Test
     void normalizesStringsDefaultsEnumsBooleansNumbersAndDates() {
         ImportRowResult result = normalize(Map.ofEntries(
             Map.entry("Job Title", "  Staff   Engineer  "),

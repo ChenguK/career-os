@@ -89,6 +89,7 @@ public class ApplicationService {
 
         JobOpportunity job = findJob(request.jobOpportunityId());
 
+        validateApplicationDate(request);
         Application application = new Application(
             job,
             request.status() == null
@@ -139,12 +140,19 @@ public class ApplicationService {
         return ApplicationResponse.from(findEntityById(id));
     }
 
+    private static void validateApplicationDate(ApplicationRequest request) {
+        if (ApplicationStatus.conflictsWithApplicationDate(request.status(), request.applicationDate())) {
+            throw new BusinessValidationException("Date Applied requires a submitted application status.");
+        }
+    }
+
     public ApplicationResponse update(
         Long id,
         ApplicationRequest request
     ) {
         Application application = applicationRepository.lockForMaterialSelectionById(id)
             .orElseThrow(() -> new ApplicationNotFoundException(id));
+        validateApplicationDate(request);
         ApplicationStatus previousStatus = application.getStatus();
         boolean submitted = lockGuard.state(id) == com.chengukargbo.careeros.applications.lock.ApplicationLockState.SUBMITTED
             || application.getApplicationDate() != null && previousStatus != ApplicationStatus.SAVED && previousStatus != ApplicationStatus.PREPARING;
