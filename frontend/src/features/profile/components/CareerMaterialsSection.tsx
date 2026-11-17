@@ -4,6 +4,10 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import type { CareerMaterial } from "../types/careerMaterial";
 import { careerMaterialDownloadUrl, deactivateCareerMaterial, deleteCareerMaterial, setDefaultCareerMaterial, uploadCareerMaterial } from "../api/careerMaterialsApi";
 
+function RoutingChips({ values }: { values: string[] }) {
+  return <ul className="resume-routing-chips">{values.map(value => <li key={value}>{value}</li>)}</ul>;
+}
+
 export default function CareerMaterialsSection({materials,onChange}:{materials:CareerMaterial[];onChange:()=>Promise<void>}){
   const [file,setFile]=useState<File|null>(null);const [displayName,setDisplayName]=useState("");
   const [family,setFamily]=useState("");const [seniority,setSeniority]=useState("");const [version,setVersion]=useState("");
@@ -81,16 +85,19 @@ export default function CareerMaterialsSection({materials,onChange}:{materials:C
       {material.targetJobFamily&&<> · {material.targetJobFamily}</>}{material.targetSeniority&&<> · {material.targetSeniority}</>}
       {material.routing?.current ? <section aria-label={material.active ? "Approved job matches" : "Historical approved job matches"}>
         <strong>{material.active ? "Approved job matches" : "Historical approved job matches"}</strong>
-        {material.routing.primaryFamily && <p>Primary: {material.routing.primaryFamily}</p>}
-        {Array.isArray(material.routing.additionalFamilies) && material.routing.additionalFamilies.length > 0 && <p>Additional families: {material.routing.additionalFamilies.join(", ")}</p>}
-        {(material.routing.specialties?.length ?? 0) > 0 && <p>Specialties: {material.routing.specialties.join(", ")}</p>}
-        {Array.isArray(material.routing.titles) && material.routing.titles.length > 0 && <details>
-          <summary>Show all {material.routing.titles.length} approved {material.routing.titles.length === 1 ? "title" : "titles"}</summary>
-          <ul>{material.routing.titles.map(title=><li key={title}>{title}</li>)}</ul>
+        {material.routing.primaryFamily && <div><span className="resume-routing-label">Primary job family</span><RoutingChips values={[material.routing.primaryFamily]}/></div>}
+        {Array.isArray(material.routing.additionalFamilies) && material.routing.additionalFamilies.length > 0 && <div><span className="resume-routing-label">Additional families</span><RoutingChips values={material.routing.additionalFamilies}/></div>}
+        {(material.routing.specialties?.length ?? 0) > 0 && <div><span className="resume-routing-label">Specialties</span><RoutingChips values={material.routing.specialties}/></div>}
+        {Array.isArray(material.routing.titles) && material.routing.titles.length > 0 && <details className="resume-routing-disclosure">
+          <summary>
+            <span className="resume-routing-show">Show all {material.routing.titles.length} approved {material.routing.titles.length === 1 ? "title" : "titles"}</span>
+            <span className="resume-routing-hide">Hide approved titles</span>
+          </summary>
+          <RoutingChips values={material.routing.titles}/>
         </details>}
       </section> : <p>Routing needs review</p>}
       <div>
-        <a href={careerMaterialDownloadUrl(material.id)}>Download</a>
+        {material.fileAvailable === false ? <span>File unavailable</span> : <a href={careerMaterialDownloadUrl(material.id)}>Download</a>}
         <button type="button" disabled={busy} onClick={()=>rename(material)}>Rename</button>
         <label>Replace file <input type="file" disabled={busy} accept=".pdf,.docx" onChange={event=>{
           const selected=event.currentTarget.files?.[0];

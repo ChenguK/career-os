@@ -1191,3 +1191,30 @@ button[aria-label^="Delete"] { color: #b42318; }
 .human-review-controller .review-navigation button.primary-action { width: auto; margin: 0; min-height: 2.5rem; padding: .4rem .5rem; font-size: .8rem; }
 .review-preparation-link { display: block; padding: .65rem .8rem; border: 1px solid #3274bd; border-radius: .3rem; text-align: center; text-decoration: none; font-weight: 600; }
 .review-preparation-link:focus-visible { outline: 3px solid #3274bd; outline-offset: 3px; }
+
+.resume-routing-label {
+  font-size: .85rem;
+  font-weight: 600;
+}
+ul.resume-routing-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3rem;
+  list-style: none;
+  padding: 0;
+  margin: .25rem 0 .55rem;
+  min-width: 0;
+}
+ul.resume-routing-chips > li {
+  background: #edf1f5;
+  color: #263446;
+  font-size: .8rem;
+  padding: .15rem .45rem;
+  border-radius: .4rem;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+}
+.resume-routing-hide,
+.resume-routing-disclosure[open] .resume-routing-show { display: none; }
+.resume-routing-disclosure[open] .resume-routing-hide { display: inline; }

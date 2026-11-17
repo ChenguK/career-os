@@ -11,5 +11,5 @@ public final class CareerMaterialDtos {
         String displayName, String originalFilename, String mimeType, long fileSize,
         boolean active, String notes, String targetJobFamily, String targetSeniority,
         String versionLabel, boolean profileDefault, OffsetDateTime createdAt,
-        OffsetDateTime updatedAt, RoutingSummary routing) {}
+        OffsetDateTime updatedAt, RoutingSummary routing, boolean fileAvailable) {}
 }

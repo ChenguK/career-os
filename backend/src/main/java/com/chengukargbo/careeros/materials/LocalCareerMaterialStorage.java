@@ -23,6 +23,14 @@ public class LocalCareerMaterialStorage implements CareerMaterialStorage {
     @Override public StoredMaterial read(String key) throws IOException {
         Path path=resolve(key); return new StoredMaterial(Files.newInputStream(path),Files.size(path));
     }
+    @Override public boolean available(String key) {
+        try {
+            Path file = resolve(key);
+            return Files.isRegularFile(file) && Files.isReadable(file);
+        } catch (IllegalArgumentException invalid) {
+            return false;
+        }
+    }
     @Override public void delete(String key) throws IOException { Files.deleteIfExists(resolve(key)); }
     private Path resolve(String key) {
         if(key==null || !key.matches("^[0-9a-fA-F-]{36}$")) throw new IllegalArgumentException("Invalid material storage key");

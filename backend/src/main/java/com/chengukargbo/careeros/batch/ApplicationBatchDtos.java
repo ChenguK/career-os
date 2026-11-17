@@ -3,9 +3,13 @@ import java.time.OffsetDateTime;import java.util.*;import com.chengukargbo.caree
 public final class ApplicationBatchDtos{private ApplicationBatchDtos(){}
  public record CreateRequest(List<Long> applicationIds,boolean preparationAuthorized,boolean submissionAuthorized,boolean writingAuthorized){public CreateRequest(List<Long> ids,boolean preparation){this(ids,preparation,false,false);}public CreateRequest(List<Long> ids,boolean preparation,boolean submission){this(ids,preparation,submission,false);}}public record ReportRequest(String claimToken,ApplicationBatchItem.State state,ApplicationBatchItem.CompactReason compactReason,String resultCode,String safeReason,String humanCategory){}
  public record PreviewIssue(Long applicationId, String position, List<String> reasons) {}
- public record Preview(int selected,int eligible,int alreadyApplied,int blockedBeforeProvider,int likelyHumanReview,List<PreviewIssue> issues){
+ public record PreviewResume(Long applicationId, String position, String filename, boolean proposed) {}
+ public record Preview(int selected,int eligible,int alreadyApplied,int blockedBeforeProvider,int likelyHumanReview,List<PreviewIssue> issues,List<PreviewResume> resumes){
+  public Preview(int selected,int eligible,int alreadyApplied,int blockedBeforeProvider,int likelyHumanReview,List<PreviewIssue> issues){
+   this(selected,eligible,alreadyApplied,blockedBeforeProvider,likelyHumanReview,issues,List.of());
+  }
   public Preview(int selected,int eligible,int alreadyApplied,int blockedBeforeProvider,int likelyHumanReview){
-   this(selected,eligible,alreadyApplied,blockedBeforeProvider,likelyHumanReview,List.of());
+   this(selected,eligible,alreadyApplied,blockedBeforeProvider,likelyHumanReview,List.of(),List.of());
   }
  }
  public record Item(Long id,Long applicationId,int queueOrder,String state,String compactReason,String resultCode,String safeReason,OffsetDateTime startedAt,OffsetDateTime completedAt,com.chengukargbo.careeros.preparation.PreparationNextBoundaryService.Boundary nextBoundary,String outcomeCategory){static Item from(ApplicationBatchItem i){return new Item(i.getId(),i.getApplicationId(),i.getQueueOrder(),i.getState().name(),i.getCompactReason()==null?null:i.getCompactReason().name(),i.getResultCode(),i.getSafeReason(),i.getStartedAt(),i.getCompletedAt(),null,ApplicationBatchOutcome.classify(i,false,false,false));}static Item from(ApplicationBatchItem i,com.chengukargbo.careeros.preparation.PreparationNextBoundaryService.Boundary boundary){var v=from(i);return new Item(v.id(),v.applicationId(),v.queueOrder(),v.state(),v.compactReason(),v.resultCode(),v.safeReason(),v.startedAt(),v.completedAt(),boundary,v.outcomeCategory());}}

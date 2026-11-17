@@ -49,9 +49,9 @@ describe("CareerMaterialsSection",()=>{
   const user=userEvent.setup();
   const props={materials:[{...material,routing}],onChange:vi.fn()};
   const {rerender}=render(<CareerMaterialsSection {...props}/>);
-  expect(screen.getByText("Primary: Software Engineering")).toBeVisible();
-  expect(screen.getByText("Additional families: Technical Operations")).toBeVisible();
-  expect(screen.getByText("Specialties: Frontend Development")).toBeVisible();
+  expect(screen.getByText("Software Engineering")).toBeVisible();
+  expect(screen.getByText("Technical Operations")).toBeVisible();
+  expect(screen.getByText("Frontend Development")).toBeVisible();
   const control=screen.getByText("Show all 2 approved titles");
   expect(control.closest("details")).not.toHaveAttribute("open");
   await user.click(control);
@@ -62,10 +62,30 @@ describe("CareerMaterialsSection",()=>{
   expect(control.closest("details")).not.toHaveAttribute("open");
   rerender(<CareerMaterialsSection {...props} materials={[{...material,active:false,routing:{...routing,specialties:[]}}]}/>);
   expect(screen.getByText("Historical approved job matches")).toBeVisible();
-  expect(screen.queryByText(/Specialties:/)).not.toBeInTheDocument();
+  expect(screen.queryByText("Specialties")).not.toBeInTheDocument();
   rerender(<CareerMaterialsSection {...props} materials={[{...material,routing:{...routing,current:false}}]}/>);
   expect(screen.getByText("Routing needs review")).toBeVisible();
   expect(screen.queryByText("React Developer")).not.toBeInTheDocument();
+ });
+ it("wraps nineteen saved titles in a separate disclosure for each résumé",async()=>{
+  const titles=Array.from({length:19},(_,index)=>`Approved occupation ${index+1}`);
+  const routing={primaryFamily:"Software Engineering",additionalFamilies:[],specialties:[],titles,current:true};
+  const user=userEvent.setup();
+  render(<CareerMaterialsSection materials={[{...material,routing},{...material,id:5,routing}]} onChange={vi.fn()}/>);
+  const [first,second]=screen.getAllByText("Show all 19 approved titles");
+  await user.click(first);
+  expect(first.closest("details")).toHaveAttribute("open");
+  expect(second.closest("details")).not.toHaveAttribute("open");
+  const chips=first.closest("details")?.querySelectorAll(".resume-routing-chips > li");
+  expect(Array.from(chips??[],chip=>chip.textContent)).toEqual(titles);
+  expect(first.closest("details")?.querySelector("button, a")).toBeNull();
+ });
+ it("keeps record-management actions for a missing file",()=>{
+  render(<CareerMaterialsSection materials={[{...material,active:false,fileAvailable:false}]} onChange={vi.fn()}/>);
+  expect(screen.getByText("File unavailable")).toBeVisible();
+  expect(screen.queryByRole("link",{name:"Download"})).not.toBeInTheDocument();
+  expect(screen.getByRole("button",{name:"Delete Permanently"})).toBeEnabled();
+  expect(screen.getByRole("button",{name:"Restore"})).toBeEnabled();
  });
  it("uploads only a chosen local resume to CareerOS",async()=>{
   vi.mocked(uploadCareerMaterial).mockResolvedValue(material);const onChange=vi.fn().mockResolvedValue(undefined);const user=userEvent.setup();render(<CareerMaterialsSection materials={[]} onChange={onChange}/>);

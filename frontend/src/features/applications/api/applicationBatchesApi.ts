@@ -1,5 +1,5 @@
 import {apiRequest} from "../../../shared/api/apiClient";
-export interface BatchPreview{selected:number;eligible:number;alreadyApplied:number;blockedBeforeProvider:number;likelyHumanReview:number;issues?:{applicationId:number;position:string|null;reasons:string[]}[]}
+export interface BatchPreview{selected:number;eligible:number;alreadyApplied:number;blockedBeforeProvider:number;likelyHumanReview:number;resumes?:{applicationId:number;position:string|null;filename:string;proposed:boolean}[];issues?:{applicationId:number;position:string|null;reasons:string[]}[]}
 export interface BatchProgress{total:number;queued:number;running:number;waitingForHuman:number;readyForSubmission:number;completed:number;submitted:number;skipped:number;blocked:number;failed:number;processed:number}
 export interface BatchItem{outcomeCategory?:string;id:number;applicationId:number;queueOrder:number;state:string;compactReason:"QUESTION"|"CAPTCHA"|"REVIEW"|"MANUAL"|null;resultCode:string|null;safeReason:string|null;nextBoundary?:import("../types/applicationTracker").ApplicationTrackerRow["nextBoundary"]}
 export interface ApplicationBatch{id:number;state:"CREATED"|"RUNNING"|"PAUSED"|"COMPLETED"|"CANCELLED"|"FAILED";humanAvailabilityMode:"ASK_EACH_TIME"|"DEFER_HUMAN_TASKS";pauseRequested:boolean;preview:BatchPreview;progress:BatchProgress;items:BatchItem[]}

@@ -284,6 +284,22 @@ describe("ApplicationsPage", () => {
   it("confirmed removal refreshes the whole tracker entry while explaining retained history",async()=>{
     const confirm=vi.spyOn(window,"confirm").mockReturnValue(false);try{render(<ApplicationsPage/>);const button=await screen.findByRole("button",{name:"Delete application for Platform Engineer"});await userEvent.click(button);expect(deleteApplication).not.toHaveBeenCalled();confirm.mockReturnValue(true);vi.mocked(deleteApplication).mockResolvedValue(undefined);vi.mocked(getApplicationTracker).mockResolvedValue({content:[],page:0,size:25,totalRows:0,totalPages:0});await userEvent.click(button);await waitFor(()=>expect(deleteApplication).toHaveBeenCalledWith(101));expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining("history will be retained"));expect(await screen.findByText("No tracked jobs found.")).toBeVisible();}finally{confirm.mockRestore();}
   });
+  it("distinguishes selected and proposed résumés in preview without starting a batch",async()=>{
+    vi.mocked(previewApplicationBatch).mockResolvedValue({
+      selected:1,eligible:1,alreadyApplied:0,blockedBeforeProvider:0,likelyHumanReview:0,
+      resumes:[
+        {applicationId:101,position:"Platform Engineer",filename:"selected.pdf",proposed:false},
+        {applicationId:102,position:"Web Engineer",filename:"match.pdf",proposed:true},
+      ],
+    });
+    const user=userEvent.setup();
+    render(<ApplicationsPage/>);
+    await user.click(await screen.findByLabelText("Select Platform Engineer for batch"));
+    const choices=await screen.findByRole("list",{name:"Batch résumé choices"});
+    expect(choices).toHaveTextContent("Selected résumé: selected.pdf");
+    expect(choices).toHaveTextContent("Proposed résumé: match.pdf");
+    expect(createApplicationBatch).not.toHaveBeenCalled();
+  });
   it("starts selected applications with one scoped action and shows compact progress",async()=>{const user=userEvent.setup();const open=vi.spyOn(window,"open").mockReturnValue({} as Window);render(<ApplicationsPage/>);await screen.findByRole("table");await user.click(screen.getByLabelText("Select Platform Engineer for batch"));await user.click(screen.getByRole("button",{name:"Start Application Batch (1)"}));expect(screen.queryByRole("dialog")).toBeNull();await waitFor(()=>expect(screen.getByLabelText("Batch control")).toHaveTextContent("Batch 4"));expect(screen.queryByRole("heading",{name:"Application Batch"})).toBeNull();expect(createApplicationBatch).toHaveBeenCalledWith([101]);expect(batchAction).toHaveBeenCalledWith(4,"start");expect(open).not.toHaveBeenCalled();});
   it("opens current execution consent when a cancelled legacy task has been superseded",async()=>{
     vi.mocked(getHumanReviewTasks).mockResolvedValue([]);

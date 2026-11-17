@@ -933,6 +933,11 @@ export default function ApplicationsPage() {
         <button type="button" onClick={clearFilters}>
           Clear filters
         </button>
+        {!editingRecord&&batchSelectionKey&&batchPreview?.key===batchSelectionKey&&Boolean(batchPreview.preview.resumes?.length)&&
+          <ul aria-label="Batch résumé choices">{batchPreview.preview.resumes?.map(resume=>
+            <li key={resume.applicationId}>{resume.position && <strong>{resume.position} · </strong>}
+              {resume.proposed ? "Proposed résumé: " : "Selected résumé: "}{resume.filename}
+            </li>)}</ul>}
         {!editingRecord&&batchSelectionKey&&batchPreview?.key===batchSelectionKey&&Boolean(batchPreview.preview.issues?.length)&&
           <ul aria-label="Selected applications needing attention">{batchPreview.preview.issues?.map(issue=>
             <li key={issue.applicationId}><strong>{issue.position??"Application"}</strong><ul>{issue.reasons.map(reason=><li key={reason}>{reason}</li>)}</ul></li>

@@ -49,10 +49,15 @@ class ApplicationResumeSelectionPostgresTest {
   routing.save(incompatible.getId(),software);
   routing.save(other.getId(),new com.chengukargbo.careeros.resume.ResumeRouting.Profile(
       "Administrative Operations",List.of(),List.of(),List.of()));
+  var pending=applications.findById(app).orElseThrow();
+  assertThat(selections.previewResume(pending)).isEqualTo(new ApplicationResumeSelectionService.PreviewResume("software.pdf",true));
+  assertThat(selections.current(app).selectedMaterialId()).isNull();
   selections.selectAutomatically(app);
   selections.selectAutomatically(app);
   entities.clear();
   assertThat(selections.current(app).selectedMaterialId()).isEqualTo(material.getId());
+  assertThat(selections.previewResume(applications.findById(app).orElseThrow())).isEqualTo(
+      new ApplicationResumeSelectionService.PreviewResume("software.pdf",false));
   assertThat(plans.get(app).items()).anyMatch(i->"UPLOAD_RESUME".equals(i.inputType())
       &&i.status()==AtsPreparationPlanDtos.ItemStatus.READY&&material.getId().equals(i.artifactId()));
   assertThat(jdbc.queryForList("select selection_reason from application_resume_selection_events where application_id=?",String.class,app))
@@ -62,6 +67,13 @@ class ApplicationResumeSelectionPostgresTest {
  }
 
  @Autowired CareerMaterialService library;
+ @Autowired com.chengukargbo.careeros.applications.ApplicationRepository applications;
+
+ @Test void missingFileIsUnavailableWithoutChangingTheRecord() throws Exception {
+  var resume=material("missing.pdf","application/pdf");
+  storage.delete(resume.getStorageKey());
+  assertThat(library.list()).anyMatch(row->row.id().equals(resume.getId())&&!row.fileAvailable());
+ }
 
  @Test void libraryDeletionKeepsSelectionHistoryAndClearsAnUnapprovedSelection() throws Exception {
   var resume=material("deletion.pdf","application/pdf");

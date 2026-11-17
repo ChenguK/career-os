@@ -221,7 +221,7 @@ public class CareerMaterialService {
     private CareerMaterial owned(Long id,ApplicantProfile p){CareerMaterial m=materials.findById(id)
         .orElseThrow(()->new BusinessValidationException("Resume material not found"));
         if(!m.getApplicantProfile().getId().equals(p.getId()))throw new BusinessValidationException("Resume material does not belong to the applicant profile");return m;}
-    private Response response(CareerMaterial m,ApplicantProfile p){return new Response(m.getId(),p.getId(),m.getMaterialType(),m.getDisplayName(),m.getOriginalFilename(),m.getMimeType(),m.getFileSize(),m.isActive(),m.getNotes(),m.getTargetJobFamily(),m.getTargetSeniority(),m.getVersionLabel(),p.getDefaultResumeMaterial()!=null&&p.getDefaultResumeMaterial().getId().equals(m.getId()),m.getCreatedAt(),m.getUpdatedAt(),routingSummary(m));}
+    private Response response(CareerMaterial m,ApplicantProfile p){return new Response(m.getId(),p.getId(),m.getMaterialType(),m.getDisplayName(),m.getOriginalFilename(),m.getMimeType(),m.getFileSize(),m.isActive(),m.getNotes(),m.getTargetJobFamily(),m.getTargetSeniority(),m.getVersionLabel(),p.getDefaultResumeMaterial()!=null&&p.getDefaultResumeMaterial().getId().equals(m.getId()),m.getCreatedAt(),m.getUpdatedAt(),routingSummary(m),storage.available(m.getStorageKey()));}
     private CareerMaterialDtos.RoutingSummary routingSummary(CareerMaterial material) {
         if (jdbc == null) return null;
         return jdbc.query("""

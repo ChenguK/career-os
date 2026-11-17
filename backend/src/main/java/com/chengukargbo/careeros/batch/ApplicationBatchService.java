@@ -24,6 +24,7 @@ import com.chengukargbo.careeros.applications.*;import com.chengukargbo.careeros
  private Preview preview(List<Long> ids,boolean detailed){
   List<Long> selected=clean(ids);
   List<PreviewIssue> issues=new ArrayList<>();
+  List<PreviewResume> resumes=new ArrayList<>();
   int applied=0,blocked=0,human=0;
   for(Long id:selected){
    Application app=application(id);
@@ -36,8 +37,12 @@ import com.chengukargbo.careeros.applications.*;import com.chengukargbo.careeros
    }
    List<String> reasons=new ArrayList<>();
    if(app.getJobOpportunity()!=null&&missingUrl(app)) reasons.add("Add a working employer application link.");
-   if(detailed&&resumeSelection!=null&&app.getResumeMaterial()==null&&!resumeSelection.automaticallyMatchable(app))
-    reasons.add("CareerOS could not identify a unique suitable résumé. Choose one if the employer requires it.");
+   if(detailed&&resumeSelection!=null){
+    var resume=resumeSelection.previewResume(app);
+    if(resume!=null) resumes.add(new PreviewResume(id,app.getJobOpportunity()==null?null:app.getJobOpportunity().getPositionTitle(),resume.filename(),resume.proposed()));
+    else if(app.getResumeMaterial()==null) reasons.add("CareerOS could not identify a unique suitable résumé. Choose one if the employer requires it.");
+    else reasons.add("The selected résumé could not be verified.");
+   }
    if(humans.summary(id).pendingCount()>0) reasons.add("An applicant review step is pending.");
    if(detailed&&fullExecutions!=null&&trackingJdbc!=null&&Boolean.TRUE.equals(trackingJdbc.queryForObject(
        "select exists(select 1 from preparation_approvals where application_id=?)",Boolean.class,id)))
@@ -47,7 +52,7 @@ import com.chengukargbo.careeros.applications.*;import com.chengukargbo.careeros
     issues.add(new PreviewIssue(id,app.getJobOpportunity()==null?null:app.getJobOpportunity().getPositionTitle(),List.copyOf(reasons)));
    }else if(automation.findExistingState(id)==State.NOT_APPROVED)human++;
   }
-  return new Preview(selected.size(),selected.size()-applied-blocked,applied,blocked,human,List.copyOf(issues));
+  return new Preview(selected.size(),selected.size()-applied-blocked,applied,blocked,human,List.copyOf(issues),List.copyOf(resumes));
  }
 
  private String preparationBlock(Application app){

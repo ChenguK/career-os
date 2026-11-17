@@ -74,8 +74,16 @@ public class ApplicationResumeSelectionService {
         return candidates.getFirst();
     }
 
-    public boolean automaticallyMatchable(Application application) {
-        return application.getResumeMaterial() != null || match(application) != null;
+    public record PreviewResume(String filename, boolean proposed) {}
+
+    public PreviewResume previewResume(Application application) {
+        var selected = application.getResumeMaterial();
+        if (selected != null) {
+            return issue(application.getId(), selected, fields(application.getId())) == null
+                ? new PreviewResume(selected.getOriginalFilename(), false) : null;
+        }
+        var candidate = match(application);
+        return candidate == null ? null : new PreviewResume(candidate.material().getOriginalFilename(), true);
     }
 
     @Transactional
