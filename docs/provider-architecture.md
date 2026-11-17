@@ -15,7 +15,11 @@ skipped and Needs You outcomes.
 Applicant-controlled completion is an explicit fallback. Its entry uses the same lifecycle,
 controller, task journal and browser engine before restoration or upload. It records human
 ownership without issuing or consuming automated mutation authority. It preserves historical
-uncertainty and blocks entry when a previous submission needs verification. The controller
+uncertainty and blocks ordinary entry when a previous submission needs verification.
+An explicitly acknowledged retry of a supported uncertain human-finalization outcome
+links a new supervised session to its source boundary in the journal. The retry
+still needs separate final-submission consent. Unresolved automated outcomes retain
+their existing duplicate protection. The controller
 collects readiness first and separate final-submission intent later. Saved answers and
 selected documents are reference material; no fields or files are automatically restored.
 A passive adapter observer may record a provider confirmation separately from a USER report;
@@ -28,6 +32,29 @@ validation, durable execution state, idempotency, task and batch ownership,
 recovery decisions, and verified lifecycle transitions. Provider adapters own
 form inspection, exact field identities, upload protocols, submission controls,
 and interpretation of provider acknowledgments.
+
+## Browser-first execution
+
+Observe the public employer page, interpret its requirements, match approved applicant
+information, verify the intended action, execute within the applicable consent, and
+observe the result. Start with accessible labels, native controls and metadata, nearby
+instructions, options, and DOM relationships. Where supported, screenshots can help
+investigate ambiguous structure. A screenshot alone does not establish control identity
+or permission to act. Ask for focused assistance when material uncertainty remains.
+
+The worker selects Ashby, Greenhouse, or Corporate Tools when their URL contracts
+match, then falls back to the origin-scoped Generic HTML adapter. The generic reader
+supports ordinary native forms and bounded disclosure discovery. Exact provider
+capabilities still govern field restoration, attachment completion, submission, and
+confirmation where native semantics are insufficient. General visual interpretation
+of arbitrary employer forms remains a design direction.
+
+Read-only reinspection uses the same browser worker with explicit network and adapter
+constraints. Automatic reinspection is disabled by default and uses a per-application
+allowlist when enabled. Applicant-led completion opens the existing browser under
+applicant control. Automated execution uses the shared orchestration and authorization
+services with provider-specific evidence surfaced as typed results. Core records the
+outcome and enforces recovery and duplicate-submission boundaries.
 
 ## Shared applicant facts and question resolution
 
