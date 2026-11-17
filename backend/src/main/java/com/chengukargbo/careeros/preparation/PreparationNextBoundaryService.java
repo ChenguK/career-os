@@ -48,6 +48,20 @@ public class PreparationNextBoundaryService {
    if("APPLIED".equals(application.get("status")))return new Boundary("APPLIED",null,"APPLICATION_APPLIED","Application submitted","TERMINAL",false,"Applied"+(application.get("application_date")==null?"":" — "+application.get("application_date")),null,"STOP");
    if(Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from application_locks where application_id=? and lock_state='ARCHIVED')",Boolean.class,app)))return new Boundary("TERMINAL",null,"APPLICATION_ARCHIVED","Application archived","TERMINAL",false,"Archived",null,"STOP");
    String status=application.get("status").toString();if(!status.equals("SAVED")&&!status.equals("PREPARING"))return new Boundary("TERMINAL",null,"PREPARATION_FINISHED","Preparation no longer active","TERMINAL",false,java.util.Arrays.stream(status.toLowerCase(java.util.Locale.ROOT).split("_")).map(word->Character.toUpperCase(word.charAt(0))+word.substring(1)).collect(java.util.stream.Collectors.joining(" ")),null,"STOP");
+   var recoveryHold=jdbc.query("""
+       select coalesce((e.safe_metadata_json->>'returnAt')::timestamptz > now(), false)
+       from human_finalization_boundaries f left join human_intervention_events e
+         on e.human_review_task_id=f.human_review_task_id and e.event_type='SUBMISSION_RECOVERY_HOLD'
+       where f.id=(select max(id) from human_finalization_boundaries where application_id=?)
+         and f.state='SUBMISSION_UNCERTAIN'
+       order by e.id desc limit 1
+       """,rs->rs.next()?rs.getBoolean(1):null,app);
+   if(Boolean.TRUE.equals(recoveryHold))
+    return new Boundary("SUBMISSION_HOLD",null,"SUBMISSION_RECOVERY_HOLD","Application on hold","USER",
+        false,"Application on hold","HUMAN_FINALIZATION","PAUSE");
+   if(Boolean.FALSE.equals(recoveryHold))
+    return user("HUMAN_FINALIZATION","MANUAL","SUBMISSION_CONFIRMATION_REQUIRED",
+        "Check submission status","HUMAN_FINALIZATION");
    if(authority!=null&&authority.constraint(app).blocked())return new Boundary("ELIGIBILITY","REVIEW","JOB_ELIGIBILITY_CONFLICT",authority.constraint(app).message(),"USER",true,"Not a match — Review required","JOB_EDITOR","PAUSE");
    var handoff=activeHandoffKind(app);
    if(handoff!=null)return providerBoundary(handoff);

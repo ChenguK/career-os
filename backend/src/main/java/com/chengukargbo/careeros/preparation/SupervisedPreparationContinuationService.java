@@ -118,9 +118,24 @@ public class SupervisedPreparationContinuationService {
     }
     public void launchApprovedAnswers(Long app,Contract contract,String browserId){launch(app,contract,false,null,browserId);}
     public void requireApplicantLedRuntime(){verifyWorkerRuntime();try{if(!java.nio.file.Files.readString(workerDirectory.resolve("dist/index.js")).contains("CAREEROS_APPLICANT_LED_SESSION_ID"))throw new BusinessValidationException("Rebuild the worker before applicant-led completion.");}catch(IOException error){throw new BusinessValidationException("Applicant-led worker is unavailable.");}}
+    @org.springframework.beans.factory.annotation.Value("${careeros.worker.applicant-led-api-url:http://127.0.0.1:8080}")
+    private String applicantLedApiUrl="http://127.0.0.1:8080";
+
+    static String applicantLedApiOrigin(String configured){
+        java.net.URI uri;
+        try{uri=java.net.URI.create(configured);}catch(IllegalArgumentException invalid){
+            throw new BusinessValidationException("Invalid applicant-led worker API origin.");
+        }
+        if(!"http".equals(uri.getScheme())||!"127.0.0.1".equals(uri.getHost())
+            ||uri.getPort()<1||uri.getPort()>65535||uri.getUserInfo()!=null
+            ||!"".equals(uri.getRawPath())||uri.getRawQuery()!=null||uri.getRawFragment()!=null)
+            throw new BusinessValidationException("Applicant-led worker API origin must be an explicit loopback HTTP port.");
+        return uri.toString();
+    }
     public void launchApplicantLed(Long app,String sessionId,Long preparationId){
+        String apiOrigin=applicantLedApiOrigin(applicantLedApiUrl);
         if(!launching.add(app))throw new BusinessValidationException("A provider worker is already active.");
-        try{var builder=new ProcessBuilder(nodeExecutable,"dist/index.js").directory(workerDirectory.toFile()).inheritIO();var env=builder.environment();env.keySet().removeIf(key->key.startsWith("CAREEROS_"));env.put("CAREEROS_API_URL","http://127.0.0.1:8080");env.put("CAREEROS_APPLICATION_ID",app.toString());env.put("CAREEROS_APPLICANT_LED_SESSION_ID",sessionId);var process=builder.start();workers.register(app,process,()->browserSessions.terminal(sessionId,"FAILED","WORKER_PROCESS_EXITED","Applicant-led browser worker exited"));Thread.ofVirtual().start(()->{try{process.waitFor();}catch(InterruptedException error){Thread.currentThread().interrupt();}finally{launching.remove(app);}});
+        try{var builder=new ProcessBuilder(nodeExecutable,"dist/index.js").directory(workerDirectory.toFile()).inheritIO();var env=builder.environment();env.keySet().removeIf(key->key.startsWith("CAREEROS_"));env.put("CAREEROS_API_URL",apiOrigin);env.put("CAREEROS_APPLICATION_ID",app.toString());env.put("CAREEROS_APPLICANT_LED_SESSION_ID",sessionId);var process=builder.start();workers.register(app,process,()->browserSessions.terminal(sessionId,"FAILED","WORKER_PROCESS_EXITED","Applicant-led browser worker exited"));Thread.ofVirtual().start(()->{try{process.waitFor();}catch(InterruptedException error){Thread.currentThread().interrupt();}finally{launching.remove(app);}});
         }catch(IOException error){launching.remove(app);browserSessions.terminal(sessionId,"FAILED","WORKER_LAUNCH_FAILED","Applicant-led browser could not start");throw new BusinessValidationException("Applicant-led browser could not start.");}
     }
     private String planHash(Long applicationId){return approvals.currentPlanHash(applicationId);}

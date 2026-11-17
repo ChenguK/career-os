@@ -10,6 +10,17 @@ import org.springframework.http.HttpStatus;import org.springframework.web.bind.a
  @PostMapping("/applicant-entry") HumanFinalizationService.ApplicantContract start(@PathVariable Long applicationId,@RequestBody Consent body){return service.startApplicantLed(applicationId,body.acknowledged());}
  @GetMapping("/applicant-entry/{sessionId}") HumanFinalizationService.ApplicantContract contract(@PathVariable Long applicationId,@PathVariable String sessionId){return service.applicantContract(applicationId,sessionId);}
  @PostMapping("/{id}/observation") @ResponseStatus(HttpStatus.NO_CONTENT) void observation(@PathVariable Long applicationId,@PathVariable Long id,@RequestBody HumanFinalizationService.ManualObservation body){service.applicantObservation(applicationId,id,body);}
+ record HoldRequest(int hours){}
+ @GetMapping("/{id}/hold") HumanFinalizationService.Hold hold(@PathVariable Long applicationId,@PathVariable Long id){
+  return service.currentHold(applicationId,id);
+ }
+ @PostMapping("/{id}/hold") HumanFinalizationService.Hold hold(@PathVariable Long applicationId,@PathVariable Long id,@RequestBody HoldRequest request){
+  return service.hold(applicationId,id,request.hours());
+ }
+ @PostMapping("/{id}/prepare-retry")
+ HumanFinalizationService.ApplicantContract retry(@PathVariable Long applicationId,@PathVariable Long id,@RequestBody Consent body){
+  return service.prepareRetry(applicationId,id,body.acknowledged());
+ }
  record Consent(boolean acknowledged){}
  @PostMapping("/{id}/consent") HumanFinalizationService.View consent(@PathVariable Long applicationId,@PathVariable Long id,@RequestBody Consent body){return service.consent(applicationId,id,body.acknowledged());}
  @PostMapping("/{id}/outcome") HumanFinalizationService.View outcome(@PathVariable Long applicationId,@PathVariable Long id,@RequestBody Outcome body){return service.outcome(applicationId,id,body.outcome(),body.comment());}

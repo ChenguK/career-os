@@ -8,13 +8,20 @@ const {startWorker}=await import('../careeros-worker/dist/index.js');
 const {defaultDependencies}=await import('../careeros-worker/dist/worker.js');
 assert.equal(process.env.PGDATABASE,'career_os_dry_run_195x');
 assert.equal(process.env.PGUSER,'fixture195x');
-const url='https://jobs.lever.co/fixture194/job/apply';
-assert.equal(process.env.CAREEROS_PUBLIC_FORM_REINSPECTION_URL,url);
-assert.equal(process.env.CAREEROS_AUTOMATIC_FORM_REINSPECTION,'true');
-const html=readFileSync(process.env.FIXTURE_FORM_HTML,'utf8');
-const deps=defaultDependencies('http://127.0.0.1:8080');
+const retry=process.env.CAREEROS_APPLICANT_LED_SESSION_ID;
+const url=retry?'https://fixture195y.invalid/apply':'https://jobs.lever.co/fixture194/job/apply';
+const api=retry?process.env.CAREEROS_API_URL:'http://127.0.0.1:8080';
+if(retry){
+ assert.match(api,/^http:\/\/127\.0\.0\.1:\d+$/);
+ assert.notEqual(api,'http://127.0.0.1:8080');
+}else{
+ assert.equal(process.env.CAREEROS_PUBLIC_FORM_REINSPECTION_URL,url);
+ assert.equal(process.env.CAREEROS_AUTOMATIC_FORM_REINSPECTION,'true');
+}
+const html=retry?'<form><label>Name <input name="name" required></label></form>':readFileSync(process.env.FIXTURE_FORM_HTML,'utf8');
+const deps=defaultDependencies(api);
 deps.launchBrowser=async()=>{
- const browser=await chromium.launch({args:['--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND']});
+ const browser=await chromium.launch({headless:!retry,args:['--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND']});
  const create=browser.newContext.bind(browser);
  browser.newContext=async options=>{
   const context=await create(options);

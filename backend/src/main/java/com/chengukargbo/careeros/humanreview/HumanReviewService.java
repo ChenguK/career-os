@@ -60,7 +60,14 @@ public class HumanReviewService {
         String key=Objects.toString(task.getExternalControlId(),"");
         return OPTIONAL_COVER_LETTER_CONTROL.equals(key)||key.startsWith(FORM_VERIFICATION_PREFIX);
     }
-    private List<HumanReviewTask> visible(Long applicationId){var current=active(applicationId).stream().filter(t->!internalPreparationTask(t)).toList();if(boundaries==null||current.isEmpty())return current;var boundary=boundaries.get(applicationId);if(!boundary.actionableUserWork())return current.stream().filter(t->t.getExternalControlId()!=null&&(t.getExternalControlId().startsWith("CAREEROS_READ_ONLY_INSPECTION:")||SupervisedBrowserSessionService.CONTROLLER_READINESS.equals(t.getExternalControlId()))).toList();return current.stream().filter(t->t.getCategory()!=Category.REVIEW_GENERATED_WRITTEN_RESPONSE||"APPLICATION_QUESTIONS".equals(boundary.kind())).toList();}
+    private boolean submissionHeld(HumanReviewTask task){
+        return jdbc!=null&&Boolean.TRUE.equals(jdbc.query("""
+            select (safe_metadata_json->>'returnAt')::timestamptz>now()
+            from human_intervention_events where human_review_task_id=? and event_type='SUBMISSION_RECOVERY_HOLD'
+            order by id desc limit 1
+            """,rs->rs.next()&&rs.getBoolean(1),task.getId()));
+    }
+    private List<HumanReviewTask> visible(Long applicationId){var current=active(applicationId).stream().filter(t->!internalPreparationTask(t)&&!submissionHeld(t)).toList();if(boundaries==null||current.isEmpty())return current;var boundary=boundaries.get(applicationId);if(!boundary.actionableUserWork())return current.stream().filter(t->t.getExternalControlId()!=null&&(t.getExternalControlId().startsWith("CAREEROS_READ_ONLY_INSPECTION:")||SupervisedBrowserSessionService.CONTROLLER_READINESS.equals(t.getExternalControlId()))).toList();return current.stream().filter(t->t.getCategory()!=Category.REVIEW_GENERATED_WRITTEN_RESPONSE||"APPLICATION_QUESTIONS".equals(boundary.kind())).toList();}
     public TaskView start(Long applicationId,Long taskId){HumanReviewTask task=owned(applicationId,taskId);task.start();return view(task);}
     public record CompletionReceipt(boolean completed,String message){}
     @Transactional(readOnly=true) public CompletionReceipt completion(Long app,Long taskId){

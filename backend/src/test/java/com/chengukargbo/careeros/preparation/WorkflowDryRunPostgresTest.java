@@ -511,7 +511,10 @@ class WorkflowDryRunPostgresTest extends ProviderUploadOperationPostgresTest {
   entities.flush();assertThat(decisions.get(app).state()).isEqualTo(ApplicationContinuationService.State.PROVIDER_ACTIVITY);supervised.command(browser.sessionId(),"HAND_BACK",app,task);assertThat(supervised.get(browser.sessionId()).command()).isEqualTo("HAND_BACK");
   assertThat(jdbc.queryForObject("select count(*) from application_execution_operations where application_id=?",Integer.class,app)).isZero();
  }
- @Test void ownedHumanFinalizationRoutesWithoutFullExecutionAndRejectsStaleLineage(){
+ @Test void ownedHumanFinalizationRoutesWithoutFullExecutionAndRejectsStaleLineage() throws Exception {
+  boolean committedHold="true".equals(System.getenv("FIXTURE_COMMITTED_APPLIED_HOLD"));
+  String restartSeed=System.getenv("FIXTURE_RECOVERY_RESTART_SEED");
+  boolean rollbackCases=restartSeed==null&&!committedHold&&!"true".equals(System.getenv("FIXTURE_COMMITTED_RETRY"));
   approvedQuestions();var browser=supervised.create(app,session);supervised.state(browser.sessionId(),"WAITING_FOR_HUMAN");
   // A prepared field plan is local evidence, not permission for a new employer interaction.
   Long fieldPlan=jdbc.queryForObject("insert into approved_field_plans(session_id,generated_at) values(?,now()) returning id",Long.class,session);
@@ -520,17 +523,187 @@ class WorkflowDryRunPostgresTest extends ProviderUploadOperationPostgresTest {
   entities.flush();assertThat(jdbc.queryForObject("select external_control_id from application_human_review_tasks where id=?",String.class,taskId)).isEqualTo("HUMAN_FINALIZATION");
   assertThat(nextBoundary.get(app).kind()).isEqualTo("HUMAN_FINALIZATION");assertThat(decisions.get(app).state()).isEqualTo(ApplicationContinuationService.State.PROVIDER_ACTIVITY);
   assertThat(jdbc.queryForObject("select count(*) from application_execution_operations where application_id=?",Integer.class,app)).isZero();
-  Long finalizationId=jdbc.queryForObject("select id from human_finalization_boundaries where human_review_task_id=?",Long.class,taskId);assertThat(humanFinalization.get(app,finalizationId).finalSubmissionConsent()).isFalse();assertThatThrownBy(()->humanFinalization.consent(app,finalizationId,false)).hasMessageContaining("invalid");assertThat(humanFinalization.consent(app,finalizationId,true).finalSubmissionConsent()).isTrue();humanFinalization.consent(app,finalizationId,true);assertThat(jdbc.queryForObject("select count(*) from human_intervention_events where human_review_task_id=? and event_type='MANUAL_SUBMISSION_CONSENT'",Integer.class,taskId)).isEqualTo(1);assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Integer.class,app)).isZero();
+  Long finalizationId=jdbc.queryForObject("select id from human_finalization_boundaries where human_review_task_id=?",Long.class,taskId);assertThat(humanFinalization.get(app,finalizationId).finalSubmissionConsent()).isFalse();if(rollbackCases)assertThatThrownBy(()->humanFinalization.consent(app,finalizationId,false)).hasMessageContaining("invalid");assertThat(humanFinalization.consent(app,finalizationId,true).finalSubmissionConsent()).isTrue();humanFinalization.consent(app,finalizationId,true);assertThat(jdbc.queryForObject("select count(*) from human_intervention_events where human_review_task_id=? and event_type='MANUAL_SUBMISSION_CONSENT'",Integer.class,taskId)).isEqualTo(1);assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Integer.class,app)).isZero();
   humanFinalization.feedback(app,finalizationId,"Synthetic problem note");humanFinalization.feedback(app,finalizationId,"Synthetic problem note");
   assertThat(jdbc.queryForObject("select count(*) from human_intervention_events where human_review_task_id=? and event_type='APPLICANT_REVIEW_FEEDBACK'",Integer.class,taskId)).isEqualTo(1);
-  assertThatThrownBy(()->humanFinalization.feedback(app+1000000,finalizationId,"Wrong application")).hasMessageContaining("invalid");
-  assertThatThrownBy(()->humanFinalization.feedback(app,finalizationId,"x".repeat(4001))).hasMessageContaining("4,000");
+  if(rollbackCases)assertThatThrownBy(()->humanFinalization.feedback(app+1000000,finalizationId,"Wrong application")).hasMessageContaining("invalid");
+  if(rollbackCases)assertThatThrownBy(()->humanFinalization.feedback(app,finalizationId,"x".repeat(4001))).hasMessageContaining("4,000");
   supervised.command(browser.sessionId(),"FOCUS",app,taskId);
   jdbc.update("update supervised_browser_sessions set last_seen_at=now()-interval '3 minutes' where opaque_id=?",browser.sessionId());entities.clear();assertThat(nextBoundary.activeHandoffKind(app)).isNull();
   jdbc.update("update supervised_browser_sessions set last_seen_at=now() where opaque_id=?",browser.sessionId());jdbc.update("update application_human_review_tasks set preparation_session_id=null where id=?",taskId);assertThat(nextBoundary.activeHandoffKind(app)).isNull();
   jdbc.update("update application_human_review_tasks set preparation_session_id=? where id=?",session,taskId);
   jdbc.update("update application_human_review_tasks set state='RESOLVED' where id=?",taskId);assertThat(nextBoundary.activeHandoffKind(app)).isNull();
   assertThat(humanFinalization.outcome(app,finalizationId,"UNSURE","Synthetic uncertain outcome").outcomeProvenance()).isEqualTo("USER");assertThat(jdbc.queryForObject("select status from applications where id=?",String.class,app)).isNotEqualTo("APPLIED");
+  jdbc.update("update application_human_review_tasks set state='PENDING' where id=?",taskId);
+  assertThat(nextBoundary.get(app).resultCode()).isEqualTo("SUBMISSION_CONFIRMATION_REQUIRED");
+  for(int hours:new int[]{1,3,6,12,24,48,72,168}){
+   var hold=humanFinalization.hold(app,finalizationId,hours);
+   assertThat(hold.returnAt()).isEqualTo(jdbc.queryForObject(
+       "select now()+cast(? as integer)*interval '1 hour'",java.time.OffsetDateTime.class,hours));
+   assertThat(humanFinalization.currentHold(app,finalizationId)).isEqualTo(hold);
+   assertThat(nextBoundary.get(app).actionableUserWork()).isFalse();
+  }
+  jdbc.update("""
+      update human_intervention_events set safe_metadata_json=jsonb_set(safe_metadata_json,'{returnAt}',to_jsonb(now()-interval '1 second'))
+      where id=(select max(id) from human_intervention_events where human_review_task_id=? and event_type='SUBMISSION_RECOVERY_HOLD')
+      """,taskId);
+  assertThat(humanFinalization.currentHold(app,finalizationId).returnAt()).isNull();
+  assertThat(nextBoundary.get(app).actionableUserWork()).isTrue();
+  assertThat(nextBoundary.get(app).resultCode()).isEqualTo("SUBMISSION_CONFIRMATION_REQUIRED");
+  assertThat(humanFinalization.get(app,finalizationId).state()).isEqualTo("SUBMISSION_UNCERTAIN");
+  assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Integer.class,app)).isZero();
+
+  if(restartSeed!=null){
+   requireDisposableRecoveryDatabase();
+   var held=humanFinalization.hold(app,finalizationId,24);
+   String sessionId="";
+   if("retry".equals(restartSeed)){
+    supervised.state(browser.sessionId(),"ENDED");
+    entities.flush();
+    doNothing().when(continuation).launchApplicantLed(anyLong(),anyString(),anyLong());
+    sessionId=humanFinalization.prepareRetry(app,finalizationId,true).sessionId();
+   }
+   String capturedPlan=Base64.getEncoder().encodeToString(new tools.jackson.databind.ObjectMapper().writeValueAsBytes(plans.get(app)));
+   TestTransaction.flagForCommit();
+   TestTransaction.end();
+   java.nio.file.Files.writeString(Path.of(System.getenv("FIXTURE_RECOVERY_RESTART_RECORDS")),
+       restartSeed+"|"+app+"|"+finalizationId+"|"+held.returnAt()+"|"+sessionId+"|"+capturedPlan+"\n",
+       java.nio.file.StandardOpenOption.CREATE,java.nio.file.StandardOpenOption.APPEND);
+   return;
+  }
+  if(committedHold){
+   assertThat(jdbc.queryForObject("select current_database()",String.class)).isEqualTo("career_os_dry_run_195x");
+   assertThat(jdbc.queryForObject("select current_setting('data_directory')",String.class))
+       .startsWith("/private/tmp/careeros-195x.").endsWith("/data");
+   var held=humanFinalization.hold(app,finalizationId,24);
+   TestTransaction.flagForCommit();
+   TestTransaction.end();
+   try{
+    assertThat(humanFinalization.currentHold(app,finalizationId)).isEqualTo(held);
+    humanFinalization.outcome(app,finalizationId,"YES_SUBMITTED");
+    jdbc.update("""
+        update human_intervention_events set safe_metadata_json=jsonb_set(safe_metadata_json,'{returnAt}',to_jsonb(now()-interval '1 second'))
+        where human_review_task_id=? and event_type='SUBMISSION_RECOVERY_HOLD'
+        """,taskId);
+    assertThat(fixtureContext.getBean(com.chengukargbo.careeros.applications.ApplicationTrackerService.class)
+        .needsYouQueue()).noneMatch(row->app.equals(row.applicationId()));
+    assertThat(nextBoundary.get(app).kind()).isEqualTo("APPLIED");
+    assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Integer.class,app)).isZero();
+   }finally{TestTransaction.start();}
+   return;
+  }
+  supervised.state(browser.sessionId(),"ENDED");
+  assertThat(humanFinalization.applicantEntry(app).available()).isFalse();
+  if("true".equals(System.getenv("FIXTURE_COMMITTED_RETRY"))){
+   assertThat(jdbc.queryForObject("select current_setting('data_directory')",String.class))
+       .startsWith("/private/tmp/careeros-195x.").endsWith("/data");
+   assertThat(System.getenv("CAREEROS_WORKER_NODE")).endsWith("/scripts/automatic-verification-fixture-node.sh");
+   var launcher=org.springframework.test.util.AopTestUtils.getUltimateTargetObject(continuation);
+   entities.flush();
+   org.springframework.test.util.ReflectionTestUtils.setField(launcher,"applicantLedApiUrl","http://127.0.0.1:"+port);
+   jdbc.update("update application_form_targets set normalized_form_url='https://fixture195y.invalid/apply', external_form_key='generic:https://fixture195y.invalid/apply' where id=?",target);
+   entities.clear();
+   TestTransaction.flagForCommit();
+   TestTransaction.end();
+   String retrySession=null;
+   try{
+    var root=Path.of(System.getProperty("user.dir")).toAbsolutePath().getParent();
+    var log=java.nio.file.Files.createTempFile("195y-headed-", ".log");
+    var browserTest=new ProcessBuilder(System.getenv("FIXTURE_NODE"),root.resolve("scripts/automatic-verification-controller.mjs").toString(),
+        "http://127.0.0.1:"+port,app.toString(),System.getenv("FIXTURE_FORM_LOG"))
+        .redirectErrorStream(true).redirectOutput(log.toFile()).start();
+    try{
+     assertThat(browserTest.waitFor(75,java.util.concurrent.TimeUnit.SECONDS)).as(log.toString()).isTrue();
+     assertThat(browserTest.exitValue()).as(java.nio.file.Files.readString(log)).isZero();
+    }finally{browserTest.destroyForcibly();}
+    retrySession=supervised.active(app).sessionId();
+    var next=humanFinalization.latest(app);
+    assertThat(next.boundaryId()).isNotEqualTo(finalizationId);
+    assertThat(next.finalSubmissionConsent()).isFalse();
+    assertThat(humanFinalization.get(app,finalizationId).state()).isEqualTo("SUBMISSION_UNCERTAIN");
+    assertThat(java.nio.file.Files.readAllLines(Path.of(System.getenv("FIXTURE_FORM_LOG"))))
+        .containsExactly("fixture document served");
+   }finally{
+    var activeRetry=supervised.active(app);
+    if(activeRetry!=null)supervised.state(activeRetry.sessionId(),"CANCELLED");
+    TestTransaction.start();
+   }
+   return;
+  }
+  humanFinalization.hold(app,finalizationId,24);
+  var retry=humanFinalization.prepareRetry(app,finalizationId,true);
+  assertThat(retry.sessionId()).isNotEqualTo(browser.sessionId());
+  assertThat(retry.automatedMutationAuthorized()).isFalse();
+  assertThat(humanFinalization.prepareRetry(app,finalizationId,true).sessionId()).isEqualTo(retry.sessionId());
+  var recreated=fixtureContext.getAutowireCapableBeanFactory()
+      .createBean(com.chengukargbo.careeros.humanreview.HumanFinalizationService.class);
+  assertThat(recreated.applicantContract(app,retry.sessionId())).isEqualTo(retry);
+  assertThat(recreated.prepareRetry(app,finalizationId,true).sessionId()).isEqualTo(retry.sessionId());
+  assertThat(humanFinalization.currentHold(app,finalizationId).returnAt()).isNull();
+  assertThat(humanFinalization.get(app,finalizationId).state()).isEqualTo("SUBMISSION_UNCERTAIN");
+  assertThat(jdbc.queryForObject("""
+      select count(*) from human_intervention_events e join application_human_review_tasks t on t.id=e.human_review_task_id
+      where t.application_id=? and e.event_type='APPLICANT_SUBMISSION_RETRY'
+        and e.safe_metadata_json->>'priorBoundaryId'=cast(? as text)
+      """,Integer.class,app,finalizationId)).isEqualTo(1);
+  assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Integer.class,app)).isZero();
+
+  supervised.state(retry.sessionId(),"ENDED");
+  var held=humanFinalization.hold(app,finalizationId,72);
+  assertThat(recreated.currentHold(app,finalizationId)).isEqualTo(held);
+  humanFinalization.outcome(app,finalizationId,"YES_SUBMITTED");
+  assertThat(nextBoundary.get(app).kind()).isEqualTo("APPLIED");
+  assertThat(nextBoundary.get(app).actionableUserWork()).isFalse();
+  assertThat(recreated.currentHold(app,finalizationId).returnAt()).isNull();
+  assertThat(recreated.applicantEntry(app).available()).isFalse();
+
+ }
+ private void requireDisposableRecoveryDatabase(){
+  assertThat(jdbc.queryForObject("select current_database()",String.class)).isEqualTo("career_os_dry_run_195x");
+  assertThat(jdbc.queryForObject("select current_setting('data_directory')",String.class))
+      .startsWith("/private/tmp/careeros-195x.").endsWith("/data");
+ }
+
+ @Test
+ @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named="FIXTURE_RECOVERY_RESTART_RECORDS",matches=".+")
+ void committedRecoveryRecordsSurviveNewBackend() throws Exception {
+  requireDisposableRecoveryDatabase();
+  var client=java.net.http.HttpClient.newHttpClient();
+  var json=new tools.jackson.databind.ObjectMapper();
+  var records=java.nio.file.Files.readAllLines(Path.of(System.getenv("FIXTURE_RECOVERY_RESTART_RECORDS")));
+  assertThat(records).hasSize(2);
+  for(String line:records){
+   var values=line.split("\\|",-1);
+   long application=Long.parseLong(values[1]),boundary=Long.parseLong(values[2]);
+   when(plans.get(application)).thenReturn(json.readValue(Base64.getDecoder().decode(values[5]),AtsPreparationPlanDtos.Response.class));
+   String url="http://127.0.0.1:"+port+"/api/applications/"+application+"/human-finalization";
+   var latest=client.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(url+"/latest")).GET().build(),
+       java.net.http.HttpResponse.BodyHandlers.ofString());
+   assertThat(latest.statusCode()).isEqualTo(200);
+   assertThat(json.readTree(latest.body()).get("state").asText()).isEqualTo("SUBMISSION_UNCERTAIN");
+   if("hold".equals(values[0])){
+    var response=client.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(url+"/"+boundary+"/hold")).GET().build(),
+        java.net.http.HttpResponse.BodyHandlers.ofString());
+    assertThat(response.statusCode()).isEqualTo(200);
+    assertThat(java.time.OffsetDateTime.parse(json.readTree(response.body()).get("returnAt").asText()).toInstant())
+        .isEqualTo(java.time.OffsetDateTime.parse(values[3]).toInstant());
+    assertThat(nextBoundary.get(application).actionableUserWork()).isFalse();
+    jdbc.update("""
+        update human_intervention_events set safe_metadata_json=jsonb_set(safe_metadata_json,'{returnAt}',to_jsonb(now()-interval '1 second'))
+        where event_type='SUBMISSION_RECOVERY_HOLD' and human_review_task_id=
+          (select human_review_task_id from human_finalization_boundaries where id=?)
+        """,boundary);
+    assertThat(nextBoundary.get(application).actionableUserWork()).isTrue();
+   }else{
+    var response=client.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(url+"/"+boundary+"/prepare-retry"))
+        .header("Content-Type","application/json").POST(java.net.http.HttpRequest.BodyPublishers.ofString("{\"acknowledged\":true}")).build(),
+        java.net.http.HttpResponse.BodyHandlers.ofString());
+    assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+    assertThat(json.readTree(response.body()).get("sessionId").asText()).isEqualTo(values[4]);
+    assertThat(json.readTree(response.body()).get("automatedMutationAuthorized").asBoolean()).isFalse();
+   }
+   assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Integer.class,application)).isZero();
+  }
  }
  @Test void companionReadinessPrecedesLaunchAndCannotOverwriteCommands(){
   var browser=supervised.create(app,session);var gate=supervised.requireController(browser.sessionId(),app);

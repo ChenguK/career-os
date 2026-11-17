@@ -73,8 +73,23 @@ it('keeps an uncertain prepared outcome unconfirmed and permits observation with
  vi.mocked(getHumanReviewTasks).mockResolvedValue([]);vi.mocked(getActiveSupervisedBrowserSession).mockResolvedValue({sessionId:'owned',active:true} as never);
  vi.mocked(getLatestHumanFinalization).mockResolvedValue({boundaryId:9,taskId:11,state:'SUBMISSION_UNCERTAIN',humanOwnedActions:['PREPARED_REVIEW'],finalSubmissionConsent:true} as never);
  render(<HumanReviewPanel applicationId={7} onClose={vi.fn()}/>);
- expect(await screen.findByRole('heading',{name:'Review your pre-filled application'})).toBeVisible();
- expect(screen.getByRole('button',{name:'Open Employer Application'})).toBeVisible();expect(screen.getByText(/Do not repeat an uncertain submission/)).toBeVisible();
+ expect(await screen.findByRole('heading',{name:'Submission confirmation needed'})).toBeVisible();
+ expect(screen.getByRole('button',{name:'Open Employer Application'})).toBeVisible();fireEvent.click(screen.getByRole('radio',{name:"No, I haven't received one."}));
+ expect(screen.queryByRole('button',{name:'Mark Applied'})).toBeNull();
+ expect(reportHumanFinalizationOutcome).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('button',{name:'Try Submitting Again'}));
+ expect(screen.getByText(/could create a duplicate application/)).toBeVisible();
+ fireEvent.click(screen.getByRole('button',{name:/^Cancel$/}));
+ expect(screen.queryByRole('button',{name:'Prepare Another Attempt'})).toBeNull();
+ expect(authorizeManualFinalSubmission).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('button',{name:'Hold Application'}));
+ const durations=screen.getByRole('combobox',{name:'Return to Needs You after'});
+ expect(durations).toHaveValue('24');
+ expect(screen.getAllByRole('option').map(option=>option.textContent))
+   .toEqual(['1 hour','3 hours','6 hours','12 hours','1 day','2 days','3 days','7 days']);
+ fireEvent.click(screen.getByRole('radio',{name:'Yes, I received a confirmation email.'}));
+ expect(screen.getByRole('button',{name:'Mark Applied'})).toBeEnabled();
+ expect(reportHumanFinalizationOutcome).not.toHaveBeenCalled();
  expect(screen.queryByRole('button',{name:"I'm ready to submit myself"})).toBeNull();expect(screen.queryByRole('button',{name:'Hand back to CareerOS'})).toBeNull();expect(authorizeManualFinalSubmission).not.toHaveBeenCalled();
 });
 
