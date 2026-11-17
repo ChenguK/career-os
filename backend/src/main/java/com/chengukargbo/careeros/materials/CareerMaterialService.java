@@ -226,12 +226,14 @@ public class CareerMaterialService {
         if (jdbc == null) return null;
         return jdbc.query("""
              select profile_json::jsonb->>'primaryFamily',
-                    jsonb_array_length(profile_json::jsonb->'additionalFamilies'),
-                    jsonb_array_length(profile_json::jsonb->'titles'),
+                    array(select jsonb_array_elements_text(profile_json::jsonb->'additionalFamilies')),
+                    array(select jsonb_array_elements_text(profile_json::jsonb->'specialties')),
+                    array(select jsonb_array_elements_text(profile_json::jsonb->'titles')),
                     material_digest is not distinct from ?
              from resume_routing_profiles where material_id=?
              """, rows -> rows.next() ? new CareerMaterialDtos.RoutingSummary(rows.getString(1),
-                 rows.getInt(2), rows.getInt(3), rows.getBoolean(4)) : null, material.getContentSha256(),material.getId());
+                 List.of((String[]) rows.getArray(2).getArray()), List.of((String[]) rows.getArray(3).getArray()),
+                 List.of((String[]) rows.getArray(4).getArray()), rows.getBoolean(5)) : null, material.getContentSha256(),material.getId());
     }
     private String validate(String name,MultipartFile file){String lower=name.toLowerCase(Locale.ROOT);byte[] data;
         try{data=file.getBytes();}catch(IOException ex){throw new BusinessValidationException("Resume file could not be read");}

@@ -79,10 +79,16 @@ export default function CareerMaterialsSection({materials,onChange}:{materials:C
       <strong>{material.displayName}</strong>{material.profileDefault?" — Profile default":""}{material.active?" — Active":" — Archived"}<br/>
       {material.originalFilename} · {(material.fileSize/1024).toFixed(1)} KB
       {material.targetJobFamily&&<> · {material.targetJobFamily}</>}{material.targetSeniority&&<> · {material.targetSeniority}</>}
-      <p>{material.routing?.current
-        ? `${material.routing.primaryFamily || "Approved routing"} · ${material.routing.additionalFamilies + Number(Boolean(material.routing.primaryFamily))} families · ${material.routing.titles} titles`
-        : "Routing needs review"}
-      </p>
+      {material.routing?.current ? <section aria-label={material.active ? "Approved job matches" : "Historical approved job matches"}>
+        <strong>{material.active ? "Approved job matches" : "Historical approved job matches"}</strong>
+        {material.routing.primaryFamily && <p>Primary: {material.routing.primaryFamily}</p>}
+        {Array.isArray(material.routing.additionalFamilies) && material.routing.additionalFamilies.length > 0 && <p>Additional families: {material.routing.additionalFamilies.join(", ")}</p>}
+        {(material.routing.specialties?.length ?? 0) > 0 && <p>Specialties: {material.routing.specialties.join(", ")}</p>}
+        {Array.isArray(material.routing.titles) && material.routing.titles.length > 0 && <details>
+          <summary>Show all {material.routing.titles.length} approved {material.routing.titles.length === 1 ? "title" : "titles"}</summary>
+          <ul>{material.routing.titles.map(title=><li key={title}>{title}</li>)}</ul>
+        </details>}
+      </section> : <p>Routing needs review</p>}
       <div>
         <a href={careerMaterialDownloadUrl(material.id)}>Download</a>
         <button type="button" disabled={busy} onClick={()=>rename(material)}>Rename</button>

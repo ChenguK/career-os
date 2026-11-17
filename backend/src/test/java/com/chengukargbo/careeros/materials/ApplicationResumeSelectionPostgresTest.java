@@ -125,7 +125,7 @@ class ApplicationResumeSelectionPostgresTest {
       .doesNotContain("Software QA Analyst","Application Support Specialist");
   assertThat(routing.addStrong(row.id()).added()).isFalse();
   assertThat(library.list().stream().filter(resume->resume.id().equals(row.id())).findFirst().orElseThrow().routing().titles())
-      .isEqualTo(first.profile().titles().size());
+      .containsExactlyElementsOf(first.profile().titles());
  }
 
  @Test void equalMatchesRequireReviewAndExplicitChoiceStaysSelected()throws Exception{

@@ -43,6 +43,30 @@ describe("CareerMaterialsSection",()=>{
   expect(screen.getByText("Operations Resume")).toBeVisible();
   expect(screen.getByRole("button",{name:"Delete"})).toBeEnabled();
  });
+ it("displays exact approved routing and expands titles by default only on request",async()=>{
+  const routing={primaryFamily:"Software Engineering",additionalFamilies:["Technical Operations"],
+    specialties:["Frontend Development"],titles:["React Developer","Web Engineer"],current:true};
+  const user=userEvent.setup();
+  const props={materials:[{...material,routing}],onChange:vi.fn()};
+  const {rerender}=render(<CareerMaterialsSection {...props}/>);
+  expect(screen.getByText("Primary: Software Engineering")).toBeVisible();
+  expect(screen.getByText("Additional families: Technical Operations")).toBeVisible();
+  expect(screen.getByText("Specialties: Frontend Development")).toBeVisible();
+  const control=screen.getByText("Show all 2 approved titles");
+  expect(control.closest("details")).not.toHaveAttribute("open");
+  await user.click(control);
+  expect(control.closest("details")).toHaveAttribute("open");
+  expect(screen.getByText("React Developer")).toBeVisible();
+  expect(screen.getByText("Web Engineer")).toBeVisible();
+  await user.click(control);
+  expect(control.closest("details")).not.toHaveAttribute("open");
+  rerender(<CareerMaterialsSection {...props} materials={[{...material,active:false,routing:{...routing,specialties:[]}}]}/>);
+  expect(screen.getByText("Historical approved job matches")).toBeVisible();
+  expect(screen.queryByText(/Specialties:/)).not.toBeInTheDocument();
+  rerender(<CareerMaterialsSection {...props} materials={[{...material,routing:{...routing,current:false}}]}/>);
+  expect(screen.getByText("Routing needs review")).toBeVisible();
+  expect(screen.queryByText("React Developer")).not.toBeInTheDocument();
+ });
  it("uploads only a chosen local resume to CareerOS",async()=>{
   vi.mocked(uploadCareerMaterial).mockResolvedValue(material);const onChange=vi.fn().mockResolvedValue(undefined);const user=userEvent.setup();render(<CareerMaterialsSection materials={[]} onChange={onChange}/>);
   const file=new File(["%PDF-1.7"],"resume.pdf",{type:"application/pdf"});await user.upload(screen.getByLabelText("Resume file"),file);expect(screen.getByLabelText("Display name")).toHaveValue("resume");
