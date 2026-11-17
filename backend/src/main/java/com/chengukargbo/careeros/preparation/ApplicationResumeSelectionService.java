@@ -1,6 +1,8 @@
 package com.chengukargbo.careeros.preparation;
 
 import java.util.*;
+import com.chengukargbo.careeros.resume.ResumeRouting;
+import com.chengukargbo.careeros.resume.ResumeRoutingService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -35,6 +37,76 @@ public class ApplicationResumeSelectionService {
         ObservedMaterialRequirementRepository r,ApplicationLockGuard l,JdbcTemplate j,ApplicationEventPublisher e){
         applications=a;profiles=p;materials=m;integrity=i;snapshots=s;requirements=r;locks=l;jdbc=j;events=e;
     }
+    @org.springframework.beans.factory.annotation.Autowired
+    private ResumeRoutingService routing;
+    @org.springframework.beans.factory.annotation.Autowired
+    @org.springframework.context.annotation.Lazy
+    private com.chengukargbo.careeros.humanreview.HumanReviewService humans;
+
+    private record Match(CareerMaterial material, int score) {}
+
+    private Match match(Application application) {
+        var profile = profiles.findByProfileKey(ApplicantProfile.PRIMARY_PROFILE_KEY).orElse(null);
+        if (profile == null || routing == null) return null;
+        var job = application.getJobOpportunity();
+        var employerFields = fields(application.getId());
+        var candidates = new ArrayList<Match>();
+        for (var material : materials.findByApplicantProfileIdOrderByActiveDescDisplayNameAscIdAsc(profile.getId())) {
+            if (!material.isActive() || material.isApplicationScoped()
+                || material.getMaterialType() != CareerMaterial.MaterialType.RESUME) continue;
+            if (!ResumeRouting.compatibleSeniority(material.getTargetSeniority(), job.getPositionTitle())) continue;
+            var approved = routing.approved(material);
+            boolean legacy = approved == null;
+            if (legacy) {
+                if (routing.hasProfile(material.getId()) || material.getTargetJobFamily() == null) continue;
+                var family = material.getTargetJobFamily();
+                var canonical = ResumeRouting.family(family, "");
+                approved = new ResumeRouting.Profile(canonical.isEmpty() ? family : canonical, List.of(), List.of(), List.of());
+            }
+            int score = ResumeRouting.score(approved, job.getPositionTitle(), job.getJobDescription());
+            if (score > 0 && issue(application.getId(), material, employerFields) == null) {
+                int priority = legacy ? (profile.getDefaultResumeMaterial() != null && Objects.equals(profile.getDefaultResumeMaterial().getId(), material.getId()) ? 1 : 2) : 10 + score;
+                candidates.add(new Match(material, priority));
+            }
+        }
+        candidates.sort(Comparator.comparingInt(Match::score).reversed());
+        if (candidates.isEmpty() || candidates.size() > 1 && candidates.get(0).score() == candidates.get(1).score()) return null;
+        return candidates.getFirst();
+    }
+
+    public boolean automaticallyMatchable(Application application) {
+        return application.getResumeMaterial() != null || match(application) != null;
+    }
+
+    @Transactional
+    public void selectAutomatically(Long app) {
+        var application = applications.lockForMaterialSelectionById(app).orElseThrow(() -> new ApplicationNotFoundException(app));
+        if (application.getResumeMaterial() != null || application.getApplicationDate() != null
+            || !Set.of(ApplicationStatus.SAVED, ApplicationStatus.PREPARING).contains(application.getStatus())) return;
+        if (Boolean.TRUE.equals(jdbc.queryForObject("""
+            select exists(select 1 from preparation_approvals where application_id=?)
+                or exists(select 1 from approved_material_plans p join application_preparation_sessions s on s.id=p.session_id where s.application_id=?)
+                or exists(select 1 from submission_authorizations where application_id=?)
+                or exists(select 1 from human_finalization_boundaries where application_id=?)
+                or exists(select 1 from supervised_browser_sessions where application_id=? and ended_at is null)
+            """, Boolean.class, app, app, app, app, app))) return;
+        try { locks.requireMaterialChange(app); }
+        catch (BusinessValidationException blocked) { return; }
+        var match = match(application);
+        if (match == null) return;
+        var job = application.getJobOpportunity();
+        var family = ResumeRouting.family(job.getPositionTitle(), job.getJobDescription());
+        application.selectResumeMaterial(match.material());
+        applications.saveAndFlush(application);
+        jdbc.update("""
+            insert into application_resume_selection_events(application_id, previous_material_id, selected_material_id, selection_reason)
+            values (?, null, ?, ?)
+            """, app, match.material().getId(), "Automatic résumé match for " + job.getPositionTitle()
+            + (family.isBlank() ? " using an approved title" : " in " + family));
+        if (humans != null) humans.resolveAutomaticResumeSelection(app);
+        events.publishEvent(PreparationReadinessChanged.application(app));
+    }
+
     private List<ObservedMaterialRequirement> fields(Long app){return snapshots.findFirstByFormTargetApplicationIdOrderBySequenceNumberDesc(app)
         .map(s->requirements.findBySnapshotIdOrderByDisplayOrderAscExternalFieldIdAsc(s.getId()).stream()
             .filter(r->r.getMaterialType()==PreparationEnums.MaterialType.RESUME).toList()).orElse(List.of());}

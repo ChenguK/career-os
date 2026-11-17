@@ -91,6 +91,9 @@ public class ApplicationPreparationService {
         this.lockGuard = lockGuard;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private ApplicationResumeSelectionService resumeSelection;
+
     public Response initialize(Long applicationId) {
         Application application = application(applicationId);
         lockGuard.requireLiveInteraction(applicationId);
@@ -101,6 +104,7 @@ public class ApplicationPreparationService {
                 "An active preparation session already exists"
             );
         }
+        if (resumeSelection != null) resumeSelection.selectAutomatically(applicationId);
         return response(create(application, null, EventType.SESSION_INITIALIZED,
             "Preparation session initialized"));
     }

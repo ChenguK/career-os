@@ -1,3 +1,4 @@
+import ResumeRoutingEditor from "./ResumeRoutingEditor";
 import { type FormEvent, useState } from "react";
 import type { CareerMaterial } from "../types/careerMaterial";
 import { careerMaterialDownloadUrl, deactivateCareerMaterial, deleteCareerMaterial, setDefaultCareerMaterial, uploadCareerMaterial } from "../api/careerMaterialsApi";
@@ -26,6 +27,7 @@ export default function CareerMaterialsSection({materials,onChange}:{materials:C
       {material.originalFilename} · {(material.fileSize/1024).toFixed(1)} KB
       {material.targetJobFamily&&<> · {material.targetJobFamily}</>}{material.targetSeniority&&<> · {material.targetSeniority}</>}
       <div><a href={careerMaterialDownloadUrl(material.id)}>Download</a>{material.active&&!material.profileDefault&&<button type="button" disabled={busy} onClick={()=>void action(()=>setDefaultCareerMaterial(material.id),"Default resume updated.")}>Set as default</button>}{material.active&&<button type="button" disabled={busy} onClick={()=>void action(()=>deactivateCareerMaterial(material.id),"Resume archived.")}>Archive</button>}<button type="button" disabled={busy} onClick={()=>void action(()=>deleteCareerMaterial(material.id),"Resume removed.")}>Remove</button></div>
+      {material.active&&<ResumeRoutingEditor material={material}/>}
     </li>)}</ul>}
   </section>;
 }

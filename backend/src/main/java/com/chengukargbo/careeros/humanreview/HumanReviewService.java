@@ -44,6 +44,15 @@ public class HumanReviewService {
     public AutomationBatch availability(Long id,String decision){AutomationBatch batch=batches.findById(id).orElseThrow(()->new BusinessValidationException("Automation batch not found"));if("SAVE_FOR_LATER".equals(decision)||"TIMEOUT".equals(decision))batch.deferHumanTasks();else if(!"YES".equals(decision))throw new BusinessValidationException("Unsupported availability decision");return batch;}
     public TaskView queue(Long applicationId,Long batchId,Category category,String explanation,String externalControlId,Long sessionId){if(!applications.existsById(applicationId))throw new BusinessValidationException("Application not found");if(batchId!=null&&!batches.existsById(batchId))throw new BusinessValidationException("Automation batch not found");return view(tasks.save(new HumanReviewTask(applicationId,batchId,category,explanation,externalControlId,sessionId)));}
     public TaskView queuePreparationApproval(Long applicationId,Long batchId){return active(applicationId).stream().filter(t->PREPARATION_APPROVAL_CONTROL.equals(t.getExternalControlId())&&Objects.equals(batchId,t.getBatchId())).findFirst().map(this::view).orElseGet(()->queue(applicationId,batchId,Category.REVIEW_REQUIRED_FIELDS,"Review this application and approve CareerOS to prepare it. This does not authorize provider submission.",PREPARATION_APPROVAL_CONTROL,null));}
+    public void resolveAutomaticResumeSelection(Long applicationId) {
+        active(applicationId).stream()
+            .filter(task -> RESUME_SELECTION_CONTROL.equals(task.getExternalControlId()))
+            .forEach(task -> {
+                task.resolve();
+                recordActivityCompletion(task, "AUTOMATIC_RESUME_SELECTED");
+            });
+    }
+
     public void resolveApplicationLink(Long applicationId){active(applicationId).stream().filter(t->"CAREEROS_APPLICATION_LINK".equals(t.getExternalControlId())).forEach(t->{t.resolve();recordActivityCompletion(t,"APPLICATION_LINK_CORRECTED");});}
     public void supersedePreparationApproval(Long applicationId,Long batchId){active(applicationId).stream().filter(t->PREPARATION_APPROVAL_CONTROL.equals(t.getExternalControlId())&&Objects.equals(batchId,t.getBatchId())).forEach(t->{t.resolve();recordTaskEvent(t,"LEGACY_PREPARATION_APPROVAL_SUPERSEDED","TASK_SUPERSEDED");});}
     public void resolvePreparationApproval(Long applicationId,Long batchId){active(applicationId).stream().filter(t->PREPARATION_APPROVAL_CONTROL.equals(t.getExternalControlId())&&Objects.equals(batchId,t.getBatchId())).forEach(t->{t.resolve();recordActivityCompletion(t,"PREPARATION_APPROVAL_ACCEPTED");});}

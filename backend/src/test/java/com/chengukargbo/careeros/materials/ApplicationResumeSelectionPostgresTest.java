@@ -19,6 +19,10 @@ class ApplicationResumeSelectionPostgresTest {
  @Autowired AtsPreparationPlanService plans;
  Long app,snapshot;List<String> keys=new ArrayList<>();
  @BeforeEach void setup(){
+  jdbc.update("""
+      insert into applicant_profiles(profile_key,first_name,last_name,email,verified,last_verified_at)
+      values('PRIMARY','Synthetic','Applicant','synthetic@example.invalid',true,now()) on conflict do nothing
+      """);
   Long job=jdbc.queryForObject("insert into job_opportunities(position_title,remote_type,salary_currency,priority,created_at,updated_at) values('Resume selection fixture','REMOTE','USD',3,now(),now()) returning id",Long.class);
   app=jdbc.queryForObject("insert into applications(job_opportunity_id,status,cover_letter_needed,created_at,updated_at) values(?,'SAVED',false,now(),now()) returning id",Long.class,job);
   Long target=jdbc.queryForObject("insert into application_form_targets(application_id,normalized_form_url,external_form_key,identity_source,last_confirmed_at,created_at,updated_at) values(?,'https://example.test/jobs/resume','fixture:resume','ADAPTER',now(),now(),now()) returning id",Long.class,app);
@@ -32,6 +36,46 @@ class ApplicationResumeSelectionPostgresTest {
   var profile=profiles.findByProfileKey(ApplicantProfile.PRIMARY_PROFILE_KEY).orElseThrow();
   return materials.saveAndFlush(new CareerMaterial(profile,"Fixture résumé",name,key,mime,bytes.length,HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes)),null,null,null,null));
  }
+ @Autowired com.chengukargbo.careeros.resume.ResumeRoutingService routing;
+
+ @Test void tailorsFullStackFixtureSelectsOnceWithoutEmployerAuthority()throws Exception{
+  jdbc.update("update job_opportunities set position_title='Full-Stack Software Engineer' where id=(select job_opportunity_id from applications where id=?)",app);
+  var material=material("software.pdf","application/pdf");
+  var other=material("admin.pdf","application/pdf");
+  var incompatible=material("software.docx","application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+  var software=new com.chengukargbo.careeros.resume.ResumeRouting.Profile(
+      "Software Engineering",List.of(),List.of("Full-Stack Development"),List.of());
+  routing.save(material.getId(),software);
+  routing.save(incompatible.getId(),software);
+  routing.save(other.getId(),new com.chengukargbo.careeros.resume.ResumeRouting.Profile(
+      "Administrative Operations",List.of(),List.of(),List.of()));
+  selections.selectAutomatically(app);
+  selections.selectAutomatically(app);
+  entities.clear();
+  assertThat(selections.current(app).selectedMaterialId()).isEqualTo(material.getId());
+  assertThat(plans.get(app).items()).anyMatch(i->"UPLOAD_RESUME".equals(i.inputType())
+      &&i.status()==AtsPreparationPlanDtos.ItemStatus.READY&&material.getId().equals(i.artifactId()));
+  assertThat(jdbc.queryForList("select selection_reason from application_resume_selection_events where application_id=?",String.class,app))
+      .singleElement().asString().contains("Automatic","Software Engineering");
+  assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Long.class,app)).isZero();
+  assertThat(jdbc.queryForObject("select count(*) from material_upload_authorizations where application_id=?",Long.class,app)).isZero();
+ }
+
+ @Test void equalMatchesRequireReviewAndExplicitChoiceStaysSelected()throws Exception{
+  jdbc.update("update job_opportunities set position_title='Software Developer' where id=(select job_opportunity_id from applications where id=?)",app);
+  var first=material("first.pdf","application/pdf");
+  var second=material("second.pdf","application/pdf");
+  var profile=new com.chengukargbo.careeros.resume.ResumeRouting.Profile(
+      "Software Engineering",List.of(),List.of(),List.of());
+  routing.save(first.getId(),profile);
+  routing.save(second.getId(),profile);
+  selections.selectAutomatically(app);
+  assertThat(selections.current(app).selectedMaterialId()).isNull();
+  selections.select(app,new ApplicationResumeSelectionService.Select(second.getId(),null,true));
+  selections.selectAutomatically(app);
+  assertThat(selections.current(app).selectedMaterialId()).isEqualTo(second.getId());
+ }
+
  @Test void selectionPersistsWithoutDuplicateOrProviderAuthorityAndPlanAgrees()throws Exception{
   var m=material("fixture.pdf","application/pdf");long before=jdbc.queryForObject("select count(*) from career_materials",Long.class);
   assertThat(selections.current(app).choices()).anyMatch(c->c.id().equals(m.getId())&&c.eligible()&&!c.selected());
