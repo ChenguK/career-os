@@ -1,3 +1,4 @@
+import SubmissionRecoveryPanel from "./SubmissionRecoveryPanel";
 import {apiRequest} from "../../../shared/api/apiClient";
 import CompletionCountdown from "./CompletionCountdown";
 import {openSupervisedEmployerApplication} from './supervisedBrowserActions';
@@ -17,7 +18,6 @@ const modeLabel:Record<QuestionAssistance["mode"],string>={FULL_AI_ASSISTANCE:"F
 export default function HumanReviewPanel({applicationId,taskId,onClose,autoStartBatchId=null,autoStartFirst=false,onResolved,companion=false}:{applicationId:number;taskId?:number;onClose:()=>void;autoStartBatchId?:number|null;autoStartFirst?:boolean;providerUrl?:string|null;onResolved?:(message?:string)=>void;companion?:boolean}){
   const[tasks,setTasks]=useState<HumanReviewTask[]>([]),[help,setHelp]=useState<Record<number,QuestionAssistance>>({}),[edits,setEdits]=useState<Record<number,string>>({}),[error,setError]=useState(""),[status,setStatus]=useState(""),[session,setSession]=useState<SupervisedBrowserSession|null>(null),[finalization,setFinalization]=useState<HumanFinalizationBoundary|null>(null),[launching,setLaunching]=useState(false),[review,setReview]=useState<PreparationReviewArtifact|null>(null),[reviewWorkflow,setReviewWorkflow]=useState<PreparationWorkflow|null>(null),[captured,setCaptured]=useState<CapturedApplicationAnswers|null>(null),[saveProject,setSaveProject]=useState(false),[projectName,setProjectName]=useState(""),[projectUrl,setProjectUrl]=useState(""),[projectDescription,setProjectDescription]=useState(""),[finalizationOutcome,setFinalizationOutcome]=useState<"YES_SUBMITTED"|"NO"|"UNSURE"|null>(null),[reportingOutcome,setReportingOutcome]=useState(false),[providerDisposition,setProviderDisposition]=useState<"COMPLETED_DIRECTLY"|"INTENTIONALLY_LEFT_UNUSED">("COMPLETED_DIRECTLY");
   const[recordExistingOutcome,setRecordExistingOutcome]=useState(false);
-  const [emailReceipt,setEmailReceipt]=useState<{boundaryId:number;choice:"YES"|"NO"|"UNCHECKED"}|null>(null);
   const [retryBoundary,setRetryBoundary]=useState<number|null>(null);
   async function prepareRetry(){
     if(!finalization||retryBoundary!==finalization.boundaryId||reportingOutcome)return;
@@ -39,7 +39,6 @@ export default function HumanReviewPanel({applicationId,taskId,onClose,autoStart
       setError(reason instanceof Error?reason.message:"CareerOS could not prepare another attempt.");
     }finally{setReportingOutcome(false);}
   }
-  const [holdHours,setHoldHours]=useState(24);
   const [returnAt,setReturnAt]=useState<string|null>(null);
   const [editingHold,setEditingHold]=useState(false);
   const holdPath=finalization?.state==="SUBMISSION_UNCERTAIN"
@@ -90,52 +89,15 @@ export default function HumanReviewPanel({applicationId,taskId,onClose,autoStart
   if(completionMessage)return <CompletionCountdown message={completionMessage} onClose={onClose}/>;
   const active=tasks.filter(task=>task.state!=="RESOLVED").slice(0,1);
   if(finalization?.state==="SUBMISSION_UNCERTAIN"&&finalization.observedConfirmation!=="ACCEPTED"){
-    const choice=emailReceipt?.boundaryId===finalization.boundaryId?emailReceipt.choice:null;
-    return <section aria-label="Submission confirmation needed">
-      <h3>Submission confirmation needed</h3>
-      <p>CareerOS couldn't verify that your application was received.</p>
-      <fieldset disabled={reportingOutcome}>
-        <legend>Did you receive a confirmation email from the employer?</legend>
-        {([
-          ["YES","Yes, I received a confirmation email."],
-          ["NO","No, I haven't received one."],
-          ["UNCHECKED","I haven't checked yet."],
-        ] as const).map(([value,label])=><label key={value}>
-          <input type="radio" name="submission-confirmation-email" checked={choice===value}
-            onChange={()=>setEmailReceipt({boundaryId:finalization.boundaryId,choice:value})}/>{label}
-        </label>)}
-      </fieldset>
-      {choice==="YES"&&<>
-        <p>Check that the email confirms receipt for this employer and role before marking this application Applied.</p>
-        <button className="primary-action" type="button" disabled={reportingOutcome}
-          onClick={()=>void reportFinalization("YES_SUBMITTED")}>Mark Applied</button>
-      </>}
-      {(choice==="NO"||choice==="UNCHECKED")&&<p>Check the employer's confirmation or application status before submitting again.</p>}
-      {retryBoundary===finalization.boundaryId?<section aria-label="Duplicate submission risk">
-        <p>CareerOS couldn't confirm whether your previous application was received. Submitting again could create a duplicate application. Would you like CareerOS to prepare another attempt?</p>
-        <button type="button" disabled={reportingOutcome} onClick={()=>void prepareRetry()}>Prepare Another Attempt</button>
-        <button type="button" disabled={reportingOutcome} onClick={()=>setRetryBoundary(null)}>Cancel</button>
-      </section>:<button type="button" disabled={reportingOutcome} onClick={()=>setRetryBoundary(finalization.boundaryId)}>Try Submitting Again</button>}
-      {returnAt&&<p role="status">Application on hold until {new Date(returnAt).toLocaleString()}.</p>}
-      <button type="button" disabled={reportingOutcome} onClick={()=>setEditingHold(true)}>{returnAt?"Change Hold":"Hold Application"}</button>
-      {returnAt&&<button type="button" disabled={reportingOutcome} onClick={()=>void saveHold(0)}>Cancel Hold</button>}
-      {editingHold&&<fieldset disabled={reportingOutcome}>
-        <legend>How long would you like to hold this application before CareerOS reminds you to check it again?</legend>
-        <label>Return to Needs You after
-          <select value={holdHours} onChange={event=>setHoldHours(Number(event.target.value))}>
-            {[[1,"1 hour"],[3,"3 hours"],[6,"6 hours"],[12,"12 hours"],[24,"1 day"],[48,"2 days"],[72,"3 days"],[168,"7 days"]]
-              .map(([hours,label])=><option key={hours} value={hours}>{label}</option>)}
-          </select>
-        </label>
-        <button type="button" onClick={()=>void saveHold(holdHours)}>Save Hold</button>
-      </fieldset>}
-      {session?.active&&<button type="button" disabled={launching} onClick={()=>void focus(finalization.taskId)}>Open Employer Application</button>}
-      <details><summary>Review completed application details</summary>
-        <p>{finalization.preparedAnswerCount} prepared answers</p>
-        {finalization.materialAttached&&<p>Cover letter attached</p>}
-      </details>
-      {status&&<p role="status">{status}</p>}{error&&<p role="alert">{error}</p>}
-    </section>;
+    return <SubmissionRecoveryPanel boundaryId={finalization.boundaryId}
+      preparedAnswerCount={finalization.preparedAnswerCount} materialAttached={finalization.materialAttached}
+      browserActive={!!session?.active} launching={launching} reportingOutcome={reportingOutcome}
+      confirmingRetry={retryBoundary===finalization.boundaryId} returnAt={returnAt}
+      editingHold={editingHold} status={status} error={error}
+      onConfirm={()=>void reportFinalization("YES_SUBMITTED")} onRetry={()=>void prepareRetry()}
+      onRetryDialog={open=>setRetryBoundary(open?finalization.boundaryId:null)}
+      onHold={hours=>void saveHold(hours)} onEditHold={()=>setEditingHold(true)}
+      onFocus={()=>void focus(finalization.taskId)}/>;
   }
   if(finalization?.humanOwnedActions?.includes('PREPARED_REVIEW'))return <section aria-label="Prepared application review"><h3>Review your pre-filled application</h3><p>Review the answers and completed attachments in the employer browser. Complete any remaining questions; optional surveys may be skipped. Return control for CareerOS to recheck your changes, or report submission after you receive the employer's confirmation.</p><ApplicantLedReference applicationId={applicationId}/>{finalization.observedConfirmation==='REJECTED'&&<p role="alert">The employer rejected this attempt. The application has not been marked Applied. Correct the employer’s message in the open browser, including any CAPTCHA yourself. CareerOS will not resubmit automatically.</p>}{finalization.observedConfirmation==='ACCEPTED'&&<p role="status">An employer confirmation was independently observed in this browser session.</p>}{finalization.state==='USER_CONFIRMED_SUBMITTED'&&<p role="status">Recorded as Applied with today’s date based on your confirmation. The employer browser is closing.</p>}{finalization.finalSubmissionConsent&&finalization.state==='ACTIVE'&&<p>Click Submit yourself once in the employer browser. Do not repeat an uncertain submission. You do not need to hand back afterward.</p>}{session?.active&&finalization.state!=='USER_CONFIRMED_SUBMITTED'&&<button type="button" disabled={launching} onClick={()=>void focus(finalization.taskId)}>Open Employer Application</button>}{session?.active&&finalization.state==='ACTIVE'?<><button type="button" disabled={reportingOutcome||!tasks.some(t=>t.id===finalization.taskId)} onClick={()=>{const task=tasks.find(t=>t.id===finalization.taskId);if(task)void saveReviewComment().then(()=>handBack(task)).catch(()=>setError('Your comment could not be saved. Please retry.'));}}>Hand back to CareerOS</button>{!finalization.finalSubmissionConsent&&<button type="button" disabled={reportingOutcome} onClick={()=>void consentToManualSubmission()}>I'm ready to submit myself</button>}</>:<p>{session?.active?'Keep the employer page for checking its confirmation or status. Do not repeat an uncertain submission.':'The employer browser has closed. Your saved answers and documents remain in CareerOS.'}</p>}{finalization.state!=='USER_CONFIRMED_SUBMITTED'&&<><label>Comments or problems (optional)<textarea maxLength={4000} value={reviewComment} onChange={e=>setReviewComment(e.target.value)}/></label><button type="button" disabled={!reviewComment.trim()||reportingOutcome} onClick={()=>void saveReviewComment().catch(()=>setError('Your comment could not be saved. Please retry.'))}>Save comment</button><button type="button" disabled={reportingOutcome} onClick={()=>void reportFinalization('YES_SUBMITTED')}>I submitted and received confirmation</button><button type="button" disabled={reportingOutcome} onClick={()=>void reportFinalization('UNSURE')}>I submitted but cannot confirm receipt</button></>}{status&&<p role="status">{status}</p>}{error&&<p role="alert">{error}</p>}</section>;
   if(finalization?.humanOwnedActions?.includes('APPLICANT_LED'))return <section aria-label="Applicant-led completion"><h3>{recordExistingOutcome?'Report application outcome':finalization.finalSubmissionConsent&&['SUBMISSION_UNCERTAIN','BROWSER_LOST'].includes(finalization.state)?'Check submission status':finalization.finalSubmissionConsent?'Submit in the employer browser':'Review Your Application'}</h3><p>Open the employer's application, review your answers, attach any missing documents, and submit when everything is correct.</p><ol><li>Open the employer application.</li><li>Review your answers and verify the résumé and cover letter are attached.</li><li>Submit when the application is complete, after approving final submission below.</li></ol>{session?.active&&<button className="primary-action" type="button" disabled={launching} onClick={()=>void focus(finalization.taskId)}>{launching?'Opening…':'Open Employer Application'}</button>}{!session?.active&&<p role="status">This browser session has ended. Return to CareerOS to reopen the current step. Your saved work is preserved.</p>}<ApplicantLedReference applicationId={applicationId}/>{!recordExistingOutcome&&!finalization.finalSubmissionConsent&&['ACTIVE','NOT_SUBMITTED'].includes(finalization.state)&&<><p role="note">Selected documents are saved in CareerOS. Check that each attachment has finished uploading on the employer application before submitting.</p><button className="primary-action" disabled={reportingOutcome||!session?.active} onClick={()=>void consentToManualSubmission()}>Authorize My Final Submission</button></>}{!finalization.finalSubmissionConsent&&!recordExistingOutcome&&finalization.state!=='USER_CONFIRMED_SUBMITTED'&&<button type="button" onClick={()=>setRecordExistingOutcome(true)}>Record an Existing Outcome</button>}{finalization.observedConfirmation==='REJECTED'&&<p role="alert">The employer rejected this attempt. The application has not been marked Applied. Correct the employer’s message in the open browser, including any CAPTCHA yourself. CareerOS will not resubmit automatically.</p>}{finalization.observedConfirmation==='ACCEPTED'&&<p role="status">An employer confirmation was independently observed in this browser session.</p>}{(finalization.finalSubmissionConsent||recordExistingOutcome)&&finalization.state!=='USER_CONFIRMED_SUBMITTED'&&<><p>{recordExistingOutcome?'Report existing employer status. This records your account and grants no submission permission.':['SUBMISSION_UNCERTAIN','BROWSER_LOST'].includes(finalization.state)?'The outcome is uncertain. Do not submit again. Check employer confirmation or application status.':'Click Submit yourself once. Do not repeat an uncertain submission. You do not need to return control afterward.'}</p><button type="button" onClick={()=>void reportFinalization('YES_SUBMITTED')}>I received confirmation</button><button type="button" onClick={()=>void reportFinalization('UNSURE')}>The outcome is uncertain</button></>}{finalization.state==='USER_CONFIRMED_SUBMITTED'&&<p role="status">Recorded as submitted based on your report.</p>}{status&&<p role="status">{status}</p>}{error&&<p role="alert">{error}</p>}</section>;

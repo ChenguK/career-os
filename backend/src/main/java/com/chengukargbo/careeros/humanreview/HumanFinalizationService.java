@@ -45,11 +45,7 @@ public class HumanFinalizationService {
  private ApplicantContract startApplicantLed(Long app,boolean acknowledged,Long retryOf){
   if(!acknowledged)throw new BusinessValidationException("Choose applicant-controlled completion explicitly.");
   applications.lockForMaterialSelectionById(app).orElseThrow(HumanFinalizationService::invalid);
-  if(retryOf!=null){
-   var prior=latest(app);
-   if(prior==null||!retryOf.equals(prior.boundaryId())||!"SUBMISSION_UNCERTAIN".equals(prior.state())
-       ||"ACCEPTED".equals(prior.observedConfirmation()))throw invalid();
-  }
+  if(retryOf!=null)requireUnconfirmedRetrySource(app,retryOf);
   var row=applicantContext(app,retryOf);
   var active=browsers.active(app);if(active!=null){var retained=lifecycles.findByOpaqueId(active.sessionId()).orElseThrow(HumanFinalizationService::invalid);if(retained.getLastSeenAt().isBefore(OffsetDateTime.now().minusMinutes(2)))throw new BusinessValidationException("The retained browser is disconnected. Close that session before starting another.");if(!Objects.equals(retryOf,retrySource(app,retained.getId())))throw invalid();
    return applicantContract(app,active.sessionId());}
@@ -73,6 +69,11 @@ public class HumanFinalizationService {
   return applicantContract(app,browser.sessionId());
  }
  @Transactional(readOnly=true) public ApplicantContract applicantContract(Long app,String id){var browser=lifecycles.findByOpaqueId(id).orElseThrow(HumanFinalizationService::invalid);if(!browser.getApplicationId().equals(app)||browser.getEndedAt()!=null)throw invalid();var row=applicantContext(app,retrySource(app,browser.getId()));var stored=jdbc.query("select e.safe_metadata_json->>'scopeHash' from human_intervention_events e join application_human_review_tasks t on t.id=e.human_review_task_id where e.supervised_browser_session_id=? and t.application_id=? and e.event_type='APPLICANT_LED_ENTRY' order by e.id desc limit 1",rs->rs.next()?rs.getString(1):null,browser.getId(),app);if(stored==null||!stored.equals(applicantScope(app,row))||!browser.getPreparationSessionId().equals(((Number)row.get("session_id")).longValue()))throw new BusinessValidationException("This browser is not owned by the current applicant-led preparation. Close or reconcile the existing session first.");return new ApplicantContract(app,id,browser.getPreparationSessionId(),((Number)row.get("snapshot_id")).longValue(),((Number)row.get("approval_id")).longValue(),((Number)row.get("plan_id")).longValue(),(String)row.get("normalized_form_url"),(String)row.get("external_form_key"),stored,true,false);}
+ private void requireUnconfirmedRetrySource(Long app,Long retryOf){
+  var prior=latest(app);
+  if(prior==null||!retryOf.equals(prior.boundaryId())||!"SUBMISSION_UNCERTAIN".equals(prior.state())
+      ||"ACCEPTED".equals(prior.observedConfirmation()))throw invalid();
+ }
  private Long retrySource(Long app,Long browserId){
   return jdbc.query("""
       select (e.safe_metadata_json->>'priorBoundaryId')::bigint
