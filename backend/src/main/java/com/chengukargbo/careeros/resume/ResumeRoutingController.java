@@ -16,6 +16,11 @@ public class ResumeRoutingController {
         return routing.analyze(id);
     }
 
+    @PostMapping("/strong-matches")
+    public ResumeRoutingService.StrongResult addStrong(@PathVariable Long id) {
+        return routing.addStrong(id);
+    }
+
     @PutMapping
     public ResumeRouting.Profile save(@PathVariable Long id, @RequestBody ResumeRouting.Profile request) {
         return routing.save(id, request);

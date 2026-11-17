@@ -1,6 +1,6 @@
 import { apiRequest } from "../../../shared/api/apiClient";
 import ResumeRoutingEditor from "./ResumeRoutingEditor";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import type { CareerMaterial } from "../types/careerMaterial";
 import { careerMaterialDownloadUrl, deactivateCareerMaterial, deleteCareerMaterial, setDefaultCareerMaterial, uploadCareerMaterial } from "../api/careerMaterialsApi";
 
@@ -13,24 +13,34 @@ export default function CareerMaterialsSection({materials,onChange}:{materials:C
     try{await uploadCareerMaterial(file,{displayName,targetJobFamily:family,targetSeniority:seniority,versionLabel:version,notes});await onChange();setFile(null);setDisplayName("");setFamily("");setSeniority("");setVersion("");setNotes("");setMessage("Resume uploaded to CareerOS.");}
     catch(caught){setError(caught instanceof Error?caught.message:"Resume could not be uploaded.");}finally{setBusy(false);}}
   async function action(work:()=>Promise<unknown>,success:string){setBusy(true);setError("");try{await work();await onChange();setMessage(success);}catch(caught){setError(caught instanceof Error?caught.message:"Resume action failed.");}finally{setBusy(false);}}
+  const [pendingDelete,setPendingDelete]=useState<CareerMaterial|null>(null);
+  const [deleted,setDeleted]=useState<number[]>([]);
+  const deleteDialog=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{
+    const dialog=deleteDialog.current;
+    if (!pendingDelete || !dialog || dialog.open) return;
+    if (typeof dialog.showModal==="function") dialog.showModal();
+    else dialog.open=true;
+  },[pendingDelete]);
+  const deleting=useRef(false);
+  const visibleMaterials=materials.filter(material=>!deleted.includes(material.id));
   async function remove(material: CareerMaterial) {
+    if(deleting.current)return;
+    deleting.current=true;
     setBusy(true);setError("");setMessage("");
     try {
-      const impact=await apiRequest<{selections:number;activeSessions:number;approvals:number;uploadAuthorizations:number;selectionEvents:number;shared:boolean}>(
-        `/api/applicant-profile/materials/${material.id}/deletion-impact`);
-      const references=`${impact.selections} application selections, ${impact.activeSessions} open preparation sessions, ${impact.approvals} approval records, ${impact.uploadAuthorizations} upload authorizations, and ${impact.selectionEvents} selection history events.`;
-      if(!window.confirm(`Permanently delete "${material.displayName}" from your library? ${references} Application history is preserved. ${impact.shared || impact.approvals || impact.uploadAuthorizations ? "Stored bytes may be retained for another document or application record." : "CareerOS will attempt to remove the stored file."}`))return;
       const result=await deleteCareerMaterial(material.id);
-      await onChange();
-      const messages:Record<string,string>={
-        REMOVED:"Résumé deleted from your library and its stored file removed.",
-        SHARED:"Résumé deleted from your library. A separate document still references the stored file.",
-        RETAINED_FOR_APPLICATION_HISTORY:"Résumé deleted from your library. The file is retained for existing application records.",
-        CLEANUP_FAILED:"Résumé deleted from your library. CareerOS could not remove the stored file.",
+      setDeleted(previous=>[...previous, material.id]);
+      setPendingDelete(null);
+      const details:Record<string,string>={
+        SHARED:" A separate document still references the stored file.",
+        RETAINED_FOR_APPLICATION_HISTORY:" The file is retained for existing application records.",
+        CLEANUP_FAILED:" CareerOS could not remove the stored file.",
       };
-      setMessage(messages[result.bytes]??"Résumé deleted from your library. File erasure was not confirmed.");
+      setMessage("Résumé deleted."+(result.bytes==="REMOVED"?"":details[result.bytes]??" File erasure was not confirmed."));
+      try {await onChange();} catch {setError("Could not refresh the rest of your résumé library.");}
     } catch(error) {setError(error instanceof Error?error.message:"Résumé could not be deleted.");}
-    finally {setBusy(false);}
+    finally {deleting.current=false;setBusy(false);}
   }
   function rename(material: CareerMaterial) {
     const name=window.prompt("Résumé display name",material.displayName)?.trim();
@@ -54,14 +64,24 @@ export default function CareerMaterialsSection({materials,onChange}:{materials:C
       <label>Version label <input value={version} onChange={e=>setVersion(e.target.value)} maxLength={100}/></label>
       <label>Notes <textarea value={notes} onChange={e=>setNotes(e.target.value)} maxLength={2000}/></label>
       <button disabled={busy||!file}>{busy?"Working…":"Upload resume"}</button></form>
-    {error&&<p role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
-    {materials.length===0?<p>No resume materials uploaded yet.</p>:<ul>{materials.map(material=><li key={material.id}>
+    {error&&!pendingDelete&&<p role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
+    {pendingDelete&&<dialog ref={deleteDialog} className="writing-confirmation" aria-labelledby="resume-delete-title" onCancel={event=>{
+      event.preventDefault();
+      if(!deleting.current){setPendingDelete(null);setError("");}
+    }}>
+      <h3 id="resume-delete-title">Permanently delete this résumé?</h3>
+      <p>This will permanently delete the record. Are you sure?</p>
+      {error&&<p role="alert">{error}</p>}
+      <button type="button" disabled={busy} onClick={()=>{setPendingDelete(null);setError("");}}>Cancel</button>
+      <button type="button" disabled={busy} onClick={()=>void remove(pendingDelete)}>Delete</button>
+    </dialog>}
+    {visibleMaterials.length===0?<p>No resume materials uploaded yet.</p>:<ul>{visibleMaterials.map(material=><li key={material.id}>
       <strong>{material.displayName}</strong>{material.profileDefault?" — Profile default":""}{material.active?" — Active":" — Archived"}<br/>
       {material.originalFilename} · {(material.fileSize/1024).toFixed(1)} KB
       {material.targetJobFamily&&<> · {material.targetJobFamily}</>}{material.targetSeniority&&<> · {material.targetSeniority}</>}
-      <p>{material.routing?.primaryFamily || "No approved primary family"}
-        {material.routing?.additionalFamilies ? ` · ${material.routing.additionalFamilies} additional families` : ""}
-        {material.routing?.current ? " · Routing configured" : " · Routing needs review"}
+      <p>{material.routing?.current
+        ? `${material.routing.primaryFamily || "Approved routing"} · ${material.routing.additionalFamilies + Number(Boolean(material.routing.primaryFamily))} families · ${material.routing.titles} titles`
+        : "Routing needs review"}
       </p>
       <div>
         <a href={careerMaterialDownloadUrl(material.id)}>Download</a>
@@ -74,7 +94,7 @@ export default function CareerMaterialsSection({materials,onChange}:{materials:C
         {material.active&&!material.profileDefault&&<button type="button" disabled={busy} onClick={()=>void action(()=>setDefaultCareerMaterial(material.id),"Default résumé updated.")}>Set as default</button>}
         {material.active ? <button type="button" disabled={busy} onClick={()=>void action(()=>deactivateCareerMaterial(material.id),"Résumé archived.")}>Archive</button> :
           <button type="button" disabled={busy} onClick={()=>void action(()=>apiRequest(`/api/applicant-profile/materials/${material.id}/restore`,{method:"POST"}),"Résumé restored.")}>Restore</button>}
-        <button type="button" disabled={busy} onClick={()=>void remove(material)}>Delete Permanently</button>
+        <button type="button" disabled={busy} onClick={()=>{setError("");if(!pendingDelete)setPendingDelete(material);}}>Delete Permanently</button>
       </div>
       {material.active&&<ResumeRoutingEditor material={material} onSaved={onChange}/>}
     </li>)}</ul>}

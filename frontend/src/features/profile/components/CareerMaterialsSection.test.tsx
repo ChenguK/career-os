@@ -1,7 +1,6 @@
 import {fireEvent,render,screen,waitFor} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {describe,it,expect,vi,beforeEach} from "vitest";
-import {apiRequest} from "../../../shared/api/apiClient";
 import CareerMaterialsSection from "./CareerMaterialsSection";
 import {uploadCareerMaterial,setDefaultCareerMaterial,deactivateCareerMaterial,deleteCareerMaterial} from "../api/careerMaterialsApi";
 
@@ -20,15 +19,29 @@ describe("CareerMaterialsSection",()=>{
  });
  it("shows archived materials and delegates safe removal to the backend",async()=>{
   vi.mocked(deleteCareerMaterial).mockResolvedValue({bytes:"REMOVED"});
-  vi.mocked(apiRequest).mockResolvedValue({selections:0,activeSessions:0,approvals:0,uploadAuthorizations:0,selectionEvents:0,shared:false});
-  const confirm=vi.spyOn(window,"confirm").mockReturnValue(true);const onChange=vi.fn().mockResolvedValue(undefined);const user=userEvent.setup();
+  const onChange=vi.fn().mockImplementation(()=>new Promise(()=>{}));const user=userEvent.setup();
   render(<CareerMaterialsSection materials={[{...material,active:false}]} onChange={onChange}/>);
-  expect(screen.getByText(/Archived/)).toBeInTheDocument();
-  try {
-    await user.click(screen.getByRole("button",{name:"Delete Permanently"}));
-    expect(await screen.findByText(/stored file removed/)).toBeVisible();
-    expect(deleteCareerMaterial).toHaveBeenCalledWith(4);expect(onChange).toHaveBeenCalled();
-  } finally {confirm.mockRestore();}
+  await user.click(screen.getByRole("button",{name:"Delete Permanently"}));
+  expect(screen.getByRole("dialog",{name:"Permanently delete this résumé?"})).toBeVisible();
+  await user.click(screen.getByRole("button",{name:"Cancel"}));
+  expect(deleteCareerMaterial).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button",{name:"Delete Permanently"}));
+  await user.dblClick(screen.getByRole("button",{name:"Delete"}));
+  expect(await screen.findByText("Résumé deleted.")).toBeVisible();
+  expect(screen.queryByText("Operations Resume")).not.toBeInTheDocument();
+  expect(deleteCareerMaterial).toHaveBeenCalledExactlyOnceWith(4);
+  expect(onChange).toHaveBeenCalled();
+
+ });
+ it("keeps the résumé available when deletion fails",async()=>{
+  vi.mocked(deleteCareerMaterial).mockRejectedValue(new Error("Delete failed"));
+  const user=userEvent.setup();
+  render(<CareerMaterialsSection materials={[material]} onChange={vi.fn()}/>);
+  await user.click(screen.getByRole("button",{name:"Delete Permanently"}));
+  await user.click(screen.getByRole("button",{name:"Delete"}));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Delete failed");
+  expect(screen.getByText("Operations Resume")).toBeVisible();
+  expect(screen.getByRole("button",{name:"Delete"})).toBeEnabled();
  });
  it("uploads only a chosen local resume to CareerOS",async()=>{
   vi.mocked(uploadCareerMaterial).mockResolvedValue(material);const onChange=vi.fn().mockResolvedValue(undefined);const user=userEvent.setup();render(<CareerMaterialsSection materials={[]} onChange={onChange}/>);

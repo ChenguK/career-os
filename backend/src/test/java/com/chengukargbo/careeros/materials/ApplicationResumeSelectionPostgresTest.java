@@ -103,6 +103,31 @@ class ApplicationResumeSelectionPostgresTest {
   assertThat(library.download(replaced.id()).content()).isEqualTo(content);
  }
 
+ @Test void strongApprovalMergesSavedRoutingAndIsIdempotent() throws Exception {
+  byte[] content;
+  try(var document=new org.apache.poi.xwpf.usermodel.XWPFDocument(); var bytes=new ByteArrayOutputStream()){
+   for(String line:List.of("Synthetic Applicant","EXPERIENCE","Fixture Corp | Software Engineer | Remote | 2024 - Present",
+       "- Maintained a MERN application and updated user interfaces.","SKILLS","Playwright, React"))
+    document.createParagraph().createRun().setText(line);
+   document.write(bytes);
+   content=bytes.toByteArray();
+  }
+  var file=new org.springframework.mock.web.MockMultipartFile("file","strong.docx",null,content);
+  var row=library.upload(file,"Strong fixture",null,null,null,null);
+  var material=materials.findById(row.id()).orElseThrow();
+  keys.add(material.getStorageKey());
+  routing.save(row.id(),new com.chengukargbo.careeros.resume.ResumeRouting.Profile(
+      "Existing family",List.of(),List.of(),List.of("Existing title")));
+  var first=routing.addStrong(row.id());
+  assertThat(first.added()).isTrue();
+  assertThat(first.profile().primaryFamily()).isEqualTo("Existing family");
+  assertThat(first.profile().titles()).contains("Existing title","Full-Stack Developer")
+      .doesNotContain("Software QA Analyst","Application Support Specialist");
+  assertThat(routing.addStrong(row.id()).added()).isFalse();
+  assertThat(library.list().stream().filter(resume->resume.id().equals(row.id())).findFirst().orElseThrow().routing().titles())
+      .isEqualTo(first.profile().titles().size());
+ }
+
  @Test void equalMatchesRequireReviewAndExplicitChoiceStaysSelected()throws Exception{
   jdbc.update("update job_opportunities set position_title='Software Developer' where id=(select job_opportunity_id from applications where id=?)",app);
   var first=material("first.pdf","application/pdf");

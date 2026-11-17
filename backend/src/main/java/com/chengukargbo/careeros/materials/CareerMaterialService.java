@@ -227,10 +227,11 @@ public class CareerMaterialService {
         return jdbc.query("""
              select profile_json::jsonb->>'primaryFamily',
                     jsonb_array_length(profile_json::jsonb->'additionalFamilies'),
+                    jsonb_array_length(profile_json::jsonb->'titles'),
                     material_digest is not distinct from ?
              from resume_routing_profiles where material_id=?
              """, rows -> rows.next() ? new CareerMaterialDtos.RoutingSummary(rows.getString(1),
-                 rows.getInt(2), rows.getBoolean(3)) : null, material.getContentSha256(),material.getId());
+                 rows.getInt(2), rows.getInt(3), rows.getBoolean(4)) : null, material.getContentSha256(),material.getId());
     }
     private String validate(String name,MultipartFile file){String lower=name.toLowerCase(Locale.ROOT);byte[] data;
         try{data=file.getBytes();}catch(IOException ex){throw new BusinessValidationException("Resume file could not be read");}
