@@ -118,8 +118,9 @@ public class SupervisedPreparationContinuationService {
     }
     public void launchApprovedAnswers(Long app,Contract contract,String browserId){launch(app,contract,false,null,browserId);}
     public void requireApplicantLedRuntime(){verifyWorkerRuntime();try{if(!java.nio.file.Files.readString(workerDirectory.resolve("dist/index.js")).contains("CAREEROS_APPLICANT_LED_SESSION_ID"))throw new BusinessValidationException("Rebuild the worker before applicant-led completion.");}catch(IOException error){throw new BusinessValidationException("Applicant-led worker is unavailable.");}}
-    @org.springframework.beans.factory.annotation.Value("${careeros.worker.applicant-led-api-url:http://127.0.0.1:8080}")
-    private String applicantLedApiUrl="http://127.0.0.1:8080";
+    public static final String DEFAULT_WORKER_API_ORIGIN="http://127.0.0.1:8080";
+    @org.springframework.beans.factory.annotation.Value("${careeros.worker.applicant-led-api-url:"+DEFAULT_WORKER_API_ORIGIN+"}")
+    private String applicantLedApiUrl=DEFAULT_WORKER_API_ORIGIN;
 
     static String applicantLedApiOrigin(String configured){
         java.net.URI uri;
@@ -183,7 +184,7 @@ public class SupervisedPreparationContinuationService {
         if(!launching.add(applicationId)){if(operationId!=null)throw new BusinessValidationException("Another provider worker is already active for this application.");return;}
         try{ProcessBuilder builder=new ProcessBuilder(nodeExecutable,"dist/index.js").directory(workerDirectory.toFile()).inheritIO();var env=builder.environment();env.keySet().removeIf(key->key.startsWith("CAREEROS_"));
             if(operationId!=null){env.put("CAREEROS_PROVIDER_UPLOAD_OPERATION_ID",operationId.toString());var root=jdbc.queryForObject("select application_execution_operation_id from provider_upload_operations where id=?",java.util.UUID.class,operationId);if(root!=null){requireFullRuntime();env.put("CAREEROS_APPLICATION_EXECUTION_OPERATION_ID",root.toString());}}
-            env.put("CAREEROS_API_URL","http://127.0.0.1:8080");env.put("CAREEROS_APPLICATION_ID",applicationId.toString());env.put("CAREEROS_SUPERVISED_CONTINUATION","true");
+            env.put("CAREEROS_API_URL",DEFAULT_WORKER_API_ORIGIN);env.put("CAREEROS_APPLICATION_ID",applicationId.toString());env.put("CAREEROS_SUPERVISED_CONTINUATION","true");
             if(completedReviewContinuation)env.put("CAREEROS_COMPLETED_REVIEW_CONTINUATION","true");
             env.put("CAREEROS_SESSION_ID",contract.sessionId().toString());env.put("CAREEROS_SNAPSHOT_ID",contract.snapshotId().toString());env.put("CAREEROS_PREPARATION_APPROVAL_ID",contract.preparationApprovalId().toString());
             env.put("CAREEROS_EXECUTION_AUTHORIZATION_ID",contract.executionAuthorizationId().toString());env.put("CAREEROS_APPROVED_FIELD_PLAN_ID",contract.approvedFieldPlanId().toString());env.put("CAREEROS_APPROVED_PLAN_HASH",contract.planHash());

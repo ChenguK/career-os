@@ -128,6 +128,19 @@ public class HumanFinalizationService {
  }
  public void browserLost(Long app,Long id){jdbc.update("update human_finalization_boundaries set state='BROWSER_LOST',browser_live_at_transfer=false,updated_at=now() where id=? and application_id=? and state='ACTIVE'",id,app);}
  @Transactional(readOnly=true) public View latest(Long app){Long id=jdbc.query("select id from human_finalization_boundaries where application_id=? order by id desc limit 1",rs->rs.next()?rs.getLong(1):null,app);return id==null?null:get(app,id);}
- @Transactional(readOnly=true) public View get(Long app,Long id){return jdbc.query("select id,application_id,human_review_task_id,provider,form_external_key,execution_mode,state,(prepared_summary->>'preparedAnswerCount')::int,(prepared_summary->>'materialAttached')::boolean,human_owned_actions,browser_live_at_transfer,transferred_at,submission_outcome,outcome_provenance,outcome_at from human_finalization_boundaries where id=? and application_id=?",rs->{if(!rs.next())throw invalid();String raw=rs.getString(10);List<String> actions=raw==null?List.of():Arrays.stream(raw.replace("[","").replace("]","").replace("\"","").split(",")).map(String::trim).filter(s->!s.isBlank()).toList();return new View(rs.getLong(1),rs.getLong(2),rs.getLong(3),rs.getString(4),rs.getString(5),rs.getString(6),rs.getString(7),rs.getInt(8),rs.getBoolean(9),actions,rs.getBoolean(11),rs.getObject(12,OffsetDateTime.class),rs.getString(13),rs.getString(14),rs.getObject(15,OffsetDateTime.class),consentEvents.existsByTaskIdAndEventType(rs.getLong(3),"MANUAL_SUBMISSION_CONSENT"),jdbc.query("select reason_code from human_intervention_events where human_review_task_id=? and event_type='MANUAL_SUBMISSION_OBSERVATION' order by id desc limit 1",row->row.next()?row.getString(1):null,rs.getLong(3)));},id,app);}
+ static List<String> parseHumanOwnedActions(tools.jackson.databind.ObjectMapper mapper,String stored){
+  if(stored==null)return List.of();
+  try{
+   var array=mapper.readTree(stored);
+   if(!array.isArray())throw invalid();
+   var actions=new ArrayList<String>();
+   for(var entry:array){
+    if(!entry.isTextual())throw invalid();
+    if(!entry.asText().isBlank())actions.add(entry.asText());
+   }
+   return List.copyOf(actions);
+  }catch(tools.jackson.core.JacksonException malformed){throw invalid();}
+ }
+ @Transactional(readOnly=true) public View get(Long app,Long id){return jdbc.query("select id,application_id,human_review_task_id,provider,form_external_key,execution_mode,state,(prepared_summary->>'preparedAnswerCount')::int,(prepared_summary->>'materialAttached')::boolean,human_owned_actions,browser_live_at_transfer,transferred_at,submission_outcome,outcome_provenance,outcome_at from human_finalization_boundaries where id=? and application_id=?",rs->{if(!rs.next())throw invalid();List<String> actions=parseHumanOwnedActions(mapper,rs.getString(10));return new View(rs.getLong(1),rs.getLong(2),rs.getLong(3),rs.getString(4),rs.getString(5),rs.getString(6),rs.getString(7),rs.getInt(8),rs.getBoolean(9),actions,rs.getBoolean(11),rs.getObject(12,OffsetDateTime.class),rs.getString(13),rs.getString(14),rs.getObject(15,OffsetDateTime.class),consentEvents.existsByTaskIdAndEventType(rs.getLong(3),"MANUAL_SUBMISSION_CONSENT"),jdbc.query("select reason_code from human_intervention_events where human_review_task_id=? and event_type='MANUAL_SUBMISSION_OBSERVATION' order by id desc limit 1",row->row.next()?row.getString(1):null,rs.getLong(3)));},id,app);}
  private static String json(List<String> values){return values.stream().map(v->"\""+v.replace("\\","\\\\").replace("\"","\\\"")+"\"").collect(java.util.stream.Collectors.joining(",","[","]"));}private static boolean safe(String v,int max){return v!=null&&!v.isBlank()&&v.length()<=max;}private static BusinessValidationException invalid(){return new BusinessValidationException("Human Finalization boundary is invalid");}
 }

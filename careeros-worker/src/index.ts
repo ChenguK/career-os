@@ -6,6 +6,8 @@ import type {SubmissionExecutionContract} from "./domain.js";
 import {runProviderFormInspection} from "./providerFormInspectionWorker.js";
 import {safeFailureLine} from './ObservationFailure.js';
 
+const DEFAULT_WORKER_API_ORIGIN = "http://127.0.0.1:8080";
+
 export async function startWorker(
   environment: NodeJS.ProcessEnv = process.env,
   dependencies?: WorkerDependencies,
@@ -13,7 +15,7 @@ export async function startWorker(
   if(environment.CAREEROS_PUBLIC_FORM_REINSPECTION_URL){
     const allowed=new Set(['CAREEROS_PUBLIC_FORM_REINSPECTION_URL','CAREEROS_AUTOMATIC_FORM_REINSPECTION']);
     if(Object.entries(environment).some(([key,value])=>key.startsWith('CAREEROS_')&&!!value&&!allowed.has(key)))throw new Error('Public form reinspection cannot include execution authority');
-    const result=await reinspectPublicForm(environment.CAREEROS_PUBLIC_FORM_REINSPECTION_URL,dependencies??defaultDependencies('http://127.0.0.1:8080'),environment.CAREEROS_AUTOMATIC_FORM_REINSPECTION==='true');
+    const result=await reinspectPublicForm(environment.CAREEROS_PUBLIC_FORM_REINSPECTION_URL,dependencies??defaultDependencies(DEFAULT_WORKER_API_ORIGIN),environment.CAREEROS_AUTOMATIC_FORM_REINSPECTION==='true');
     console.log('CAREEROS_PUBLIC_FORM_OBSERVATION:'+JSON.stringify(result));return 'completed';
   }
   if(environment.CAREEROS_JOB_CONTEXT_SESSION_ID){
@@ -21,28 +23,28 @@ export async function startWorker(
     if(Object.entries(environment).some(([key,value])=>key.startsWith('CAREEROS_')&&!!value&&!allowed.has(key)))throw new Error('Job-details reading cannot include execution authority');
     const app=Number(environment.CAREEROS_APPLICATION_ID),session=Number(environment.CAREEROS_JOB_CONTEXT_SESSION_ID);
     if(!Number.isSafeInteger(app)||app<=0||!Number.isSafeInteger(session)||session<=0)throw new Error('Job-details session identity is invalid');
-    await recoverJobContext(app,session,dependencies??defaultDependencies(environment.CAREEROS_API_URL??'http://127.0.0.1:8080'));return 'completed';
+    await recoverJobContext(app,session,dependencies??defaultDependencies(environment.CAREEROS_API_URL??DEFAULT_WORKER_API_ORIGIN));return 'completed';
   }
   if(environment.CAREEROS_FIELDS_ONLY_SESSION_ID){
     const allowed=new Set(['CAREEROS_API_URL','CAREEROS_APPLICATION_ID','CAREEROS_FIELDS_ONLY_SESSION_ID','CAREEROS_SESSION_ID','CAREEROS_PREPARATION_APPROVAL_ID','CAREEROS_APPROVED_PLAN_HASH']);
     if(Object.entries(environment).some(([key,value])=>key.startsWith('CAREEROS_')&&!!value&&!allowed.has(key)))throw new Error('Answer continuation cannot include upload, submission or inspection authority');
     const app=Number(environment.CAREEROS_APPLICATION_ID),session=environment.CAREEROS_FIELDS_ONLY_SESSION_ID,identity=readExecutionIdentity(environment);
     if(!Number.isSafeInteger(app)||app<=0||!identity||!/^[0-9a-f-]{36}$/.test(session))throw new Error('Answer continuation identity is invalid');
-    await runApprovedAnswerContinuation(app,session,identity,dependencies??defaultDependencies(environment.CAREEROS_API_URL??'http://127.0.0.1:8080'));return 'completed';
+    await runApprovedAnswerContinuation(app,session,identity,dependencies??defaultDependencies(environment.CAREEROS_API_URL??DEFAULT_WORKER_API_ORIGIN));return 'completed';
   }
   if(environment.CAREEROS_APPLICANT_LED_SESSION_ID){
     const allowed=new Set(['CAREEROS_API_URL','CAREEROS_APPLICATION_ID','CAREEROS_APPLICANT_LED_SESSION_ID']);
     if(Object.entries(environment).some(([key,value])=>key.startsWith('CAREEROS_')&&!!value&&!allowed.has(key)))throw new Error('Applicant-led entry cannot include automated or inspection authority');
     const app=Number(environment.CAREEROS_APPLICATION_ID),session=environment.CAREEROS_APPLICANT_LED_SESSION_ID;
     if(!Number.isSafeInteger(app)||app<=0||!/^[0-9a-f-]{36}$/.test(session))throw new Error('Applicant-led identity is invalid');
-    await runApplicantLedCompletion(app,session,dependencies??defaultDependencies(environment.CAREEROS_API_URL??'http://127.0.0.1:8080'));return 'completed';
+    await runApplicantLedCompletion(app,session,dependencies??defaultDependencies(environment.CAREEROS_API_URL??DEFAULT_WORKER_API_ORIGIN));return 'completed';
   }
   if(environment.CAREEROS_FORM_INSPECTION_OPERATION_ID){
     const allowed=new Set(["CAREEROS_API_URL","CAREEROS_APPLICATION_ID","CAREEROS_FORM_INSPECTION_OPERATION_ID","CAREEROS_FORM_INSPECTION_CLAIM_TOKEN"]);
     if(Object.entries(environment).some(([key,value])=>key.startsWith("CAREEROS_")&&!!value&&!allowed.has(key)))throw new Error("Read-only inspection cannot be combined with execution authority");
     const app=Number(environment.CAREEROS_APPLICATION_ID),id=environment.CAREEROS_FORM_INSPECTION_OPERATION_ID,token=environment.CAREEROS_FORM_INSPECTION_CLAIM_TOKEN;
     if(!Number.isSafeInteger(app)||app<=0||!/^[0-9a-f-]{36}$/.test(id)||!token?.match(/^[0-9a-f]{64}$/))throw new Error("Read-only inspection identity is invalid");
-    const url=environment.CAREEROS_API_URL??"http://127.0.0.1:8080";
+    const url=environment.CAREEROS_API_URL??DEFAULT_WORKER_API_ORIGIN;
     await runProviderFormInspection(app,id,token,dependencies??defaultDependencies(url),{retainForReview:true});return "completed";
   }
   if(environment.CAREEROS_APPLICATION_EXECUTION_OPERATION_ID&&(!environment.CAREEROS_PROVIDER_UPLOAD_OPERATION_ID||environment.CAREEROS_SUPERVISED_CONTINUATION!=="true"||environment.CAREEROS_SUBMISSION_AUTHORIZATION_ID||environment.CAREEROS_BATCH_ID||environment.CAREEROS_OBSERVATION_SESSION_ID))throw new Error("Full application authority cannot be combined with another execution mode");
@@ -51,7 +53,7 @@ export async function startWorker(
   if (rawBatchId) {
     const batchId = Number(rawBatchId);
     if (!Number.isSafeInteger(batchId) || batchId <= 0) throw new Error("CAREEROS_BATCH_ID must be a positive integer");
-    const baseUrl = environment.CAREEROS_API_URL ?? "http://127.0.0.1:8080";
+    const baseUrl = environment.CAREEROS_API_URL ?? DEFAULT_WORKER_API_ORIGIN;
     await runProductionBatch(batchId, baseUrl, dependencies ?? defaultDependencies(baseUrl));
     return "completed";
   }
@@ -61,7 +63,7 @@ export async function startWorker(
   if (!Number.isSafeInteger(applicationId) || applicationId <= 0) {
     throw new Error("CAREEROS_APPLICATION_ID must be a positive integer");
   }
-  const baseUrl = environment.CAREEROS_API_URL ?? "http://127.0.0.1:8080";
+  const baseUrl = environment.CAREEROS_API_URL ?? DEFAULT_WORKER_API_ORIGIN;
   if(environment.CAREEROS_OBSERVATION_SESSION_ID){
     const expected=Number(environment.CAREEROS_OBSERVATION_SESSION_ID);
     const deps=dependencies??defaultDependencies(baseUrl);const current=await deps.client.getPreparation(applicationId);
