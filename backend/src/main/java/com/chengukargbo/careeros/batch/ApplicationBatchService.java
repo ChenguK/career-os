@@ -98,6 +98,10 @@ import com.chengukargbo.careeros.applications.*;import com.chengukargbo.careeros
    if(owner.getStatus()==AutomationBatch.Status.PAUSED)return new ApplicantAction("NONE","Needs attention",owner.getId(),"Saved evidence does not establish a safe continuation. Support must inspect the previous attempt before further employer actions.",false);
    return new ApplicantAction("PROGRESS","View Progress",owner.getId(),"This application already has an execution owner.",false);
   }
+  if(trackingJdbc!=null&&Boolean.TRUE.equals(trackingJdbc.queryForObject(
+   "select exists(select 1 from application_preparation_sessions s join observation_diagnostics d on d.session_id=s.id where s.id=(select max(id) from application_preparation_sessions where application_id=?) and s.state='FAILED' and d.kind='PRIMARY' and d.evidence_json::jsonb->>'category' in ('APPLICATION_DESTINATION_IDENTITY_UNVERIFIED','APPLICATION_SEARCH_RESULTS','APPLICATION_FORM_AMBIGUOUS','APPLICATION_NAVIGATION_LIMIT'))",
+   Boolean.class,app)))
+   return new ApplicantAction("EDIT_LINK","Review Application Link",null,"CareerOS could not identify one verified application destination. Review the direct link for this employer and position.",false);
   if(boundary.actionableUserWork()&&!Set.of("PREPARATION_AUTHORITY","PROVIDER_AUTHORITY","MATERIAL_UPLOAD_AUTHORITY").contains(boundary.kind()))return new ApplicantAction("REVIEW","Review Needs You",null,boundary.safeReason(),false);
   if("JOB_CONTEXT_CAPTURE".equals(boundary.kind()))return new ApplicantAction("CONTINUE","Continue Application",null,boundary.safeReason(),false);
   if(trackingJdbc!=null&&Boolean.TRUE.equals(trackingJdbc.queryForObject("select coalesce((select state='FAILED' from application_preparation_sessions where application_id=? order by id desc limit 1),false)",Boolean.class,app)))return new ApplicantAction("NONE","Needs attention",null,"The previous preparation stopped. Use an available safe retry or ask support to review its saved evidence before repeating employer actions.",false);
@@ -251,6 +255,11 @@ if(item.getState()==ApplicationBatchItem.State.WAITING_FOR_HUMAN&&"APPLICATION_U
  private boolean missingUrl(Application app){try{return new com.chengukargbo.careeros.common.url.ApplicationUrlService().normalize(app.getJobOpportunity().getApplicationUrl())==null;}catch(BusinessValidationException invalid){return true;}}
  private boolean terminal(ApplicationBatchItem item){return Set.of(ApplicationBatchItem.State.COMPLETED,ApplicationBatchItem.State.SUBMITTED,ApplicationBatchItem.State.SKIPPED,ApplicationBatchItem.State.BLOCKED,ApplicationBatchItem.State.FAILED).contains(item.getState());}
  private void queueHuman(ApplicationBatchItem item,ApplicationBatchItem.CompactReason reason,String code,String safe){
+  if("APPLICATION_LINK_REVIEW_REQUIRED".equals(code)){
+   humans.queueApplicationLink(item.getApplicationId(),null);
+   finish(item,ApplicationBatchItem.State.WAITING_FOR_HUMAN,reason,code,safe);
+   return;
+  }
   if (Set.of("CAPTCHA_REQUIRED","PROVIDER_INPUT_REQUIRED").contains(Objects.toString(code,""))
       && humans.writingTasks(item.getApplicationId()).stream()
           .anyMatch(task -> task.supervisedBrowserSessionId()!=null

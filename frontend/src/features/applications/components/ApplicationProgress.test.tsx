@@ -40,3 +40,13 @@ test('shows the failed worker launch and offers fresh authorization when the bac
  expect(screen.getByRole('button',{name:'Retry This Application'})).toBeEnabled();
  expect(screen.queryByText('Preparing application')).not.toBeInTheDocument();
 });
+
+test('opens the existing application URL editor when navigation identity needs review',async()=>{
+ const row={applicationId:202,jobOpportunityId:203,status:'SAVED',applicationUrl:'https://fixture.example/listing',nextBoundary:{action:{kind:'EDIT_LINK',reason:'Review the direct link for this employer and position.'}}} as ApplicationTrackerRow;
+ vi.mocked(getApplicationTrackerRow).mockResolvedValue(row);
+ const edit=vi.fn();
+ render(<ApplicationProgress row={row} dirty={false} revision={0} onReview={vi.fn()} onEditLink={edit} onRemove={vi.fn()}/>);
+ await userEvent.click(await screen.findByRole('button',{name:'Review Application Link'}));
+ expect(edit).toHaveBeenCalledOnce();
+ expect(screen.queryByRole('button',{name:'Start This Application'})).not.toBeInTheDocument();
+});

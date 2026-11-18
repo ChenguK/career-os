@@ -6,9 +6,13 @@ export class AtsAdapterRegistry {
   constructor(private readonly adapters: readonly AtsAdapter[]) {}
 
   resolve(url: URL): AtsAdapter {
-    const adapter = this.adapters.find(candidate => candidate.canHandle(url));
+    const adapter = this.find(url);
     if (!adapter) throw new Error("No supported ATS adapter found for application URL");
     return adapter;
+  }
+
+  find(url: URL): AtsAdapter | undefined {
+    return this.adapters.find(candidate => candidate.canHandle(url));
   }
 
   capability<K extends CapabilityName>(adapter: AtsAdapter, name: K): NonNullable<AtsCapabilities[K]> {

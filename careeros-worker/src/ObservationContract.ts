@@ -4,16 +4,26 @@ export type ObservationFailureCode = "CUSTOM_VALIDATION_UNSUPPORTED" | "CUSTOM_R
   "CUSTOM_FIELD_IDENTITY_MISSING" | "CUSTOM_FIELD_IDENTITY_AMBIGUOUS" |
   "CUSTOM_OPTION_IDENTITY_MISSING" | "CUSTOM_OPTION_IDENTITY_AMBIGUOUS" |
   "APPLICATION_FORM_NOT_FOUND" | "APPLICATION_FORM_AMBIGUOUS" |
+  "APPLICATION_LISTING_CLOSED" | "APPLICATION_DESTINATION_IDENTITY_UNVERIFIED" | "APPLICATION_NAVIGATION_LIMIT" |
   "APPLICATION_SIGN_IN_REQUIRED" | "APPLICATION_SEARCH_RESULTS" | "APPLICATION_VERIFICATION_REQUIRED";
 export class ObservationContractError extends Error {
   readonly safeUserMessage: string;
   constructor(readonly code: ObservationFailureCode, counts?: {controlCount:number;metadataCount:number;unknownRequirednessCount:number}) {
     super(code);
-    this.safeUserMessage = code === "CUSTOM_REQUIREDNESS_UNRESOLVED"
+    const navigationMessages: Partial<Record<ObservationFailureCode,string>> = {
+      APPLICATION_LISTING_CLOSED: "This position is no longer accepting applications.",
+      APPLICATION_DESTINATION_IDENTITY_UNVERIFIED: "CareerOS could not verify that this application page matches the saved employer and job title. Review the application link before continuing.",
+      APPLICATION_NAVIGATION_LIMIT: "CareerOS reached the navigation limit before finding the application. Review the direct application link.",
+      APPLICATION_FORM_AMBIGUOUS: "CareerOS found more than one possible application destination or form. Review the application link.",
+      APPLICATION_SEARCH_RESULTS: "This link opens search results. Provide the direct link for this job.",
+      APPLICATION_SIGN_IN_REQUIRED: "Sign in is required before CareerOS can inspect this application.",
+      APPLICATION_VERIFICATION_REQUIRED: "The employer requires a verification step before CareerOS can inspect this application.",
+    };
+    this.safeUserMessage = navigationMessages[code] ?? (code === "CUSTOM_REQUIREDNESS_UNRESOLVED"
       ? "CareerOS found the application, but its required-field rules could not be established safely."
       : code === "CUSTOM_VALIDATION_UNSUPPORTED"
         ? "CareerOS found the application, but this site's required-field rules are not yet supported."
-        : "CareerOS could not establish a unique, complete application observation contract.";
+        : "CareerOS could not establish a unique, complete application observation contract.");
     if (counts) this.safeUserMessage += ` Observed application controls: ${Math.min(2000,Math.max(0,counts.controlCount))}; controls with explicit site metadata: ${Math.min(2000,Math.max(0,counts.metadataCount))}; unresolved requiredness controls: ${Math.min(2000,Math.max(0,counts.unknownRequirednessCount))}.`;
   }
 }

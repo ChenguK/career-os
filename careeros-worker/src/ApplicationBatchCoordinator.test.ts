@@ -32,3 +32,27 @@ it("correlates an HTTP 500 with the failed item without logging request credenti
     log.mockRestore();
   }
 });
+
+import {ObservationRunFailure, failureEvidence} from "./ObservationFailure.js";
+import {ObservationContractError} from "./ObservationContract.js";
+
+it.each([
+ ["APPLICATION_DESTINATION_IDENTITY_UNVERIFIED","WAITING_FOR_HUMAN","APPLICATION_LINK_REVIEW_REQUIRED"],
+ ["APPLICATION_LISTING_CLOSED","SKIPPED","JOB_CLOSED"],
+] as const)("classifies recorded %s and continues independent peers",async(category,state,resultCode)=>{
+ const claims=[{batchId:202,item:{id:1,applicationId:1},claimToken:"one"},{batchId:202,item:{id:2,applicationId:2},claimToken:"two"}];
+ const queue={claimNext:vi.fn(async()=>claims.shift()??null),report:vi.fn(async()=>{})};
+ const cause=new ObservationContractError(category);
+ const evidence=failureEvidence(cause,{provider:"GENERIC_HTML",phase:"FORM_DISCOVERY",operation:"FORM_DISCOVERY",
+  formDiscovered:false,collectionBegan:false,controlCount:null,normalizationBegan:false,persistenceBegan:false,
+  persistenceCompleted:false,providerMutated:false,observedAt:new Date().toISOString()});
+ const workflow={process:vi.fn(async(app:number)=>{
+  if(app===1)throw new ObservationRunFailure(evidence,cause);
+  return {state:"COMPLETED",resultCode:"FIXTURE_COMPLETED",safeReason:"Synthetic peer completed"} as const;
+ })};
+ expect(await new ApplicationBatchCoordinator(queue,workflow).run(202)).toBe(2);
+ expect(queue.report).toHaveBeenCalledWith(202,1,expect.objectContaining({
+  state,resultCode,
+ }));
+ expect(queue.report).toHaveBeenCalledWith(202,2,expect.objectContaining({state:"COMPLETED"}));
+});

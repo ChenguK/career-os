@@ -1,7 +1,8 @@
-import type { Locator, Page } from "playwright";
+import type { Locator, Page, Response } from "playwright";
 import type { ApprovedFieldPlanItem, FieldPreparationResult, FormObservation,
   ResumeUploadDiagnostic } from "../domain.js";
 import type { AtsAdapter, AtsCapabilities, FileControlState, SingleFilePayload } from "./AtsAdapter.js";
+import {ObservationNavigationError} from "../ObservationFailure.js";
 import { ObservationContractError } from "../ObservationContract.js";
 import {revealApplicationDisclosures} from "../ProgressiveFormDiscovery.js";
 
@@ -14,6 +15,65 @@ export class GenericHtmlAdapter implements AtsAdapter {
   readonly provider = "GENERIC_HTML";
   readonly standardsCapabilityProvider = "NATIVE_HTML" as const;
   private approvedOrigin: string | null = null;
+  private readonly navigationDestinations = new Set<string>();
+  private readonly redirectTransitions = new Set<string>();
+
+  /** Observation navigation only. This does not authorize fields, files or submission. */
+  permitsObservationNavigation(url: string, redirectedFrom?: string): boolean {
+    const destination = this.navigationUrl(url);
+    if (!destination) return false;
+    if (redirectedFrom) {
+      const predecessor=this.navigationUrl(redirectedFrom);
+      if(!predecessor || !(this.canHandle(predecessor)||this.navigationDestinations.has(predecessor.href)))return false;
+      const transition=predecessor.href+" -> "+destination.href;
+      if(!this.redirectTransitions.has(transition)){
+        if(this.redirectTransitions.size>=4)return false;
+        this.redirectTransitions.add(transition);
+      }
+      this.navigationDestinations.add(destination.href);
+    }
+    return this.canHandle(destination)||this.navigationDestinations.has(destination.href);
+  }
+
+  observeRedirects(response: Response | null): void {
+    if (!response) return;
+    const chain=[];
+    for(let request: import("playwright").Request|null=response.request();request;request=request.redirectedFrom())
+      chain.unshift(request);
+    if(chain.length>5)throw new ObservationContractError("APPLICATION_NAVIGATION_LIMIT");
+    for(const request of chain) {
+      if (request.method()!=="GET" || !this.permitsObservationNavigation(request.url(),request.redirectedFrom()?.url()))
+        throw new ObservationContractError("APPLICATION_DESTINATION_IDENTITY_UNVERIFIED");
+      const previous=request.redirectedFrom();
+      if(previous){
+        const source=new URL(previous.url()),destination=new URL(request.url());
+        console.info(JSON.stringify({event:"APPLICATION_NAVIGATION",stage:"REDIRECT",
+          source:source.origin+source.pathname,destination:destination.origin+destination.pathname}));
+      }
+    }
+  }
+
+  private navigationUrl(value: string): URL | null {
+    try {
+      const url = new URL(value);
+      if (url.protocol !== "https:" || url.username || url.password) return null;
+      url.hash = "";
+      return url;
+    } catch { return null; }
+  }
+
+  private async verifyJobIdentity(page: Page, identity: {company:string;title:string}): Promise<void> {
+    const normalize = (value:string) => value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim();
+    const title = normalize(identity.title);
+    const company = normalize(identity.company);
+    const headings = (await page.locator("h1:visible").allTextContents()).map(normalize);
+    const body = normalize(await page.locator("body").innerText());
+    if (!title || !company || !headings.includes(title) || !(" "+body+" ").includes(" "+company+" "))
+      throw new ObservationContractError("APPLICATION_DESTINATION_IDENTITY_UNVERIFIED");
+    const url=new URL(page.url());
+    console.info(JSON.stringify({event:"APPLICATION_NAVIGATION",stage:"IDENTITY_VERIFIED",destination:url.origin+url.pathname}));
+  }
+
   readonly capabilities: AtsCapabilities = {
     observation: this,
     publicDomObservation: this,
@@ -34,29 +94,73 @@ export class GenericHtmlAdapter implements AtsAdapter {
   constructor(private readonly formSelector = 'form:not([role="search"]):not([method="get" i])') {}
 
   // Called only during initial authorized observation. Later actions use the bound form directly.
-  async discoverApplicationForm(page: Page, authorizedUrl = page.url()): Promise<void> {
-    const forms = page.locator(this.formSelector);
-    const current = new URL(page.url());
-    if (/^\/(?:search|jobs\/search|jobs?-search)\/?$/i.test(current.pathname))
-      throw new ObservationContractError("APPLICATION_SEARCH_RESULTS");
+  async discoverApplicationForm(
+    page: Page, authorizedUrl = page.url(), identity?: {company:string;title:string}, validateNativeControls=true,
+  ): Promise<Page> {
     const authorized = new URL(authorizedUrl);
-    if (current.origin === authorized.origin && current.pathname === authorized.pathname && !await forms.first().isVisible()) {
-      const links = page.getByRole("link", {name:/^(apply|apply now|apply for this job)$/i});
-      if (await links.count() === 1 && await links.isVisible()) {
-        const href = await links.getAttribute("href");
-        const path = current.pathname.replace(/\/$/, "");
-        const destination = href && URL.canParse(href, current) ? new URL(href, current) : null;
-        if (destination && path && this.canHandle(destination)
-            && destination.pathname === path + "/apply") {
-          await page.goto(destination.toString(), {waitUntil:"domcontentloaded"});
-          if (!this.canHandle(new URL(page.url()))) throw new ObservationContractError("APPLICATION_FORM_NOT_FOUND");
-        }
+    const deadline = Date.now() + 30000;
+    for (let depth=0; depth<=4; depth++) {
+      const current = new URL(page.url());
+      if(await page.getByRole("heading",{name:/^(this (job|position) is no longer accepting applications|this (job|position) has been closed|position closed|job closed)[.!]?$/i}).count()>0)
+        throw new ObservationContractError("APPLICATION_LISTING_CLOSED");
+      if (/^\/(?:search|jobs\/search|jobs?-search)\/?$/i.test(current.pathname) ||
+          await page.getByRole("heading",{name:/^(job )?search results\b/i}).count() > 0)
+        throw new ObservationContractError("APPLICATION_SEARCH_RESULTS");
+      if (await page.locator('input[type="password"]:visible, iframe[title*="challenge" i]:visible, iframe[src*="hcaptcha"]:visible').count()>0)
+        throw new ObservationContractError(await page.locator('input[type="password"]:visible').count()
+          ? "APPLICATION_SIGN_IN_REQUIRED" : "APPLICATION_VERIFICATION_REQUIRED");
+      if (current.origin !== authorized.origin || current.pathname!==authorized.pathname && !this.navigationDestinations.has(current.href)) {
+        if (!identity) throw new ObservationContractError("APPLICATION_DESTINATION_IDENTITY_UNVERIFIED");
+        await this.verifyJobIdentity(page,identity);
+      }
+      if (await page.locator(this.formSelector).first().isVisible()) {
+        if(identity)await this.verifyJobIdentity(page,identity);
+        await this.openApplicationForm(page,validateNativeControls);
+        return page;
+      }
+      const links=page.getByRole("link",{name:/^(apply|apply now|apply for this job)$/i});
+      const visible=[];
+      for (const link of await links.all()) if (await link.isVisible()) visible.push(link);
+      if (visible.length>1) throw new ObservationContractError("APPLICATION_FORM_AMBIGUOUS");
+      if (visible.length!==1) break;
+      const link=visible[0];
+      const href=await link.getAttribute("href");
+      const destination=href && URL.canParse(href,current) ? this.navigationUrl(new URL(href,current).href) : null;
+      if (!destination || await link.getAttribute("download")!==null ||
+          await link.evaluate(element=>!!element.closest("form"))) break;
+      const path=current.pathname.replace(/\/$/,"");
+      const legacySameOrigin=current.origin===authorized.origin && current.pathname===authorized.pathname && destination.origin===authorized.origin && path &&
+        destination.pathname===path+"/apply";
+      if (identity || !legacySameOrigin) {
+        if (!identity) throw new ObservationContractError("APPLICATION_DESTINATION_IDENTITY_UNVERIFIED");
+        await this.verifyJobIdentity(page,identity);
+      }
+      if (depth===4 || Date.now()>=deadline)
+        throw new ObservationContractError("APPLICATION_NAVIGATION_LIMIT");
+      this.navigationDestinations.add(destination.href);
+      console.info(JSON.stringify({event:"APPLICATION_NAVIGATION",stage:"FOLLOW_APPLY",
+        source:current.origin+current.pathname,destination:destination.origin+destination.pathname}));
+      // Only explicit anchors are navigational evidence. Script-only controls need assistance.
+      // Resolve the anchor in this page so the existing observation session keeps ownership.
+      try {
+        this.observeRedirects(await page.goto(destination.href,{waitUntil:"domcontentloaded",timeout:Math.max(1,deadline-Date.now())}));
+      } catch(error) {
+        if(error instanceof ObservationContractError)throw error;
+        throw new ObservationNavigationError(
+          page.isClosed() || !page.context().browser()?.isConnected() ? "BROWSER_DISCONNECTED" :
+            error instanceof Error && error.name==="TimeoutError" ? "NAVIGATION_TIMEOUT" : "NAVIGATION_FAILED",error);
+      }
+      if (new URL(page.url()).origin!==authorized.origin) {
+        if (!identity) throw new ObservationContractError("APPLICATION_DESTINATION_IDENTITY_UNVERIFIED");
+        await this.verifyJobIdentity(page,identity);
       }
     }
-    await this.openApplicationForm(page);
+    await this.openApplicationForm(page,validateNativeControls);
+    if(identity)await this.verifyJobIdentity(page,identity);
+    return page;
   }
 
-  async openApplicationForm(page: Page): Promise<void> {
+  async openApplicationForm(page: Page, validateNativeControls=true): Promise<void> {
     const forms = page.locator(this.formSelector);
     if (await page.locator('input[type="password"]:visible').count() > 0)
       throw new ObservationContractError("APPLICATION_SIGN_IN_REQUIRED");
@@ -66,7 +170,7 @@ export class GenericHtmlAdapter implements AtsAdapter {
     catch { throw new ObservationContractError("APPLICATION_FORM_NOT_FOUND"); }
     if (await forms.count() !== 1)
       throw new ObservationContractError("APPLICATION_FORM_AMBIGUOUS");
-    if (await forms.getAttribute("novalidate") !== null)
+    if (validateNativeControls && await forms.getAttribute("novalidate") !== null)
       throw new ObservationContractError("CUSTOM_VALIDATION_UNSUPPORTED");
   }
 

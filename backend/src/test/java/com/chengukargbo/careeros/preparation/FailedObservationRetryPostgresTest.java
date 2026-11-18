@@ -32,6 +32,47 @@ class FailedObservationRetryPostgresTest {
   session=jdbc.queryForObject("insert into application_preparation_sessions(application_id,form_target_id,state,started_at,last_progress_at,completed_at,created_at,updated_at) values(?,?,'FAILED',now(),now(),now(),now(),now()) returning id",Long.class,app,target);
   jdbc.update("insert into observation_diagnostics(session_id,kind,phase,evidence_json) values(?,'PRIMARY','FORM_DISCOVERY',?)",session,PROOF);
  }
+ @Autowired com.chengukargbo.careeros.batch.ApplicationBatchService batches;
+ @Autowired com.chengukargbo.careeros.humanreview.HumanReviewService humans;
+ @Autowired jakarta.persistence.EntityManager entities;
+ @Autowired ObservationDiagnosticService diagnostics;
+ @Test void recordedNavigationFailureCreatesOneActionableLinkTask(){
+  jdbc.update("delete from observation_diagnostics where session_id=?",session);
+  jdbc.update("update application_preparation_sessions set state='OPENING',completed_at=null where id=?",session);
+  var evidence=new ObservationDiagnosticDtos.Evidence(ObservationDiagnosticDtos.Provider.GENERIC_HTML,
+   ObservationDiagnosticDtos.Phase.FORM_DISCOVERY,ObservationDiagnosticDtos.Phase.FORM_DISCOVERY,
+   false,false,null,false,false,false,false,java.time.OffsetDateTime.now(),
+   ObservationDiagnosticDtos.Category.APPLICATION_DESTINATION_IDENTITY_UNVERIFIED,
+   ObservationDiagnosticDtos.ExceptionType.Error,null,false);
+  diagnostics.failure(app,session,evidence);
+  diagnostics.failure(app,session,evidence);
+  entities.flush();
+  assertThat(jdbc.queryForObject("select count(*) from application_human_review_tasks where application_id=? and external_control_id='CAREEROS_APPLICATION_LINK' and state<>'RESOLVED'",Integer.class,app)).isEqualTo(1);
+  assertThat(jdbc.queryForObject("select state from application_preparation_sessions where id=?",String.class,session)).isEqualTo("FAILED");
+  assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Integer.class,app)).isZero();
+ }
+
+ @Test void applicationLinkRecoveryUsesOneExistingTaskAndPreservesTheFailedSession(){
+  var first=humans.queueApplicationLink(app,session);
+  assertThat(humans.queueApplicationLink(app,null).id()).isEqualTo(first.id());
+  assertThat(first.externalControlId()).isEqualTo("CAREEROS_APPLICATION_LINK");
+  assertThat(jdbc.queryForObject("select count(*) from application_human_review_tasks where application_id=? and external_control_id='CAREEROS_APPLICATION_LINK' and state<>'RESOLVED'",Integer.class,app)).isEqualTo(1);
+  assertThat(jdbc.queryForObject("select state from application_preparation_sessions where id=?",String.class,session)).isEqualTo("FAILED");
+  assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Integer.class,app)).isZero();
+  humans.resolveApplicationLink(app,"https://tracking.example/job?token=private","https://employer.example/apply");
+  entities.flush();
+  assertThat(jdbc.queryForObject("select safe_metadata_json->>'previousUrl' from human_intervention_events where human_review_task_id=? and event_type='ACTIVITY_COMPLETED'",String.class,first.id()))
+   .isEqualTo("https://tracking.example/job");
+  assertThat(jdbc.queryForObject("select state from application_human_review_tasks where id=?",String.class,first.id())).isEqualTo("RESOLVED");
+ }
+
+ @Test void unverifiedDestinationOffersTheExistingLinkEditor(){
+  jdbc.update("update observation_diagnostics set evidence_json=(evidence_json::jsonb || jsonb_build_object('category','APPLICATION_DESTINATION_IDENTITY_UNVERIFIED'))::text where session_id=?",session);
+  var boundary=org.mockito.Mockito.mock(PreparationNextBoundaryService.Boundary.class);
+  org.mockito.Mockito.when(boundary.kind()).thenReturn("PREPARATION");
+  assertThat(batches.applicantAction(app,boundary).kind()).isEqualTo("EDIT_LINK");
+  assertThat(jdbc.queryForObject("select state from application_preparation_sessions where id=?",String.class,session)).isEqualTo("FAILED");
+ }
  @Test void preservesFailureAndCreatesOnlyFreshLocalRetryBeforeNewConsent()throws Exception{
   assertThat(preparation.get(app).observationRetryAvailable()).isTrue();
   mvc.perform(get("/api/applications/{id}/needs-you",app)).andExpect(status().isOk()).andExpect(jsonPath("company").value(companyName)).andExpect(jsonPath("coverLetter.selected").value(false));

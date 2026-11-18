@@ -122,7 +122,7 @@ public class JobOpportunityService {
         JobOpportunity updatedJob =
             jobRepository.saveAndFlush(job);
 
-        if(applications!=null&&job.getNormalizedApplicationUrl()!=null&&(!java.util.Objects.equals(previousUrl,job.getApplicationUrl())||!java.util.Objects.equals(previousTitle,job.getPositionTitle())))applications.findByJobOpportunityId(id).ifPresent(app->humans.resolveApplicationLink(app.getId()));
+        if(applications!=null&&job.getNormalizedApplicationUrl()!=null&&(!java.util.Objects.equals(previousUrl,job.getApplicationUrl())||!java.util.Objects.equals(previousTitle,job.getPositionTitle())))applications.findByJobOpportunityId(id).ifPresent(app->humans.resolveApplicationLink(app.getId(),previousUrl,job.getApplicationUrl()));
         return JobOpportunityResponse.from(updatedJob);
     }
 

@@ -9,6 +9,8 @@ import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import static com.chengukargbo.careeros.preparation.ObservationDiagnosticDtos.*;
 @Service
 public class ObservationDiagnosticService {
+ @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy
+ private com.chengukargbo.careeros.humanreview.HumanReviewService humans;
  private final JdbcTemplate jdbc;private final ApplicationPreparationSessionRepository sessions;
  private final PreparationWorkerService workers;private final ObjectMapper json=new ObjectMapper();
  public ObservationDiagnosticService(JdbcTemplate jdbc,ApplicationPreparationSessionRepository sessions,PreparationWorkerService workers){this.jdbc=jdbc;this.sessions=sessions;this.workers=workers;}
@@ -27,6 +29,9 @@ public class ObservationDiagnosticService {
   PreparationEnums.ProviderFailureCode code=null;
   try{code=PreparationEnums.ProviderFailureCode.valueOf(e.category().name());}catch(IllegalArgumentException ignored){}
   if(owned.getState().active())workers.failed(app,session,new PreparationDtos.WorkerFailureRequest(explanation(e),false,code));
+  if(humans!=null&&Set.of(Category.APPLICATION_DESTINATION_IDENTITY_UNVERIFIED,Category.APPLICATION_SEARCH_RESULTS,
+    Category.APPLICATION_FORM_AMBIGUOUS,Category.APPLICATION_NAVIGATION_LIMIT).contains(e.category()))
+   humans.queueApplicationLink(app,session);
  }
  @Transactional public void claim(Long app,Long session){
   var s=owned(app,session);if(s.getState()!=PreparationEnums.SessionState.INITIALIZED)throw invalid();

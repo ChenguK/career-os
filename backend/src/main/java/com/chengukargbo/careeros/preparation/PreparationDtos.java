@@ -11,8 +11,11 @@ public final class PreparationDtos {
 
     public record Response(
         PreparationCapability capability,
-        Session session, boolean observationRetryAvailable, boolean jobContextRequired
-    ) {public Response(PreparationCapability capability,Session session){this(capability,session,false,false);}
+        Session session, boolean observationRetryAvailable, boolean jobContextRequired, JobIdentity jobIdentity
+    ) {
+      public record JobIdentity(String company, String title) {}
+      public Response(PreparationCapability capability,Session session,boolean retry,boolean context){this(capability,session,retry,context,null);}
+      public Response(PreparationCapability capability,Session session){this(capability,session,false,false);}
       public Response(PreparationCapability capability,Session session,boolean retry){this(capability,session,retry,false);}}
 
     public record Session(

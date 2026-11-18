@@ -1,5 +1,5 @@
 import { chromium, type Browser } from "playwright";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { GenericHtmlAdapter } from "./GenericHtmlAdapter.js";
 
 let browser: Browser;
@@ -167,4 +167,209 @@ it.each([
     await page.goto("https://fixture.example"+path);
     await expect(new GenericHtmlAdapter().discoverApplicationForm(page)).rejects.toThrow(code);
   } finally { await page.close(); }
+});
+
+it("follows a verified external Apply anchor while retaining mutation boundaries",async()=>{
+ const page=await browser.newPage();
+ const adapter=new GenericHtmlAdapter();
+ adapter.canHandle(new URL("https://listing.example/jobs/42"));
+ try{
+  await page.route("**/*",async route=>{
+   const request=route.request();
+   if(request.isNavigationRequest()&&!adapter.permitsObservationNavigation(request.url(),request.redirectedFrom()?.url()))return route.abort();
+   return route.fulfill({contentType:"text/html",body:new URL(request.url()).hostname==="listing.example"
+    ? '<h1>Software Engineer</h1><p>Fixture Company</p><a href="https://employer.example/applications/42?source=tracking" target="_blank">Apply now</a>'
+    : '<h1>Software Engineer</h1><p>Fixture Company</p><form><label>Email<input id="email"></label></form>'});
+  });
+  await page.goto("https://listing.example/jobs/42");
+  await adapter.discoverApplicationForm(page,page.url(),{company:"Fixture Company",title:"Software Engineer"});
+  expect(page.url()).toBe("https://employer.example/applications/42?source=tracking");
+  expect((await adapter.collectObservation(page)).questions[0].externalQuestionId).toBe("id:email");
+  expect(await page.locator("#email").inputValue()).toBe("");
+  expect(adapter.canHandle(new URL(page.url()))).toBe(false);
+  expect(adapter.permitsObservationNavigation("https://employer.example/applications/other")).toBe(false);
+ }finally{await page.close();}
+});
+
+it("rejects an unrelated destination before collecting its fields",async()=>{
+ const page=await browser.newPage();const adapter=new GenericHtmlAdapter();
+ adapter.canHandle(new URL("https://listing.example/jobs/42"));
+ try{
+  await page.route("**/*",route=>route.fulfill({contentType:"text/html",body:new URL(route.request().url()).hostname==="listing.example"
+   ? '<h1>Software Engineer</h1><p>Fixture Company</p><a href="https://employer.example/apply">Apply</a>'
+   : '<h1>Different role</h1><p>Different Company</p><form><input id="email"></form>'}));
+  await page.goto("https://listing.example/jobs/42");
+  await expect(adapter.discoverApplicationForm(page,page.url(),{company:"Fixture Company",title:"Software Engineer"}))
+   .rejects.toThrow("APPLICATION_DESTINATION_IDENTITY_UNVERIFIED");
+  expect(await page.locator("#email").inputValue()).toBe("");
+ }finally{await page.close();}
+});
+
+it("requires canonical identity before following an external application",async()=>{
+ const page=await browser.newPage();const adapter=new GenericHtmlAdapter();
+ try{
+  await page.route("**/*",route=>route.fulfill({contentType:"text/html",body:'<h1>Software Engineer</h1><p>Fixture Company</p><a href="https://employer.example/apply">Apply</a>'}));
+  await page.goto("https://listing.example/jobs/42");
+  await expect(adapter.discoverApplicationForm(page)).rejects.toThrow("APPLICATION_DESTINATION_IDENTITY_UNVERIFIED");
+  expect(new URL(page.url()).hostname).toBe("listing.example");
+ }finally{await page.close();}
+});
+
+it("bounds observation redirects without granting another origin mutation support",()=>{
+ const adapter=new GenericHtmlAdapter();adapter.canHandle(new URL("https://tracking.example/job"));
+ let source="https://tracking.example/job";
+ for(let hop=1;hop<=4;hop++){
+  const destination=`https://redirect-${hop}.example/job`;
+  expect(adapter.permitsObservationNavigation(destination,source)).toBe(true);
+  source=destination;
+ }
+ expect(adapter.permitsObservationNavigation("https://fifth.example/job",source)).toBe(false);
+ expect(adapter.permitsObservationNavigation("http://insecure.example/job",source)).toBe(false);
+ expect(adapter.permitsObservationNavigation("https://user:secret@unsafe.example/job",source)).toBe(false);
+});
+
+it("resolves a tracking redirect and follows the verified listing to its form",async()=>{
+ const {createServer}=await import("node:https");
+ const {mkdtempSync,readFileSync,rmSync}=await import("node:fs");
+ const {tmpdir}=await import("node:os");
+ const {join}=await import("node:path");
+ const {execFileSync}=await import("node:child_process");
+ const directory=mkdtempSync(join(tmpdir(),"careeros-navigation-"));
+ execFileSync("openssl",["req","-x509","-newkey","rsa:2048","-nodes","-keyout",join(directory,"key"),"-out",join(directory,"cert"),"-days","1","-subj","/CN=localhost"],{stdio:"ignore"});
+ let origin="";
+ const methods:string[]=[];
+ let providerMode=false;
+ const server=createServer({key:readFileSync(join(directory,"key")),cert:readFileSync(join(directory,"cert"))},(request,response)=>{
+  methods.push(request.method??"");
+  if(request.url==="/start"){response.writeHead(302,{location:origin+"/listing"});response.end();return;}
+  response.setHeader("content-type","text/html");
+  response.end('<h1>Software Engineer</h1><p>Fixture Company</p>'+(request.url==="/listing"
+   ? '<a href="/apply">Apply</a>' : `<form ${providerMode?"novalidate":""}><input id="email"></form>`));
+ });
+ await new Promise<void>(resolve=>server.listen(0,resolve));
+ const port=(server.address() as import("node:net").AddressInfo).port;
+ origin="https://localhost:"+port;
+ const context=await browser.newContext({ignoreHTTPSErrors:true});
+ const page=await context.newPage();const adapter=new GenericHtmlAdapter();
+ const source="https://127.0.0.1:"+port+"/start";
+ adapter.canHandle(new URL(source));
+ try{
+  const response=await page.goto(source);
+  adapter.observeRedirects(response);
+  await adapter.discoverApplicationForm(page,source,{company:"Fixture Company",title:"Software Engineer"});
+  expect(page.url()).toBe(origin+"/apply");
+  expect(await page.locator("#email").inputValue()).toBe("");
+  const {runApplication}=await import("../worker.js");
+  const client={
+   getPreparation:vi.fn().mockResolvedValue({capability:"INSPECTION",jobIdentity:{company:"Fixture Company",title:"Software Engineer"},
+    session:{id:202,applicationId:203,state:"INITIALIZED",normalizedFormUrl:source}}),
+   getAutomation:vi.fn().mockResolvedValue({state:"APPROVED_FOR_PREP",submissionMode:"PREPARE_ONLY"}),
+   getLock:vi.fn().mockResolvedValue({lockState:"NOT_SUBMITTED"}),
+   markOpening:vi.fn(),markCollectingQuestions:vi.fn(),recordObservations:vi.fn(),markFailed:vi.fn(),
+  };
+  const workerBrowser=await chromium.launch();
+  try{
+   const workerAdapter=new GenericHtmlAdapter();
+   expect(await runApplication(203,{client:client as unknown as import("../backend/CareerOsClient.js").CareerOsClient,
+    adapters:[workerAdapter],launchBrowser:async()=>({
+     newContext:(options:import("playwright").BrowserContextOptions)=>workerBrowser.newContext({...options,ignoreHTTPSErrors:true}),
+     isConnected:()=>workerBrowser.isConnected(),close:()=>workerBrowser.close(),
+    }) as never})).toBe("GENERIC_HTML");
+   expect(client.recordObservations).toHaveBeenCalledWith(203,202,
+    expect.objectContaining({normalizedFormUrl:origin+"/apply"}),
+    expect.arrayContaining([expect.objectContaining({externalQuestionId:"id:email"})]),[],undefined,undefined);
+   expect(client.markFailed).not.toHaveBeenCalled();
+   expect(new Set(methods)).toEqual(new Set(["GET"]));
+  }finally{await workerBrowser.close();}
+  providerMode=true;
+  client.recordObservations.mockClear();
+  const provider={
+   provider:"ASHBY",
+   canHandle:(url:URL)=>url.hostname==="localhost"&&url.pathname==="/apply",
+   beforeObservationNavigation:vi.fn(),
+   openApplicationForm:vi.fn(async(surface:import("playwright").Page)=>{await surface.locator("form").waitFor();}),
+   inspectIdentity:async(surface:import("playwright").Page)=>({normalizedFormUrl:surface.url(),externalRequisitionId:"42",externalFormKey:"fixture:42"}),
+   collectObservation:async()=>({
+    questions:[{externalQuestionId:"id:email",questionText:"Email",
+     answerType:"TEXT" as const,required:false,pageKey:"application",displayOrder:0,options:[]}],materialRequirements:[],
+   }),
+  };
+  const providerBrowser=await chromium.launch();
+  try{
+   expect(await runApplication(203,{client:client as unknown as import("../backend/CareerOsClient.js").CareerOsClient,
+    adapters:[provider,new GenericHtmlAdapter()],launchBrowser:async()=>({
+     newContext:(options:import("playwright").BrowserContextOptions)=>providerBrowser.newContext({...options,ignoreHTTPSErrors:true}),
+     isConnected:()=>providerBrowser.isConnected(),close:()=>providerBrowser.close(),
+    }) as never})).toBe("ASHBY");
+   expect(provider.beforeObservationNavigation).toHaveBeenCalledOnce();
+   expect(provider.openApplicationForm).toHaveBeenCalledOnce();
+   expect(client.recordObservations).toHaveBeenCalledOnce();
+   expect(new Set(methods)).toEqual(new Set(["GET"]));
+  }finally{await providerBrowser.close();}
+
+
+ }finally{
+  await context.close();
+  await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
+  rmSync(directory,{recursive:true,force:true});
+ }
+});
+
+
+it("does not choose among multiple application destinations",async()=>{
+ const page=await browser.newPage();const adapter=new GenericHtmlAdapter();
+ try{
+  await page.route("**/*",route=>route.fulfill({contentType:"text/html",body:'<h1>Software Engineer</h1><p>Fixture Company</p><a href="https://one.example/apply">Apply</a><a href="https://two.example/apply">Apply</a>'}));
+  await page.goto("https://listing.example/jobs/42");
+  await expect(adapter.discoverApplicationForm(page,page.url(),{company:"Fixture Company",title:"Software Engineer"}))
+   .rejects.toThrow("APPLICATION_FORM_AMBIGUOUS");
+  expect(page.url()).toBe("https://listing.example/jobs/42");
+ }finally{await page.close();}
+});
+
+it("bounds repeated Apply traversal before any application interaction",async()=>{
+ const page=await browser.newPage();const adapter=new GenericHtmlAdapter();
+ const source="https://listing.example/jobs/42";
+ adapter.canHandle(new URL(source));
+ try{
+  await page.route("**/*",route=>{
+   const url=new URL(route.request().url());
+   const step=Number(url.searchParams.get("step")??0);
+   return route.fulfill({contentType:"text/html",body:`<h1>Software Engineer</h1><p>Fixture Company</p><a href="/jobs/42?step=${step+1}">Apply</a>`});
+  });
+  await page.goto(source);
+  await expect(adapter.discoverApplicationForm(page,source,{company:"Fixture Company",title:"Software Engineer"}))
+   .rejects.toThrow("APPLICATION_NAVIGATION_LIMIT");
+  expect(new URL(page.url()).searchParams.get("step")).toBe("4");
+ }finally{await page.close();}
+});
+
+it("checks the canonical job even when a replacement URL directly opens a form",async()=>{
+ const page=await browser.newPage();const adapter=new GenericHtmlAdapter();
+ try{
+  await page.route("**/*",route=>route.fulfill({contentType:"text/html",body:'<h1>Different role</h1><p>Fixture Company</p><form><input id="email"></form>'}));
+  await page.goto("https://employer.example/other-application");
+  await expect(adapter.discoverApplicationForm(page,page.url(),{company:"Fixture Company",title:"Software Engineer"}))
+   .rejects.toThrow("APPLICATION_DESTINATION_IDENTITY_UNVERIFIED");
+  expect(await page.locator("#email").inputValue()).toBe("");
+ }finally{await page.close();}
+});
+
+it("recognizes an explicitly closed listing without inferring closure from a missing form",async()=>{
+ const page=await browser.newPage();
+ try{
+  await page.route("**/*",route=>route.fulfill({contentType:"text/html",body:'<h1>This position is no longer accepting applications</h1>'}));
+  await page.goto("https://listing.example/jobs/42");
+  await expect(new GenericHtmlAdapter().discoverApplicationForm(page)).rejects.toThrow("APPLICATION_LISTING_CLOSED");
+ }finally{await page.close();}
+});
+
+it("keeps an employer application discoverable when the site also has a search box",async()=>{
+ const page=await browser.newPage();
+ try{
+  await page.route("**/*",route=>route.fulfill({contentType:"text/html",body:'<form role="search" method="get"><input name="search"></form><h1>Software Engineer</h1><p>Fixture Company</p><form><input id="email"></form>'}));
+  await page.goto("https://employer.example/application");
+  await new GenericHtmlAdapter().discoverApplicationForm(page,page.url(),{company:"Fixture Company",title:"Software Engineer"});
+  expect(await page.locator("#email").inputValue()).toBe("");
+ }finally{await page.close();}
 });

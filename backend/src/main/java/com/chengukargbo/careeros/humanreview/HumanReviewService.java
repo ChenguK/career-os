@@ -43,6 +43,15 @@ public class HumanReviewService {
     public AutomationBatch createBatch(){return batches.save(new AutomationBatch());}
     public AutomationBatch availability(Long id,String decision){AutomationBatch batch=batches.findById(id).orElseThrow(()->new BusinessValidationException("Automation batch not found"));if("SAVE_FOR_LATER".equals(decision)||"TIMEOUT".equals(decision))batch.deferHumanTasks();else if(!"YES".equals(decision))throw new BusinessValidationException("Unsupported availability decision");return batch;}
     public TaskView queue(Long applicationId,Long batchId,Category category,String explanation,String externalControlId,Long sessionId){if(!applications.existsById(applicationId))throw new BusinessValidationException("Application not found");if(batchId!=null&&!batches.existsById(batchId))throw new BusinessValidationException("Automation batch not found");return view(tasks.save(new HumanReviewTask(applicationId,batchId,category,explanation,externalControlId,sessionId)));}
+    public TaskView queueApplicationLink(Long applicationId, Long sessionId) {
+        applications.lockForMaterialSelectionById(applicationId);
+        return active(applicationId).stream()
+            .filter(task -> "CAREEROS_APPLICATION_LINK".equals(task.getExternalControlId()))
+            .findFirst().map(this::view)
+            .orElseGet(() -> queue(applicationId,null,Category.REVIEW_REQUIRED_FIELDS,
+                "Review the direct application link for this employer and position.",
+                "CAREEROS_APPLICATION_LINK",sessionId));
+    }
     public TaskView queuePreparationApproval(Long applicationId,Long batchId){return active(applicationId).stream().filter(t->PREPARATION_APPROVAL_CONTROL.equals(t.getExternalControlId())&&Objects.equals(batchId,t.getBatchId())).findFirst().map(this::view).orElseGet(()->queue(applicationId,batchId,Category.REVIEW_REQUIRED_FIELDS,"Review this application and approve CareerOS to prepare it. This does not authorize provider submission.",PREPARATION_APPROVAL_CONTROL,null));}
     public void resolveAutomaticResumeSelection(Long applicationId) {
         active(applicationId).stream()
@@ -53,7 +62,23 @@ public class HumanReviewService {
             });
     }
 
-    public void resolveApplicationLink(Long applicationId){active(applicationId).stream().filter(t->"CAREEROS_APPLICATION_LINK".equals(t.getExternalControlId())).forEach(t->{t.resolve();recordActivityCompletion(t,"APPLICATION_LINK_CORRECTED");});}
+    public void resolveApplicationLink(Long applicationId){resolveApplicationLink(applicationId,null,null);}
+    public void resolveApplicationLink(Long applicationId,String previousUrl,String currentUrl){
+        String metadata=new tools.jackson.databind.ObjectMapper().writeValueAsString(Map.of(
+            "previousUrl",navigationHistoryUrl(previousUrl),"currentUrl",navigationHistoryUrl(currentUrl)));
+        active(applicationId).stream()
+            .filter(task->"CAREEROS_APPLICATION_LINK".equals(task.getExternalControlId()))
+            .forEach(task->{task.resolve();recordTaskEvent(task,"APPLICATION_LINK_CORRECTED","ACTIVITY_COMPLETED",metadata);});
+    }
+    private String navigationHistoryUrl(String value){
+        if(value==null)return "";
+        try{
+            var uri=java.net.URI.create(value);
+            if(!Set.of("https","http").contains(uri.getScheme())||uri.getHost()==null)return "";
+            return uri.getScheme()+"://"+uri.getHost()+(uri.getPort()==-1?"":":"+uri.getPort())+
+                Objects.toString(uri.getRawPath(),"");
+        }catch(IllegalArgumentException error){return "";}
+    }
     public void supersedePreparationApproval(Long applicationId,Long batchId){active(applicationId).stream().filter(t->PREPARATION_APPROVAL_CONTROL.equals(t.getExternalControlId())&&Objects.equals(batchId,t.getBatchId())).forEach(t->{t.resolve();recordTaskEvent(t,"LEGACY_PREPARATION_APPROVAL_SUPERSEDED","TASK_SUPERSEDED");});}
     public void resolvePreparationApproval(Long applicationId,Long batchId){active(applicationId).stream().filter(t->PREPARATION_APPROVAL_CONTROL.equals(t.getExternalControlId())&&Objects.equals(batchId,t.getBatchId())).forEach(t->{t.resolve();recordActivityCompletion(t,"PREPARATION_APPROVAL_ACCEPTED");});}
     @Transactional(readOnly=true) public List<TaskView> details(Long applicationId){return visible(applicationId).stream().map(this::view).toList();}

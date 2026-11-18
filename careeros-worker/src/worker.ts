@@ -1,3 +1,4 @@
+import {ObservationContractError} from "./ObservationContract.js";
 import {ObservationNavigationError} from "./ObservationFailure.js";
 import {executeApprovedFields} from './GuardedFieldExecution.js';
 import {mismatchCategories,boundedFormFailure,formDiagnostic,FormCompatibilityError} from "./FormCompatibilityDiagnostics.js";
@@ -212,8 +213,8 @@ export async function runApplication(applicationId: number,
   if (preparation.session.state === "INITIALIZED") {
     await validateInspectionAuthority(dependencies.client, applicationId);
     const registry=adapterRegistry(dependencies);
-    const adapter = registry.resolve(new URL(preparation.session.normalizedFormUrl));
-    const observation=adapter.capabilities?.customValidationObservation ?? registry.capability(adapter,"observation");
+    let adapter = registry.resolve(new URL(preparation.session.normalizedFormUrl));
+    let observation=adapter.capabilities?.customValidationObservation ?? registry.capability(adapter,"observation");
     await dependencies.client.markOpening(applicationId, preparation.session.id);
     let browser: Browser | undefined;
     let context: BrowserContext | undefined;
@@ -236,9 +237,15 @@ export async function runApplication(applicationId: number,
       let restrictedDestination = false;
       await context.route("**/*", async route => {
         const request = route.request();
+        if(adapter instanceof GenericHtmlAdapter && !["GET","HEAD","OPTIONS"].includes(request.method())){
+          await route.abort("blockedbyclient");
+          return;
+        }
         if (request.isNavigationRequest() && request.frame() === request.frame().page().mainFrame()) {
           let allowed: boolean;
-          try { allowed = adapter.canHandle(new URL(request.url())); } catch { allowed = false; }
+          try { allowed = adapter instanceof GenericHtmlAdapter
+            ? request.method()==="GET" && adapter.permitsObservationNavigation(request.url(),request.redirectedFrom()?.url())
+            : adapter.canHandle(new URL(request.url())); } catch { allowed = false; }
           if (!allowed) { restrictedDestination = true; await route.abort("blockedbyclient"); return; }
         }
         await route.continue();
@@ -246,19 +253,30 @@ export async function runApplication(applicationId: number,
       const page = await context.newPage();
       await observation.beforeObservationNavigation?.(page);
       try {
-        await page.goto(preparation.session.normalizedFormUrl, { waitUntil: "domcontentloaded" });
+        const response=await page.goto(preparation.session.normalizedFormUrl, { waitUntil: "domcontentloaded" });
+        if(adapter instanceof GenericHtmlAdapter)adapter.observeRedirects(response);
       } catch (error) {
+        if(error instanceof ObservationContractError)throw error;
         throw new ObservationNavigationError(
           restrictedDestination ? "DESTINATION_RESTRICTED" :
             !browser.isConnected() || page.isClosed() ? "BROWSER_DISCONNECTED" :
               error instanceof Error && error.name === "TimeoutError" ? "NAVIGATION_TIMEOUT" : "NAVIGATION_FAILED",
           error);
       }
-      if (!adapter.canHandle(new URL(page.url()))) {
+      if (!(adapter instanceof GenericHtmlAdapter ? adapter.permitsObservationNavigation(page.url()) : adapter.canHandle(new URL(page.url())))) {
         throw new ObservationNavigationError("DESTINATION_RESTRICTED", null);
       }
-      if (adapter instanceof GenericHtmlAdapter) await adapter.discoverApplicationForm(page, preparation.session.normalizedFormUrl);
-      else await observation.openApplicationForm(page);
+      if (adapter instanceof GenericHtmlAdapter) {
+        await adapter.discoverApplicationForm(page,preparation.session.normalizedFormUrl,preparation.jobIdentity??undefined,false);
+        const destinationAdapter=registry.find(new URL(page.url()));
+        if(destinationAdapter && destinationAdapter!==adapter){
+          adapter=destinationAdapter;
+          observation=adapter.capabilities?.customValidationObservation ?? registry.capability(adapter,"observation");
+          progress.provider=adapter.provider;
+          await observation.beforeObservationNavigation?.(page);
+        }
+      }
+      await observation.openApplicationForm(page);
       progress.formDiscovered=true;
       await validateInspectionAuthority(dependencies.client, applicationId);
       const identity = await observation.inspectIdentity(page);
