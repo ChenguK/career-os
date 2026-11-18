@@ -26,7 +26,7 @@ import type {
 import type {FinalizationEvidence} from "../adapters/AtsAdapter.js";
 import type {ObservationProgress,ObservationFailureEvidence} from '../ObservationFailure.js';
 export class BackendRequestError extends Error {
-  constructor(readonly status:number,message:string,readonly observationFailureReason:string|null=null,readonly code:string|null=null){super(message);}
+  constructor(readonly status:number,message:string,readonly observationFailureReason:string|null=null,readonly code:string|null=null,readonly operation:string|null=null){super(message);}
 }
 
 export class CareerOsClient {
@@ -352,7 +352,8 @@ export class CareerOsClient {
         if(body.code==="JOB_ELIGIBILITY_CONFLICT")code=body.code;
         if(body.observationFailureReason&&['DATABASE_DUPLICATE_ID','DATABASE_CHECK_REJECTED','DATABASE_MISSING_REQUIRED_COLUMN','DATABASE_VALUE_TOO_LONG','DATABASE_CONSTRAINT_REJECTED','DATABASE_UNAVAILABLE','BACKEND_VALIDATION_REJECTED','UNEXPECTED_BACKEND_ERROR'].includes(body.observationFailureReason))reason=body.observationFailureReason;
       } catch { /* Keep the safe status-only message. */ }
-      throw new BackendRequestError(response.status,message,reason,code);
+      const operation = `${init?.method ?? "GET"} ${path.split("?")[0]}`;
+      throw new BackendRequestError(response.status,message,reason,code,operation);
     }
     if(response.status===204)return undefined;
     const body=await response.text();
