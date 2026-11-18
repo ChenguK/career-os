@@ -31,7 +31,7 @@ import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook
   const response=await route.fetch({url:api+url.pathname+url.search});if(req.method()==='POST'&&url.pathname==='/api/application-batches'&&response.ok())fixtureBatchId=(await response.json()).id;if(!response.ok())console.error("Fixture API failure",req.method(),url.pathname,response.status(),await response.text());await route.fulfill({response});
  }catch(error){if(closing&&req.method()==='GET')return;throw error;}});
  const page=await context.newPage();page.on('pageerror',error=>console.error('Editor fixture browser error:',error));console.error('editor fixture: opening existing editor');await page.goto(ui+'/__editor');await page.getByRole('button',{name:'Edit Application',exact:true}).click();
- await page.getByRole('heading',{name:'Job Details',exact:true}).waitFor();await page.getByRole('heading',{name:'Application Details',exact:true}).waitFor();await page.getByRole('heading',{name:'Preparation & Progress',exact:true}).waitFor();console.error('editor fixture: canonical fields displayed');
+ await page.getByRole('heading',{name:'Job Details',exact:true}).waitFor();await page.getByRole('heading',{name:'Application Details',exact:true}).waitFor();await page.getByRole('heading',{name:'Application Progress',exact:true}).waitFor();console.error('editor fixture: canonical fields displayed');
  await page.setViewportSize({width:420,height:760});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Unified editor fits a narrow viewport');await page.screenshot({path:'/private/tmp/careeros-183-editor.png',fullPage:true});await page.setViewportSize({width:1100,height:760});
  assert.equal(await page.getByText('Application Lock',{exact:true}).count(),0);assert.equal(await page.getByRole('heading',{name:'Needs You queue'}).count(),0);
  if(mode==='context'){
@@ -53,14 +53,24 @@ import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook
   assert.equal(await page.getByRole('button',{name:'Review Needs You',exact:true}).count(),0);
   await page.getByText('No cover letter selected',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Retry This Application',exact:true}).click();
-  await page.getByText(/already included in processing/).waitFor();
+  await page.getByText('CareerOS is working on this application.',{exact:true}).waitFor();
+  await page.waitForFunction(()=>{
+   const status=document.querySelector('#application-progress-heading')?.parentElement?.querySelector('[role="status"]');
+   const bounds=status?.getBoundingClientRect();
+   return status===document.activeElement&&scrollY>0&&bounds&&bounds.top>=0&&bounds.bottom<=innerHeight;
+  });
   const retries=posts.filter(p=>p.path.endsWith('/preparation/retry'));assert.equal(retries.length,1);assert.equal(retries[0].search,'?observationOnly=true');
   const starts=posts.filter(p=>p.path==='/api/application-batches');assert.equal(starts.length,1);assert.deepEqual(starts[0].body,{applicationIds:[Number(app)],preparationAuthorized:true,submissionAuthorized:true,writingAuthorized:true});
   assert.equal(context.pages().length,1);console.log('VERIFIED_FAILED_OBSERVATION_RETRY_WITH_FRESH_SCOPE_AND_NO_REFRESH_CONTROL');
  }else{
  await page.getByLabel('Application URL',{exact:true}).fill('https://jobs.ashbyhq.com/upload-fixture/requisition');await page.getByRole('button',{name:'Save Job Details',exact:true}).click();await page.getByText('Job details saved.',{exact:true}).waitFor();console.error('editor fixture: employer link saved');
  await page.getByLabel('Application Details editor').getByLabel('Notes',{exact:true}).fill('Synthetic applicant editor note');await page.getByRole('button',{name:'Save Application Details',exact:true}).click();await page.getByText('Application details saved.',{exact:true}).waitFor();console.error('editor fixture: application notes saved');
- await page.getByRole('button',{name:'Start This Application',exact:true}).click();await page.getByText(/already included in processing/).waitFor();
+ await page.getByRole('button',{name:'Start This Application',exact:true}).click();await page.getByText('CareerOS is working on this application.',{exact:true}).waitFor();
+  await page.waitForFunction(()=>{
+   const status=document.querySelector('#application-progress-heading')?.parentElement?.querySelector('[role="status"]');
+   const bounds=status?.getBoundingClientRect();
+   return status===document.activeElement&&scrollY>0&&bounds&&bounds.top>=0&&bounds.bottom<=innerHeight;
+  });
  assert.equal(posts.filter(p=>p.path==='/api/application-batches').length,1);const consent=posts.find(p=>p.path==='/api/application-batches').body;assert.deepEqual(consent.applicationIds,[Number(app)]);assert.equal(consent.preparationAuthorized,true);assert.equal(consent.submissionAuthorized,true);
  console.log('STARTED');assert.equal((await lines.next()).value,'CLAIMED');await page.getByText('Preparing application',{exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'Start This Application',exact:true}).count(),0);console.log('PROGRESS');
  const task=JSON.parse((await lines.next()).value);const review=page.getByRole('button',{name:'Review Needs You',exact:true});await review.waitFor();const popup=context.waitForEvent('page');await review.click();const controller=await popup;await controller.waitForURL(`**/human-review-controller?applicationId=${app}&taskId=${task.taskId}`);await controller.getByRole('heading',{name:row.companyName,exact:true}).waitFor().catch(async error=>{console.error('Controller fixture contents:',await controller.locator('body').innerText());await controller.screenshot({path:'/private/tmp/careeros-183-controller.png'});throw error;});
