@@ -3,7 +3,8 @@ import type { FormObservation, AnswerType, ObservedOption } from "./domain.js";
 export type ObservationFailureCode = "CUSTOM_VALIDATION_UNSUPPORTED" | "CUSTOM_REQUIREDNESS_UNRESOLVED" |
   "CUSTOM_FIELD_IDENTITY_MISSING" | "CUSTOM_FIELD_IDENTITY_AMBIGUOUS" |
   "CUSTOM_OPTION_IDENTITY_MISSING" | "CUSTOM_OPTION_IDENTITY_AMBIGUOUS" |
-  "APPLICATION_FORM_NOT_FOUND" | "APPLICATION_FORM_AMBIGUOUS";
+  "APPLICATION_FORM_NOT_FOUND" | "APPLICATION_FORM_AMBIGUOUS" |
+  "APPLICATION_SIGN_IN_REQUIRED" | "APPLICATION_SEARCH_RESULTS" | "APPLICATION_VERIFICATION_REQUIRED";
 export class ObservationContractError extends Error {
   readonly safeUserMessage: string;
   constructor(readonly code: ObservationFailureCode, counts?: {controlCount:number;metadataCount:number;unknownRequirednessCount:number}) {

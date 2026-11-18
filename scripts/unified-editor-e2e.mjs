@@ -55,7 +55,7 @@ import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook
   await page.getByRole('button',{name:'Retry This Application',exact:true}).click();
   await page.getByText(/already included in processing/).waitFor();
   const retries=posts.filter(p=>p.path.endsWith('/preparation/retry'));assert.equal(retries.length,1);assert.equal(retries[0].search,'?observationOnly=true');
-  const starts=posts.filter(p=>p.path==='/api/application-batches');assert.equal(starts.length,1);assert.deepEqual(starts[0].body,{applicationIds:[Number(app)],preparationAuthorized:true,submissionAuthorized:true});
+  const starts=posts.filter(p=>p.path==='/api/application-batches');assert.equal(starts.length,1);assert.deepEqual(starts[0].body,{applicationIds:[Number(app)],preparationAuthorized:true,submissionAuthorized:true,writingAuthorized:true});
   assert.equal(context.pages().length,1);console.log('VERIFIED_FAILED_OBSERVATION_RETRY_WITH_FRESH_SCOPE_AND_NO_REFRESH_CONTROL');
  }else{
  await page.getByLabel('Application URL',{exact:true}).fill('https://jobs.ashbyhq.com/upload-fixture/requisition');await page.getByRole('button',{name:'Save Job Details',exact:true}).click();await page.getByText('Job details saved.',{exact:true}).waitFor();console.error('editor fixture: employer link saved');

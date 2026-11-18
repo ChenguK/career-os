@@ -30,6 +30,7 @@ export function trackerStatus(row: ApplicationTrackerRow): {
  if (boundary?.kind === "FINAL_REVIEW" || boundary?.kind === "SUBMISSION")
   return {label: "Final Review", action: boundary.kind === "FINAL_REVIEW" ? "controller" : "activity"};
  if (row.lockState === "SUBMITTED") return {label: "Submission Unconfirmed"};
+ if (boundary?.kind === "ELIGIBILITY") return {label:"Not a match", action:"controller"};
  if (boundary?.actionableUserWork && boundary.controllerType)
   return {label: "Needs You", action: "controller"};
  if (boundary?.action?.kind === "NONE" && boundary.action.label === "Needs attention")

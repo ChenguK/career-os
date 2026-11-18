@@ -14,14 +14,22 @@ export class ObservationRunFailure extends Error {
 export class RecoveryStageFailure extends Error {
   constructor(readonly stage:string,readonly original:unknown){super(`Recovery failed at ${stage}`,{cause:original});}
 }
+export class ObservationNavigationError extends Error {
+  constructor(readonly category: "NAVIGATION_FAILED" | "NAVIGATION_TIMEOUT" | "BROWSER_DISCONNECTED" | "DESTINATION_RESTRICTED",
+    readonly original: unknown) {
+    super(category, {cause: original});
+  }
+}
+
 export function failureEvidence(error:unknown,progress:ObservationProgress):ObservationFailureEvidence {
   const legacyCode=error instanceof Error&&'code' in error&&typeof error.code==='string'&&[
     'ASHBY_FORM_ENTRY_NOT_FOUND','ASHBY_FORM_NOT_OPENED','ASHBY_APPLICATION_ROOT_NOT_FOUND','ASHBY_STABLE_FIELD_ID_MISSING',
     'ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING','ASHBY_SEARCHABLE_SELECT_IDENTITY_AMBIGUOUS','ASHBY_UNSUPPORTED_LAYOUT','ASHBY_OBSERVATION_PERSIST_FAILED'].includes(error.code)?error.code:null;
-  const category=error instanceof ObservationContractError?error.code:legacyCode??(
+  const category=error instanceof ObservationNavigationError?error.category:error instanceof ObservationContractError?error.code:legacyCode??(
     progress.phase==='SNAPSHOT_PERSISTENCE'?'OBSERVATION_PERSISTENCE_FAILED':'OBSERVATION_INTERNAL_ERROR'
   );
-  const name=error instanceof Error?error.name:'';
+  const underlying=error instanceof ObservationNavigationError?error.original:error;
+  const name=underlying instanceof Error?underlying.name:'';
   return {...progress,category,exceptionType:['Error','TypeError','TimeoutError'].includes(name)?name as ObservationFailureEvidence['exceptionType']:'Unknown',
     httpStatus:error instanceof BackendRequestError?error.status:null,reason:error instanceof BackendRequestError?error.observationFailureReason:null,reportingFailed:false,reportingHttpStatus:null,observedAt:new Date().toISOString()};
 }

@@ -137,3 +137,34 @@ it.each([['<input id="answer" pattern="[0-9]+">','0 years'],['<input id="answer"
 });
 
 it('preserves associated numeric-only instructions instead of inferring restrictions from the question',async()=>{const page=await browser.newPage();try{await page.setContent('<form><div class="application-question"><label for="years">How many years of professional experience?</label><input id="years" aria-describedby="hint"><p id="hint">Digits only.</p><p class="application-description">No explanation in this field.</p></div></form>');const q=(await new GenericHtmlAdapter().collectObservation(page)).questions[0];expect(q.answerType).toBe('TEXT');expect(q.fieldEvidence?.instructions).toContain('Digits only.');expect(q.fieldEvidence?.instructions).toContain('No explanation in this field.');expect(q.fieldEvidence?.constraints?.observed).toBe(true);}finally{await page.close();}});
+
+it("follows an unambiguous same-origin Apply link scoped to the current listing", async () => {
+  const page = await browser.newPage();
+  try {
+    await page.route("https://fixture.example/**", route => route.fulfill({
+      contentType:"text/html",
+      body:new URL(route.request().url()).pathname.endsWith("/apply")
+        ? '<form><label for="email">Email</label><input id="email" required></form>'
+        : '<main><a href="/jobs/42/apply">Apply now</a></main>',
+    }));
+    const adapter=new GenericHtmlAdapter();
+    adapter.canHandle(new URL("https://fixture.example/jobs/42"));
+    await page.goto("https://fixture.example/jobs/42");
+    await adapter.discoverApplicationForm(page);
+    expect(page.url()).toBe("https://fixture.example/jobs/42/apply");
+    expect((await adapter.collectObservation(page)).questions[0]?.externalQuestionId).toBe("id:email");
+  } finally { await page.close(); }
+});
+
+it.each([
+  ["/jobs/search","<main>Search results</main>","APPLICATION_SEARCH_RESULTS"],
+  ["/jobs/42",'<form><input type="password"></form>',"APPLICATION_SIGN_IN_REQUIRED"],
+  ["/jobs/42",'<iframe title="Verification challenge"></iframe>',"APPLICATION_VERIFICATION_REQUIRED"],
+])("classifies %s with explicit observed page evidence", async (path,html,code) => {
+  const page=await browser.newPage();
+  try {
+    await page.route("https://fixture.example/**",route=>route.fulfill({contentType:"text/html",body:html}));
+    await page.goto("https://fixture.example"+path);
+    await expect(new GenericHtmlAdapter().discoverApplicationForm(page)).rejects.toThrow(code);
+  } finally { await page.close(); }
+});

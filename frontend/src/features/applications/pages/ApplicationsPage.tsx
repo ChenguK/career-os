@@ -550,9 +550,9 @@ export default function ApplicationsPage() {
     return job;
   }
 
-  async function handleDelete(row: ApplicationTrackerRow) {
+  async function handleDelete(row: ApplicationTrackerRow, alreadyConfirmed=false) {
 
-    const confirmed = window.confirm(
+    const confirmed = alreadyConfirmed || window.confirm(
       `Remove ${row.positionTitle} from active tracking? Its job, company, documents and application history will be retained.`,
     );
 
@@ -566,6 +566,7 @@ export default function ApplicationsPage() {
 
     try {
       if(row.applicationId!==null)await deleteApplication(row.applicationId);else await removeTrackedJob(row.jobOpportunityId);
+      setTrackerRows(current=>current.filter(entry=>entry.jobOpportunityId!==row.jobOpportunityId));
       setSelectedBatchIds(current=>new Set([...current].filter(id=>id!==row.applicationId)));
 
       if (
@@ -742,7 +743,7 @@ export default function ApplicationsPage() {
           onAddApplication={handleAddApplication}
           onMarkApplied={setManualSubmissionRow}
           onReview={kind=>openNeedsYou(editingRecord.applicationId!,kind,editingRecord.jobOpportunityId)}
-          onRemove={()=>void handleDelete(editingRecord)}
+          onRemove={confirmed=>void handleDelete(editingRecord,confirmed)}
           onClose={() => {
             setEditingRecord(null);
             setEditorFocus(undefined);
@@ -949,7 +950,16 @@ export default function ApplicationsPage() {
           const closed=item.resultCode==="JOB_CLOSED";
           const missingContext=item.nextBoundary?.kind==="JOB_CONTEXT_CAPTURE";
           const missingLink=item.resultCode==="APPLICATION_URL_REQUIRED"||item.safeReason==="A valid application URL is required to initialize preparation";
-          return <article key={item.id} aria-label="Application issue"><h3>{application?.companyName??"Employer"} — {application?.positionTitle??"Application"}</h3><p>{missingContext?"CareerOS needs the job description to continue. Open this application to retrieve it from the employer posting.":missingLink?"Preparation could not begin because no valid application link was saved. No employer interaction occurred.":closed?"This role is closed and will not be processed. Its application history is preserved.":item.safeReason??"Preparation stopped. Review this attempt before repeating any employer action."}</p>{!missingLink&&!closed&&!missingContext&&<p>Employer interaction cannot be determined from this summary. Review the saved application before retrying.</p>}<button onClick={()=>void (async()=>{try{if(!job)throw new Error("The saved job is unavailable. Refresh the tracker.");const row=await getApplicationTrackerRow(job.id);if(closed){await handleDelete(row);return;}handleEdit(row);window.requestAnimationFrame(()=>(()=>{const heading=document.getElementById("tracker-record-editor-heading");heading?.focus();heading?.scrollIntoView({block:"start"});})());}catch(error){setError(error instanceof Error?error.message:"Could not open saved application");}})()}>{closed?"Remove from Active Applications":missingLink?"Fix Application Link":missingContext?"Review Job Details":"Review Application Issue"}</button>{job?.applicationUrl&&/^https?:\/\//.test(job.applicationUrl)&&<a href={job.applicationUrl} target="_blank" rel="noopener noreferrer">Open Job Listing</a>}</article>;
+          const reason=item.safeReason??"Preparation stopped. Review this attempt before repeating any employer action.";
+          const discoveryIssue=/APPLICATION_FORM_NOT_FOUND|APPLICATION_SEARCH_RESULTS|DESTINATION_RESTRICTED/.test(reason);
+          const inspectionIssue=/OBSERVATION_INTERNAL_ERROR|NAVIGATION_FAILED|NAVIGATION_TIMEOUT|BROWSER_DISCONNECTED/.test(reason);
+          const applicantReason=discoveryIssue?"CareerOS could not locate a verified application form from this link.":inspectionIssue?"CareerOS could not inspect the application page.":reason;
+          return <article key={item.id} aria-label="Application issue"><h3>{application?.companyName??"Employer"} — {application?.positionTitle??"Application"}</h3><p>{missingContext?"CareerOS needs the job description to continue. Open this application to retrieve it from the employer posting.":missingLink?"Preparation could not begin because no valid application link was saved. No employer interaction occurred.":closed?"This role is closed and will not be processed. Its application history is preserved.":applicantReason}</p>{(discoveryIssue||inspectionIssue)&&<details><summary>Technical details</summary><p>{reason}</p></details>}{!missingLink&&!closed&&!missingContext&&<p>Employer interaction cannot be determined from this summary. Review the saved application before retrying.</p>}<button onClick={()=>void (async()=>{try{if(!job)throw new Error("The saved job is unavailable. Refresh the tracker.");const row=await getApplicationTrackerRow(job.id);if(closed){await handleDelete(row);return;}handleEdit(row);window.requestAnimationFrame(()=>{
+            const target=discoveryIssue||missingLink
+              ? document.querySelector<HTMLInputElement>('input[name="applicationUrl"]')
+              : document.getElementById("tracker-record-editor-heading");
+            target?.focus();target?.scrollIntoView({block:"start"});
+          });}catch(error){setError(error instanceof Error?error.message:"Could not open saved application");}})()}>{closed?"Remove from Active Applications":missingLink?"Fix Application Link":missingContext?"Review Job Details":discoveryIssue?"Review Application Link":"Review Application Issue"}</button>{job?.applicationUrl&&/^https?:\/\//.test(job.applicationUrl)&&<a href={job.applicationUrl} target="_blank" rel="noopener noreferrer">Open Job Listing</a>}</article>;
         })}
 
       </section>

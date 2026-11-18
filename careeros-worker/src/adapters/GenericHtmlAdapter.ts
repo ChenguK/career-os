@@ -33,8 +33,35 @@ export class GenericHtmlAdapter implements AtsAdapter {
   // still excludes GET/search forms. Discovery and extraction must use the same scope.
   constructor(private readonly formSelector = 'form:not([role="search"]):not([method="get" i])') {}
 
+  // Called only during initial authorized observation. Later actions use the bound form directly.
+  async discoverApplicationForm(page: Page, authorizedUrl = page.url()): Promise<void> {
+    const forms = page.locator(this.formSelector);
+    const current = new URL(page.url());
+    if (/^\/(?:search|jobs\/search|jobs?-search)\/?$/i.test(current.pathname))
+      throw new ObservationContractError("APPLICATION_SEARCH_RESULTS");
+    const authorized = new URL(authorizedUrl);
+    if (current.origin === authorized.origin && current.pathname === authorized.pathname && !await forms.first().isVisible()) {
+      const links = page.getByRole("link", {name:/^(apply|apply now|apply for this job)$/i});
+      if (await links.count() === 1 && await links.isVisible()) {
+        const href = await links.getAttribute("href");
+        const path = current.pathname.replace(/\/$/, "");
+        const destination = href && URL.canParse(href, current) ? new URL(href, current) : null;
+        if (destination && path && this.canHandle(destination)
+            && destination.pathname === path + "/apply") {
+          await page.goto(destination.toString(), {waitUntil:"domcontentloaded"});
+          if (!this.canHandle(new URL(page.url()))) throw new ObservationContractError("APPLICATION_FORM_NOT_FOUND");
+        }
+      }
+    }
+    await this.openApplicationForm(page);
+  }
+
   async openApplicationForm(page: Page): Promise<void> {
     const forms = page.locator(this.formSelector);
+    if (await page.locator('input[type="password"]:visible').count() > 0)
+      throw new ObservationContractError("APPLICATION_SIGN_IN_REQUIRED");
+    if (await page.locator('iframe[title*="challenge" i]:visible, iframe[src*="hcaptcha"]:visible').count() > 0)
+      throw new ObservationContractError("APPLICATION_VERIFICATION_REQUIRED");
     try { await forms.first().waitFor({ state: "visible", timeout: 15000 }); }
     catch { throw new ObservationContractError("APPLICATION_FORM_NOT_FOUND"); }
     if (await forms.count() !== 1)

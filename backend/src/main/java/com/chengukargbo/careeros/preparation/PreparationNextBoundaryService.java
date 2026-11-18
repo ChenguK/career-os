@@ -64,7 +64,7 @@ public class PreparationNextBoundaryService {
    if(Boolean.FALSE.equals(recoveryHold))
     return user("HUMAN_FINALIZATION","MANUAL","SUBMISSION_CONFIRMATION_REQUIRED",
         "Check submission status","HUMAN_FINALIZATION");
-   if(authority!=null&&authority.constraint(app).blocked())return new Boundary("ELIGIBILITY","REVIEW","JOB_ELIGIBILITY_CONFLICT",authority.constraint(app).message(),"USER",true,"Not a match — Review required","JOB_EDITOR","PAUSE");
+   if(authority!=null&&authority.constraint(app).blocked())return new Boundary("ELIGIBILITY","REVIEW","JOB_ELIGIBILITY_CONFLICT",authority.constraint(app).message(),"USER",false,"Not a match","JOB_EDITOR","STOP");
    var handoff=activeHandoffKind(app);
    if(handoff!=null)return providerBoundary(handoff);
    if(Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from application_batch_items where application_id=? and state='WAITING_FOR_HUMAN' and result_code='APPLICATION_URL_REQUIRED') or exists(select 1 from application_human_review_tasks where application_id=? and state<>'RESOLVED' and external_control_id='CAREEROS_APPLICATION_LINK')",Boolean.class,app,app)))return user("APPLICATION_LINK","MANUAL","APPLICATION_URL_REQUIRED","Fix Application Link","JOB_EDITOR");

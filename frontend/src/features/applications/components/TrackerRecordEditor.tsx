@@ -25,7 +25,7 @@ interface TrackerRecordEditorProps {
   initialFocus?: TrackerEditorFocus;
   resumeMaterials?: CareerMaterial[];
   onReview?: (kind?:string)=>void|string|Promise<void|string>;
-  onRemove?: ()=>void;
+  onRemove?: (confirmed?:boolean)=>void;
 }
 
 export type TrackerEditorFocus =
@@ -122,7 +122,7 @@ export default function TrackerRecordEditor({row,companies,jobs,onSaveJob,onSave
  {!row.applicationDate&&(row.status==="SAVED"||row.status==="PREPARING")&&<button type="button" onClick={()=>onMarkApplied(row)}>Mark as Applied</button>}
  <button type="button" onClick={()=>void archive()}>{archived?"Restore Application":"Archive Application"}</button>
  </div>
- <ApplicationProgress row={row} dirty={jobDirty||applicationDirty||materialDirty} revision={revision} onReview={review} onEditLink={()=>{const input=editor.current?.querySelector<HTMLInputElement>('input[name="applicationUrl"]');input?.focus();input?.scrollIntoView?.({block:"center"});}} onRemove={()=>onRemove?.()}/>
+ <ApplicationProgress row={row} dirty={jobDirty||applicationDirty||materialDirty} revision={revision} onReview={review} onEditLink={()=>{const input=editor.current?.querySelector<HTMLInputElement>('input[name="applicationUrl"]');input?.focus();input?.scrollIntoView?.({block:"center"});}} onRemove={confirmed=>onRemove?.(confirmed)}/>
  </>}
  </section>;
 }

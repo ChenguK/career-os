@@ -1,3 +1,4 @@
+import {ObservationNavigationError} from "./ObservationFailure.js";
 import {executeApprovedFields} from './GuardedFieldExecution.js';
 import {mismatchCategories,boundedFormFailure,formDiagnostic,FormCompatibilityError} from "./FormCompatibilityDiagnostics.js";
 import {installReadOnlyRequestGuard,readOnlyRequestAllowed} from "./providerFormInspectionWorker.js";
@@ -232,22 +233,32 @@ export async function runApplication(applicationId: number,
       await checkpoint('FORM_DISCOVERY');
       browser = await (dependencies.launchBrowser ?? (() => chromium.launch()))();
       context = await browser.newContext({serviceWorkers:"block"});
+      let restrictedDestination = false;
       await context.route("**/*", async route => {
         const request = route.request();
         if (request.isNavigationRequest() && request.frame() === request.frame().page().mainFrame()) {
           let allowed: boolean;
           try { allowed = adapter.canHandle(new URL(request.url())); } catch { allowed = false; }
-          if (!allowed) { await route.abort("blockedbyclient"); return; }
+          if (!allowed) { restrictedDestination = true; await route.abort("blockedbyclient"); return; }
         }
         await route.continue();
       });
       const page = await context.newPage();
       await observation.beforeObservationNavigation?.(page);
-      await page.goto(preparation.session.normalizedFormUrl, { waitUntil: "domcontentloaded" });
-      if (!adapter.canHandle(new URL(page.url()))) {
-        throw new Error("Application form redirected outside the approved ATS");
+      try {
+        await page.goto(preparation.session.normalizedFormUrl, { waitUntil: "domcontentloaded" });
+      } catch (error) {
+        throw new ObservationNavigationError(
+          restrictedDestination ? "DESTINATION_RESTRICTED" :
+            !browser.isConnected() || page.isClosed() ? "BROWSER_DISCONNECTED" :
+              error instanceof Error && error.name === "TimeoutError" ? "NAVIGATION_TIMEOUT" : "NAVIGATION_FAILED",
+          error);
       }
-      await observation.openApplicationForm(page);
+      if (!adapter.canHandle(new URL(page.url()))) {
+        throw new ObservationNavigationError("DESTINATION_RESTRICTED", null);
+      }
+      if (adapter instanceof GenericHtmlAdapter) await adapter.discoverApplicationForm(page, preparation.session.normalizedFormUrl);
+      else await observation.openApplicationForm(page);
       progress.formDiscovered=true;
       await validateInspectionAuthority(dependencies.client, applicationId);
       const identity = await observation.inspectIdentity(page);
