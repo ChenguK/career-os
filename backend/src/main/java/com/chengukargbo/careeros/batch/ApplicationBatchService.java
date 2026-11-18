@@ -145,6 +145,23 @@ import com.chengukargbo.careeros.applications.*;import com.chengukargbo.careeros
   reconcileInFlight(id);
   return view(batch);
  }
+ public void recordProcessorLaunchFailure(Long batchId,Long processorRunId){
+  AutomationBatch batch=batches.lockById(batchId).orElseThrow(()->new BusinessValidationException("Application batch not found"));
+  if(batch.getStatus()!=AutomationBatch.Status.RUNNING)return;
+  var ordered=items.lockBatch(batchId);
+  event(batchId,null,"PROCESSOR_LAUNCH_FAILED","Processor run "+processorRunId+" could not start");
+  for(var item:ordered){
+   if(item.getState()==ApplicationBatchItem.State.QUEUED&&item.getStartedAt()==null)
+    finish(item,ApplicationBatchItem.State.FAILED,null,"PROCESSOR_LAUNCH_FAILED","CareerOS could not start the application worker.");
+  }
+  completeIfDone(batch,ordered);
+  if(batch.getStatus()==AutomationBatch.Status.RUNNING&&ordered.stream().noneMatch(item->
+    item.getState()==ApplicationBatchItem.State.RUNNING||
+    item.getState()==ApplicationBatchItem.State.READY_FOR_SUBMISSION&&"APPLICATION_EXECUTION_DISPATCHED".equals(item.getResultCode()))){
+   batch.pause();
+   event(batchId,null,"BATCH_PAUSED","Processing stopped before worker launch. Existing checkpoints were preserved.");
+  }
+ }
  public Batch pause(Long id){AutomationBatch b=batch(id);b.requestPause();if(items.findByBatchIdOrderByQueueOrder(id).stream().noneMatch(i->i.getState()==ApplicationBatchItem.State.RUNNING)){b.pause();event(id,null,"BATCH_PAUSED","Paused at an application boundary");}return view(b);}
  public Batch cancel(Long id){AutomationBatch b=batch(id);if(items.findByBatchIdOrderByQueueOrder(id).stream().anyMatch(i->i.getState()==ApplicationBatchItem.State.RUNNING||"APPLICATION_EXECUTION_DISPATCHED".equals(i.getResultCode())&&activelyOwned(i.getApplicationId())))throw new BusinessValidationException("Cancel is available at the next safe application boundary");b.cancel();event(id,null,"BATCH_CANCELLED","No new items will start");return view(b);}
  public Batch resume(Long id){AutomationBatch b=batch(id);if(b.getStatus()!=AutomationBatch.Status.PAUSED)throw new BusinessValidationException("Only a paused batch can resume");b.start();event(id,null,"BATCH_RESUMED","Batch resumed from durable state");reconcileInFlight(id);return view(b);}

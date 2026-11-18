@@ -21,6 +21,20 @@ class BatchIndependencePostgresTest {
  @Autowired ApplicationTrackerService tracker;
  @Autowired com.chengukargbo.careeros.humanreview.HumanReviewService humans;
  @Autowired com.chengukargbo.careeros.jobs.JobOpportunityService jobs;
+ @Test void failedProcessorLaunchTerminalizesOnlyUntouchedItems(){
+  assertThat(jdbc.queryForObject("select current_database()",String.class)).startsWith("career_os_dry_run_");
+  long app=application("https://fixture.example/failed-dispatch");
+  var batch=batches.create(List.of(app),true);
+  batches.start(batch.id());
+  batches.recordProcessorLaunchFailure(batch.id(),901L);
+  var result=batches.get(batch.id());
+  assertThat(result.state()).isEqualTo("COMPLETED");
+  assertThat(result.items()).singleElement().satisfies(item->{
+   assertThat(item.state()).isEqualTo("FAILED");
+   assertThat(item.resultCode()).isEqualTo("PROCESSOR_LAUNCH_FAILED");
+  });
+  assertThat(batches.create(List.of(app),true).id()).isNotEqualTo(batch.id());
+ }
  @Test void replayedStartKeepsTheSameClaimAndDoesNotRestartACompletedBatch(){
   assertThat(jdbc.queryForObject("select current_database()",String.class)).startsWith("career_os_dry_run_");
   var batch=batches.create(List.of(application("https://fixture.example/repeated-start")),true);
