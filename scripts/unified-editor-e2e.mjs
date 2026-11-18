@@ -25,7 +25,7 @@ import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook
   if(!url.pathname.startsWith('/api/'))return route.continue();
   if(req.method()!=='GET'){
    posts.push({path:url.pathname,method:req.method(),search:url.search,body:req.postDataJSON()});
-   assert(url.pathname===`/api/jobs/${job}`||url.pathname===`/api/applications/${app}`||url.pathname==='/api/application-batches'||/^\/api\/application-batches\/\d+\/start$/.test(url.pathname)||url.pathname===`/api/applications/${app}/human-review/reconcile`||url.pathname===`/api/applications/${app}/needs-you/reconcile`||mode==='retry'&&url.pathname===`/api/applications/${app}/preparation/retry`||mode==='context'&&url.pathname===`/api/applications/${app}/preparation/next-boundary/continue-context`,'Unexpected mutation: '+req.method()+' '+url.pathname);
+   assert(url.pathname===`/api/jobs/${job}`||url.pathname===`/api/applications/${app}`||url.pathname==='/api/application-batches'||/^\/api\/application-batches\/\d+\/start$/.test(url.pathname)||url.pathname===`/api/applications/${app}/human-review/reconcile`||url.pathname===`/api/applications/${app}/needs-you/reconcile`||url.pathname===`/api/applications/${app}/needs-you/open`||mode==='retry'&&url.pathname===`/api/applications/${app}/preparation/retry`||mode==='context'&&url.pathname===`/api/applications/${app}/preparation/next-boundary/continue-context`,'Unexpected mutation: '+req.method()+' '+url.pathname);
   }
   if(req.method()==='GET'&&url.pathname==='/api/application-batches'){const batches=fixtureBatchId?[await request(`/api/application-batches/${fixtureBatchId}`)]:[];return route.fulfill({json:batches});}
   const response=await route.fetch({url:api+url.pathname+url.search});if(req.method()==='POST'&&url.pathname==='/api/application-batches'&&response.ok())fixtureBatchId=(await response.json()).id;if(!response.ok())console.error("Fixture API failure",req.method(),url.pathname,response.status(),await response.text());await route.fulfill({response});
@@ -59,6 +59,13 @@ import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook
    const bounds=status?.getBoundingClientRect();
    return status===document.activeElement&&scrollY>0&&bounds&&bounds.top>=0&&bounds.bottom<=innerHeight;
   });
+  const beforePoll=await page.evaluate(()=>scrollY);
+  await page.waitForResponse(response=>response.request().method()==='GET'&&
+   new URL(response.url()).pathname===`/api/applications/tracker/jobs/${job}`);
+  const progress=page.locator('section[aria-labelledby="application-progress-heading"]');
+  assert.equal(await progress.getByRole('status').evaluate(status=>status===document.activeElement),true);
+  assert.equal(await page.evaluate(()=>scrollY),beforePoll);
+  assert.equal(await progress.getByRole('button',{name:'Start This Application',exact:true}).count(),0);
   const retries=posts.filter(p=>p.path.endsWith('/preparation/retry'));assert.equal(retries.length,1);assert.equal(retries[0].search,'?observationOnly=true');
   const starts=posts.filter(p=>p.path==='/api/application-batches');assert.equal(starts.length,1);assert.deepEqual(starts[0].body,{applicationIds:[Number(app)],preparationAuthorized:true,submissionAuthorized:true,writingAuthorized:true});
   assert.equal(context.pages().length,1);console.log('VERIFIED_FAILED_OBSERVATION_RETRY_WITH_FRESH_SCOPE_AND_NO_REFRESH_CONTROL');
