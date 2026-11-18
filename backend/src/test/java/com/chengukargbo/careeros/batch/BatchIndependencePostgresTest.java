@@ -2,6 +2,8 @@ package com.chengukargbo.careeros.batch;
 
 import static org.assertj.core.api.Assertions.*;
 import java.util.*;
+import java.util.concurrent.*;
+import org.springframework.test.context.transaction.TestTransaction;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -21,6 +23,42 @@ class BatchIndependencePostgresTest {
  @Autowired ApplicationTrackerService tracker;
  @Autowired com.chengukargbo.careeros.humanreview.HumanReviewService humans;
  @Autowired com.chengukargbo.careeros.jobs.JobOpportunityService jobs;
+ @Test void concurrentNewRunsForOneApplicationEstablishOnlyOneOwner() throws Exception {
+  assertThat(jdbc.queryForObject("select current_database()",String.class)).startsWith("career_os_dry_run_");
+  long app=application("https://fixture.example/concurrent-start");
+  TestTransaction.flagForCommit();
+  TestTransaction.end();
+  var ready=new CountDownLatch(2);
+  var start=new CountDownLatch(1);
+  var threads=Executors.newFixedThreadPool(2);
+  Callable<String> request=()->{
+   ready.countDown();
+   if(!start.await(5,TimeUnit.SECONDS))throw new IllegalStateException("Concurrent request did not start");
+   try{
+    var batch=batches.create(List.of(app),true,true,true);
+    return batches.start(batch.id()).state();
+   }catch(com.chengukargbo.careeros.common.exception.BusinessValidationException error){
+    return error.getMessage();
+   }
+  };
+  try{
+   var first=threads.submit(request);
+   var second=threads.submit(request);
+   assertThat(ready.await(5,TimeUnit.SECONDS)).isTrue();
+   start.countDown();
+   assertThat(List.of(first.get(15,TimeUnit.SECONDS),second.get(15,TimeUnit.SECONDS)))
+    .containsExactlyInAnyOrder("RUNNING","Application already belongs to an unfinished batch; continue its existing work");
+   assertThat(jdbc.queryForObject("select count(*) from application_batch_items where application_id=?",Integer.class,app)).isEqualTo(1);
+  }finally{
+   threads.shutdownNow();
+   try{
+    for(long id:jdbc.queryForList("select batch_id from application_batch_items where application_id=?",Long.class,app))
+     batches.cancel(id);
+   }finally{
+    TestTransaction.start();
+   }
+  }
+ }
  @Test void failedProcessorLaunchTerminalizesOnlyUntouchedItems(){
   assertThat(jdbc.queryForObject("select current_database()",String.class)).startsWith("career_os_dry_run_");
   long app=application("https://fixture.example/failed-dispatch");

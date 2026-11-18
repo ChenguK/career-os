@@ -36,4 +36,18 @@ class ApplicationBatchProcessorServiceTest {
   verify(jdbc).update(startsWith("update application_batch_processor_runs set state='FAILED'"),eq("PROCESSOR_LAUNCH_FAILED"),eq(901L));
   verify(batches).recordProcessorLaunchFailure(105L,901L);
  }
+ @Test void recordsKnownProcessExitEvenWhenTheRunningUpdateFails() throws Exception {
+  JdbcTemplate jdbc=mock(JdbcTemplate.class);
+  Process process=mock(Process.class);
+  when(process.pid()).thenReturn(4242L);
+  when(process.waitFor()).thenReturn(1);
+  when(jdbc.queryForObject(anyString(),eq(Boolean.class),any(Object[].class))).thenReturn(true,false);
+  when(jdbc.queryForObject(anyString(),eq(Long.class),any(Object[].class))).thenReturn(901L);
+  when(jdbc.update(startsWith("update application_batch_processor_runs set state='RUNNING'"),eq(4242L),eq(901L)))
+   .thenThrow(new org.springframework.dao.DataAccessResourceFailureException("fixture database interruption"));
+  var service=new ApplicationBatchProcessorService(jdbc,"node",Path.of("/worker"),(c,d,e,l)->process);
+  org.assertj.core.api.Assertions.assertThatThrownBy(()->service.launch(105L))
+   .isInstanceOf(org.springframework.dao.DataAccessResourceFailureException.class);
+  verify(jdbc,timeout(2000)).update(contains("exit_code=?"),eq("FAILED"),eq(1),eq("PROCESSOR_EXITED_NONZERO"),eq(901L));
+ }
 }

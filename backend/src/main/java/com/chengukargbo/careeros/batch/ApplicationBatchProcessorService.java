@@ -18,7 +18,12 @@ public class ApplicationBatchProcessorService {
   Boolean pending=jdbc.queryForObject("select exists(select 1 from application_batch_processor_runs where batch_id=? and state in ('STARTING','RUNNING'))",Boolean.class,batchId);
   if(Boolean.TRUE.equals(pending))return LaunchResult.ACCEPTANCE_UNKNOWN;
   Long runId=jdbc.queryForObject("insert into application_batch_processor_runs(batch_id,state) values(?,'STARTING') returning id",Long.class,batchId);
-  try{Map<String,String> environment=new HashMap<>();environment.put("CAREEROS_API_URL","http://127.0.0.1:8080");environment.put("CAREEROS_BATCH_ID",batchId.toString());File log=Path.of("/tmp","careeros-batch-"+batchId+"-"+runId+".log").toFile();Process process=launcher.start(List.of(node,"dist/index.js"),workerDirectory,environment,log);owned.put(batchId,process);jdbc.update("update application_batch_processor_runs set state='RUNNING',worker_pid=?,started_at=now(),updated_at=now() where id=?",process.pid(),runId);Thread.ofVirtual().start(()->finish(batchId,runId,process));}
+  try{Map<String,String> environment=new HashMap<>();environment.put("CAREEROS_API_URL","http://127.0.0.1:8080");environment.put("CAREEROS_BATCH_ID",batchId.toString());File log=Path.of("/tmp","careeros-batch-"+batchId+"-"+runId+".log").toFile();Process process=launcher.start(List.of(node,"dist/index.js"),workerDirectory,environment,log);owned.put(batchId,process);
+   try{
+    jdbc.update("update application_batch_processor_runs set state='RUNNING',worker_pid=?,started_at=now(),updated_at=now() where id=?",process.pid(),runId);
+   }finally{
+    Thread.ofVirtual().start(()->finish(batchId,runId,process));
+   }}
   catch(IOException failure){jdbc.update("update application_batch_processor_runs set state='FAILED',finished_at=now(),safe_failure=?,updated_at=now() where id=?","PROCESSOR_LAUNCH_FAILED",runId);batches.recordProcessorLaunchFailure(batchId,runId);return LaunchResult.FAILED_BEFORE_START;}
   return LaunchResult.ACCEPTED_OR_INACTIVE;
  }
