@@ -12,6 +12,7 @@ function applicationProgress(activity:ApplicationActivity){
  const action=row.nextBoundary?.action;
  if(row.nextBoundary?.kind==="JOB_CONTEXT_CAPTURE"&&action?.kind!=="CHECK_STATUS")return {label:"Needs job details",message:row.nextBoundary.safeReason??"CareerOS needs the job description to continue. It will try to retrieve it from the employer’s posting.",start:false};
  if(action?.kind==="NONE"&&["SAVED","PREPARING"].includes(row.status??""))return {label:"Unavailable",message:action.reason,start:false};
+ if(action?.kind==="START"&&outcome?.resultCode==="PROCESSOR_LAUNCH_FAILED")return {label:"Preparation failed",message:"CareerOS could not start the application worker. Retry authorizes CareerOS to complete and submit this application using your approved information and documents, including permitted evidence-supported writing.",start:true};
  if(action?.kind==="START")return {label:"Ready to start",message:"CareerOS will complete and submit this application using your approved information and documents, including automatically preparing and selecting evidence-supported writing where the employer permits it. Anything requiring your attention will go to Needs You.",start:true};
  if(action?.kind==="CONTINUE")return {label:"Ready to continue",message:action.reason,start:false};
  if(row.applicationDate&&row.status!=="SAVED"&&row.status!=="PREPARING"||execution?.state==="CONFIRMED")return {label:"Submitted",message:execution?.state==="CONFIRMED"?"Application submitted successfully.":"This application is recorded as Applied.",start:false};
@@ -55,7 +56,7 @@ export default function ApplicationProgress({row,dirty,revision,onReview,onEditL
  const progress=applicationProgress(activity),current=activity.row,ready=loaded&&checkedRevision===revision;
  const needs=progress.label==="Needs You"||progress.label==="Unavailable"||progress.label==="Failed";
  const eligibilityConflict=progress.label==="Not a match";
- const retryAvailable=ready&&!eligibilityConflict&&activity.preparation?.observationRetryAvailable&&!activity.batch&&!activity.execution&&!activity.upload&&!activity.browser?.active;
+ const retryAvailable=ready&&progress.label!=="Preparation failed"&&!eligibilityConflict&&activity.preparation?.observationRetryAvailable&&!activity.batch&&!activity.execution&&!activity.upload&&!activity.browser?.active;
  const action=current.nextBoundary?.action;
  const hasReview=action?["REVIEW","CHECK_STATUS"].includes(action.kind):!!(activity.execution||activity.upload||current.nextBoundary?.actionableUserWork||activity.browser?.state==="WAITING_FOR_HUMAN");
  const renewScope=!action&&ready&&!eligibilityConflict&&activity.batch?.state==="PAUSED"&&activity.outcome?.resultCode==="BATCH_AUTHORIZATION_EXPIRED"&&!activity.execution&&!activity.upload&&!activity.browser?.active;
@@ -66,7 +67,7 @@ export default function ApplicationProgress({row,dirty,revision,onReview,onEditL
  {progress.label==="Submitted"&&current.applicationDate&&<p>Application date: {current.applicationDate}</p>}
  {ready&&progress.label==="Needs job details"&&<button type="button" disabled={busy||dirty} onClick={()=>void recoverContext()}>{busy?"Retrieving job details…":"Continue Application"}</button>}
  {ready&&action?.kind==="CONTINUE"&&current.nextBoundary?.kind!=="JOB_CONTEXT_CAPTURE"&&<><p>CareerOS will complete and submit this application using your approved information and selected documents, including permitted evidence-supported writing. Anything requiring your attention will go to Needs You.</p><button type="button" disabled={busy||dirty||!activity.batch} onClick={()=>void start(true,false,action.freshAuthorization)}>{busy?"Starting…":action.label}</button></>}
- {ready&&progress.start&&<button type="button" disabled={busy||dirty} onClick={()=>void start()}>{busy?"Starting…":"Start This Application"}</button>}
+ {ready&&progress.start&&<button type="button" disabled={busy||dirty} onClick={()=>void start()}>{busy?"Starting…":progress.label==="Preparation failed"?"Retry This Application":"Start This Application"}</button>}
  {ready&&!action&&!eligibilityConflict&&activity.batch?.state==="CREATED"&&!activity.execution&&<button type="button" disabled={busy||dirty} onClick={()=>void start(true)}>Resume authorized processing</button>}
  {renewScope&&<><p>CareerOS will complete and submit this application using your approved information and documents, including automatically preparing and selecting evidence-supported writing where the employer permits it. Anything requiring your attention will go to Needs You.</p><button type="button" disabled={busy||dirty} onClick={()=>void start(true,false,true)}>{busy?"Starting…":"Start This Application"}</button></>}
  {retryAvailable&&<><p>Retry authorizes a new attempt to prepare and submit this application using your approved information and documents. Your previous attempt remains in history.</p><button type="button" disabled={busy||dirty} onClick={()=>void start(false,true)}>{busy?"Starting…":"Retry This Application"}</button></>}

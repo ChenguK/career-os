@@ -2,6 +2,7 @@ import userEvent from '@testing-library/user-event';
 import {render,screen} from '@testing-library/react';
 import {expect,test,vi} from 'vitest';
 import ApplicationProgress from './ApplicationProgress';
+import {getApplicationBatches} from '../api/applicationBatchesApi';
 import {getApplicationTrackerRow} from '../api/applicationsApi';
 import type {ApplicationTrackerRow} from '../types/applicationTracker';
 vi.mock('../api/applicationBatchesApi',()=>({getApplicationBatches:vi.fn().mockResolvedValue([]),batchAction:vi.fn(),createApplicationBatch:vi.fn()}));
@@ -28,4 +29,14 @@ test('server start decision ignores a cancelled batch stale item and discloses w
  vi.mocked(getApplicationTrackerRow).mockResolvedValue(row);
  render(<ApplicationProgress row={row} dirty={false} revision={0} onReview={vi.fn()} onEditLink={vi.fn()} onRemove={vi.fn()}/>);
  expect(await screen.findByRole('button',{name:'Start This Application'})).toBeEnabled();expect(screen.getByText(/automatically preparing and selecting evidence-supported writing/)).toBeVisible();expect(screen.queryByRole('button',{name:'Review Needs You'})).toBeNull();
+});
+
+test('shows the failed worker launch and offers fresh authorization when the backend allows Start',async()=>{
+ const row={applicationId:9702,jobOpportunityId:8,status:'SAVED',applicationUrl:'https://fixture.example/application',nextBoundary:{action:{kind:'START'}}} as ApplicationTrackerRow;
+ vi.mocked(getApplicationTrackerRow).mockResolvedValue(row);
+ vi.mocked(getApplicationBatches).mockResolvedValueOnce([{id:201,state:'COMPLETED',items:[{applicationId:9702,state:'FAILED',resultCode:'PROCESSOR_LAUNCH_FAILED'}]}] as never);
+ render(<ApplicationProgress row={row} dirty={false} revision={0} onReview={vi.fn()} onEditLink={vi.fn()} onRemove={vi.fn()}/>);
+ expect(await screen.findByText('Preparation failed')).toBeVisible();
+ expect(screen.getByRole('button',{name:'Retry This Application'})).toBeEnabled();
+ expect(screen.queryByText('Preparing application')).not.toBeInTheDocument();
 });
