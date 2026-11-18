@@ -134,7 +134,17 @@ import com.chengukargbo.careeros.applications.*;import com.chengukargbo.careeros
  }
  private com.chengukargbo.careeros.generation.JobContextAcquisitionService contextAcquisition;
  @org.springframework.beans.factory.annotation.Autowired void contextAcquisition(com.chengukargbo.careeros.generation.JobContextAcquisitionService value){contextAcquisition=value;}
- public Batch start(Long id){AutomationBatch b=batch(id);boolean firstStart=b.getStatus()==AutomationBatch.Status.CREATED;b.start();event(id,null,firstStart?"BATCH_STARTED":"BATCH_RESUMED","Sequential processing enabled");reconcileInFlight(id);return view(b);}
+ public Batch start(Long id){
+  AutomationBatch batch=batches.lockById(id).orElseThrow(()->new BusinessValidationException("Application batch not found"));
+  if(batch.getStatus()==AutomationBatch.Status.RUNNING||batch.getStatus()==AutomationBatch.Status.COMPLETED)return view(batch);
+  if(batch.getStatus()!=AutomationBatch.Status.CREATED&&batch.getStatus()!=AutomationBatch.Status.PAUSED)
+   throw new BusinessValidationException("This batch cannot be started from its current state");
+  boolean firstStart=batch.getStatus()==AutomationBatch.Status.CREATED;
+  batch.start();
+  event(id,null,firstStart?"BATCH_STARTED":"BATCH_RESUMED","Sequential processing enabled");
+  reconcileInFlight(id);
+  return view(batch);
+ }
  public Batch pause(Long id){AutomationBatch b=batch(id);b.requestPause();if(items.findByBatchIdOrderByQueueOrder(id).stream().noneMatch(i->i.getState()==ApplicationBatchItem.State.RUNNING)){b.pause();event(id,null,"BATCH_PAUSED","Paused at an application boundary");}return view(b);}
  public Batch cancel(Long id){AutomationBatch b=batch(id);if(items.findByBatchIdOrderByQueueOrder(id).stream().anyMatch(i->i.getState()==ApplicationBatchItem.State.RUNNING||"APPLICATION_EXECUTION_DISPATCHED".equals(i.getResultCode())&&activelyOwned(i.getApplicationId())))throw new BusinessValidationException("Cancel is available at the next safe application boundary");b.cancel();event(id,null,"BATCH_CANCELLED","No new items will start");return view(b);}
  public Batch resume(Long id){AutomationBatch b=batch(id);if(b.getStatus()!=AutomationBatch.Status.PAUSED)throw new BusinessValidationException("Only a paused batch can resume");b.start();event(id,null,"BATCH_RESUMED","Batch resumed from durable state");reconcileInFlight(id);return view(b);}

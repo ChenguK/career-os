@@ -21,6 +21,18 @@ class BatchIndependencePostgresTest {
  @Autowired ApplicationTrackerService tracker;
  @Autowired com.chengukargbo.careeros.humanreview.HumanReviewService humans;
  @Autowired com.chengukargbo.careeros.jobs.JobOpportunityService jobs;
+ @Test void replayedStartKeepsTheSameClaimAndDoesNotRestartACompletedBatch(){
+  assertThat(jdbc.queryForObject("select current_database()",String.class)).startsWith("career_os_dry_run_");
+  var batch=batches.create(List.of(application("https://fixture.example/repeated-start")),true);
+  assertThat(batches.start(batch.id()).state()).isEqualTo("RUNNING");
+  var claim=batches.claimNext(batch.id());
+  assertThat(claim).isNotNull();
+  assertThat(batches.start(batch.id()).state()).isEqualTo("RUNNING");
+  batches.report(batch.id(),claim.item().id(),new ApplicationBatchDtos.ReportRequest(
+   claim.claimToken(),ApplicationBatchItem.State.FAILED,null,"FIXTURE_STOP","Synthetic pre-submission failure",null));
+  assertThat(batches.start(batch.id()).state()).isEqualTo("COMPLETED");
+  assertThat(jdbc.queryForObject("select count(*) from application_batch_events where batch_id=? and event_type='BATCH_STARTED'",Integer.class,batch.id())).isEqualTo(1);
+ }
  @Test void scopedConsentMissingLinkFourPeersAndIndependentBatchUseRealServices(){
   assertThat(jdbc.queryForObject("select current_database()",String.class)).startsWith("career_os_dry_run_");
   var ids=new ArrayList<Long>();ids.add(application(null));for(int n=0;n<4;n++)ids.add(application("https://fixture.example/job/"+UUID.randomUUID()));
