@@ -35,6 +35,20 @@ class FailedObservationRetryPostgresTest {
  @Autowired com.chengukargbo.careeros.batch.ApplicationBatchService batches;
  @Autowired com.chengukargbo.careeros.humanreview.HumanReviewService humans;
  @Autowired jakarta.persistence.EntityManager entities;
+ @Test void workerStatusEndpointUsesAReadOnlyOwnershipLookup()throws Exception{
+  org.springframework.test.context.transaction.TestTransaction.flagForCommit();
+  org.springframework.test.context.transaction.TestTransaction.end();
+  try{
+   var http=java.net.http.HttpClient.newHttpClient();
+   var uri=java.net.URI.create("http://127.0.0.1:"+port+"/api/applications/"+app+"/preparation/sessions/"+session+"/observation-worker");
+   var response=http.send(java.net.http.HttpRequest.newBuilder(uri).GET().build(),java.net.http.HttpResponse.BodyHandlers.ofString());
+   assertThat(response.statusCode()).isEqualTo(200);
+   assertThat(response.body()).isEqualTo("false");
+   var foreign=http.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(uri.toString().replace("/applications/"+app+"/","/applications/0/"))).GET().build(),java.net.http.HttpResponse.BodyHandlers.ofString());
+   assertThat(foreign.statusCode()).isEqualTo(400);
+   assertThat(jdbc.queryForObject("select count(*) from observation_worker_launches where session_id=?",Integer.class,session)).isZero();
+  }finally{org.springframework.test.context.transaction.TestTransaction.start();}
+ }
  @Test void headedControllerReturnsTheActualRetainedInspectionPage()throws Exception{
   jdbc.update("delete from observation_diagnostics where session_id=?",session);
   jdbc.update("update application_preparation_sessions set state='INITIALIZED',completed_at=null where id=?",session);

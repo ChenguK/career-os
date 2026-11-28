@@ -33,7 +33,7 @@ public class ObservationDiagnosticService {
     Category.APPLICATION_FORM_AMBIGUOUS,Category.APPLICATION_NAVIGATION_LIMIT,Category.APPLICATION_APPLY_ACTION_UNVERIFIED).contains(e.category()))
    humans.queueApplicationLink(app,session);
  }
- @Transactional(readOnly=true) public boolean hasOwnedLaunch(Long app,Long session){owned(app,session);return claimed(session);}
+ @Transactional(readOnly=true) public boolean hasOwnedLaunch(Long app,Long session){sessions.findByIdAndApplicationId(session,app).orElseThrow(ObservationDiagnosticService::invalid);return claimed(session);}
  @Transactional public void claim(Long app,Long session){
   var s=owned(app,session);if(s.getState()!=PreparationEnums.SessionState.INITIALIZED)throw invalid();
   if(jdbc.update("INSERT INTO observation_worker_launches(session_id) VALUES (?) ON CONFLICT DO NOTHING",session)!=1)throw new BusinessValidationException("Observation worker was already launched; no retry is permitted");
