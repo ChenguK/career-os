@@ -53,7 +53,10 @@ public class JobContextAcquisitionService {
   var source=sources.stream().filter(value->value.supports(posting)).findFirst().orElse(null);
   if(source==null)return unavailable("This posting provider has no supported authoritative context retrieval adapter");
   // Retrieval has no surrounding transaction: expected network failures cannot poison local answer entry.
-  OfficialJobPostingSource.Posting retrieved;try{retrieved=source.retrieve(posting);}catch(BusinessValidationException failure){return unavailable(failure.getMessage());}
+  OfficialJobPostingSource.Posting retrieved;
+  try{retrieved=source.retrieve(posting);}
+  catch(PublicPostingHttp.PostingUnavailable absent){return unavailable("Official posting data is unavailable. CareerOS needs to check the current employer page before continuing.");}
+  catch(BusinessValidationException failure){return unavailable(failure.getMessage());}
   return result("ACQUIRED",contexts.recordOfficial(applicationId,retrieved));
  }
  /** Snapshot only: periodic controller refresh must never acquire or persist a posting. */

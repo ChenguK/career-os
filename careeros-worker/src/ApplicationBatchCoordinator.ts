@@ -31,8 +31,8 @@ export class ApplicationBatchCoordinator {
           }));
         }
         const navigationReview=error instanceof ObservationRunFailure && !error.reportingError &&
-          ["APPLICATION_DESTINATION_IDENTITY_UNVERIFIED","APPLICATION_SEARCH_RESULTS",
-           "APPLICATION_FORM_AMBIGUOUS","APPLICATION_NAVIGATION_LIMIT"].includes(error.evidence.category);
+          ["APPLICATION_FORM_NOT_FOUND","APPLICATION_DESTINATION_IDENTITY_UNVERIFIED","APPLICATION_SEARCH_RESULTS",
+           "APPLICATION_FORM_AMBIGUOUS","APPLICATION_NAVIGATION_LIMIT","APPLICATION_APPLY_ACTION_UNVERIFIED"].includes(error.evidence.category);
         const closedListing=error instanceof ObservationRunFailure && !error.reportingError &&
           error.evidence.category==="APPLICATION_LISTING_CLOSED";
         outcome = closedListing ? {

@@ -1,3 +1,4 @@
+import {ObservationRunFailure} from "./ObservationFailure.js";
 import { ApplicationBatchCoordinator, type BatchItemOutcome, type BatchQueuePort, type BatchClaim } from "./ApplicationBatchCoordinator.js";
 import { defaultDependencies, runApplication, type WorkerDependencies } from "./worker.js";
 
@@ -57,9 +58,12 @@ export class ProductionApplicationWorkflow {
     }
 
     if (!preparation.session) preparation = await this.dependencies.client.initializePreparation(applicationId);
-    if (preparation.session?.state !== "INITIALIZED") return this.prepareFields(applicationId,claim);
+    if (preparation.session?.state !== "INITIALIZED" && !(claim&&["OPENING","COLLECTING_QUESTIONS"].includes(preparation.session?.state??""))) return this.prepareFields(applicationId,claim);
 
-    await runApplication(applicationId, this.dependencies);
+    if(claim){
+      const waiting=await this.inspectOwned(applicationId,preparation.session!.id,preparation.session!.state==="INITIALIZED");
+      if(waiting)return waiting;
+    }else await runApplication(applicationId, this.dependencies);
     preparation = await this.dependencies.client.getPreparation(applicationId);
     automation = await this.dependencies.client.getAutomation(applicationId);
 
@@ -67,6 +71,30 @@ export class ProductionApplicationWorkflow {
     if (automation.state === "BLOCKED") return blocked("Observed application contains a safety blocker");
     if (preparation.session?.state === "READY_FOR_REVIEW" || automation.state === "READY_FOR_REVIEW") return claim?this.prepareFields(applicationId,claim):review();
     return this.prepareFields(applicationId,claim);
+  }
+  private async inspectOwned(applicationId:number,sessionId:number,launch:boolean):Promise<BatchItemOutcome|null>{
+    if(launch)await this.dependencies.client.launchObservationWorker(applicationId,sessionId);
+    const deadline=Date.now()+60_000;
+    for(;;){
+      const preparation=await this.dependencies.client.getPreparation(applicationId);
+      if(preparation.session?.id!==sessionId)throw new Error("Observation preparation ownership changed");
+      const browser=await this.dependencies.client.getActiveSupervisedBrowserSession(applicationId);
+      if(browser?.active&&browser.applicationId===applicationId&&browser.preparationSessionId===sessionId&&
+         ["WAITING_FOR_HUMAN","REVALIDATING"].includes(browser.state))
+        return {state:"WAITING_FOR_HUMAN",compactReason:"MANUAL",resultCode:"INSPECTION_ASSISTANCE_REQUIRED",
+          safeReason:"Complete the employer sign-in or verification step in the retained browser, then hand back to CareerOS."};
+      if(preparation.session.state==="FAILED"){
+        const evidence=await this.dependencies.client.getObservationFailure(applicationId,sessionId);
+        if(evidence)throw new ObservationRunFailure(evidence,new Error("Owned inspection failed"));
+        const boundary=await this.dependencies.client.getPreparationNextBoundary(applicationId);
+        if(boundary.kind==="APPLICATION_LINK")return {state:"WAITING_FOR_HUMAN",compactReason:"MANUAL",
+          resultCode:"APPLICATION_LINK_REVIEW_REQUIRED",safeReason:boundary.safeReason};
+        return failed("The inspection stopped. Review its saved evidence before starting another attempt.");
+      }
+      if(!["INITIALIZED","OPENING","COLLECTING_QUESTIONS"].includes(preparation.session.state)&&!await this.dependencies.client.observationWorkerRunning(applicationId,sessionId))return null;
+      if(Date.now()>=deadline)throw new Error("The owned inspection has not completed. Check its current status before starting another attempt.");
+      await new Promise(resolve=>setTimeout(resolve,500));
+    }
   }
   private async prepareFields(applicationId:number,claim?:BatchClaim,steps=new Set<string>()):Promise<BatchItemOutcome>{
     if((await this.dependencies.client.getPreparation(applicationId)).jobContextRequired)return this.local(applicationId,claim,steps);

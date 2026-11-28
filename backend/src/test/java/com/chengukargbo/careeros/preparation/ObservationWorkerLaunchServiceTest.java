@@ -33,4 +33,32 @@ class ObservationWorkerLaunchServiceTest {
   var text="CAREEROS_OBSERVATION_FAILURE:"+json.writeValueAsString(first)+"\nCAREEROS_OBSERVATION_FAILURE:"+json.writeValueAsString(secondary)+"\n";
   assertThat(ObservationWorkerLaunchService.readFailure(new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8))).category()).isEqualTo(first.category());
  }
+ @Test void resumesOnlyAfterAnObservedCompletedInspectionWorkerExits(){
+  var diagnostics=mock(ObservationDiagnosticService.class);
+  var lifecycles=mock(com.chengukargbo.careeros.humanreview.SupervisedBrowserSessionService.class);
+  var continuation=mock(com.chengukargbo.careeros.batch.LocalAnswerBatchContinuationService.class);
+  var service=new ObservationWorkerLaunchService(diagnostics,null,null,null,"node",".");
+  org.springframework.test.util.ReflectionTestUtils.setField(service,"lifecycles",lifecycles);
+  org.springframework.test.util.ReflectionTestUtils.setField(service,"observationContinuation",continuation);
+  service.workerProcessExited(12L,7L);
+  verifyNoInteractions(continuation);
+  when(lifecycles.observationAssistanceCompleted(12L,7L)).thenReturn(true);
+  service.workerProcessExited(12L,7L);
+  verify(continuation).resumeForApplication(12L,java.util.List.of());
+  verify(lifecycles,never()).failActive(anyLong(),anyLong(),anyString(),anyString());
+ }
+ @Test void repeatedObservationLaunchKeepsItsOwnedWorker(){
+  var diagnostics=mock(ObservationDiagnosticService.class);
+  var locks=mock(com.chengukargbo.careeros.applications.lock.ApplicationLockGuard.class);
+  var automation=mock(com.chengukargbo.careeros.automation.ApplicationAutomationService.class);
+  var state=mock(com.chengukargbo.careeros.automation.AutomationDtos.Response.class);
+  when(state.state()).thenReturn(com.chengukargbo.careeros.automation.AutomationEnums.State.APPROVED_FOR_PREP);
+  when(automation.get(12L)).thenReturn(state);
+  var registry=mock(com.chengukargbo.careeros.humanreview.OwnedSupervisedWorkerRegistry.class);
+  when(registry.hasLiveWorker(12L)).thenReturn(true);
+  when(diagnostics.hasOwnedLaunch(12L,7L)).thenReturn(true);
+  var service=new ObservationWorkerLaunchService(diagnostics,locks,automation,registry,"unavailable-node",".");
+  service.launch(12L,7L);
+  verify(diagnostics,never()).claim(anyLong(),anyLong());
+ }
 }

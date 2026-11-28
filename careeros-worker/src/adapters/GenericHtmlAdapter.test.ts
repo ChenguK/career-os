@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { GenericHtmlAdapter } from "./GenericHtmlAdapter.js";
 
 let browser: Browser;
-beforeAll(async () => { browser = await chromium.launch(); });
+beforeAll(async () => { browser = await chromium.launch({headless:process.env.CAREEROS_HEADED_FIXTURE!=="true"}); });
 afterAll(async () => { await browser.close(); });
 
 it("waits for an asynchronous application and excludes site search", async () => {
@@ -371,5 +371,75 @@ it("keeps an employer application discoverable when the site also has a search b
   await page.goto("https://employer.example/application");
   await new GenericHtmlAdapter().discoverApplicationForm(page,page.url(),{company:"Fixture Company",title:"Software Engineer"});
   expect(await page.locator("#email").inputValue()).toBe("");
+ }finally{await page.close();}
+});
+
+it.each([
+ ['same tab',"window.location.href='https://application.example/apply'"],
+ ['new tab',"window.open('https://application.example/apply','_blank')"],
+])('follows a verified JavaScript Apply control in the %s',async(_mode,handler)=>{
+ const context=await browser.newContext();const page=await context.newPage();const adapter=new GenericHtmlAdapter();
+ adapter.canHandle(new URL('https://listing.example/jobs/42'));
+ try{
+  await context.route('**/*',route=>{
+   const request=route.request();
+   if(request.isNavigationRequest()&&!adapter.permitsObservationNavigation(request.url(),request.redirectedFrom()?.url()))return route.abort();
+   return route.fulfill({contentType:'text/html',body:'<h1>Software Engineer</h1><p>Fixture Company</p>'+(new URL(request.url()).hostname==='listing.example'
+    ? `<button type="button" onclick="${handler}">Apply now</button>`
+    : '<form><input id="email"></form>')});
+  });
+  await page.goto('https://listing.example/jobs/42');
+  const destination=await adapter.discoverApplicationForm(page,page.url(),{company:'Fixture Company',title:'Software Engineer'});
+  expect(destination.url()).toBe('https://application.example/apply');
+  expect(await destination.locator('#email').inputValue()).toBe('');
+  expect((await adapter.collectObservation(destination)).questions[0].externalQuestionId).toBe('id:email');
+  expect(context.pages()).toHaveLength(_mode==='new tab'?2:1);
+ }finally{await context.close();}
+});
+
+it('opens an explicitly correlated local application section once',async()=>{
+ const page=await browser.newPage();
+ try{
+  await page.route('**/*',route=>route.fulfill({contentType:'text/html',body:`<h1>Software Engineer</h1><p>Fixture Company</p><button type="button" aria-controls="application" onclick="document.getElementById('application').hidden=false">Apply</button><section id="application" hidden><form><input id="email"></form></section>`}));
+  await page.goto('https://listing.example/jobs/42');
+  await new GenericHtmlAdapter().discoverApplicationForm(page,page.url(),{company:'Fixture Company',title:'Software Engineer'});
+  expect(await page.locator('#application').isVisible()).toBe(true);
+  expect(await page.locator('#email').inputValue()).toBe('');
+ }finally{await page.close();}
+});
+
+it.each([
+ '<button type="submit" onclick="fetch(\'/submit\',{method:\'POST\'})">Apply</button>',
+ '<button type="button" onclick="fetch(\'/submit\',{method:\'POST\'})">Apply</button>',
+ '<button type="button">Apply</button>',
+])('does not activate an Apply control without a verified navigational effect',async(control)=>{
+ const page=await browser.newPage();const mutations:string[]=[];
+ try{
+  await page.route('**/*',route=>{if(route.request().method()==='POST')mutations.push(route.request().url());return route.fulfill({contentType:'text/html',body:'<h1>Software Engineer</h1><p>Fixture Company</p>'+control});});
+  await page.goto('https://listing.example/jobs/42');
+  await expect(new GenericHtmlAdapter().discoverApplicationForm(page,page.url(),{company:'Fixture Company',title:'Software Engineer'})).rejects.toThrow('APPLICATION_APPLY_ACTION_UNVERIFIED');
+  expect(mutations).toEqual([]);
+ }finally{await page.close();}
+});
+
+it('rejects unrelated popup windows rather than selecting an arbitrary new tab',async()=>{
+ const context=await browser.newContext();const page=await context.newPage();const adapter=new GenericHtmlAdapter();
+ adapter.canHandle(new URL('https://listing.example/jobs/42'));
+ try{
+  await context.route('**/*',route=>route.fulfill({contentType:'text/html',body:new URL(route.request().url()).pathname==='/jobs/42'
+   ? `<h1>Software Engineer</h1><p>Fixture Company</p><script>const originalOpen=window.open.bind(window);window.open=function(){originalOpen('/advertisement','_blank');return originalOpen('https://application.example/apply','_blank');};</script><button type="button" onclick="window.open('https://application.example/apply','_blank')">Apply</button>`
+   : '<h1>Different page</h1>'}));
+  await page.goto('https://listing.example/jobs/42');
+  await expect(adapter.discoverApplicationForm(page,page.url(),{company:'Fixture Company',title:'Software Engineer'})).rejects.toThrow('APPLICATION_DESTINATION_IDENTITY_UNVERIFIED');
+ }finally{await context.close();}
+});
+
+it('does not activate either of two visible application controls',async()=>{
+ const page=await browser.newPage();
+ try{
+  await page.route('**/*',route=>route.fulfill({contentType:'text/html',body:`<h1>Software Engineer</h1><p>Fixture Company</p><a href="/first">Apply</a><button type="button" onclick="location.href='/second'">Apply</button>`}));
+  await page.goto('https://listing.example/jobs/42');
+  await expect(new GenericHtmlAdapter().discoverApplicationForm(page,page.url(),{company:'Fixture Company',title:'Software Engineer'})).rejects.toThrow('APPLICATION_FORM_AMBIGUOUS');
+  expect(page.url()).toBe('https://listing.example/jobs/42');
  }finally{await page.close();}
 });

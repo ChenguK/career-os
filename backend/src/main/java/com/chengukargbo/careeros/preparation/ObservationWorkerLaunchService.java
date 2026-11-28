@@ -13,6 +13,8 @@ public class ObservationWorkerLaunchService {
  private final ObservationDiagnosticService diagnostics;private final ApplicationLockGuard locks;
  private final ApplicationAutomationService automation;private final OwnedSupervisedWorkerRegistry registry;
  private final String node;private final Path directory;
+ @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy private com.chengukargbo.careeros.humanreview.SupervisedBrowserSessionService lifecycles;
+ @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy private com.chengukargbo.careeros.batch.LocalAnswerBatchContinuationService observationContinuation;
  private ObservationFailureSpool spool;
  @org.springframework.beans.factory.annotation.Autowired void setSpool(ObservationFailureSpool spool){this.spool=spool;}
  public ObservationWorkerLaunchService(ObservationDiagnosticService diagnostics,ApplicationLockGuard locks,ApplicationAutomationService automation,OwnedSupervisedWorkerRegistry registry,
@@ -20,13 +22,26 @@ public class ObservationWorkerLaunchService {
   this.diagnostics=diagnostics;this.locks=locks;this.automation=automation;this.registry=registry;this.node=node;this.directory=Path.of(directory).toAbsolutePath().normalize();}
  public synchronized void launch(Long app,Long session){
   locks.requireLiveInteraction(app);var state=automation.get(app).state();if(state==State.NOT_APPROVED||state==State.BLOCKED)throw new BusinessValidationException("Application is not approved for observation");
+  if(registry.hasLiveWorker(app)){
+   if(diagnostics.hasOwnedLaunch(app,session))return;
+   throw new BusinessValidationException("Another browser worker owns this application");
+  }
   runtimeVersion();diagnostics.claim(app,session);
   try{ProcessBuilder builder=new ProcessBuilder(node,"dist/index.js").directory(directory.toFile()).redirectErrorStream(true);
    builder.environment().keySet().removeIf(key->key.startsWith("CAREEROS_"));
    builder.environment().put("CAREEROS_API_URL","http://127.0.0.1:8080");builder.environment().put("CAREEROS_APPLICATION_ID",app.toString());builder.environment().put("CAREEROS_OBSERVATION_SESSION_ID",session.toString());
-   Process process=builder.start();registry.register(app,process);
+   Process process=builder.start();registry.register(app,process,()->workerProcessExited(app,session));
    Thread.ofVirtual().start(()->supervise(app,session,process));
   }catch(IOException failure){diagnostics.workerStartFailed(app,session);throw new BusinessValidationException("Observation worker could not start; no retry performed");}
+ }
+ public boolean running(Long app,Long session){return diagnostics.hasOwnedLaunch(app,session)&&registry.hasLiveWorker(app);}
+ void workerProcessExited(Long app,Long session){
+  try{
+   lifecycles.failObservationAssistance(app,session,"INSPECTION_WORKER_EXITED","The inspection worker ended");
+   if(lifecycles.observationAssistanceCompleted(app,session))observationContinuation.resumeForApplication(app,java.util.List.of());
+  }catch(RuntimeException failure){
+   org.slf4j.LoggerFactory.getLogger(getClass()).warn("Observation completion reconciliation failed application={} session={} category={}",app,session,failure.getClass().getSimpleName());
+  }
  }
  /** Same worker/runtime, restricted context-only mode. No observation replacement or mutation authority. */
  public void captureContext(Long app,Long session){

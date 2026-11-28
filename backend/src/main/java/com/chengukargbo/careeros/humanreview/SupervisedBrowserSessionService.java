@@ -20,6 +20,8 @@ import com.chengukargbo.careeros.applications.ApplicationRepository;import com.c
  public static final String CONTROLLER_READINESS="CAREEROS_SUPERVISED_READINESS";
  @org.springframework.beans.factory.annotation.Autowired private org.springframework.jdbc.core.JdbcTemplate controllerJdbc;
  @org.springframework.beans.factory.annotation.Autowired private HumanInterventionEventRepository controllerEvents;
+ @org.springframework.beans.factory.annotation.Autowired private OwnedSupervisedWorkerRegistry inspectionWorkers;
+ @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy private com.chengukargbo.careeros.preparation.ObservationDiagnosticService inspectionDiagnostics;
  public record ControllerReadiness(Long taskId,String sessionId,boolean accepted,boolean present,boolean launchClaimed){}
  public ControllerReadiness requireController(String id,Long app){var session=ownedControllerSession(id,app);var task=controllerTask(session);
   if(task==null){if(session.getState()!=SupervisedBrowserSession.State.INITIALIZED)throw new BusinessValidationException("Controller readiness must precede browser launch");task=new HumanReviewTask(app,null,com.chengukargbo.careeros.handoff.HumanActionRequest.Category.REVIEW_REQUIRED_FIELDS,"Complete the next step in the supervised employer browser. CareerOS will keep this controller available.",CONTROLLER_READINESS,session.getPreparationSessionId());task.establishIntervention(session,"SUPERVISED_BROWSER_READINESS");task=tasks.saveAndFlush(task);}
@@ -42,6 +44,69 @@ import com.chengukargbo.careeros.applications.ApplicationRepository;import com.c
  private ControllerReadiness controllerView(SupervisedBrowserSession session,HumanReviewTask task){String last=controllerJdbc.query("select event_type from human_intervention_events where human_review_task_id=? and event_type in ('SUPERVISED_READY','SUPERVISED_DEFERRED') order by id desc limit 1",rs->rs.next()?rs.getString(1):null,task.getId());boolean present=Boolean.TRUE.equals(controllerJdbc.queryForObject("select controller_resolvable_at>now()-interval '10 seconds' from application_human_review_tasks where id=?",Boolean.class,task.getId()));return new ControllerReadiness(task.getId(),session.getOpaqueId(),"SUPERVISED_READY".equals(last),present,controllerEvents.existsByTaskIdAndEventType(task.getId(),"SUPERVISED_LAUNCH_CLAIMED"));}
  private void controllerEvent(HumanReviewTask task,SupervisedBrowserSession session,String event){controllerEvents.saveAndFlush(new HumanInterventionEvent(task.getId(),session.getId(),event,task.getInterventionState(),task.getInterventionState(),null,null));}
  public record InspectionReview(String sessionId,Long taskId){}
+ public InspectionReview retainObservation(Long app,Long preparation,String kind){
+  if(!Set.of("SIGN_IN","VERIFICATION").contains(kind))throw new BusinessValidationException("Unsupported inspection assistance");
+  controllerJdbc.execute("select pg_advisory_xact_lock(202, 1)");
+  applications.lockForMaterialSelectionById(app).orElseThrow(()->new BusinessValidationException("Application not found"));
+  if(!Boolean.TRUE.equals(controllerJdbc.queryForObject("select exists(select 1 from application_preparation_sessions s join observation_worker_launches w on w.session_id=s.id where s.id=? and s.application_id=? and s.state in ('OPENING','COLLECTING_QUESTIONS') and s.id=(select max(id) from application_preparation_sessions where application_id=s.application_id))",Boolean.class,preparation,app)))
+   throw new BusinessValidationException("An owned active observation is required");
+  var existing=sessions.findFirstByApplicationIdAndEndedAtIsNullOrderByIdDesc(app);
+  if(existing.isPresent()){
+   var current=existing.get();
+   var task=inspectionTasks(current).stream().filter(t->t.getExternalControlId().startsWith("CAREEROS_READ_ONLY_INSPECTION:INITIAL_OBSERVATION_")).findFirst();
+   if(!Objects.equals(current.getPreparationSessionId(),preparation)||task.isEmpty())
+    throw new BusinessValidationException("Another browser owns this application");
+   current.state(SupervisedBrowserSession.State.WAITING_FOR_HUMAN);
+   return new InspectionReview(current.getOpaqueId(),task.get().getId());
+  }
+  Integer retained=controllerJdbc.queryForObject("select count(distinct s.id) from supervised_browser_sessions s join application_human_review_tasks t on t.supervised_browser_session_id=s.id where s.ended_at is null and t.external_control_id like 'CAREEROS_READ_ONLY_INSPECTION:INITIAL_OBSERVATION_%'",Integer.class);
+  if(retained!=null&&retained>=3)throw new BusinessValidationException("Three inspections are already waiting for assistance. Retry this inspection after completing one.");
+  var result=createInspection(app,preparation,"INITIAL_OBSERVATION_"+kind+"_"+preparation);
+  require(result.sessionId()).state(SupervisedBrowserSession.State.WAITING_FOR_HUMAN);
+  return result;
+ }
+ public void failObservationAssistance(Long app,Long preparation,String classification,String message){
+  sessions.findFirstByApplicationIdAndEndedAtIsNullOrderByIdDesc(app)
+   .filter(session->session.getPreparationSessionId().equals(preparation))
+   .filter(session->inspectionTasks(session).stream().anyMatch(task->task.getExternalControlId().startsWith("CAREEROS_READ_ONLY_INSPECTION:INITIAL_OBSERVATION_")))
+   .ifPresent(session->{var current=require(session.getOpaqueId());current.terminal(SupervisedBrowserSession.State.FAILED,classification,message);settleInspectionTasks(current);});
+ }
+ @Transactional(readOnly=true) public boolean observationAssistanceCompleted(Long app,Long preparation){
+  return Boolean.TRUE.equals(controllerJdbc.queryForObject("select exists(select 1 from supervised_browser_sessions s join application_human_review_tasks t on t.supervised_browser_session_id=s.id where s.application_id=? and s.preparation_session_id=? and s.state='ENDED' and t.external_control_id like 'CAREEROS_READ_ONLY_INSPECTION:INITIAL_OBSERVATION_%' and s.preparation_session_id=(select max(id) from application_preparation_sessions where application_id=s.application_id) and exists(select 1 from form_observation_snapshots where preparation_session_id=s.preparation_session_id))",Boolean.class,app,preparation));
+ }
+ public View completeObservation(String id,Long app,Long preparation){
+  var session=require(id);
+  if(!session.getApplicationId().equals(app)||!session.getPreparationSessionId().equals(preparation)||
+     inspectionTasks(session).stream().noneMatch(t->t.getExternalControlId().startsWith("CAREEROS_READ_ONLY_INSPECTION:INITIAL_OBSERVATION_")))
+   throw new BusinessValidationException("Observation assistance does not own this browser");
+  if(session.getState()!=SupervisedBrowserSession.State.REVALIDATING ||
+     !Boolean.TRUE.equals(controllerJdbc.queryForObject("select exists(select 1 from form_observation_snapshots where preparation_session_id=?)",Boolean.class,preparation)))
+   throw new BusinessValidationException("A revalidated saved observation is required before completion");
+  session.state(SupervisedBrowserSession.State.ENDED);
+  settleInspectionTasks(session);
+  return view(session);
+ }
+ @org.springframework.scheduling.annotation.Scheduled(fixedDelay=60000)
+ public void retireExpiredObservationAssistance(){
+  var rows=controllerJdbc.queryForList("select distinct s.opaque_id from supervised_browser_sessions s join application_human_review_tasks t on t.supervised_browser_session_id=s.id where s.ended_at is null and t.external_control_id like 'CAREEROS_READ_ONLY_INSPECTION:INITIAL_OBSERVATION_%' and (s.last_seen_at<now()-interval '2 minutes' or s.created_at<now()-interval '30 minutes')",String.class);
+  for(var id:rows){
+   var session=require(id);
+   if(session.getEndedAt()!=null||!Boolean.TRUE.equals(controllerJdbc.queryForObject("select last_seen_at<now()-interval '2 minutes' or created_at<now()-interval '30 minutes' from supervised_browser_sessions where id=?",Boolean.class,session.getId())))continue;
+   session.terminal(SupervisedBrowserSession.State.FAILED,"INSPECTION_ASSISTANCE_EXPIRED","The inspection browser is no longer available. Check safe retry options.");
+   settleInspectionTasks(session);
+   if(inspectionWorkers!=null)inspectionWorkers.stop(session.getApplicationId());
+   inspectionDiagnostics.workerExited(session.getApplicationId(),session.getPreparationSessionId(),null);
+  }
+ }
+ @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+ public void retireObservationAssistanceAfterRestart(){
+  var rows=controllerJdbc.queryForList("select distinct s.application_id,s.preparation_session_id from supervised_browser_sessions s join application_human_review_tasks t on t.supervised_browser_session_id=s.id where s.ended_at is null and t.external_control_id like 'CAREEROS_READ_ONLY_INSPECTION:INITIAL_OBSERVATION_%'");
+  for(var row:rows){
+   Long app=((Number)row.get("application_id")).longValue(),preparation=((Number)row.get("preparation_session_id")).longValue();
+   failObservationAssistance(app,preparation,"INSPECTION_BACKEND_RESTARTED","Inspection browser availability must be re-established after backend restart");
+   inspectionDiagnostics.workerExited(app,preparation,null);
+  }
+ }
  public InspectionReview createInspection(Long app,Long preparationSessionId,String inspectionId){
   applications.lockForMaterialSelectionById(app).orElseThrow(()->new BusinessValidationException("Application not found"));
   if(sessions.findFirstByApplicationIdAndEndedAtIsNullOrderByIdDesc(app).isPresent())throw new BusinessValidationException("A supervised browser already owns this application");
@@ -70,6 +135,15 @@ import com.chengukargbo.careeros.applications.ApplicationRepository;import com.c
   var saved=finalizations.saveAndFlush(new ProviderFinalizationObservation(session.getApplicationId(),session.getId(),session.getPreparationSessionId(),value.provider(),value.providerActionIdentity(),value.classification(),value.controlCount(),value.visible(),value.enabled(),value.nativeFormValid(),value.invalidRequiredControlIds().size(),value.blockerCount(),value.challengePresent(),value.pendingProviderState(),ids,value.observedAt()==null?OffsetDateTime.now():value.observedAt()));
   session.finalizationState(switch(value.classification()){case "READY"->"READY";case "MISSING"->"MISSING";case "AMBIGUOUS"->"AMBIGUOUS";default->"DISABLED";});return saved;}
  public View command(String id,String value,Long applicationId,Long taskId){var session=require(id);var task=tasks.findById(taskId).orElseThrow(()->new BusinessValidationException("Human review task not found"));if(!session.getApplicationId().equals(applicationId)||!task.getApplicationId().equals(applicationId)||task.getState()==HumanReviewTask.State.RESOLVED)throw new BusinessValidationException("Supervised browser command does not match the active Human Review task");if(task.getPreparationSessionId()!=null&&!task.getPreparationSessionId().equals(session.getPreparationSessionId()))throw new BusinessValidationException("Supervised browser command does not match preparation lineage");if(task.getSupervisedBrowserSession()!=null&&!Objects.equals(task.getSupervisedBrowserSession().getId(),session.getId()))throw new BusinessValidationException("Command targets a different browser");
+  boolean initialObservation=inspectionTasks(session).stream().anyMatch(t->t.getExternalControlId().startsWith("CAREEROS_READ_ONLY_INSPECTION:INITIAL_OBSERVATION_"));
+  if(initialObservation&&session.getLastSeenAt().isBefore(OffsetDateTime.now().minusMinutes(2))){
+   if(!"CANCEL".equals(value))throw new BusinessValidationException("The inspection browser is no longer available. Check safe retry options.");
+   session.terminal(SupervisedBrowserSession.State.CANCELLED,"INSPECTION_ASSISTANCE_CANCELLED","Unavailable inspection assistance was closed");
+   settleInspectionTasks(session);
+   if(inspectionWorkers!=null)inspectionWorkers.stop(applicationId);
+   inspectionDiagnostics.workerExited(applicationId,session.getPreparationSessionId(),null);
+   return view(session);
+  }
   if(!inspectionTasks(session).isEmpty()){
    if(!inspectionTasks(session).contains(task))throw new BusinessValidationException("Read-only browser command requires its inspection task");
    if(session.getCommand()!=SupervisedBrowserSession.Command.NONE&&!"CANCEL".equals(value))throw new BusinessValidationException("A browser command is already pending");
@@ -77,5 +151,5 @@ import com.chengukargbo.careeros.applications.ApplicationRepository;import com.c
   try{session.command(SupervisedBrowserSession.Command.valueOf(value));}catch(IllegalArgumentException|IllegalStateException e){throw new BusinessValidationException(e.getMessage());}return view(session);}
  public View acknowledge(String id,long version){var session=require(id);session.acknowledge(version);return view(session);}
  private SupervisedBrowserSession require(String id){return sessions.findByOpaqueIdForUpdate(id).orElseThrow(()->new BusinessValidationException("Supervised browser session not found"));}
- private View view(SupervisedBrowserSession s){var failure=s.getState()==SupervisedBrowserSession.State.FAILED?failures.latest(s.getPreparationSessionId()):null;var evidence=finalizations.findFirstBySupervisedBrowserSessionIdOrderByIdDesc(s.getId()).orElse(null);String blocker=evidence==null?null:evidence.isChallengePresent()?"CHALLENGE":evidence.getInvalidRequiredControlCount()>0?"REQUIRED_FIELD":evidence.isPendingProviderState()?"PENDING_PROVIDER_STATE":!"READY".equals(evidence.getClassification())?"PROVIDER_STATE":null;return new View(s.getOpaqueId(),s.getApplicationId(),s.getPreparationSessionId(),s.getState().name(),s.getCommand().name(),s.getCommandVersion(),s.getEndedAt()==null,s.getFinalizationState(),failure==null?null:failure.externalId(),failure==null?null:failure.category(),failure==null?null:failure.safeMessage(),blocker,s.getTerminalClassification(),s.getTerminalMessage(),s.getTerminalObservedAt());}
+ private View view(SupervisedBrowserSession s){boolean lost=s.getEndedAt()==null&&s.getLastSeenAt().isBefore(OffsetDateTime.now().minusMinutes(2))&&inspectionTasks(s).stream().anyMatch(t->t.getExternalControlId().startsWith("CAREEROS_READ_ONLY_INSPECTION:INITIAL_OBSERVATION_"));var failure=s.getState()==SupervisedBrowserSession.State.FAILED?failures.latest(s.getPreparationSessionId()):null;var evidence=finalizations.findFirstBySupervisedBrowserSessionIdOrderByIdDesc(s.getId()).orElse(null);String blocker=evidence==null?null:evidence.isChallengePresent()?"CHALLENGE":evidence.getInvalidRequiredControlCount()>0?"REQUIRED_FIELD":evidence.isPendingProviderState()?"PENDING_PROVIDER_STATE":!"READY".equals(evidence.getClassification())?"PROVIDER_STATE":null;return new View(s.getOpaqueId(),s.getApplicationId(),s.getPreparationSessionId(),lost?"FAILED":s.getState().name(),s.getCommand().name(),s.getCommandVersion(),s.getEndedAt()==null&&!lost,s.getFinalizationState(),failure==null?null:failure.externalId(),failure==null?null:failure.category(),failure==null?null:failure.safeMessage(),blocker,lost?"INSPECTION_HEARTBEAT_LOST":s.getTerminalClassification(),lost?"The inspection browser is unavailable.":s.getTerminalMessage(),s.getTerminalObservedAt());}
 }

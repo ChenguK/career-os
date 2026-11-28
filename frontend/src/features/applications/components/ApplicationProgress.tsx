@@ -10,6 +10,9 @@ function applicantReason(message:string|undefined,fallback:string){return messag
 function applicationProgress(activity:ApplicationActivity){
  const {row,batch,execution,upload,browser,preparation,outcome}=activity;
  const action=row.nextBoundary?.action;
+ if(row.nextBoundary?.kind==="INSPECTION_SIGN_IN"||row.nextBoundary?.kind==="INSPECTION_VERIFICATION")
+  return {label:row.nextBoundary.kind==="INSPECTION_SIGN_IN"?"Needs You — Sign in":"Needs You — Complete verification",
+    message:"Open the retained employer browser, complete this step, then hand back to CareerOS.",start:false};
  if(outcome?.resultCode==="JOB_CLOSED")return {label:"Unavailable",message:"This position is no longer accepting applications.",start:false};
  if(action?.kind==="EDIT_LINK")return {label:"Needs You",message:action.reason,start:false};
  if(row.nextBoundary?.kind==="JOB_CONTEXT_CAPTURE"&&action?.kind!=="CHECK_STATUS")return {label:"Needs job details",message:row.nextBoundary.safeReason??"CareerOS needs the job description to continue. It will try to retrieve it from the employer’s posting.",start:false};
@@ -56,7 +59,7 @@ export default function ApplicationProgress({row,dirty,revision,onReview,onEditL
  async function recoverContext(){if(starting.current||dirty)return;starting.current=true;setBusy(true);setError("");setNotice("Retrieving employer job details…");try{const boundary=await continueJobContext(row.applicationId!);setNotice(boundary.safeReason);await refresh();}catch(reason){setNotice("");setError(reason instanceof Error?reason.message:"CareerOS could not retrieve the job details. Your saved work is preserved.");}finally{starting.current=false;setBusy(false);}}
  async function review(){setReviewing(true);setError("");setNotice("Opening the current Needs You step…");try{const message=await onReview(activity.execution||activity.upload?"APPLICATION_EXECUTION":activity.row.nextBoundary?.kind);if(typeof message==="string"){setError(message);setNotice("");}else setNotice("The current step opened. Check the CareerOS companion window.");}catch{setError("CareerOS couldn't open this step. Nothing was submitted. Please try again.");setNotice("");}finally{setReviewing(false);}}
  const progress=applicationProgress(activity),current=activity.row,ready=loaded&&checkedRevision===revision;
- const needs=progress.label==="Needs You"||progress.label==="Unavailable"||progress.label==="Failed";
+ const needs=progress.label.startsWith("Needs You")||progress.label==="Unavailable"||progress.label==="Failed";
  const eligibilityConflict=progress.label==="Not a match";
  const retryAvailable=ready&&progress.label!=="Preparation failed"&&!eligibilityConflict&&activity.preparation?.observationRetryAvailable&&!activity.batch&&!activity.execution&&!activity.upload&&!activity.browser?.active;
  const action=current.nextBoundary?.action;

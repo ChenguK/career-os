@@ -14,3 +14,21 @@ it('explains reinspection without displaying internal failure codes',async()=>{v
 
 it('announces completion only after an accepted read-only handback reaches ENDED',async()=>{const done=vi.fn();vi.mocked(commandSupervisedBrowserSession).mockResolvedValue({...session,state:'ENDED',active:false});render(<ReadOnlyInspectionControls applicationId={9} task={task} onClose={vi.fn()} onResolved={done}/>);const button=await screen.findByRole('button',{name:'Return Control to CareerOS'});await waitFor(()=>expect(button).toBeEnabled());await userEvent.click(button);await waitFor(()=>expect(done).toHaveBeenCalledWith('Employer form review completed. Your saved application is unchanged.'));});
 it('deferring a read-only review is not activity completion',async()=>{const done=vi.fn();vi.mocked(commandSupervisedBrowserSession).mockResolvedValue({...session,state:'CANCELLED',active:false});render(<ReadOnlyInspectionControls applicationId={9} task={task} onClose={vi.fn()} onResolved={done}/>);const button=await screen.findByRole('button',{name:'Save for Later'});await waitFor(()=>expect(button).toBeEnabled());await userEvent.click(button);expect(done).not.toHaveBeenCalled();});
+
+it('uses the retained inspection controller for sign-in and an explicit handback',async()=>{
+ const inspection={...task,externalControlId:'CAREEROS_READ_ONLY_INSPECTION:INITIAL_OBSERVATION_SIGN_IN_3'};
+ render(<ReadOnlyInspectionControls applicationId={9} task={inspection} onClose={vi.fn()}/>);
+ expect(screen.getByRole('heading',{name:'Sign in to continue'})).toBeVisible();
+ const button=await screen.findByRole('button',{name:'Hand Back to CareerOS'});
+ await waitFor(()=>expect(button).toBeEnabled());
+ await userEvent.click(button);
+ expect(commandSupervisedBrowserSession).toHaveBeenCalledExactlyOnceWith('opaque-private',9,7,'hand-back');
+});
+
+it('does not offer functional handback after a retained inspection is lost',async()=>{
+ vi.mocked(getActiveSupervisedBrowserSession).mockResolvedValue({...session,state:'FAILED',active:false,terminalClassification:'INSPECTION_BACKEND_RESTARTED'});
+ render(<ReadOnlyInspectionControls applicationId={9} task={{...task,externalControlId:'CAREEROS_READ_ONLY_INSPECTION:INITIAL_OBSERVATION_VERIFICATION_3'}} onClose={vi.fn()}/>);
+ expect(await screen.findByText(/inspection browser is no longer available/)).toBeVisible();
+ expect(screen.getByRole('button',{name:'Hand Back to CareerOS'})).toBeDisabled();
+ expect(commandSupervisedBrowserSession).not.toHaveBeenCalled();
+});

@@ -1,6 +1,6 @@
 import userEvent from '@testing-library/user-event';
 import {render,screen} from '@testing-library/react';
-import {expect,test,vi} from 'vitest';
+import {expect,test,it,vi} from 'vitest';
 import ApplicationProgress from './ApplicationProgress';
 import {getApplicationBatches} from '../api/applicationBatchesApi';
 import {getApplicationTrackerRow} from '../api/applicationsApi';
@@ -48,5 +48,19 @@ test('opens the existing application URL editor when navigation identity needs r
  render(<ApplicationProgress row={row} dirty={false} revision={0} onReview={vi.fn()} onEditLink={edit} onRemove={vi.fn()}/>);
  await userEvent.click(await screen.findByRole('button',{name:'Review Application Link'}));
  expect(edit).toHaveBeenCalledOnce();
+ expect(screen.queryByRole('button',{name:'Start This Application'})).not.toBeInTheDocument();
+});
+
+it.each([
+ ['INSPECTION_SIGN_IN','Needs You — Sign in'],
+ ['INSPECTION_VERIFICATION','Needs You — Complete verification'],
+])('opens the existing retained inspection task for %s',async(kind,label)=>{
+ const row={applicationId:202,jobOpportunityId:203,status:'PREPARING',applicationUrl:'https://fixture.example/job',nextBoundary:{kind,actionableUserWork:true,action:{kind:'REVIEW',label:'Review Needs You'}}} as ApplicationTrackerRow;
+ vi.mocked(getApplicationTrackerRow).mockResolvedValue(row);
+ const review=vi.fn();
+ render(<ApplicationProgress row={row} dirty={false} revision={0} onReview={review} onEditLink={vi.fn()} onRemove={vi.fn()}/>);
+ expect(await screen.findByText(label)).toBeVisible();
+ await userEvent.click(screen.getByRole('button',{name:'Review Needs You'}));
+ expect(review).toHaveBeenCalledExactlyOnceWith(kind);
  expect(screen.queryByRole('button',{name:'Start This Application'})).not.toBeInTheDocument();
 });

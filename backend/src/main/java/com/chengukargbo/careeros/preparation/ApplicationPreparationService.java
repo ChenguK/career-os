@@ -185,7 +185,7 @@ public class ApplicationPreparationService {
         var application=application(applicationId);
         var job=application.getJobOpportunity();
         var context=jobContexts==null?null:jobContexts.current(applicationId);
-        return new Response(CAPABILITY, session(latest(applicationId)),canRetryObservation(applicationId),context!=null && "UNAVAILABLE".equals(context.state()),job.getCompany()==null?null:new Response.JobIdentity(job.getCompany().getName(),job.getPositionTitle()));
+        return new Response(CAPABILITY, session(latest(applicationId)),canRetryObservation(applicationId),context!=null && "UNAVAILABLE".equals(context.state()),job.getCompany()==null?null:new Response.JobIdentity(job.getCompany().getName(),job.getPositionTitle(),job.getApplicationUrl()));
     }
 
     @Transactional(readOnly = true)

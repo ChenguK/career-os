@@ -29,10 +29,11 @@ public class ObservationDiagnosticService {
   PreparationEnums.ProviderFailureCode code=null;
   try{code=PreparationEnums.ProviderFailureCode.valueOf(e.category().name());}catch(IllegalArgumentException ignored){}
   if(owned.getState().active())workers.failed(app,session,new PreparationDtos.WorkerFailureRequest(explanation(e),false,code));
-  if(humans!=null&&Set.of(Category.APPLICATION_DESTINATION_IDENTITY_UNVERIFIED,Category.APPLICATION_SEARCH_RESULTS,
-    Category.APPLICATION_FORM_AMBIGUOUS,Category.APPLICATION_NAVIGATION_LIMIT).contains(e.category()))
+  if(humans!=null&&Set.of(Category.APPLICATION_FORM_NOT_FOUND,Category.APPLICATION_DESTINATION_IDENTITY_UNVERIFIED,Category.APPLICATION_SEARCH_RESULTS,
+    Category.APPLICATION_FORM_AMBIGUOUS,Category.APPLICATION_NAVIGATION_LIMIT,Category.APPLICATION_APPLY_ACTION_UNVERIFIED).contains(e.category()))
    humans.queueApplicationLink(app,session);
  }
+ @Transactional(readOnly=true) public boolean hasOwnedLaunch(Long app,Long session){owned(app,session);return claimed(session);}
  @Transactional public void claim(Long app,Long session){
   var s=owned(app,session);if(s.getState()!=PreparationEnums.SessionState.INITIALIZED)throw invalid();
   if(jdbc.update("INSERT INTO observation_worker_launches(session_id) VALUES (?) ON CONFLICT DO NOTHING",session)!=1)throw new BusinessValidationException("Observation worker was already launched; no retry is permitted");

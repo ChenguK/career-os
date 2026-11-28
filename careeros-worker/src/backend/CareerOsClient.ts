@@ -41,6 +41,29 @@ export class CareerOsClient {
   continueJobContext(app:number):ReturnType<CareerOsClient["getPreparationNextBoundary"]>{return this.call(`/api/applications/${app}/preparation/next-boundary/continue-context`,{method:'POST'});}
   getJobContextRecovery(app:number):Promise<{sessionId:number;snapshotId:number;snapshotFingerprint:string;postingUrl:string;title:string;company:string;missing:boolean}>{return this.call(`/api/applications/${app}/preparation/next-boundary/job-context`);}
   saveJobContextRecovery(app:number,body:unknown){return this.call(`/api/applications/${app}/preparation/next-boundary/job-context`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});}
+  async getObservationFailure(applicationId:number,sessionId:number):Promise<ObservationFailureEvidence|null>{
+    const records=await this.call(`/api/applications/${applicationId}/preparation/sessions/${sessionId}/observation-diagnostics`) as {kind:string;session_id:number;application_id:number;evidence_json:string}[];
+    const primary=records.find(record=>record.kind==="PRIMARY"&&record.session_id===sessionId&&record.application_id===applicationId);
+    if(!primary)return null;
+    const evidence=JSON.parse(primary.evidence_json) as ObservationFailureEvidence;
+    if(typeof evidence.category!=="string"||evidence.providerMutated!==false)throw new Error("Saved inspection evidence is unavailable");
+    return evidence;
+  }
+  observationWorkerRunning(applicationId:number,sessionId:number):Promise<boolean>{
+    return this.call(`/api/applications/${applicationId}/preparation/sessions/${sessionId}/observation-worker`);
+  }
+  launchObservationWorker(applicationId:number,sessionId:number){
+    return this.call(`/api/applications/${applicationId}/preparation/sessions/${sessionId}/observation-worker`,{method:"POST"});
+  }
+  getActiveSupervisedBrowserSession(applicationId:number):Promise<SupervisedBrowserSession|null>{
+    return this.call(`/api/applications/${applicationId}/supervised-browser-session`).then(value=>value??null);
+  }
+  retainObservationAssistance(applicationId:number,sessionId:number,kind:"SIGN_IN"|"VERIFICATION"):Promise<{sessionId:string;taskId:number}>{
+    return this.call(`/api/applications/${applicationId}/preparation/sessions/${sessionId}/inspection-assistance`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({kind})});
+  }
+  completeObservationAssistance(applicationId:number,sessionId:number,browserId:string):Promise<SupervisedBrowserSession>{
+    return this.call(`/api/applications/${applicationId}/preparation/sessions/${sessionId}/inspection-assistance/${browserId}/complete`,{method:"POST"});
+  }
   getPreparation(applicationId: number): Promise<ApplicationPreparation> {
     return this.call(`/api/applications/${applicationId}/preparation`);
   }

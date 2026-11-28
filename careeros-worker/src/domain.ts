@@ -81,7 +81,7 @@ export interface PreparationSession {
 }
 
 export interface ApplicationPreparation {
-  jobIdentity?: {company:string;title:string}|null;
+  jobIdentity?: {company:string;title:string;applicationUrl?:string|null}|null;
   jobContextRequired?: boolean;
   capability: "NONE" | "SESSION_ONLY" | "INSPECTION" |
     "FIELD_PREPARATION" | "READY_FOR_REVIEW";

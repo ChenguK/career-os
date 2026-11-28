@@ -108,3 +108,38 @@ describe("production batch workflow", () => {
     expect(client.initializePreparation).not.toHaveBeenCalled();
   });
 });
+
+it.each(['INITIALIZED','OPENING'])('uses the owned observation worker and releases a challenged batch item from %s',async state=>{
+ const client={
+  getPreparation:vi.fn().mockResolvedValue({session:{id:202,state}}),
+  getAutomation:vi.fn().mockResolvedValue({state:'APPROVED_FOR_PREP'}),
+  launchObservationWorker:vi.fn(),
+  getActiveSupervisedBrowserSession:vi.fn().mockResolvedValue({active:true,applicationId:203,preparationSessionId:202,state:'WAITING_FOR_HUMAN'}),
+ };
+ const deps=dependencies(client as unknown as Partial<CareerOsClient>);
+ const result=await new ProductionApplicationWorkflow(deps).process(203,{batchId:204,item:{id:205,applicationId:203},claimToken:'private'});
+ expect(result).toMatchObject({state:'WAITING_FOR_HUMAN',resultCode:'INSPECTION_ASSISTANCE_REQUIRED'});
+ expect(client.launchObservationWorker).toHaveBeenCalledTimes(state==='INITIALIZED'?1:0);
+ expect(deps.launchBrowser).not.toHaveBeenCalled();
+});
+
+it('continues after the child saves a verified observation without a parent browser launch',async()=>{
+ const client={
+  getPreparation:vi.fn().mockResolvedValueOnce({session:{id:202,state:'INITIALIZED'}}).mockResolvedValue({session:{id:202,state:'WAITING_FOR_USER'}}),
+  getAutomation:vi.fn().mockResolvedValue({state:'APPROVED_FOR_PREP'}),
+  launchObservationWorker:vi.fn(),observationWorkerRunning:vi.fn().mockResolvedValueOnce(true).mockResolvedValue(false),getActiveSupervisedBrowserSession:vi.fn().mockResolvedValue(null),
+  batchExecuteApproved:vi.fn().mockResolvedValue({covered:true,operationId:'owned-execution'}),
+ };
+ const deps=dependencies(client as unknown as Partial<CareerOsClient>);
+ expect(await new ProductionApplicationWorkflow(deps).process(203,{batchId:204,item:{id:205,applicationId:203},claimToken:'private'})).toMatchObject({resultCode:'APPLICATION_EXECUTION_DISPATCHED'});
+ expect(client.launchObservationWorker).toHaveBeenCalledOnce();expect(client.batchExecuteApproved).toHaveBeenCalledOnce();expect(deps.launchBrowser).not.toHaveBeenCalled();
+});
+
+it('retains the recorded failure category when an owned inspection stops',async()=>{
+ const evidence={category:'APPLICATION_LISTING_CLOSED',providerMutated:false};
+ const client={getPreparation:vi.fn().mockResolvedValueOnce({session:{id:202,state:'INITIALIZED'}}).mockResolvedValue({session:{id:202,state:'FAILED'}}),getAutomation:vi.fn().mockResolvedValue({state:'APPROVED_FOR_PREP'}),launchObservationWorker:vi.fn(),getActiveSupervisedBrowserSession:vi.fn().mockResolvedValue(null),getObservationFailure:vi.fn().mockResolvedValue(evidence)};
+ const deps=dependencies(client as unknown as Partial<CareerOsClient>);
+ await expect(new ProductionApplicationWorkflow(deps).process(203,{batchId:204,item:{id:205,applicationId:203},claimToken:'private'})).rejects.toMatchObject({evidence});
+ expect(client.launchObservationWorker).toHaveBeenCalledOnce();
+ expect(deps.launchBrowser).not.toHaveBeenCalled();
+});

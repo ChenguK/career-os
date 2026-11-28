@@ -23,6 +23,34 @@ class BatchIndependencePostgresTest {
  @Autowired ApplicationTrackerService tracker;
  @Autowired com.chengukargbo.careeros.humanreview.HumanReviewService humans;
  @Autowired com.chengukargbo.careeros.jobs.JobOpportunityService jobs;
+ @Autowired com.chengukargbo.careeros.humanreview.SupervisedBrowserSessionService lifecycles;
+ @org.junit.jupiter.params.ParameterizedTest
+ @org.junit.jupiter.params.provider.ValueSource(booleans={false,true})
+ void retainedInspectionDoesNotDuplicateTasksOrBlockPeers(boolean handbackBeforeReport){
+  assertThat(jdbc.queryForObject("select current_database()",String.class)).startsWith("career_os_dry_run_");
+  Long app=application("https://fixture.example/inspection"),peer=application("https://fixture.example/peer");
+  var batch=batches.create(List.of(app,peer),true);
+  batches.start(batch.id());
+  var claim=batches.claimNext(batch.id());
+  assertThat(claim.item().applicationId()).isEqualTo(app);
+  Long target=jdbc.queryForObject("insert into application_form_targets(application_id,normalized_form_url,identity_source,last_confirmed_at,created_at,updated_at) values(?,'https://fixture.example/inspection','USER',now(),now(),now()) returning id",Long.class,app);
+  Long session=jdbc.queryForObject("insert into application_preparation_sessions(application_id,form_target_id,state,started_at,last_progress_at,created_at,updated_at) values(?,?,'OPENING',now(),now(),now(),now()) returning id",Long.class,app,target);
+  jdbc.update("insert into observation_worker_launches(session_id) values(?)",session);
+  var retained=lifecycles.retainObservation(app,session,"VERIFICATION");
+  if(handbackBeforeReport){
+   var command=lifecycles.command(retained.sessionId(),"HAND_BACK",app,retained.taskId());
+   lifecycles.state(retained.sessionId(),"REVALIDATING");
+   lifecycles.acknowledge(retained.sessionId(),command.commandVersion());
+   jdbc.update("insert into form_observation_snapshots(form_target_id,preparation_session_id,sequence_number,snapshot_fingerprint,observed_at,created_at) values(?,?,1,repeat('c',64),now(),now())",target,session);
+   lifecycles.completeObservation(retained.sessionId(),app,session);
+  }
+  batches.report(batch.id(),claim.item().id(),new ApplicationBatchDtos.ReportRequest(claim.claimToken(),ApplicationBatchItem.State.WAITING_FOR_HUMAN,ApplicationBatchItem.CompactReason.MANUAL,"INSPECTION_ASSISTANCE_REQUIRED","Complete employer verification",null));
+  entities.flush();
+  assertThat(jdbc.queryForObject("select state from application_batch_items where id=?",String.class,claim.item().id())).isEqualTo(handbackBeforeReport?"QUEUED":"WAITING_FOR_HUMAN");
+  assertThat(jdbc.queryForObject("select count(*) from application_human_review_tasks where application_id=? and external_control_id like 'CAREEROS_READ_ONLY_INSPECTION:INITIAL_OBSERVATION_%'",Integer.class,app)).isEqualTo(1);
+  if(!handbackBeforeReport)assertThat(batches.claimNext(batch.id()).item().applicationId()).isEqualTo(peer);
+  assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Integer.class,app)).isZero();
+ }
  @Test void concurrentNewRunsForOneApplicationEstablishOnlyOneOwner() throws Exception {
   assertThat(jdbc.queryForObject("select current_database()",String.class)).startsWith("career_os_dry_run_");
   long app=application("https://fixture.example/concurrent-start");

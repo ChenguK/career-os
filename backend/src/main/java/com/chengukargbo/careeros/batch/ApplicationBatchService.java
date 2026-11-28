@@ -99,7 +99,7 @@ import com.chengukargbo.careeros.applications.*;import com.chengukargbo.careeros
    return new ApplicantAction("PROGRESS","View Progress",owner.getId(),"This application already has an execution owner.",false);
   }
   if(trackingJdbc!=null&&Boolean.TRUE.equals(trackingJdbc.queryForObject(
-   "select exists(select 1 from application_preparation_sessions s join observation_diagnostics d on d.session_id=s.id where s.id=(select max(id) from application_preparation_sessions where application_id=?) and s.state='FAILED' and d.kind='PRIMARY' and d.evidence_json::jsonb->>'category' in ('APPLICATION_DESTINATION_IDENTITY_UNVERIFIED','APPLICATION_SEARCH_RESULTS','APPLICATION_FORM_AMBIGUOUS','APPLICATION_NAVIGATION_LIMIT'))",
+   "select exists(select 1 from application_preparation_sessions s join observation_diagnostics d on d.session_id=s.id where s.id=(select max(id) from application_preparation_sessions where application_id=?) and s.state='FAILED' and d.kind='PRIMARY' and d.evidence_json::jsonb->>'category' in ('APPLICATION_FORM_NOT_FOUND','APPLICATION_DESTINATION_IDENTITY_UNVERIFIED','APPLICATION_SEARCH_RESULTS','APPLICATION_FORM_AMBIGUOUS','APPLICATION_NAVIGATION_LIMIT','APPLICATION_APPLY_ACTION_UNVERIFIED'))",
    Boolean.class,app)))
    return new ApplicantAction("EDIT_LINK","Review Application Link",null,"CareerOS could not identify one verified application destination. Review the direct link for this employer and position.",false);
   if(boundary.actionableUserWork()&&!Set.of("PREPARATION_AUTHORITY","PROVIDER_AUTHORITY","MATERIAL_UPLOAD_AUTHORITY").contains(boundary.kind()))return new ApplicantAction("REVIEW","Review Needs You",null,boundary.safeReason(),false);
@@ -255,6 +255,18 @@ if(item.getState()==ApplicationBatchItem.State.WAITING_FOR_HUMAN&&"APPLICATION_U
  private boolean missingUrl(Application app){try{return new com.chengukargbo.careeros.common.url.ApplicationUrlService().normalize(app.getJobOpportunity().getApplicationUrl())==null;}catch(BusinessValidationException invalid){return true;}}
  private boolean terminal(ApplicationBatchItem item){return Set.of(ApplicationBatchItem.State.COMPLETED,ApplicationBatchItem.State.SUBMITTED,ApplicationBatchItem.State.SKIPPED,ApplicationBatchItem.State.BLOCKED,ApplicationBatchItem.State.FAILED).contains(item.getState());}
  private void queueHuman(ApplicationBatchItem item,ApplicationBatchItem.CompactReason reason,String code,String safe){
+  if("INSPECTION_ASSISTANCE_REQUIRED".equals(code)){
+   boolean retained=trackingJdbc!=null&&Boolean.TRUE.equals(trackingJdbc.queryForObject(
+    "select exists(select 1 from supervised_browser_sessions s join application_human_review_tasks t on t.supervised_browser_session_id=s.id where s.application_id=? and s.ended_at is null and t.state<>'RESOLVED' and t.external_control_id like 'CAREEROS_READ_ONLY_INSPECTION:INITIAL_OBSERVATION_%')",Boolean.class,item.getApplicationId()));
+   if(retained)finish(item,ApplicationBatchItem.State.WAITING_FOR_HUMAN,reason,code,safe);
+   else if(trackingJdbc!=null&&Boolean.TRUE.equals(trackingJdbc.queryForObject(
+    "select exists(select 1 from form_observation_snapshots f join application_preparation_sessions s on s.id=f.preparation_session_id where s.id=(select max(id) from application_preparation_sessions where application_id=?))",Boolean.class,item.getApplicationId()))){
+    item.requeue("Inspection handback completed before the waiting result was recorded");
+    items.save(item);
+    event(item.getBatchId(),item.getId(),"ITEM_REQUEUED","Saved inspection accepted; fresh execution claim required");
+   }else finish(item,ApplicationBatchItem.State.FAILED,null,"INSPECTION_BROWSER_LOST","The inspection browser is unavailable. Use the supported safe retry when available.");
+   return;
+  }
   if("APPLICATION_LINK_REVIEW_REQUIRED".equals(code)){
    humans.queueApplicationLink(item.getApplicationId(),null);
    finish(item,ApplicationBatchItem.State.WAITING_FOR_HUMAN,reason,code,safe);

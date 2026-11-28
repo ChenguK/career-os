@@ -5,7 +5,7 @@ import {mismatchCategories,boundedFormFailure,formDiagnostic,FormCompatibilityEr
 import {installReadOnlyRequestGuard,readOnlyRequestAllowed} from "./providerFormInspectionWorker.js";
 import type { AtsAdapter } from "./adapters/AtsAdapter.js";
 import { AshbyAdapter } from "./adapters/AshbyAdapter.js";
-import { GenericHtmlAdapter } from "./adapters/GenericHtmlAdapter.js";
+import { GenericHtmlAdapter,inspectionChallengeKind } from "./adapters/GenericHtmlAdapter.js";
 import {classifyPreparationFailure} from "./PreparationExecutionBoundary.js";
 import type {PreparationLocalExecutionStage} from "./domain.js";
 import { CorporateToolsAdapter } from "./adapters/CorporateToolsAdapter.js";
@@ -216,6 +216,10 @@ export async function runApplication(applicationId: number,
     let adapter = registry.resolve(new URL(preparation.session.normalizedFormUrl));
     let observation=adapter.capabilities?.customValidationObservation ?? registry.capability(adapter,"observation");
     await dependencies.client.markOpening(applicationId, preparation.session.id);
+    let retainedAssistance:{sessionId:string;taskId:number}|undefined;
+    let manualAuthentication:{url:string}|null=null;
+    let humanAssistanceActive=false;
+    let manualChallengeOrigins=new Set<string>();
     let browser: Browser | undefined;
     let context: BrowserContext | undefined;
     const progress:ObservationProgress={provider:adapter.provider,phase:'FORM_DISCOVERY',operation:'FORM_DISCOVERY',
@@ -232,25 +236,45 @@ export async function runApplication(applicationId: number,
     };
     try {
       await checkpoint('FORM_DISCOVERY');
-      browser = await (dependencies.launchBrowser ?? (() => chromium.launch()))();
+      browser = await (dependencies.launchBrowser ?? (() => chromium.launch(observationSessionId===undefined?{}:{headless:false,args:["--start-minimized"]})))();
       context = await browser.newContext({serviceWorkers:"block"});
       let restrictedDestination = false;
       await context.route("**/*", async route => {
         const request = route.request();
-        if(adapter instanceof GenericHtmlAdapter && !["GET","HEAD","OPTIONS"].includes(request.method())){
+        // A popup's first navigation can be routed before Playwright creates its frame.
+        let frame: import('playwright').Frame | undefined;
+        try { frame=request.frame(); } catch { /* Unassociated requests gain no human mutation permission. */ }
+        const mainFrame=frame!==undefined&&frame===frame.page().mainFrame();
+        const humanAuthentication=request.method()==="POST"&&manualAuthentication?.url===request.url()&&mainFrame;
+        let humanChallenge=false;
+        if(manualChallengeOrigins.size>0&&frame&&!mainFrame){
+          try{humanChallenge=manualChallengeOrigins.has(new URL(request.url()).origin)&&manualChallengeOrigins.has(new URL(frame.url()).origin);}catch{/* Unknown challenge destinations remain blocked. */}
+        }
+        let hydration=false;
+        if(humanAssistanceActive&&!humanAuthentication&&!humanChallenge&&request.method()==="POST"){
+          const evidence=adapter.capabilities?.readOnlyObservation?.classifyRequest?.(request,preparation.session!.normalizedFormUrl);
+          hydration=evidence?.permitted===true&&evidence.classification==="VERIFIED_READ_ONLY_HYDRATION"&&evidence.hydration==="YES"&&evidence.origin==="PROVIDER"&&evidence.route==="GRAPHQL";
+        }
+        const writeRequest=!["GET","HEAD","OPTIONS"].includes(request.method());
+        if((adapter instanceof GenericHtmlAdapter||humanAssistanceActive)&&writeRequest&&!humanAuthentication&&!humanChallenge&&!hydration){
           await route.abort("blockedbyclient");
           return;
         }
-        if (request.isNavigationRequest() && request.frame() === request.frame().page().mainFrame()) {
+        if(humanAssistanceActive&&!humanAuthentication&&["document","xhr","fetch"].includes(request.resourceType())&&
+           /(?:^|[/_-])(upload|submit|save|draft)(?:[/_-]|$)/i.test(new URL(request.url()).pathname)){
+          await route.abort("blockedbyclient");
+          return;
+        }
+        if (request.isNavigationRequest() && (mainFrame || !frame)) {
           let allowed: boolean;
-          try { allowed = adapter instanceof GenericHtmlAdapter
+          try { allowed = humanAuthentication || (adapter instanceof GenericHtmlAdapter
             ? request.method()==="GET" && adapter.permitsObservationNavigation(request.url(),request.redirectedFrom()?.url())
-            : adapter.canHandle(new URL(request.url())); } catch { allowed = false; }
+            : adapter.canHandle(new URL(request.url()))); } catch { allowed = false; }
           if (!allowed) { restrictedDestination = true; await route.abort("blockedbyclient"); return; }
         }
-        await route.continue();
+        await route.fallback();
       });
-      const page = await context.newPage();
+      let page = await context.newPage();
       await observation.beforeObservationNavigation?.(page);
       try {
         const response=await page.goto(preparation.session.normalizedFormUrl, { waitUntil: "domcontentloaded" });
@@ -266,17 +290,70 @@ export async function runApplication(applicationId: number,
       if (!(adapter instanceof GenericHtmlAdapter ? adapter.permitsObservationNavigation(page.url()) : adapter.canHandle(new URL(page.url())))) {
         throw new ObservationNavigationError("DESTINATION_RESTRICTED", null);
       }
-      if (adapter instanceof GenericHtmlAdapter) {
-        await adapter.discoverApplicationForm(page,preparation.session.normalizedFormUrl,preparation.jobIdentity??undefined,false);
-        const destinationAdapter=registry.find(new URL(page.url()));
-        if(destinationAdapter && destinationAdapter!==adapter){
-          adapter=destinationAdapter;
-          observation=adapter.capabilities?.customValidationObservation ?? registry.capability(adapter,"observation");
-          progress.provider=adapter.provider;
-          await observation.beforeObservationNavigation?.(page);
+      for(let intervention=0;;intervention++){
+        try{
+          if(adapter instanceof GenericHtmlAdapter){
+            page=await adapter.discoverApplicationForm(page,preparation.session.normalizedFormUrl,preparation.jobIdentity??undefined,false);
+            const destinationAdapter=registry.find(new URL(page.url()));
+            if(destinationAdapter&&destinationAdapter!==adapter){
+              adapter=destinationAdapter;
+              observation=adapter.capabilities?.customValidationObservation??registry.capability(adapter,"observation");
+              progress.provider=adapter.provider;
+              await observation.beforeObservationNavigation?.(page);
+            }
+          }
+          await observation.openApplicationForm(page);
+          break;
+        }catch(error){
+          if(adapter instanceof GenericHtmlAdapter)page=adapter.currentInspectionPage()??page;
+          const challenge=await inspectionChallengeKind(page);
+          const signIn=challenge==="SIGN_IN",verification=challenge==="VERIFICATION";
+          if(observationSessionId===undefined||!signIn&&!verification||intervention>=3)throw error;
+          let authentication:{url:string}|null=null;
+          if(signIn){
+            const login=page.locator('form:has(input[type="password"]):visible');
+            if(await login.count()!==1||await login.getByRole("button",{name:/^(sign in|log in)$/i}).count()!==1||
+               await login.locator('input[type="file"],textarea,select').count()>0)
+              throw new ObservationContractError("APPLICATION_APPLY_ACTION_UNVERIFIED");
+            const action=new URL(await login.getAttribute("action")||page.url(),page.url());
+            if(action.protocol!=="https:"||action.username||action.password||action.origin!==new URL(page.url()).origin)
+              throw new ObservationContractError("APPLICATION_DESTINATION_IDENTITY_UNVERIFIED");
+            authentication={url:action.href};
+          }
+          const challengeOrigins=new Set<string>();
+          for(const frame of await page.locator('iframe[title*="challenge" i],iframe[src*="hcaptcha"]').all()){
+            const source=await frame.getAttribute("src");
+            if(source&&URL.canParse(source,page.url())){
+              const origin=new URL(source,page.url());
+              const vendor=origin.hostname==="hcaptcha.com"||origin.hostname.endsWith(".hcaptcha.com")||
+                ["www.google.com","www.recaptcha.net","recaptcha.net"].includes(origin.hostname)&&origin.pathname.startsWith("/recaptcha/")||
+                origin.hostname==="challenges.cloudflare.com";
+              if(vendor&&origin.protocol==="https:"&&!origin.username&&!origin.password)challengeOrigins.add(origin.origin);
+            }
+          }
+          retainedAssistance=await dependencies.client.retainObservationAssistance(applicationId,preparation.session.id,signIn?"SIGN_IN":"VERIFICATION");
+          const owned=await dependencies.client.getSupervisedBrowserSession(retainedAssistance.sessionId);
+          if(!owned.active||owned.applicationId!==applicationId||owned.preparationSessionId!==preparation.session.id)
+            throw new ObservationContractError("APPLICATION_DESTINATION_IDENTITY_UNVERIFIED");
+          manualAuthentication=authentication;
+          manualChallengeOrigins=challengeOrigins;
+          humanAssistanceActive=true;
+          try{
+            const {waitForCareerOsCommand}=await import("./continuousSessionWorker.js");
+            const command=await waitForCareerOsCommand(dependencies,retainedAssistance.sessionId,()=>page,{maximumWaitMs:30*60_000});
+            if(command!=="CONTINUE"){await dependencies.client.setSupervisedBrowserSessionState(retainedAssistance.sessionId,"CANCELLED");throw new Error("Inspection assistance was cancelled",{cause:error});}
+          }finally{
+            manualAuthentication=null;
+            manualChallengeOrigins.clear();
+            humanAssistanceActive=false;
+          }
+          await validateInspectionAuthority(dependencies.client,applicationId);
+          const current=await dependencies.client.getPreparation(applicationId);
+          if(current.session?.id!==preparation.session.id||
+             JSON.stringify(current.jobIdentity)!==JSON.stringify(preparation.jobIdentity))
+            throw new ObservationContractError("APPLICATION_DESTINATION_IDENTITY_UNVERIFIED");
         }
       }
-      await observation.openApplicationForm(page);
       progress.formDiscovered=true;
       await validateInspectionAuthority(dependencies.client, applicationId);
       const identity = await observation.inspectIdentity(page);
@@ -292,6 +369,7 @@ export async function runApplication(applicationId: number,
         );
         progress.persistenceCompleted=true;
     } catch (error) {
+      if(retainedAssistance)try{await dependencies.client.terminateSupervisedBrowserSession(retainedAssistance.sessionId,"INSPECTION_ASSISTANCE_STOPPED","Inspection assistance ended before a verified observation was saved");}catch{/* Owned process exit and restart cleanup also retire unavailable inspection sessions. */}
       const evidence=failureEvidence(error,progress);
       // The owning process receives Error A before any potentially unavailable HTTP reporting boundary.
       if(process.env.CAREEROS_OBSERVATION_SESSION_ID)console.error(failurePrefix+JSON.stringify(evidence));
@@ -308,6 +386,7 @@ export async function runApplication(applicationId: number,
       try{await context?.close();}catch{/* Primary failure remains authoritative. */}
       try{await browser?.close();}catch{/* Still attempt both owned-resource cleanup operations. */}
     }
+    if(retainedAssistance)await dependencies.client.completeObservationAssistance(applicationId,preparation.session.id,retainedAssistance.sessionId);
     return adapter.provider;
   } else if (preparation.session.state === "WAITING_FOR_USER" ||
     preparation.session.state === "PREPARING_FIELDS") {

@@ -3,6 +3,15 @@ import org.springframework.http.*;import org.springframework.web.bind.annotation
 @RestController @RequestMapping("/api") public class SupervisedBrowserSessionController{
  record Create(Long preparationSessionId){} record State(String state){} record Terminal(String state,String classification,String message){} record Finalization(String state){} record Command(Long applicationId,Long taskId){} record Acknowledge(long commandVersion){}
  private final SupervisedBrowserSessionService service;public SupervisedBrowserSessionController(SupervisedBrowserSessionService service){this.service=service;}
+ record ObservationAssistance(String kind){}
+ @PostMapping("/applications/{applicationId}/preparation/sessions/{preparationId}/inspection-assistance")
+ public SupervisedBrowserSessionService.InspectionReview retainObservation(@PathVariable Long applicationId,@PathVariable Long preparationId,@RequestBody ObservationAssistance body){
+  return service.retainObservation(applicationId,preparationId,body.kind());
+ }
+ @PostMapping("/applications/{applicationId}/preparation/sessions/{preparationId}/inspection-assistance/{id}/complete")
+ public SupervisedBrowserSessionService.View completeObservation(@PathVariable Long applicationId,@PathVariable Long preparationId,@PathVariable String id){
+  return service.completeObservation(id,applicationId,preparationId);
+ }
  @PostMapping("/applications/{applicationId}/supervised-browser-sessions") @ResponseStatus(HttpStatus.CREATED) public SupervisedBrowserSessionService.View create(@PathVariable Long applicationId,@RequestBody Create body){return service.create(applicationId,body.preparationSessionId());}
  @GetMapping("/applications/{applicationId}/supervised-browser-session") public ResponseEntity<SupervisedBrowserSessionService.View> active(@PathVariable Long applicationId){var value=service.active(applicationId);return value==null?ResponseEntity.noContent().build():ResponseEntity.ok(value);}
  @GetMapping("/applications/{applicationId}/supervised-browser-session/latest") public ResponseEntity<SupervisedBrowserSessionService.View> latest(@PathVariable Long applicationId){var value=service.latest(applicationId);return value==null?ResponseEntity.noContent().build():ResponseEntity.ok(value);}
