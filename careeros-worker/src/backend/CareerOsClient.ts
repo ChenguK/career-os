@@ -58,7 +58,7 @@ export class CareerOsClient {
   getActiveSupervisedBrowserSession(applicationId:number):Promise<SupervisedBrowserSession|null>{
     return this.call(`/api/applications/${applicationId}/supervised-browser-session`).then(value=>value??null);
   }
-  retainObservationAssistance(applicationId:number,sessionId:number,kind:"SIGN_IN"|"VERIFICATION"|"PAGE",interruption?:"POPUP_NOT_OBSERVED"):Promise<{sessionId:string;taskId:number}>{
+  retainObservationAssistance(applicationId:number,sessionId:number,kind:"SIGN_IN"|"VERIFICATION"|"POSSIBLE_VERIFICATION"|"PAGE",interruption?:"POPUP_NOT_OBSERVED"):Promise<{sessionId:string;taskId:number}>{
     return this.call(`/api/applications/${applicationId}/preparation/sessions/${sessionId}/inspection-assistance`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({kind,interruption})});
   }
   completeObservationAssistance(applicationId:number,sessionId:number,browserId:string):Promise<SupervisedBrowserSession>{
@@ -82,6 +82,10 @@ export class CareerOsClient {
   batchApprovedFields(batchId:number,itemId:number,claimToken:string):Promise<{sessionId:number;preparationApprovalId:number;planHash:string}|null>{return this.call(`/api/application-batches/${batchId}/items/${itemId}/approved-fields`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({claimToken})}) as Promise<{sessionId:number;preparationApprovalId:number;planHash:string}|null>;}
   initializePreparation(applicationId: number): Promise<ApplicationPreparation> {
     return this.call(`/api/applications/${applicationId}/preparation/initialize`, { method: "POST" }) as Promise<ApplicationPreparation>;
+  }
+
+  getCurrentPreparationScope(applicationId: number): Promise<{approvalId: number; currentPlanHash: string; status: string; integrity: string}> {
+    return this.call(`/api/applications/${applicationId}/automation/preparation-approval`);
   }
 
   resumeWithApproval(applicationId: number, identity: {
@@ -249,7 +253,20 @@ export class CareerOsClient {
   markRecoveryPhase(dispatchId:string,workerId:string,phase:string){return this.call(`/api/human-intervention-recovery-dispatches/${dispatchId}/phase?identity=${encodeURIComponent(workerId)}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({phase})});}
   bindRecoveryAuthority(dispatchId:string,restorationAuthorizationId?:number,materialAuthorizationId?:number){return this.call(`/api/human-intervention-recovery-dispatches/${dispatchId}/authority-ownership`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({restorationAuthorizationId,materialAuthorizationId})});}
   bindRecoveryEvidence(dispatchId:string,resultId?:number,verificationId?:number,taskId?:number){return this.call(`/api/human-intervention-recovery-dispatches/${dispatchId}/evidence-ownership`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({resultId,verificationId,taskId})});}
-  queueHumanChallenge(applicationId:number,preparationSessionId:number,supervisedBrowserSessionId:string,recoveryDispatchId?:string){return this.call(`/api/applications/${applicationId}/human-interventions`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({category:"COMPLETE_HUMAN_CHALLENGE",explanation:"Complete the provider CAPTCHA in the open supervised browser, then hand back to CareerOS",externalControlId:null,preparationSessionId,supervisedBrowserSessionId,boundaryKey:"HUMAN_CHALLENGE:CAPTCHA",recoveryDispatchId})}) as Promise<{id:number}>;}
+  queueHumanChallenge(applicationId: number, preparationSessionId: number, supervisedBrowserSessionId: string,
+    recoveryDispatchId?: string, condition: 'VERIFICATION' | 'AUTHENTICATION' | 'POSSIBLE_VERIFICATION' = 'VERIFICATION') {
+    const authentication = condition === 'AUTHENTICATION';
+    const uncertain = condition === 'POSSIBLE_VERIFICATION';
+    const explanation = authentication ? 'Sign in in the controlled employer browser, then hand back to CareerOS.'
+      : uncertain ? 'Check the possible employer verification step in the controlled browser, then hand back to CareerOS.'
+      : 'Complete the provider CAPTCHA in the open supervised browser, then hand back to CareerOS';
+    return this.call(`/api/applications/${applicationId}/human-interventions`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({category: authentication || uncertain ? 'PROVIDER_MANUAL_ACTION' : 'COMPLETE_HUMAN_CHALLENGE',
+        explanation, externalControlId: condition === 'VERIFICATION' ? null : `CAREEROS_BROWSER_ASSISTANCE:${condition}`, preparationSessionId, supervisedBrowserSessionId,
+        boundaryKey: condition === 'VERIFICATION' ? 'HUMAN_CHALLENGE:CAPTCHA' : `HUMAN_CHALLENGE:${condition}`, recoveryDispatchId}),
+    }) as Promise<{id: number}>;
+  }
   queueRetainedBrowserFinalReview(applicationId:number,preparationSessionId:number,supervisedBrowserSessionId:string,recoveryDispatchId?:string,explanation?:string,externalControlId?:string){return this.call(`/api/applications/${applicationId}/human-interventions`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({category:"FINAL_APPLICATION_REVIEW",explanation:explanation??"Review the prepared application in the retained supervised browser. Nothing has been submitted. Return to CareerOS and choose Hand Back when review is complete.",externalControlId:externalControlId??null,preparationSessionId,supervisedBrowserSessionId,boundaryKey:"FINAL_REVIEW:RETAINED_BROWSER",recoveryDispatchId})}) as Promise<{id:number}>;}
   createHumanProviderInputBoundary(applicationId:number,request:{preparationSessionId:number;snapshotId:number;preparationApprovalId:number;approvedFieldPlanId:number;supervisedBrowserSessionId:string;provider:string;formExternalKey:string;externalGroupId:string;reasonCode:string;sectionLabel:string}){return this.call(`/api/applications/${applicationId}/human-provider-input`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(request)}) as Promise<{boundaryId:number;taskId:number;state:string}>;}
   getApplicantLedContract(app:number,session:string){return this.call(`/api/applications/${app}/human-finalization/applicant-entry/${session}`) as Promise<{applicationId:number;sessionId:string;preparationSessionId:number;snapshotId:number;preparationApprovalId:number;approvedFieldPlanId:number;normalizedFormUrl:string;formExternalKey:string;scopeHash:string;applicantOwned:boolean;automatedMutationAuthorized:boolean}>;}
@@ -258,6 +275,12 @@ export class CareerOsClient {
   createHumanFinalizationBoundary(applicationId:number,request:{preparationSessionId:number;snapshotId:number;preparationApprovalId:number;approvedFieldPlanId:number;supervisedBrowserSessionId:string;provider:string;formExternalKey:string;preparedAnswerCount:number;materialAttached:boolean;humanOwnedActions:string[]}){return this.call(`/api/applications/${applicationId}/human-finalization`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(request)}) as Promise<{boundaryId:number;taskId:number;state:string}>;}
   recordHumanFinalizationBrowserLost(applicationId:number,boundaryId:number){return this.call(`/api/applications/${applicationId}/human-finalization/${boundaryId}/browser-lost`,{method:"POST"});}
   markHumanProviderInputReturnChannelReady(applicationId:number,boundaryId:number){return this.call(`/api/applications/${applicationId}/human-provider-input/${boundaryId}/return-channel-ready`,{method:"POST"});}
+  recordBrowserAssistanceObservation(applicationId: number, taskId: number, sessionId: string,
+    executionAuthorizationId: number, observation: import('../BrowserObservation.js').BrowserObservation) {
+    return this.call(`/api/applications/${applicationId}/human-review/${taskId}/intervention/observed-browser`, {
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sessionId,executionAuthorizationId,observation}),
+    });
+  }
   markHumanInterventionReturnChannelReady(applicationId:number,taskId:number){return this.call(`/api/applications/${applicationId}/human-review/${taskId}/intervention/return-channel-ready`,{method:"POST"});}
   completeHumanProviderInputBoundary(applicationId:number,boundaryId:number){return this.call(`/api/applications/${applicationId}/human-provider-input/${boundaryId}/complete`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({validationOutcome:"HUMAN_COMPLETED_PROVIDER_OPAQUE",completionDisposition:null})});}
   recordHumanProviderInputContinuation(applicationId:number,boundaryId:number,state:"SUCCEEDED"|"FAILED_BROWSER_RETAINED"|"FAILED_BROWSER_LOST",classification:string|null,nextBoundary:string|null){return this.call(`/api/applications/${applicationId}/human-provider-input/${boundaryId}/continuation`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({state,classification,nextBoundary})});}

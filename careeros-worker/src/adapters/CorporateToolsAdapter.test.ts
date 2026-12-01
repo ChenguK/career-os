@@ -134,12 +134,12 @@ it("attests the class-only project action from authoritative schema without clic
 });
 it("challenge-owned token control is not an applicant question and never read",async()=>{
   const page=await fixture();const a=new CorporateToolsAdapter();await a.openApplicationForm(page);
-  await page.locator('.jobs-application-form__captcha').evaluate(e=>e.insertAdjacentHTML('beforeend','<textarea name="g-recaptcha-response"></textarea>'));
+  await page.locator('.jobs-application-form__captcha').evaluate(e=>e.insertAdjacentHTML('beforeend','<iframe title="Verification challenge" srcdoc="Challenge"></iframe><textarea name="g-recaptcha-response"></textarea>'));
   expect((await a.collectObservation(page)).questions).toHaveLength(2);await page.close();
 });
 it("reports only exact provider-owned challenge state",async()=>{
   const page=await fixture();const a=new CorporateToolsAdapter();
-  await page.locator('.jobs-application-form__captcha').evaluate(e=>e.insertAdjacentHTML('beforeend','<textarea name="g-recaptcha-response"></textarea>'));
+  await page.locator('.jobs-application-form__captcha').evaluate(e=>e.insertAdjacentHTML('beforeend','<iframe title="Verification challenge" srcdoc="Challenge"></iframe><textarea name="g-recaptcha-response"></textarea>'));
   expect(await a.inspectHumanChallenge(page)).toBe('HUMAN_CHALLENGE_PRESENT');
   await page.locator('textarea[name="g-recaptcha-response"]').fill('verified-token');
   expect(await a.inspectHumanChallenge(page)).toBe('HUMAN_CHALLENGE_CLEARED');await page.close();

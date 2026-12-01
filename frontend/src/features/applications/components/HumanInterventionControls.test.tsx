@@ -28,3 +28,12 @@ it("reports attachment verification without claiming application submission",asy
  vi.mocked(getHumanInterventionDecision).mockResolvedValue({...recovery,interventionState:"COMPLETED"});render(<HumanInterventionControls applicationId={2517} task={{...task,externalControlId:'CAREEROS_ATTACHMENT_CHECK:resume'}}/>);
  expect(await screen.findByText('Your attachment was checked. CareerOS can continue this application.')).toBeVisible();expect(screen.queryByText(/submitted successfully|CAPTCHA completed/)).toBeNull();
 });
+
+it.each(['Sign in in the controlled employer browser.', 'Check the possible employer verification step.'])(
+ 'presents browser assistance accurately without a CAPTCHA claim: %s', async explanation => {
+  vi.mocked(getHumanInterventionDecision).mockResolvedValue({...recovery,interventionState:'USER_IN_CONTROL',lifecycleOpaqueId:'live',lifecycleActive:true,browserOwnershipAvailable:true,sameBrowserResumeAvailable:true,recoveryRequired:false,recoverEligible:false,continueAllowed:true});
+  render(<HumanInterventionControls applicationId={2517} task={{...task,category:'PROVIDER_MANUAL_ACTION',compactStatus:'MANUAL',taskKind:'BROWSER_ASSISTANCE',explanation}}/>);
+  expect(await screen.findByRole('heading',{name:'Employer assistance'})).toBeVisible();
+  expect(screen.getByText(explanation)).toBeVisible();
+  expect(screen.queryByRole('heading',{name:'Complete the CAPTCHA'})).toBeNull();
+ });

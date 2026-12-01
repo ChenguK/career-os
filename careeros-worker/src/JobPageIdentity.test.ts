@@ -25,9 +25,9 @@ it.each(['Software Developer','Engineer'])('accepts %s only with the verified po
   expect(trusted).toBe('req-42');
   await page.setContent(posting(title,'req-42'));
   expect(await verifyJobPageIdentity(page,identity,trusted)).toBe('req-42');
-  await expect(verifyJobPageIdentity(page,identity,null)).rejects.toThrow('APPLICATION_DESTINATION_IDENTITY_UNVERIFIED');
+  await expect(verifyJobPageIdentity(page,identity,null)).rejects.toThrow('APPLICATION_DESTINATION_MISMATCH');
   await page.setContent(posting(identity.title,'req-99'));
-  await expect(verifyJobPageIdentity(page,identity,trusted)).rejects.toThrow('APPLICATION_DESTINATION_IDENTITY_UNVERIFIED');
+  await expect(verifyJobPageIdentity(page,identity,trusted)).rejects.toThrow('APPLICATION_DESTINATION_MISMATCH');
  }finally{await page.close();}
 });
 
@@ -38,4 +38,12 @@ it('uses an explicit visible requisition identifier with an abbreviated title',a
   expect(await verifyJobPageIdentity(page,{company:'Fixture Company',title:'Senior Software Engineer'},'req-42')).toBe('req-42');
   await expect(verifyJobPageIdentity(page,{company:'Other Company',title:'Senior Software Engineer'},'req-42')).rejects.toThrow('APPLICATION_DESTINATION_IDENTITY_UNVERIFIED');
  }finally{await page.close();}
+});
+
+it('preserves visible exact-title evidence when posting metadata uses an abbreviated title',async()=>{
+ const page=await browser.newPage();
+ try {
+  await page.setContent('<h1>Senior Software Engineer</h1><p>Fixture Company</p><script type="application/ld+json">{"@type":"JobPosting","title":"Engineer","hiringOrganization":{"name":"Fixture Company"}}</script>');
+  expect(await verifyJobPageIdentity(page,{company:'Fixture Company',title:'Senior Software Engineer'},null)).toBeNull();
+ } finally { await page.close(); }
 });

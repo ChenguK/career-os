@@ -1,3 +1,4 @@
+import {inspectSharedHumanChallenge} from '../BrowserObservation.js';
 import {createHash} from 'node:crypto';
 import type {Page} from 'playwright';
 import type {AtsAdapter,AtsCapabilities,SingleFilePayload,FinalizationEvidence,SubmissionAttempt,RestorationProgress} from './AtsAdapter.js';
@@ -96,7 +97,10 @@ export class GreenhouseAdapter implements AtsAdapter {
   const diagnostic:ResumeUploadDiagnostic={outcome:accepted?'PROVIDER_ACCEPTED':observed.attachmentState==='VISIBLE_FAILURE'?'PROVIDER_REJECTED':'PROVIDER_STATE_INDETERMINATE',network:[],widget:{candidateCount:observed.evidence.candidateCount,enabled:observed.evidence.controlEnabled,attachmentPresent:observed.evidence.attachmentIndicatorPresent,removeControlPresent:observed.evidence.removeIndicatorPresent,replaceControlPresent:false,statusRolePresent:false,progressPresent:observed.attachmentState==='UPLOAD_PENDING',errorState:observed.attachmentState==='VISIBLE_FAILURE',successState:accepted,additionalActionPresent:!accepted},timedOut:false,observationDurationMs:Math.min(60000,Date.now()-start),pendingRequestCount:0,targetFieldCorrelated:accepted,fileValueAttached:accepted,observedFile:accepted?{filename:payload.name,size:payload.buffer.length,mimeType:payload.mimeType,providerFieldId:id,displayedFilenameMatch:true}:undefined};
   return{result:{status:attempted?'INTERACTION_COMPLETED_PENDING_PROVIDER_VERIFICATION' as const:'FAILED_PROVIDER' as const,interactionAttempted:attempted,safeMessage:accepted?'Greenhouse visibly accepted the attachment':'The attachment needs verification before continuing'},diagnostic};
  }
- async inspectHumanChallenge(page:Page){const candidates=page.locator('iframe[src*="recaptcha"][title*="challenge" i],iframe[src*="hcaptcha"],input[type=password]');for(const e of await candidates.all())if(await e.isVisible())return'HUMAN_CHALLENGE_PRESENT' as const;return'NO_HUMAN_CHALLENGE' as const;}
+ async inspectHumanChallenge(page: Page) {
+   return inspectSharedHumanChallenge(page);
+ }
+
  async inspectRequiredState(page:Page,requiredIds:readonly string[],optionalIds:readonly string[]){
   const observed=await this.collectObservation(page);const known=new Set([...requiredIds,...optionalIds]);const controls=[];
   for(const id of requiredIds){const q=observed.questions.find(q=>q.externalQuestionId===id),m=observed.materialRequirements.find(m=>m.externalFieldId===id);let satisfied=false;
@@ -123,7 +127,7 @@ export class GreenhouseAdapter implements AtsAdapter {
   await this.inspectIdentity(page);const form=this.form(page),control=form.locator('button[type=submit],input[type=submit]');const count=await control.count(),visible=count===1&&await control.isVisible(),enabled=count===1&&await control.isEnabled()&&await control.getAttribute('aria-disabled')!=='true';
   const observed=await this.collectObservation(page);const state=await this.inspectRequiredStateWithoutSubmit(page,observed);
   const target=new URL(page.url());const scoped=await form.count()===1&&await form.evaluate((f,expected)=>f.id==='application-form'&&(f as HTMLFormElement).action===expected, target.origin+target.pathname+target.search);const submitLabel=count===1?(await control.innerText()).trim():'';
-  const challengePresent=await this.inspectHumanChallenge(page)==='HUMAN_CHALLENGE_PRESENT';const pendingProviderState=await form.locator('[role=progressbar],[aria-busy=true]').count()>0;
+  const challengePresent=await this.inspectHumanChallenge(page)!=='NO_HUMAN_CHALLENGE';const pendingProviderState=await form.locator('[role=progressbar],[aria-busy=true]').count()>0;
   return{providerActionIdentity:identity,classification:identity!==ACTION||!scoped||submitLabel!=='Submit application'?'UNSUPPORTED':count===0?'MISSING':count>1?'AMBIGUOUS':!visible?'HIDDEN':challengePresent?'CHALLENGE_BLOCKED':pendingProviderState?'PENDING_PROVIDER_STATE':state.length?'DISABLED_PROVIDER_VALIDATION':enabled?'READY':'DISABLED_NO_BLOCKER',controlCount:count,visible,enabled,nativeFormValid:await form.evaluate(f=>(f as HTMLFormElement).checkValidity()),invalidRequiredControls:state,blockerCount:state.length+Number(challengePresent)+Number(pendingProviderState),challengePresent,pendingProviderState,observedAt:new Date().toISOString()};
  }
  private async inspectRequiredStateWithoutSubmit(page:Page,observed:FormObservation){const invalid=[];

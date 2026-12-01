@@ -49,12 +49,14 @@ export async function verifyJobPageIdentity(
   const visibleCompany=(" "+body+" ").includes(" "+company+" ");
   if(!company||!title||structured.length>1)throw new ObservationContractError("APPLICATION_DESTINATION_IDENTITY_UNVERIFIED");
   const posting=structured[0];
+  let structuredTitleMismatch = false;
   if(posting){
     if(normalize(posting.company)!==company ||
        verifiedIdentifier && posting.identifier && posting.identifier!==verifiedIdentifier)
-      throw new ObservationContractError("APPLICATION_DESTINATION_IDENTITY_UNVERIFIED");
+      throw new ObservationContractError("APPLICATION_DESTINATION_MISMATCH");
     const samePosting=!!verifiedIdentifier&&posting.identifier===verifiedIdentifier;
     if(normalize(posting.title)===title||samePosting)return posting.identifier??verifiedIdentifier;
+    structuredTitleMismatch = true;
   }
   if(verifiedIdentifier){
     const identifiers=await page.locator("[data-requisition-id],[data-job-id]").evaluateAll(elements=>
@@ -63,10 +65,11 @@ export async function verifyJobPageIdentity(
     const unique=[...new Set(identifiers.filter((value):value is string=>!!value))];
     if(unique.length>0){
       if(unique.length!==1||unique[0]!==verifiedIdentifier)
-        throw new ObservationContractError("APPLICATION_DESTINATION_IDENTITY_UNVERIFIED");
+        throw new ObservationContractError("APPLICATION_DESTINATION_MISMATCH");
       if(visibleCompany)return verifiedIdentifier;
     }
   }
   if(visibleCompany&&visibleTitle)return verifiedIdentifier;
+  if(structuredTitleMismatch)throw new ObservationContractError("APPLICATION_DESTINATION_MISMATCH");
   throw new ObservationContractError("APPLICATION_DESTINATION_IDENTITY_UNVERIFIED");
 }

@@ -29,8 +29,8 @@ public class ObservationDiagnosticService {
   PreparationEnums.ProviderFailureCode code=null;
   try{code=PreparationEnums.ProviderFailureCode.valueOf(e.category().name());}catch(IllegalArgumentException ignored){}
   if(owned.getState().active())workers.failed(app,session,new PreparationDtos.WorkerFailureRequest(explanation(e),false,code));
-  if(humans!=null&&Set.of(Category.APPLICATION_FORM_NOT_FOUND,Category.APPLICATION_DESTINATION_IDENTITY_UNVERIFIED,Category.APPLICATION_SEARCH_RESULTS,
-    Category.APPLICATION_FORM_AMBIGUOUS,Category.APPLICATION_NAVIGATION_LIMIT,Category.APPLICATION_APPLY_ACTION_UNVERIFIED).contains(e.category()))
+  if(humans!=null&&Set.of(Category.APPLICATION_DESTINATION_INVALID,
+    Category.APPLICATION_DESTINATION_MISMATCH,Category.APPLICATION_SEARCH_RESULTS).contains(e.category()))
    humans.queueApplicationLink(app,session);
  }
  @Transactional(readOnly=true) public boolean hasOwnedLaunch(Long app,Long session){sessions.findByIdAndApplicationId(session,app).orElseThrow(ObservationDiagnosticService::invalid);return claimed(session);}

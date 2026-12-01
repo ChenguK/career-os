@@ -36,10 +36,52 @@ public class HumanInterventionService {
         var lifecycle=lifecycles.findByOpaqueId(lifecycleOpaqueId).orElseThrow(()->new BusinessValidationException("Supervised browser lifecycle not found"));
         return request(applicationId,preparationSessionId,lifecycle.getId(),category,explanation,externalControlId,boundaryKey);
     }
+    public record BrowserResult(String sessionId, Long executionAuthorizationId,
+        @jakarta.validation.Valid @jakarta.validation.constraints.NotNull com.chengukargbo.careeros.preparation.ObservationDiagnosticDtos.BrowserEvidence observation) {}
+
+    @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy
+    private com.chengukargbo.careeros.preparation.PreparationApprovalService browserApprovals;
+
+    /** Worker-observed assistance result; this settles a task, never an upload or submission operation. */
+    public Decision observedBrowser(Long applicationId, Long taskId, BrowserResult result) {
+        var task = ownedTask(applicationId, taskId);
+        var lifecycle = requireLifecycle(task);
+        if (result == null || result.observation() == null || result.observation().condition() == null ||
+            !lifecycle.getOpaqueId().equals(result.sessionId()) || lifecycle.getEndedAt() != null ||
+            task.getBoundaryKey() == null || !task.getBoundaryKey().startsWith("HUMAN_CHALLENGE:") ||
+            lifecycle.getLastSeenAt().isBefore(java.time.OffsetDateTime.now().minusSeconds(10))) throw invalid();
+        if (!java.util.Set.of(HumanReviewTask.InterventionState.HAND_BACK_REQUESTED,
+            HumanReviewTask.InterventionState.RESUMING).contains(task.getInterventionState())) throw invalid();
+        var condition = result.observation().condition();
+        event(task, "BROWSER_OBSERVED", task.getInterventionState(), task.getInterventionState(), condition.name(),
+            new tools.jackson.databind.ObjectMapper().writeValueAsString(result.observation()));
+        if (java.util.Set.of("VERIFICATION", "POSSIBLE_VERIFICATION", "AUTHENTICATION").contains(condition.name())) {
+            if (task.getInterventionState() == HumanReviewTask.InterventionState.HAND_BACK_REQUESTED) {
+                beginResume(applicationId, taskId);
+            }
+            return challengeRemains(applicationId, taskId);
+        }
+        if (condition != com.chengukargbo.careeros.preparation.ObservationDiagnosticDtos.BrowserCondition.AVAILABLE ||
+            lifecycle.getState() != SupervisedBrowserSession.State.REVALIDATING) throw invalid();
+        var approval = browserApprovals.status(applicationId);
+        boolean currentAuthority = Boolean.TRUE.equals(jdbc.queryForObject("""
+            select exists(select 1 from preparation_execution_authorizations a
+              where a.id=? and a.application_id=? and a.session_id=? and a.authorized_approval_id=?
+                and a.expires_at>now() and a.result='AUTHORIZED')
+            """, Boolean.class,
+            result.executionAuthorizationId(), applicationId, lifecycle.getPreparationSessionId(), approval.approvalId()));
+        if (!currentAuthority || approval.integrity() != com.chengukargbo.careeros.preparation.PreparationApprovalDtos.Integrity.MATCHING ||
+            !java.util.Set.of("CURRENT", "EXECUTED").contains(approval.status().name())) {
+            throw new BusinessValidationException("Preparation authorization expired or changed. Review the current application before continuing.");
+        }
+        beginResume(applicationId, taskId);
+        return complete(applicationId, taskId);
+    }
+
     public Decision start(Long applicationId,Long taskId){var current=decision(applicationId,taskId);if(!current.startAllowed())throw new BusinessValidationException("Human intervention cannot be started in its current state");return presented(applicationId,taskId);}
     public Decision returnChannelReady(Long applicationId,Long taskId){
         var task=ownedTask(applicationId,taskId);var lifecycle=requireLifecycle(task);
-        if(task.getState()==HumanReviewTask.State.RESOLVED||task.getInterventionState()!=HumanReviewTask.InterventionState.PENDING_USER||lifecycle.getEndedAt()!=null||lifecycle.getState()!=SupervisedBrowserSession.State.WAITING_FOR_HUMAN)throw new BusinessValidationException("Human return channel is not ready");
+        if(task.getState()==HumanReviewTask.State.RESOLVED||!java.util.Set.of(HumanReviewTask.InterventionState.PENDING_USER,HumanReviewTask.InterventionState.USER_IN_CONTROL).contains(task.getInterventionState())||lifecycle.getEndedAt()!=null||lifecycle.getState()!=SupervisedBrowserSession.State.WAITING_FOR_HUMAN)throw new BusinessValidationException("Human return channel is not ready");
         boolean live=Boolean.TRUE.equals(jdbc.queryForObject("select last_seen_at>now()-interval '10 seconds' and (human_intervention_recovery_dispatch_attempt_id is null or exists(select 1 from human_intervention_recovery_dispatch_attempts d where d.id=human_intervention_recovery_dispatch_attempt_id and d.state='WAITING_FOR_HUMAN')) from supervised_browser_sessions where id=?",Boolean.class,lifecycle.getId()));
         if(!live)throw new BusinessValidationException("Human return channel is not ready");
         jdbc.update("update application_human_review_tasks set return_channel_ready_at=now(),worker_waiting_at=now(),controller_resolvable_at=now(),updated_at=now() where id=? and application_id=? and state<>'RESOLVED'",taskId,applicationId);

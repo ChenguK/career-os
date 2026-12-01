@@ -29,17 +29,46 @@ public class PreparationNextBoundaryService {
  String activeHandoffKind(Long app){
   if(jdbc==null)return null;
   var inspections=jdbc.queryForList("select t.external_control_id from application_human_review_tasks t join supervised_browser_sessions s on s.id=t.supervised_browser_session_id where t.application_id=? and s.application_id=t.application_id and s.preparation_session_id=t.preparation_session_id and not exists(select 1 from application_preparation_sessions newer where newer.application_id=s.application_id and newer.id>s.preparation_session_id) and s.ended_at is null and s.last_seen_at>now()-interval '2 minutes' and s.state in ('WAITING_FOR_HUMAN','REVALIDATING') and t.state<>'RESOLVED' and t.external_control_id like 'CAREEROS_READ_ONLY_INSPECTION:INITIAL_OBSERVATION_%' order by t.id desc limit 1",String.class,app);
-  if(!inspections.isEmpty())return inspections.getFirst().contains("_SIGN_IN_")?"INSPECTION_SIGN_IN":inspections.getFirst().contains("_VERIFICATION_")?"INSPECTION_VERIFICATION":"INSPECTION_ASSISTANCE";
+  if (!inspections.isEmpty()) {
+   String control = inspections.getFirst();
+   if (control.contains("_SIGN_IN_")) return "INSPECTION_SIGN_IN";
+   if (control.contains("_POSSIBLE_VERIFICATION_")) return "INSPECTION_POSSIBLE_VERIFICATION";
+   if (control.contains("_VERIFICATION_")) return "INSPECTION_VERIFICATION";
+   return "INSPECTION_ASSISTANCE";
+  }
   if(Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from application_human_review_tasks t join supervised_browser_sessions s on s.id=t.supervised_browser_session_id where t.application_id=? and s.application_id=t.application_id and s.preparation_session_id=t.preparation_session_id and not exists(select 1 from application_preparation_sessions newer where newer.application_id=s.application_id and newer.id>s.preparation_session_id) and s.ended_at is null and s.state='INITIALIZED' and t.state<>'RESOLVED' and t.external_control_id='CAREEROS_SUPERVISED_READINESS')",Boolean.class,app)))return "BROWSER_READINESS";
-  var rows=jdbc.queryForList("select t.category from application_human_review_tasks t join supervised_browser_sessions s on s.id=t.supervised_browser_session_id where t.application_id=? and s.application_id=t.application_id and s.preparation_session_id=t.preparation_session_id and not exists(select 1 from application_preparation_sessions newer where newer.application_id=s.application_id and newer.id>s.preparation_session_id) and s.ended_at is null and s.last_seen_at>now()-interval '2 minutes' and s.state in ('WAITING_FOR_HUMAN','REVALIDATING') and t.state in ('PENDING','IN_PROGRESS') and ((t.category in ('COMPLETE_HUMAN_CHALLENGE','HUMAN_PROVIDER_INPUT_REQUIRED','FINAL_APPLICATION_REVIEW') and t.return_channel_ready_at is not null) or (t.category='PROVIDER_MANUAL_ACTION' and t.external_control_id='HUMAN_FINALIZATION' and exists(select 1 from human_finalization_boundaries f where f.human_review_task_id=t.id and f.supervised_browser_session_id=s.id and f.application_id=t.application_id and f.state='ACTIVE'))) order by t.id desc limit 1",app);
-  if(rows.isEmpty())return null;
-  return switch(rows.getFirst().get("category").toString()){case "COMPLETE_HUMAN_CHALLENGE"->"CAPTCHA";case "HUMAN_PROVIDER_INPUT_REQUIRED"->"PROVIDER_INTERACTION";case "FINAL_APPLICATION_REVIEW"->"FINAL_REVIEW";default->"HUMAN_FINALIZATION";};
+  var rows = jdbc.queryForList("""
+    select t.category,t.boundary_key
+    from application_human_review_tasks t join supervised_browser_sessions s on s.id=t.supervised_browser_session_id
+    where t.application_id=? and s.application_id=t.application_id and s.preparation_session_id=t.preparation_session_id
+      and not exists(select 1 from application_preparation_sessions newer where newer.application_id=s.application_id and newer.id>s.preparation_session_id)
+      and s.ended_at is null and s.last_seen_at>now()-interval '2 minutes'
+      and s.state in ('WAITING_FOR_HUMAN','REVALIDATING') and t.state in ('PENDING','IN_PROGRESS')
+      and ((t.category='PROVIDER_MANUAL_ACTION' and t.boundary_key in ('HUMAN_CHALLENGE:AUTHENTICATION','HUMAN_CHALLENGE:POSSIBLE_VERIFICATION') and t.return_channel_ready_at is not null)
+        or (t.category in ('COMPLETE_HUMAN_CHALLENGE','HUMAN_PROVIDER_INPUT_REQUIRED','FINAL_APPLICATION_REVIEW') and t.return_channel_ready_at is not null)
+        or (t.category='PROVIDER_MANUAL_ACTION' and t.external_control_id='HUMAN_FINALIZATION'
+          and exists(select 1 from human_finalization_boundaries f where f.human_review_task_id=t.id and f.supervised_browser_session_id=s.id and f.application_id=t.application_id and f.state='ACTIVE')))
+    order by t.id desc limit 1
+    """, app);
+  if (rows.isEmpty()) return null;
+  var row = rows.getFirst();
+  if ("HUMAN_CHALLENGE:AUTHENTICATION".equals(row.get("boundary_key"))) return "BROWSER_AUTHENTICATION";
+  if ("HUMAN_CHALLENGE:POSSIBLE_VERIFICATION".equals(row.get("boundary_key"))) return "BROWSER_VERIFICATION_UNCERTAIN";
+  return switch (row.get("category").toString()) {
+   case "COMPLETE_HUMAN_CHALLENGE" -> "CAPTCHA";
+   case "HUMAN_PROVIDER_INPUT_REQUIRED" -> "PROVIDER_INTERACTION";
+   case "FINAL_APPLICATION_REVIEW" -> "FINAL_REVIEW";
+   default -> "HUMAN_FINALIZATION";
+  };
  }
  private static Boundary providerBoundary(String kind){return switch(kind){
   case "INSPECTION_ASSISTANCE"->user(kind,"MANUAL","INSPECTION_ASSISTANCE_REQUIRED","Application needs your help","READ_ONLY_INSPECTION");
   case "INSPECTION_SIGN_IN"->user(kind,"MANUAL","INSPECTION_ASSISTANCE_REQUIRED","Needs You — Sign in","READ_ONLY_INSPECTION");
+  case "INSPECTION_POSSIBLE_VERIFICATION"->user(kind,"MANUAL","APPLICATION_VERIFICATION_UNCERTAIN","Check possible employer verification","READ_ONLY_INSPECTION");
   case "INSPECTION_VERIFICATION"->user(kind,"CAPTCHA","INSPECTION_ASSISTANCE_REQUIRED","Needs You — Complete verification","READ_ONLY_INSPECTION");
   case "BROWSER_READINESS"->user(kind,"REVIEW","SUPERVISED_READINESS_REQUIRED","Ready for supervised browsing","BROWSER_READINESS");
+  case "BROWSER_AUTHENTICATION"->user(kind,"MANUAL","APPLICATION_SIGN_IN_REQUIRED","Sign in in the controlled employer browser","PROVIDER_INTERACTION");
+  case "BROWSER_VERIFICATION_UNCERTAIN"->user(kind,"MANUAL","APPLICATION_VERIFICATION_UNCERTAIN","Check the possible employer verification step","PROVIDER_INTERACTION");
   case "CAPTCHA"->user(kind,"CAPTCHA","CAPTCHA_REQUIRED","CAPTCHA","CAPTCHA");
   case "PROVIDER_INTERACTION"->user(kind,"MANUAL","PROVIDER_INPUT_REQUIRED","Provider Input","PROVIDER_INTERACTION");
   case "FINAL_REVIEW"->user(kind,"REVIEW","FINAL_REVIEW_REQUIRED","Finish Application","FINAL_REVIEW");
@@ -75,7 +104,7 @@ public class PreparationNextBoundaryService {
    if(authority!=null&&authority.constraint(app).blocked())return new Boundary("ELIGIBILITY","REVIEW","JOB_ELIGIBILITY_CONFLICT",authority.constraint(app).message(),"USER",false,"Not a match","JOB_EDITOR","STOP");
    var handoff=activeHandoffKind(app);
    if(handoff!=null)return providerBoundary(handoff);
-   if(Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from application_batch_items where application_id=? and state='WAITING_FOR_HUMAN' and result_code='APPLICATION_URL_REQUIRED') or exists(select 1 from application_human_review_tasks where application_id=? and state<>'RESOLVED' and external_control_id='CAREEROS_APPLICATION_LINK')",Boolean.class,app,app)))return user("APPLICATION_LINK","MANUAL","APPLICATION_URL_REQUIRED","Fix Application Link","JOB_EDITOR");
+   if(Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from application_batch_items where application_id=? and state='WAITING_FOR_HUMAN' and result_code='APPLICATION_URL_REQUIRED') or exists(select 1 from application_human_review_tasks where application_id=? and state<>'RESOLVED' and external_control_id='CAREEROS_APPLICATION_LINK' and (preparation_session_id is null or exists(select 1 from observation_diagnostics d where d.session_id=preparation_session_id and d.kind='PRIMARY' and d.evidence_json::jsonb->>'category' in ('APPLICATION_DESTINATION_INVALID','APPLICATION_DESTINATION_MISMATCH','APPLICATION_SEARCH_RESULTS'))))",Boolean.class,app,app)))return user("APPLICATION_LINK","MANUAL","APPLICATION_URL_REQUIRED","Fix Application Link","JOB_EDITOR");
    if(jobContexts!=null&&jobContexts.recoverable(app)) {
     if("UNAVAILABLE".equals(jobContexts.current(app).state())&&Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from application_human_review_tasks where application_id=? and state<>'RESOLVED' and external_control_id='CAREEROS_JOB_CONTEXT')",Boolean.class,app)))return user("JOB_CONTEXT","MANUAL","JOB_CONTEXT_REQUIRED","Supply Job Description","JOB_EDITOR");
     return new Boundary("JOB_CONTEXT_CAPTURE",null,"JOB_CONTEXT_MISSING","CareerOS needs the job description to continue. It will try to retrieve it from the employer's posting.","CAREEROS",false,"Needs job details",null,"CONTINUE");

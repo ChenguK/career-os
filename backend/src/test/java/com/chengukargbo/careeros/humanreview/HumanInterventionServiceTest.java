@@ -21,6 +21,51 @@ class HumanInterventionServiceTest {
         when(lifecycles.findById(13L)).thenReturn(Optional.of(lifecycle));when(tasks.findById(17L)).thenReturn(Optional.of(task));
         when(jdbc.queryForObject(contains("select exists"),eq(Boolean.class),any(Object[].class))).thenReturn(false);
     }
+    @Test void observedChallengeRemainsInTheSameTaskWithoutGrantingAuthority() {
+        when(workers.hasLiveWorker(7L)).thenReturn(true);
+        task.establishIntervention(lifecycle,"HUMAN_CHALLENGE:CAPTCHA");
+        task.interventionState(HumanReviewTask.InterventionState.HAND_BACK_REQUESTED,null);
+        lifecycle.state(SupervisedBrowserSession.State.WAITING_FOR_HUMAN);
+        var observation=new com.chengukargbo.careeros.preparation.ObservationDiagnosticDtos.BrowserEvidence(
+            com.chengukargbo.careeros.preparation.ObservationDiagnosticDtos.BrowserCondition.VERIFICATION,java.util.List.of(),1);
+        var result=service.observedBrowser(7L,17L,new HumanInterventionService.BrowserResult(lifecycle.getOpaqueId(),21L,observation));
+        assertThat(result.interventionState()).isEqualTo("USER_IN_CONTROL");
+        assertThat(task.getState()).isNotEqualTo(HumanReviewTask.State.RESOLVED);
+    }
+    @Test void browserObservationCannotClearAChallengeWithoutCurrentAuthority() {
+        task.establishIntervention(lifecycle,"HUMAN_CHALLENGE:CAPTCHA");
+        task.interventionState(HumanReviewTask.InterventionState.HAND_BACK_REQUESTED,null);
+        lifecycle.state(SupervisedBrowserSession.State.REVALIDATING);
+        var approvals=mock(com.chengukargbo.careeros.preparation.PreparationApprovalService.class);
+        var approval=mock(com.chengukargbo.careeros.preparation.PreparationApprovalDtos.Response.class);
+        when(approvals.status(7L)).thenReturn(approval);
+        org.springframework.test.util.ReflectionTestUtils.setField(service,"browserApprovals",approvals);
+        var observation=new com.chengukargbo.careeros.preparation.ObservationDiagnosticDtos.BrowserEvidence(
+            com.chengukargbo.careeros.preparation.ObservationDiagnosticDtos.BrowserCondition.AVAILABLE,java.util.List.of(),0);
+        assertThatThrownBy(()->service.observedBrowser(7L,17L,new HumanInterventionService.BrowserResult(lifecycle.getOpaqueId(),21L,observation)))
+            .isInstanceOf(BusinessValidationException.class);
+        assertThat(task.getState()).isNotEqualTo(HumanReviewTask.State.RESOLVED);
+    }
+
+    @Test void observedClearanceCompletesOnlyTheOwnedTaskUnderCurrentMatchingScope() {
+        task.establishIntervention(lifecycle,"HUMAN_CHALLENGE:CAPTCHA");
+        task.interventionState(HumanReviewTask.InterventionState.HAND_BACK_REQUESTED,null);
+        lifecycle.state(SupervisedBrowserSession.State.REVALIDATING);
+        when(workers.hasLiveWorker(7L)).thenReturn(true);
+        var approvals=mock(com.chengukargbo.careeros.preparation.PreparationApprovalService.class);
+        var approval=mock(com.chengukargbo.careeros.preparation.PreparationApprovalDtos.Response.class);
+        when(approvals.status(7L)).thenReturn(approval);
+        when(approval.approvalId()).thenReturn(19L);
+        when(approval.status()).thenReturn(com.chengukargbo.careeros.preparation.PreparationApprovalDtos.Status.CURRENT);
+        when(approval.integrity()).thenReturn(com.chengukargbo.careeros.preparation.PreparationApprovalDtos.Integrity.MATCHING);
+        when(jdbc.queryForObject(contains("select exists"),eq(Boolean.class),any(Object[].class))).thenReturn(true);
+        org.springframework.test.util.ReflectionTestUtils.setField(service,"browserApprovals",approvals);
+        var observation=new com.chengukargbo.careeros.preparation.ObservationDiagnosticDtos.BrowserEvidence(
+            com.chengukargbo.careeros.preparation.ObservationDiagnosticDtos.BrowserCondition.AVAILABLE,java.util.List.of(),0);
+        assertThat(service.observedBrowser(7L,17L,new HumanInterventionService.BrowserResult(lifecycle.getOpaqueId(),21L,observation)).interventionState()).isEqualTo("COMPLETED");
+        assertThat(task.getState()).isEqualTo(HumanReviewTask.State.RESOLVED);
+    }
+
     @Test void requestBindsExactLifecycleAndIsIdempotent(){
         when(tasks.findBySupervisedBrowserSessionIdAndBoundaryKeyAndStateNot(13L,"CHALLENGE:PRIMARY",HumanReviewTask.State.RESOLVED)).thenReturn(Optional.empty(),Optional.of(task));
         when(tasks.saveAndFlush(any())).thenAnswer(i->{HumanReviewTask saved=i.getArgument(0);id(saved,17L);return saved;});

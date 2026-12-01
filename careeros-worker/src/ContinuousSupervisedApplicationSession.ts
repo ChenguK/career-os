@@ -1,3 +1,4 @@
+import {observeBrowser, type BrowserCondition} from './BrowserObservation.js';
 import {installReadOnlyRequestGuard} from "./providerFormInspectionWorker.js";
 import type {Browser,Page} from "playwright";
 import type {AtsAdapter,HumanChallengeState,RequiredStateVerification} from "./adapters/AtsAdapter.js";
@@ -31,7 +32,8 @@ export interface ContinuousSessionOptions {
   onHumanFinalizationReady?:(page:Page)=>Promise<void>;
   onHumanProviderInputReady?:(page:Page)=>Promise<void>;
   onHumanProviderInputHandBack?:(page:Page)=>Promise<void>;
-  onHumanChallengeReady?:(page:Page)=>Promise<void>;
+  onHumanChallengeReady?:(page:Page,condition?:BrowserCondition)=>Promise<void>;
+  revalidateAuthorization?:(page:Page)=>Promise<void>;
   onFinalReviewReady?:(page:Page)=>Promise<void>;
   onSuccessfulCompletion?:(page:Page)=>Promise<void>;
   inspectFinalizationReadiness?:(page:Page,required:RequiredStateVerification)=>Promise<{ready:boolean;request?:HumanActionRequest}>;
@@ -57,22 +59,76 @@ export async function runContinuousSupervisedApplicationSession(o:ContinuousSess
       o.normalizedFormUrl,(navigation,provider,evidence)=>{inspectionBlocked||=navigation||provider&&evidence?.hydration!=="NO";},undefined,()=>inspected);
     const retained=o.reuseExistingPage?context.pages().find(p=>!p.isClosed()&&(readOnly?.equivalentDestination(p.url(),o.normalizedFormUrl)??p.url()===o.normalizedFormUrl)):undefined;
     const page=retained??await context.newPage();await open.beforeObservationNavigation?.(page);
+    const awaitBrowserAssistance = async (): Promise<void> => {
+      let observation = await observeBrowser(page);
+      let assisted = false;
+      while (['VERIFICATION', 'POSSIBLE_VERIFICATION', 'AUTHENTICATION'].includes(observation.condition)) {
+        assisted = true;
+        await set('WAITING_FOR_HUMAN_CHALLENGE');
+        await o.onHumanChallengeReady?.(page, observation.condition);
+        const authentication = observation.condition === 'AUTHENTICATION';
+        const uncertain = observation.condition === 'POSSIBLE_VERIFICATION';
+        const explanation = authentication ? 'Sign in in the controlled employer browser, then hand back to CareerOS.'
+          : uncertain ? 'Check the possible verification step in the controlled employer browser, then hand back to CareerOS.'
+          : 'Complete the CAPTCHA or verification in the controlled employer browser, then hand back to CareerOS.';
+        const action = await untimedHumanWait(o, {
+          category: authentication || uncertain ? 'PROVIDER_MANUAL_ACTION' : 'COMPLETE_HUMAN_CHALLENGE',
+          heading: 'Action needed in the open application',
+          explanation, checklist: [explanation], revalidateAfterContinue: ['HUMAN_CHALLENGE_CLEARED'],
+          providerBrowserMustRemainOpen: true, completionTimer: null,
+        });
+        if (action === 'CANCEL') throw new Error('Supervised human verification was cancelled');
+        observation = await observeBrowser(page);
+      }
+      if (observation.condition === 'DISCONNECTED' || observation.condition === 'INSPECTION_FAILED') {
+        throw new Error('Browser observation unavailable; safe continuation cannot be established');
+      }
+      if (assisted) {
+        if (!adapter.canHandle(new URL(page.url()))) throw new Error('Employer destination changed during verification');
+        await o.revalidateAuthorization?.(page);
+        await set('VERIFYING_REQUIRED_STATE');
+      }
+    };
     if(!retained)await page.goto(readOnly?readOnly.navigationUrl(o.normalizedFormUrl):url.toString(),{waitUntil:"domcontentloaded"});
     if(!adapter.canHandle(new URL(page.url())))throw new Error("Supervised form redirected outside approved provider");
-    if(readOnly){
-      await readOnly.ensureApplicationView?.(page);await readOnly.awaitForm(page);
-      await readOnly.verifyInspectionRequests?.();await readOnly.collectObservation(page);
-      if(inspectionBlocked)throw new Error("Supervised form inspection was blocked");
-      inspected=true;
-    }else await open.openApplicationForm(page);
     await o.onProviderPageReady?.(page);
+    if (!o.applicantLedCompletion) await awaitBrowserAssistance();
+    for (;;) {
+      try {
+        if (readOnly) {
+          await readOnly.ensureApplicationView?.(page);
+          await readOnly.awaitForm(page);
+          await readOnly.verifyInspectionRequests?.();
+          await readOnly.collectObservation(page);
+          if (inspectionBlocked) throw new Error('Supervised form inspection was blocked');
+          inspected = true;
+        } else await open.openApplicationForm(page);
+        break;
+      } catch (error) {
+        const condition = (await observeBrowser(page)).condition;
+        if (!['VERIFICATION', 'POSSIBLE_VERIFICATION', 'AUTHENTICATION'].includes(condition)) throw error;
+        await awaitBrowserAssistance();
+        // Only observation is repeated here. No field, upload or submission interaction is replayed.
+      }
+    }
+    const executeOnce = async <T>(interaction: () => Promise<T>): Promise<T> => {
+      try { return await interaction(); }
+      catch (error) {
+        // Let the applicant clear a challenge in the same page, but preserve the
+        // original uncertain interaction. Its ledger must decide any later recovery.
+        try { await awaitBrowserAssistance(); } catch { /* The original interaction failure remains authoritative. */ }
+        throw error;
+      }
+    };
     await o.validateCurrentSurface?.(page);
     if(o.applicantLedCompletion){await set("HUMAN_FINALIZATION_READY");await o.onHumanFinalizationReady?.(page);await o.applicantLedCompletion(page);terminalWait=true;return {state,provider:adapter.provider,required:{controls:[],optionalUnansweredIds:[],finalizationState:"MISSING"},challenge:"HUMAN_CHALLENGE_STATE_INDETERMINATE",browserCount:1,contextCount:1,materialSatisfaction:"NOT_SATISFIED"};}
     const {required,challenge}=executionCapabilities!;
-    await set("RESTORING_TEXT");await o.executeTextRestoration(page);
-    await set("UPLOADING_MATERIAL");const uploaded=await o.executeSingleFileUpload(page);const materials=uploaded?(Array.isArray(uploaded)?uploaded:[uploaded]):[];
+    await set("RESTORING_TEXT");await executeOnce(() => o.executeTextRestoration(page));
+    await awaitBrowserAssistance();
+    await set("UPLOADING_MATERIAL");const uploaded=await executeOnce(() => o.executeSingleFileUpload(page));const materials=uploaded?(Array.isArray(uploaded)?uploaded:[uploaded]):[];
     const materialSatisfaction:MaterialSatisfactionState=materials.some(m=>m.state==="NOT_SATISFIED")?"NOT_SATISFIED":materials.some(m=>m.state==="PROVISIONALLY_SATISFIED_FOR_SUBMISSION")?"PROVISIONALLY_SATISFIED_FOR_SUBMISSION":"VERIFIED_ATTACHED";
     if(materialSatisfaction==="NOT_SATISFIED")throw new Error("Required material upload is not satisfied");
+    await awaitBrowserAssistance();
     if(await o.humanFinalizationRequest?.(page)){await set("HUMAN_FINALIZATION_READY");await o.onHumanFinalizationReady?.(page);const action=await untimedHumanWait(o,{category:"PROVIDER_MANUAL_ACTION",heading:"Action needed in the open application",explanation:"Finish the remaining provider items, review everything, and submit when ready.",checklist:["Complete provider-only items","Solve CAPTCHA if shown","Review and submit"],revalidateAfterContinue:[],providerBrowserMustRemainOpen:true,completionTimer:null});terminalWait=true;if(action==="CANCEL"){await set("CANCELLED");throw new Error("Human Finalization session ended");}throw new Error("Human Finalization does not accept Hand Back");}
     const providerInput=await o.humanProviderInputRequest?.(page);
     if(providerInput){await set("WAITING_FOR_HUMAN_PROVIDER_INPUT");await o.onHumanProviderInputReady?.(page);const action=await untimedHumanWait(o,providerInput);
@@ -82,6 +138,7 @@ export async function runContinuousSupervisedApplicationSession(o:ContinuousSess
     await set("VERIFYING_REQUIRED_STATE");let observed=await required.inspectRequiredState(page,o.requiredExternalIds,o.optionalExternalIds);
     if(!complete(observed,o.requiredExternalIds,materials))throw new Error("Required application state is not satisfied");
     if(providerInput)await o.onHumanProviderInputHandBack?.(page);
+    await awaitBrowserAssistance();
     let challengeState=await challenge.inspectHumanChallenge(page),humanHandedBack=false;
     while(challengeState==="HUMAN_CHALLENGE_PRESENT"){
       await set("WAITING_FOR_HUMAN_CHALLENGE");const request=deriveHumanActionRequest({challengePresent:true,
@@ -94,7 +151,7 @@ export async function runContinuousSupervisedApplicationSession(o:ContinuousSess
       challengeState=await challenge.inspectHumanChallenge(page);
     }
     if(challengeState==="HUMAN_CHALLENGE_STATE_INDETERMINATE")throw new Error("Human verification state is indeterminate");
-    if(humanHandedBack)await o.onHumanHandBack?.(page);
+    if(humanHandedBack){await o.revalidateAuthorization?.(page);await o.onHumanHandBack?.(page);}
     observed=await required.inspectRequiredState(page,o.requiredExternalIds,o.optionalExternalIds);
     if(!complete(observed,o.requiredExternalIds,materials))throw new Error("Required application state changed after human verification");
     if(o.inspectFinalizationReadiness){for(;;){const readiness=await o.inspectFinalizationReadiness(page,observed);if(readiness.ready)break;
@@ -114,7 +171,9 @@ export async function runContinuousSupervisedApplicationSession(o:ContinuousSess
           if(!complete(observed,o.requiredExternalIds,materials))throw new Error("Required application state changed after final review");break;
         }catch{await set("READY_FOR_HUMAN_FINAL_REVIEW");await o.onFinalReviewReady?.(page);}
       }}
-    await o.onReadyForFinalization?.(page,observed);
+    await awaitBrowserAssistance();
+    await executeOnce(async () => { await o.onReadyForFinalization?.(page,observed); });
+    await awaitBrowserAssistance();
     await o.onSuccessfulCompletion?.(page);
     return {state,provider:adapter.provider,required:observed,challenge:challengeState,browserCount:1,contextCount:1,materialSatisfaction};
   }catch(error){if(!terminalWait)await set("FAILED");throw error;}finally{await context?.close();await browser?.close();}}

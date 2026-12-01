@@ -1,3 +1,4 @@
+import {observeBrowser} from './BrowserObservation.js';
 import {enforceSubmissionParticipation} from './SubmissionParticipation.js';
 import {executeApprovedFields} from './GuardedFieldExecution.js';
 import {chromium,type Page} from "playwright";
@@ -33,11 +34,15 @@ export async function runContinuousSupervisedPreparation(applicationId:number,de
   // Completed-review reconstruction preserves the immutable execution lineage, but it is
   // not a retry of that terminal attempt. Fresh text-restoration and material-upload
   // authorities below own every new provider mutation, just as a recovery dispatch does.
-  const eligibility=id.recovery||id.postUploadRecovery||reconstructionOnly?undefined:await deps.client.getPreparationContinuationEligibility(applicationId,id.executionAuthorizationId);
-  if(eligibility&&(!eligibility.eligible||eligibility.attemptId!==attemptId))throw new Error(`Preparation continuation is ineligible: ${eligibility.reasonCode??"UNKNOWN"}`);
-  const ownsTerminal=eligibility?.anchorMode==="ACTIVE_EXECUTION";
-  const finishesRecoveredAttempt=!!id.postUploadRecovery&&!evidence.attempt.terminalStatus;
-  try{
+  let ownsTerminal = false;
+  const finishesRecoveredAttempt = !!id.postUploadRecovery && !evidence.attempt.terminalStatus;
+  try {
+    const eligibility = id.recovery || id.postUploadRecovery || reconstructionOnly ? undefined
+      : await deps.client.getPreparationContinuationEligibility(applicationId, id.executionAuthorizationId);
+    if (eligibility && (!eligibility.eligible || eligibility.attemptId !== attemptId)) {
+      throw new Error(`Preparation continuation is ineligible: ${eligibility.reasonCode ?? 'UNKNOWN'}`);
+    }
+    ownsTerminal = eligibility?.anchorMode === 'ACTIVE_EXECUTION';
     const outcome=await runContinuousSupervisedPreparationInternal(applicationId,deps,id,attemptId,ownsTerminal,submission,reconstructionOnly);
     if(ownsTerminal||finishesRecoveredAttempt){
       await deps.client.markPreparationLocalExecutionStage(applicationId,id.executionAuthorizationId,attemptId,"EXECUTION_COMPLETION");
@@ -74,7 +79,7 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
     restorationContract.items.some(item=>!item.externalId||item.approvedValue===null||!(["TEXT","NUMBER","BOOLEAN","SINGLE_SELECT"] as string[]).includes(item.inputType))||
     new Set(restorationContract.items.map(item=>item.externalId)).size!==restorationContract.items.length)
     throw new Error("Text restoration contract exceeds its authority");
-  const supervised=await recoveryStep("LOAD_LIFECYCLE",()=>id.recovery?deps.client.getSupervisedBrowserSession(id.recovery.supervisedBrowserSessionId):deps.client.createSupervisedBrowserSession(applicationId,id.sessionId));let providerPage:Page|undefined;let challengeQueued=false;let challengeTask:Promise<{id:number}>|undefined;let finalReviewTask:{id:number}|undefined;let humanProviderBoundary:{boundaryId:number;taskId:number}|undefined;let humanFinalizationBoundary:{boundaryId:number;taskId:number}|undefined;let recoveryBoundaryRecorded=false;
+  const supervised=await recoveryStep("LOAD_LIFECYCLE",()=>id.recovery?deps.client.getSupervisedBrowserSession(id.recovery.supervisedBrowserSessionId):deps.client.createSupervisedBrowserSession(applicationId,id.sessionId));let providerPage:Page|undefined;let challengeTask:Promise<{id:number}>|undefined;let finalReviewTask:{id:number}|undefined;let humanProviderBoundary:{boundaryId:number;taskId:number}|undefined;let humanFinalizationBoundary:{boundaryId:number;taskId:number}|undefined;let recoveryBoundaryRecorded=false;
   const preparedObserverAbort=new AbortController();
   try{
   const adapters=deps.createAdapters?.()??deps.adapters??[];const registry=new AtsAdapterRegistry(adapters);
@@ -179,7 +184,38 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
       return{category:"HUMAN_PROVIDER_INPUT_REQUIRED",heading:"Action needed in the open application",explanation:"Complete the Projects section in the open application, or leave it blank if you don't want to add a project. Then return here and choose Hand Back.",checklist:["Complete or skip Projects in the provider application","Return to CareerOS and choose Hand Back"],revalidateAfterContinue:["PROVIDER_STATE_CHANGED"],providerBrowserMustRemainOpen:true,completionTimer:null};},
     onHumanProviderInputReady:async()=>{if(!humanProviderBoundary)throw new Error("Human provider input boundary evidence is unavailable");await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"WAITING_FOR_HUMAN");await deps.client.markHumanProviderInputReturnChannelReady(applicationId,humanProviderBoundary.boundaryId);if(id.uploadOperationId&&!id.applicationExecutionId)await deps.client.providerUploadOperation(applicationId,id.uploadOperationId,"handoff");},
     onHumanProviderInputHandBack:async()=>{if(!humanProviderBoundary)throw new Error("Human provider input boundary evidence is unavailable");await deps.client.completeHumanProviderInputBoundary(applicationId,humanProviderBoundary.boundaryId);},
-    onHumanChallengeReady:async()=>{await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"WAITING_FOR_HUMAN");const task=await challengeTask;if(!task)throw new Error("Human challenge return channel is unavailable");await deps.client.markHumanInterventionReturnChannelReady(applicationId,task.id);},
+    onHumanChallengeReady: async (_page, condition) => {
+      await deps.client.setSupervisedBrowserSessionState(supervised.sessionId, 'WAITING_FOR_HUMAN');
+      if (challengeTask) {
+        const task = await challengeTask;
+        await deps.client.recordBrowserAssistanceObservation(applicationId, task.id, supervised.sessionId, id.executionAuthorizationId, await observeBrowser(_page));
+      }
+      if (!challengeTask) {
+        if (id.recovery) await deps.client.markRecoveryWaitingForHuman(id.recovery.dispatchId, id.recovery.workerId);
+        challengeTask = condition === 'AUTHENTICATION' || condition === 'POSSIBLE_VERIFICATION'
+          ? deps.client.queueHumanChallenge(applicationId, id.sessionId, supervised.sessionId, id.recovery?.dispatchId, condition)
+          : deps.client.queueHumanChallenge(applicationId, id.sessionId, supervised.sessionId, id.recovery?.dispatchId);
+      }
+      const task = await challengeTask;
+      await deps.client.markHumanInterventionReturnChannelReady(applicationId, task.id);
+    },
+    revalidateAuthorization: async page => {
+      // Read the existing scoped contract again; handback never renews consent.
+      const current = await deps.client.getCurrentPreparationScope(applicationId);
+      if (!restoration.expiresAt || Date.parse(restoration.expiresAt) <= Date.now() ||
+          current.approvalId !== id.preparationApprovalId || current.currentPlanHash !== id.planHash ||
+          current.integrity !== 'MATCHING' || !['CURRENT', 'EXECUTED'].includes(current.status)) {
+        throw new Error('Preparation authorization expired or changed during browser assistance');
+      }
+      const identity = await observation.inspectIdentity(page);
+      if (!sameDestination(identity.normalizedFormUrl)) throw new Error('Employer destination changed during verification');
+      assertApprovedSurface(await observation.collectObservation(page), questions, id.materials, restorationContract.items.map(item => item.externalId));
+      if (challengeTask) {
+        const task = await challengeTask;
+        await deps.client.recordBrowserAssistanceObservation(applicationId, task.id, supervised.sessionId, id.executionAuthorizationId, await observeBrowser(page));
+        challengeTask = undefined;
+      }
+    },
     onFinalReviewReady:async()=>{if(!finalReviewTask){
       if(id.uploadOperationId&&!id.applicationExecutionId){
         if(!providerPage)throw new Error('Prepared review browser is unavailable');const identity=await observation.inspectIdentity(providerPage);if(!identity.externalFormKey)throw new Error('Prepared review identity is unavailable');
@@ -215,7 +251,15 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
 
       if(id.applicationExecutionId)await deps.client.applicationExecutionAction(applicationId,id.applicationExecutionId,"reconcile");
     }:undefined,
-    onState:async state=>{stdout.write(`CareerOS supervised state: ${state}\n`);if(state==="FAILED")return;const mapped=state==="WAITING_FOR_HUMAN_PROVIDER_INPUT"||state==="HUMAN_FINALIZATION_READY"||state==="WAITING_FOR_HUMAN_CHALLENGE"||state==="READY_FOR_HUMAN_FINAL_REVIEW"?"WAITING_FOR_HUMAN":state==="CANCELLED"?"CANCELLED":"ACTIVE";await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,mapped);if(state==="WAITING_FOR_HUMAN_CHALLENGE"&&!challengeQueued){challengeQueued=true;if(id.recovery)await deps.client.markRecoveryWaitingForHuman(id.recovery.dispatchId,id.recovery.workerId);challengeTask=deps.client.queueHumanChallenge(applicationId,id.sessionId,supervised.sessionId,id.recovery?.dispatchId);await challengeTask;}},waitTimeoutMs:15*60_000,
+    onState: async state => {
+      stdout.write(`CareerOS supervised state: ${state}\n`);
+      if (state === 'FAILED') return;
+      const waiting = ['WAITING_FOR_HUMAN_PROVIDER_INPUT', 'HUMAN_FINALIZATION_READY',
+        'WAITING_FOR_HUMAN_CHALLENGE', 'READY_FOR_HUMAN_FINAL_REVIEW'].includes(state);
+      const lifecycleState = waiting ? 'WAITING_FOR_HUMAN' : state === 'CANCELLED' ? 'CANCELLED' : 'ACTIVE';
+      await deps.client.setSupervisedBrowserSessionState(supervised.sessionId, lifecycleState);
+    },
+
   });
   if(humanProviderBoundary)await deps.client.recordHumanProviderInputContinuation(applicationId,humanProviderBoundary.boundaryId,"SUCCEEDED",null,null);
   await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"ENDED");

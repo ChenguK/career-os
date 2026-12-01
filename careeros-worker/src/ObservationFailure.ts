@@ -1,9 +1,10 @@
+import type {BrowserObservation} from './BrowserObservation.js';
 import {ObservationContractError} from './ObservationContract.js';
 import {BackendRequestError} from './backend/CareerOsClient.js';
 export type ObservationPhase='FORM_DISCOVERY'|'SCHEMA_CAPTURE'|'CONTROL_COLLECTION'|'CONTROL_NORMALIZATION'|'CONTRACT_VALIDATION'|'SNAPSHOT_PERSISTENCE';
 export interface ObservationProgress {provider:string;phase:ObservationPhase;operation:ObservationPhase;
   formDiscovered:boolean;collectionBegan:boolean;controlCount:number|null;normalizationBegan:boolean;
-  persistenceBegan:boolean;persistenceCompleted:boolean;providerMutated:false;observedAt:string}
+  persistenceBegan:boolean;persistenceCompleted:boolean;providerMutated:false;observedAt:string;browserObservation?:BrowserObservation}
 export interface ObservationFailureEvidence extends ObservationProgress {category:string;exceptionType:'Error'|'TypeError'|'TimeoutError'|'Unknown';httpStatus:number|null;reportingFailed:boolean;reason:string|null;reportingHttpStatus:number|null}
 export const failurePrefix='CAREEROS_OBSERVATION_FAILURE:';
 export class ObservationRunFailure extends Error {

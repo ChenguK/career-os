@@ -30,7 +30,7 @@ it('does not offer functional handback after a retained inspection is lost',asyn
  render(<ReadOnlyInspectionControls applicationId={9} task={{...task,externalControlId:'CAREEROS_READ_ONLY_INSPECTION:INITIAL_OBSERVATION_VERIFICATION_3'}} onClose={vi.fn()}/>);
  expect(await screen.findByText(/inspection browser is no longer available/)).toBeVisible();
  expect(screen.queryByRole('button',{name:'Continue with CareerOS'})).toBeNull();
- expect(screen.getByRole('link',{name:'Review Application Link'})).toHaveAttribute('href','/applications?reviewApplication=9');
+ expect(screen.getByRole('link',{name:'Review Application'})).toHaveAttribute('href','/applications?reviewApplication=9');
  expect(screen.queryByRole('button',{name:'Return to employer browser'})).toBeNull();
  expect(commandSupervisedBrowserSession).not.toHaveBeenCalled();
 });

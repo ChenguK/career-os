@@ -1,6 +1,6 @@
 import type { FormObservation, AnswerType, ObservedOption } from "./domain.js";
 
-export type ObservationFailureCode = "CUSTOM_VALIDATION_UNSUPPORTED" | "CUSTOM_REQUIREDNESS_UNRESOLVED" |
+export type ObservationFailureCode = "APPLICATION_DESTINATION_INVALID" | "APPLICATION_DESTINATION_MISMATCH" | "APPLICATION_VERIFICATION_UNCERTAIN" | "CUSTOM_VALIDATION_UNSUPPORTED" | "CUSTOM_REQUIREDNESS_UNRESOLVED" |
   "CUSTOM_FIELD_IDENTITY_MISSING" | "CUSTOM_FIELD_IDENTITY_AMBIGUOUS" |
   "CUSTOM_OPTION_IDENTITY_MISSING" | "CUSTOM_OPTION_IDENTITY_AMBIGUOUS" |
   "APPLICATION_FORM_NOT_FOUND" | "APPLICATION_FORM_AMBIGUOUS" |
@@ -11,9 +11,12 @@ export class ObservationContractError extends Error {
   constructor(readonly code: ObservationFailureCode, counts?: {controlCount:number;metadataCount:number;unknownRequirednessCount:number}) {
     super(code);
     const navigationMessages: Partial<Record<ObservationFailureCode,string>> = {
+      APPLICATION_DESTINATION_INVALID: "The employer application destination is unavailable or invalid. Review the application link.",
+      APPLICATION_DESTINATION_MISMATCH: "The employer page identifies a different job. Review the application link.",
+      APPLICATION_VERIFICATION_UNCERTAIN: "CareerOS could not determine whether employer verification is complete. Check the retained browser.",
       APPLICATION_APPLY_ACTION_UNVERIFIED: "CareerOS could not verify that this Apply control only opens the application. Review the direct application link.",
       APPLICATION_LISTING_CLOSED: "This position is no longer accepting applications.",
-      APPLICATION_DESTINATION_IDENTITY_UNVERIFIED: "CareerOS could not verify that this application page matches the saved employer and job title. Review the application link before continuing.",
+      APPLICATION_DESTINATION_IDENTITY_UNVERIFIED: "CareerOS could not verify that this application page matches the saved employer and job title. Verify the current employer page before continuing.",
       APPLICATION_NAVIGATION_LIMIT: "CareerOS reached the navigation limit before finding the application. Review the direct application link.",
       APPLICATION_FORM_AMBIGUOUS: "CareerOS found more than one possible application destination or form. Review the application link.",
       APPLICATION_SEARCH_RESULTS: "This link opens search results. Provide the direct link for this job.",

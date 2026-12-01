@@ -1,3 +1,4 @@
+vi.mock('./BrowserObservation.js', () => ({observeBrowser: vi.fn().mockResolvedValue({condition:'AVAILABLE',signals:[],visibleChallengeFrames:0})}));
 import {classifiedQuestionIdentity,type QuestionContext} from './QuestionContext.js';
 import {optionSetHash} from './GuardedFieldExecution.js';
 import {describe,it,expect,vi} from "vitest";

@@ -100,7 +100,7 @@ import com.chengukargbo.careeros.applications.*;import com.chengukargbo.careeros
   }
   var issue=preparationIssue(app);if(issue!=null)return issue;
   if(trackingJdbc!=null&&Boolean.TRUE.equals(trackingJdbc.queryForObject(
-   "select exists(select 1 from application_preparation_sessions s join observation_diagnostics d on d.session_id=s.id where s.id=(select max(id) from application_preparation_sessions where application_id=?) and s.state='FAILED' and d.kind='PRIMARY' and d.evidence_json::jsonb->>'category' in ('APPLICATION_FORM_NOT_FOUND','APPLICATION_DESTINATION_IDENTITY_UNVERIFIED','APPLICATION_SEARCH_RESULTS','APPLICATION_FORM_AMBIGUOUS','APPLICATION_NAVIGATION_LIMIT','APPLICATION_APPLY_ACTION_UNVERIFIED'))",
+   "select exists(select 1 from application_preparation_sessions s join observation_diagnostics d on d.session_id=s.id where s.id=(select max(id) from application_preparation_sessions where application_id=?) and s.state='FAILED' and d.kind='PRIMARY' and d.evidence_json::jsonb->>'category' in ('APPLICATION_DESTINATION_INVALID','APPLICATION_DESTINATION_MISMATCH','APPLICATION_SEARCH_RESULTS'))",
    Boolean.class,app)))
    return new ApplicantAction("EDIT_LINK","Review Application Link",null,"CareerOS could not identify one verified application destination. Review the direct link for this employer and position.",false);
   if(boundary.actionableUserWork()&&!Set.of("PREPARATION_AUTHORITY","PROVIDER_AUTHORITY","MATERIAL_UPLOAD_AUTHORITY").contains(boundary.kind()))return new ApplicantAction("REVIEW","Review Needs You",null,boundary.safeReason(),false);
@@ -126,7 +126,7 @@ import com.chengukargbo.careeros.applications.*;import com.chengukargbo.careeros
    if(approval.status()==com.chengukargbo.careeros.preparation.PreparationApprovalDtos.Status.STALE&&!hasEmployerEvidence(app)&&preparationPlans.get(app).summary().automationReady())return null;
    return new ApplicantAction("NONE","Review saved preparation",prior.getBatchId(),"Automatic execution cannot safely use the current approved preparation. "+String.join(" ",review.blockers())+" Review the saved answers and materials, or complete the employer application and use Mark as Applied.",false);
   }
-  if("UNKNOWN".equals(review.providerCapability()))return new ApplicantAction("EDIT_LINK","Review Application Link",prior.getBatchId(),"Verify the current employer application link and form before automatic submission.",false);
+  if("UNKNOWN".equals(review.providerCapability()))return new ApplicantAction("NONE","Employer form verification needed",prior.getBatchId(),"CareerOS could not establish the current employer form identity or submission capability. No incorrect link was established. Review the saved inspection before another employer action.",false);
   if("UNSUPPORTED".equals(review.providerCapability()))return new ApplicantAction("NONE","Automatic submission unavailable",prior.getBatchId(),"Automatic submission is unavailable for this verified provider. Apply on the employer site and use Mark as Applied to record your result.",false);
   return null;
  }

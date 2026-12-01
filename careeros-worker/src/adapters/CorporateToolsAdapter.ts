@@ -1,3 +1,4 @@
+import {inspectSharedHumanChallenge} from '../BrowserObservation.js';
 import type { ElementHandle, Locator, Page } from "playwright";
 import type { AtsAdapter, AtsCapabilities, CustomValidationObservationCapability, FileControlState,
   SingleFilePayload, SingleFileUploadCapability } from "./AtsAdapter.js";
@@ -44,8 +45,10 @@ export class CorporateToolsAdapter implements AtsAdapter, CustomValidationObserv
         expectedInstanceSelector:'.jobs-application-form__project'}}];
   }
   async inspectHumanChallenge(page:Page){
+    const shared = await inspectSharedHumanChallenge(page);
+    if (shared !== 'HUMAN_CHALLENGE_PRESENT') return shared;
     const challenge=page.locator('.jobs-application-form__captcha');
-    if(await challenge.count()===0)return "NO_HUMAN_CHALLENGE" as const;
+    if(await challenge.count()===0)return shared;
     if(await challenge.count()!==1)return "HUMAN_CHALLENGE_STATE_INDETERMINATE" as const;
     const response=challenge.locator('textarea[name="g-recaptcha-response"]');
     if(await response.count()!==1)return "HUMAN_CHALLENGE_STATE_INDETERMINATE" as const;

@@ -1,3 +1,4 @@
+vi.mock('./BrowserObservation.js', () => ({observeBrowser: vi.fn().mockResolvedValue({condition:'AVAILABLE',signals:[],visibleChallengeFrames:0})}));
 import { describe, expect, it, vi } from "vitest";
 
 import type { AtsAdapter } from "./adapters/AtsAdapter.js";

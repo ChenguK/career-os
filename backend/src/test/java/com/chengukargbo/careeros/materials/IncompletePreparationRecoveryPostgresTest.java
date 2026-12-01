@@ -63,6 +63,14 @@ class IncompletePreparationRecoveryPostgresTest {
   jdbc.update("update application_form_targets set external_form_key='unverified' where application_id=?",app);entities.clear();
   assertThat(executions.review(app).providerCapability()).isEqualTo("UNKNOWN");
  }
+ @Test void unknownProviderDoesNotInventALinkCorrection() throws Exception {
+  match(); selections.resolve(app);
+  approvals.approve(app,new PreparationApprovalDtos.ApproveRequest(approvals.status(app).currentPlanHash(),true));
+  historicalBlock();
+  jdbc.update("update application_form_targets set external_form_key='unverified' where application_id=?",app);
+  entities.clear();
+  assertThat(batches.applicantAction(app,boundaries.get(app)).kind()).isNotEqualTo("EDIT_LINK");
+ }
  @Test void repeatedUnchangedBlockedStartsCreateNoEquivalentBatches(){
   noMatch();Long historical=historicalBlock();
   for(int n=0;n<2;n++)assertThatThrownBy(()->batches.create(List.of(app),true,true,true)).hasMessageContaining("résumé");

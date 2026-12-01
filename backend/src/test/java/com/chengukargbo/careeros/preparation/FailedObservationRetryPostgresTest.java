@@ -145,7 +145,8 @@ class FailedObservationRetryPostgresTest {
   assertThat(jdbc.queryForObject("select count(*) from supervised_browser_sessions where application_id=?",Integer.class,app)).isZero();
  }
  @Autowired ObservationDiagnosticService diagnostics;
- @ParameterizedTest @ValueSource(strings={"APPLICATION_DESTINATION_IDENTITY_UNVERIFIED","APPLICATION_APPLY_ACTION_UNVERIFIED","APPLICATION_FORM_NOT_FOUND"})
+ @Autowired PreparationNextBoundaryService boundaries;
+ @ParameterizedTest @ValueSource(strings={"APPLICATION_DESTINATION_INVALID","APPLICATION_DESTINATION_MISMATCH","APPLICATION_SEARCH_RESULTS"})
  void recordedNavigationFailureCreatesOneActionableLinkTask(String category){
   jdbc.update("delete from observation_diagnostics where session_id=?",session);
   jdbc.update("update application_preparation_sessions set state='OPENING',completed_at=null where id=?",session);
@@ -162,6 +163,40 @@ class FailedObservationRetryPostgresTest {
   assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Integer.class,app)).isZero();
  }
 
+ @ParameterizedTest
+ @ValueSource(strings={"OBSERVATION_INTERNAL_ERROR","APPLICATION_DESTINATION_IDENTITY_UNVERIFIED","APPLICATION_FORM_NOT_FOUND","BROWSER_DISCONNECTED","APPLICATION_VERIFICATION_UNCERTAIN"})
+ void unknownInspectionFailureNeverCreatesLinkCorrection(String category) {
+  activateOwnedInspection();
+  var retained = lifecycles.retainObservation(app, session, "VERIFICATION");
+  var evidence = new ObservationDiagnosticDtos.Evidence(ObservationDiagnosticDtos.Provider.GENERIC_HTML,
+    ObservationDiagnosticDtos.Phase.FORM_DISCOVERY, ObservationDiagnosticDtos.Phase.FORM_DISCOVERY,
+    false, false, null, false, false, false, false, java.time.OffsetDateTime.now(),
+    ObservationDiagnosticDtos.Category.valueOf(category), ObservationDiagnosticDtos.ExceptionType.Error, null, false);
+  diagnostics.failure(app, session, evidence);
+  lifecycles.terminal(retained.sessionId(), "FAILED", "INSPECTION_FAILED", "Inspection could not be completed");
+  entities.flush();
+  assertThat(jdbc.queryForObject("select count(*) from application_human_review_tasks where application_id=? and external_control_id='CAREEROS_APPLICATION_LINK'", Integer.class, app)).isZero();
+ }
+
+ @Test void browserConditionEvidenceUsesExistingPrivacySafeDiagnosticRecords() {
+  activateOwnedInspection();
+  var browser = new ObservationDiagnosticDtos.BrowserEvidence(ObservationDiagnosticDtos.BrowserCondition.VERIFICATION,
+    java.util.List.of(ObservationDiagnosticDtos.BrowserSignal.VISIBLE_CHALLENGE_WIDGET), 1);
+  var evidence = new ObservationDiagnosticDtos.Evidence(ObservationDiagnosticDtos.Provider.GENERIC_HTML,
+    ObservationDiagnosticDtos.Phase.FORM_DISCOVERY, ObservationDiagnosticDtos.Phase.FORM_DISCOVERY,
+    false, false, null, false, false, false, false, java.time.OffsetDateTime.now(), null, null, null, false, null, null, browser);
+  diagnostics.progress(app, session, evidence);
+  var saved = jdbc.queryForObject("select evidence_json from observation_diagnostics where session_id=? order by id desc limit 1",String.class,session);
+  assertThat(saved).contains("browserObservation", "VISIBLE_CHALLENGE_WIDGET", "VERIFICATION");
+  assertThat(saved).doesNotContain("https://", "http://", "cookie", "token");
+ }
+
+ @Test void legacyInternalFailureLinkTaskIsPreservedButDoesNotControlPresentation() {
+  var historical = humans.queueApplicationLink(app, session);
+  assertThat(boundaries.get(app).kind()).isNotEqualTo("APPLICATION_LINK");
+  assertThat(jdbc.queryForObject("select count(*) from application_human_review_tasks where id=?",Integer.class,historical.id())).isEqualTo(1);
+ }
+
  @Test void applicationLinkRecoveryUsesOneExistingTaskAndPreservesTheFailedSession(){
   var first=humans.queueApplicationLink(app,session);
   assertThat(humans.queueApplicationLink(app,null).id()).isEqualTo(first.id());
@@ -176,11 +211,11 @@ class FailedObservationRetryPostgresTest {
   assertThat(jdbc.queryForObject("select state from application_human_review_tasks where id=?",String.class,first.id())).isEqualTo("RESOLVED");
  }
 
- @Test void unverifiedDestinationOffersTheExistingLinkEditor(){
+ @Test void unverifiedDestinationDoesNotImplyAnIncorrectLink(){
   jdbc.update("update observation_diagnostics set evidence_json=(evidence_json::jsonb || jsonb_build_object('category','APPLICATION_DESTINATION_IDENTITY_UNVERIFIED'))::text where session_id=?",session);
   var boundary=org.mockito.Mockito.mock(PreparationNextBoundaryService.Boundary.class);
   org.mockito.Mockito.when(boundary.kind()).thenReturn("PREPARATION");
-  assertThat(batches.applicantAction(app,boundary).kind()).isEqualTo("EDIT_LINK");
+  assertThat(batches.applicantAction(app,boundary).kind()).isNotEqualTo("EDIT_LINK");
   assertThat(jdbc.queryForObject("select state from application_preparation_sessions where id=?",String.class,session)).isEqualTo("FAILED");
  }
  @Test void preservesFailureAndCreatesOnlyFreshLocalRetryBeforeNewConsent()throws Exception{

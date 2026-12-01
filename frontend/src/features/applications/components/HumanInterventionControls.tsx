@@ -4,8 +4,9 @@ import{commandSupervisedBrowserSession,getHumanInterventionDecision,humanInterve
 
 export default function HumanInterventionControls({applicationId,task,onResolved}:{applicationId:number;task:HumanReviewTask;onResolved?:(message?:string)=>void}){
  const[decision,setDecision]=useState<HumanInterventionDecision|null>(null),[recovery,setRecovery]=useState<HumanInterventionRecoveryOperation|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(""),[message,setMessage]=useState("");
+ const browserAssistance=task.taskKind==="BROWSER_ASSISTANCE";
  const attachment=task.externalControlId?.startsWith("CAREEROS_ATTACHMENT_CHECK:")??false;
- const completionMessage=attachment?"Your attachment was checked. CareerOS can continue this application.":"CAPTCHA completed. CareerOS can continue preparing this application.";
+ const completionMessage=browserAssistance?"Employer verification was checked. CareerOS can continue this application.":attachment?"Your attachment was checked. CareerOS can continue this application.":"CAPTCHA completed. CareerOS can continue preparing this application.";
  const completed=useRef(false);
  useEffect(()=>{if(decision?.interventionState==="COMPLETED"&&!completed.current){completed.current=true;onResolved?.(completionMessage);}},[decision?.interventionState,onResolved,completionMessage]);
  const load=()=>getHumanInterventionDecision(applicationId,task.id).then(setDecision);
@@ -18,8 +19,8 @@ export default function HumanInterventionControls({applicationId,task,onResolved
  const preparing=Boolean(recovery)||decision.recoveryPreparing;
  if(state==="COMPLETED")return onResolved?<p role="status">{completionMessage}</p>:<CompletionCountdown message={completionMessage} onClose={()=>{if(window.location.pathname==='/human-review-controller')window.close();}}/>;
  const checking=state==="HAND_BACK_REQUESTED"||state==="RESUMING";
- return <section aria-label="Human intervention controls"><h3>{attachment?"Check attachment":"Complete the CAPTCHA"}</h3>
-  <p>{attachment?(checking?"CareerOS is checking the attachment in the open application.":task.explanation):checking?"CareerOS is checking the application after your CAPTCHA.":"Complete the provider CAPTCHA in the open supervised browser, then hand back to CareerOS."}</p>
+ return <section aria-label="Human intervention controls"><h3>{browserAssistance?"Employer assistance":attachment?"Check attachment":"Complete the CAPTCHA"}</h3>
+  <p>{browserAssistance?task.explanation:attachment?(checking?"CareerOS is checking the attachment in the open application.":task.explanation):checking?"CareerOS is checking the application after your CAPTCHA.":"Complete the provider CAPTCHA in the open supervised browser, then hand back to CareerOS."}</p>
   {state==="RECOVERY_REQUIRED"&&!decision.recoverEligible&&<p>CareerOS cannot safely start this task because the approved application state is no longer available.</p>}
   {decision.startAllowed&&<button className="primary-action" disabled={busy} onClick={()=>void control("start")}>Start</button>}
   {decision.continueAllowed&&state!=="USER_IN_CONTROL"&&<button className="primary-action" disabled={busy} onClick={()=>void control("continue")}>Continue</button>}

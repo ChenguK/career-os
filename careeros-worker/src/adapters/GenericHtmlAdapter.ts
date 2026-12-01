@@ -1,3 +1,4 @@
+import {observeBrowser, inspectSharedHumanChallenge} from '../BrowserObservation.js';
 import {verifyJobPageIdentity} from "../JobPageIdentity.js";
 import type { Locator, Page, Response } from "playwright";
 import type { ApprovedFieldPlanItem, FieldPreparationResult, FormObservation,
@@ -7,11 +8,11 @@ import {ObservationNavigationError} from "../ObservationFailure.js";
 import { ObservationContractError } from "../ObservationContract.js";
 import {revealApplicationDisclosures} from "../ProgressiveFormDiscovery.js";
 
-export async function inspectionChallengeKind(page:Page):Promise<"SIGN_IN"|"VERIFICATION"|null>{
-  if(await page.locator('input[type="password"]:visible').count()>0)return "SIGN_IN";
-  for(const button of await page.getByRole("button",{name:/^(sign in|log in)$/i}).all())
-    if(await button.isVisible()&&await button.evaluate(element=>!!element.closest("form")))return "SIGN_IN";
-  if(await page.locator('iframe[title*="challenge" i]:visible,iframe[src*="hcaptcha"]:visible').count()>0)return "VERIFICATION";
+export async function inspectionChallengeKind(page: Page): Promise<"SIGN_IN" | "VERIFICATION" | "POSSIBLE_VERIFICATION" | null> {
+  const observation = await observeBrowser(page);
+  if (observation.condition === 'AUTHENTICATION') return 'SIGN_IN';
+  if (observation.condition === 'VERIFICATION') return 'VERIFICATION';
+  if (observation.condition === 'POSSIBLE_VERIFICATION') return 'POSSIBLE_VERIFICATION';
   return null;
 }
 
@@ -213,7 +214,7 @@ export class GenericHtmlAdapter implements AtsAdapter {
           await page.getByRole("heading",{name:/^(job )?search results\b/i}).count() > 0)
         throw new ObservationContractError("APPLICATION_SEARCH_RESULTS");
       const challenge=await inspectionChallengeKind(page);
-      if(challenge)throw new ObservationContractError(challenge==="SIGN_IN"?"APPLICATION_SIGN_IN_REQUIRED":"APPLICATION_VERIFICATION_REQUIRED");
+      if(challenge)throw new ObservationContractError(challenge==="SIGN_IN"?"APPLICATION_SIGN_IN_REQUIRED":challenge==="POSSIBLE_VERIFICATION"?"APPLICATION_VERIFICATION_UNCERTAIN":"APPLICATION_VERIFICATION_REQUIRED");
       if (current.origin !== authorized.origin || current.pathname!==authorized.pathname && !this.navigationDestinations.has(current.href)) {
         if (!identity) throw new ObservationContractError("APPLICATION_DESTINATION_IDENTITY_UNVERIFIED");
         await this.verifyJobIdentity(page,identity);
@@ -285,7 +286,7 @@ export class GenericHtmlAdapter implements AtsAdapter {
   async openApplicationForm(page: Page, validateNativeControls=true): Promise<void> {
     const forms = page.locator(this.formSelector);
     const challenge=await inspectionChallengeKind(page);
-    if(challenge)throw new ObservationContractError(challenge==="SIGN_IN"?"APPLICATION_SIGN_IN_REQUIRED":"APPLICATION_VERIFICATION_REQUIRED");
+    if(challenge)throw new ObservationContractError(challenge==="SIGN_IN"?"APPLICATION_SIGN_IN_REQUIRED":challenge==="POSSIBLE_VERIFICATION"?"APPLICATION_VERIFICATION_UNCERTAIN":"APPLICATION_VERIFICATION_REQUIRED");
     try { await forms.first().waitFor({ state: "visible", timeout: 15000 }); }
     catch { throw new ObservationContractError("APPLICATION_FORM_NOT_FOUND"); }
     if (await forms.count() !== 1)
@@ -430,7 +431,7 @@ export class GenericHtmlAdapter implements AtsAdapter {
     }
   }
 
-  async inspectHumanChallenge(){return "NO_HUMAN_CHALLENGE" as const;}
+  async inspectHumanChallenge(page: Page) { return inspectSharedHumanChallenge(page); }
   async inspectRequiredState(page:Page,requiredIds:readonly string[],optionalIds:readonly string[]){
     const form=page.locator(this.formSelector);
     await revealApplicationDisclosures(page,form);

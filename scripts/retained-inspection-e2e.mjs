@@ -69,6 +69,8 @@ try{
  await context.route('**/*',async route=>{
   const req=route.request(),url=new URL(req.url());
   assert.equal(url.origin,ui,'Controller requests must stay within local CareerOS');
+  // This committed fixture owns one application; unrelated dry-run queue entries are outside its scope.
+  if (url.pathname === '/api/applications/tracker/needs-you-queue/completion') return route.fulfill({json:[]});
   if(!url.pathname.startsWith('/api/'))return route.continue();
   if(req.method()!=='GET'){
    controllerMutations.push(url.pathname);
@@ -96,7 +98,7 @@ try{
   const outcome=await worker;assert(outcome.error);
   const lost=await client.getSupervisedBrowserSession(browserSession.sessionId);
   assert.equal(lost.state,'FAILED');assert.equal(lost.active,false);
-  await controller.getByRole('link',{name:'Review Application Link',exact:true}).waitFor();
+  await controller.getByRole('link',{name:'Review Application',exact:true}).waitFor();
   assert.equal(await controller.getByRole('button',{name:'Continue with CareerOS',exact:true}).count(),0);
   await new Promise(resolve=>setTimeout(resolve,11000));
   assert.equal(controller.isClosed(),false);
@@ -111,9 +113,31 @@ try{
   await employer.locator('#complete-verification').waitFor();
   assert.equal(controller.isClosed(),false);assert.equal(employerBrowser.isConnected(),true);
  }
+ const sameContext = employer.context();
+ const retainedId = browserSession.sessionId;
+ if (mode === 'verification') {
+  await controller.getByRole('heading', {name:'Complete employer verification', exact:true}).waitFor();
+  const [response] = await Promise.all([
+   controller.waitForResponse(response => new URL(response.url()).pathname.endsWith('/commands/hand-back') && response.ok()),
+   controller.getByRole('button', {name:'Continue with CareerOS', exact:true}).click(),
+  ]);
+  const handedBack = await response.json();
+  let repeated;
+  for (let attempt = 0; attempt < 100; attempt++) {
+   repeated = await client.getSupervisedBrowserSession(retainedId);
+   if (repeated.commandVersion >= handedBack.commandVersion && repeated.state === 'WAITING_FOR_HUMAN' && repeated.command === 'NONE') break;
+   await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.equal(repeated.command, 'NONE');
+  assert(repeated.commandVersion >= handedBack.commandVersion);
+  assert.equal(await employer.locator('iframe').count(), 1);
+  assert.equal(employer.context(), sameContext);
+  assert.equal((await client.getSupervisedBrowserSession(retainedId)).state, 'WAITING_FOR_HUMAN');
+ }
  await employer.locator('#complete-verification').click();
  const handback=controller.getByRole('button',{name:'Continue with CareerOS',exact:true});
- await handback.click();
+ try { await handback.click({timeout:10000}); }
+ catch (error) { console.error('CONTROLLED_CONTROLLER_STATE', await controller.locator('body').innerText()); console.error('CONTROLLED_WORKER_OUTCOME', workerOutcome); throw error; }
  const outcome=await worker;
  if(outcome.error)throw outcome.error;
  assert.equal(outcome.provider,'GENERIC_HTML');

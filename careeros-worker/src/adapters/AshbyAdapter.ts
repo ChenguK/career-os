@@ -1,3 +1,4 @@
+import {inspectSharedHumanChallenge} from '../BrowserObservation.js';
 import {AshbyGuardedSelections} from './AshbyGuardedSelections.js';
 import type {ClassifiedField} from '../QuestionContext.js';
 import {ashbyInspectionSession} from "./AshbyInspectionSession.js";
@@ -730,13 +731,8 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
     return verified;
   }
 
-  async inspectHumanChallenge(page:Page){
-    const challenge=page.locator('iframe[title*="challenge" i],iframe[title*="captcha" i],textarea[name="g-recaptcha-response"],textarea[name="h-captcha-response"]');
-    const count=await challenge.count();if(count===0)return "NO_HUMAN_CHALLENGE" as const;
-    const visible=await challenge.evaluateAll(nodes=>nodes.some(node=>{
-      const element=node as HTMLElement;const style=getComputedStyle(element);return style.display!=="none"&&style.visibility!=="hidden";
-    })).catch(()=>false);
-    return visible?"HUMAN_CHALLENGE_PRESENT" as const:"HUMAN_CHALLENGE_CLEARED" as const;
+  async inspectHumanChallenge(page: Page) {
+    return inspectSharedHumanChallenge(page);
   }
 
   async inspectRequiredState(page:Page,requiredIds:readonly string[],optionalIds:readonly string[]){
@@ -867,7 +863,7 @@ export class AshbyAdapter implements AtsAdapter,ResumeUploadAdapter {
     const control=root.locator('.ashby-application-form-submit-button button');const controlCount=await control.count();
     const visible=controlCount===1&&await control.isVisible().catch(()=>false);
     const enabled=controlCount===1&&await control.isEnabled().catch(()=>false);
-    const challengePresent=await page.locator('iframe[src*="recaptcha"], iframe[src*="captcha"], [data-captcha-challenge], input[type="password"]').count()>0;
+    const challengePresent = await this.inspectHumanChallenge(page) !== 'NO_HUMAN_CHALLENGE';
     const pendingProviderState=await root.locator('[aria-busy="true"], [data-loading="true"], [data-state="pending"], [data-status="pending"], .ashby-application-form-submit-button [class*="loading"]').count()>0;
     const form=root.locator("form").first().or(root);
     const nativeFormValid=await form.evaluate((element:Element)=>element instanceof HTMLFormElement?element.checkValidity():null).catch(()=>null);

@@ -35,7 +35,7 @@ export default function HumanReviewControllerPage() {
     if(manualTasks===null)return <main className="human-review-controller"><p role={error?"alert":"status"}>{error||"Checking the current application step…"}</p><ReturnToCareerOS/></main>;
     const selected=Number.isSafeInteger(requestedTaskId)&&requestedTaskId>0?manualTasks.filter(task=>task.id===requestedTaskId):manualTasks;
     const uploadRunning=manualTasks.some(task=>task.externalControlId==="CAREEROS_PROVIDER_UPLOAD_AUTHORITY"&&task.state==="IN_PROGRESS");
-    const allProviderTasks=manualTasks.filter(task=>task.externalControlId!=="CAREEROS_SUPERVISED_READINESS"&&["CAPTCHA","PROVIDER_INTERACTION","FINAL_REVIEW"].includes(task.taskKind??""));
+    const allProviderTasks=manualTasks.filter(task=>task.externalControlId!=="CAREEROS_SUPERVISED_READINESS"&&["CAPTCHA","BROWSER_ASSISTANCE","PROVIDER_INTERACTION","FINAL_REVIEW"].includes(task.taskKind??""));
     const ownedProviderTasks=manualSession?.active?allProviderTasks.filter(task=>task.supervisedBrowserSessionId===manualSession.sessionId&&task.preparationSessionId===manualSession.preparationSessionId):[];
     const providerTasks=ownedProviderTasks.length?ownedProviderTasks:allProviderTasks;
     const inspectionTask=manualTasks.find(task=>task.externalControlId?.startsWith("CAREEROS_READ_ONLY_INSPECTION:"));

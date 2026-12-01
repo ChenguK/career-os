@@ -5,6 +5,7 @@ import org.springframework.web.bind.annotation.*;
 public class HumanInterventionController {
     private final HumanInterventionService service;public HumanInterventionController(HumanInterventionService service){this.service=service;}
     @GetMapping public HumanInterventionService.Decision decision(@PathVariable Long applicationId,@PathVariable Long taskId){return service.decision(applicationId,taskId);}
+    @PostMapping("/observed-browser") public HumanInterventionService.Decision observedBrowser(@PathVariable Long applicationId,@PathVariable Long taskId,@jakarta.validation.Valid @RequestBody HumanInterventionService.BrowserResult result){return service.observedBrowser(applicationId,taskId,result);}
     @PostMapping("/start") public HumanInterventionService.Decision start(@PathVariable Long applicationId,@PathVariable Long taskId){return service.start(applicationId,taskId);}
     @PostMapping("/return-channel-ready") public HumanInterventionService.Decision returnChannelReady(@PathVariable Long applicationId,@PathVariable Long taskId){return service.returnChannelReady(applicationId,taskId);}
     @PostMapping("/continue") public HumanInterventionService.Decision continueControl(@PathVariable Long applicationId,@PathVariable Long taskId){return service.continueControl(applicationId,taskId);}

@@ -56,6 +56,35 @@ applicant control. Automated execution uses the shared orchestration and authori
 services with provider-specific evidence surfaced as typed results. Core records the
 outcome and enforces recovery and duplicate-submission boundaries.
 
+## Shared browser observation and assistance
+
+`BrowserObservation` observes visible browser conditions independently of ATS identity.
+The Generic HTML, Ashby, and Greenhouse challenge capabilities use the same observer;
+Corporate Tools retains its verified completion check after shared active-challenge detection.
+Evidence consists of a condition, bounded signal codes, and a visible frame count. It does
+not contain page text, credentials, cookies, response tokens, or full frame URLs.
+
+Visible verification frames/widgets and supported full-page interstitials can establish
+human verification. Ambiguous verification headings remain indeterminate. Hidden elements,
+response fields, inactive scripts, and an ordinary sign-in link do not establish a challenge.
+A visible authentication form is distinct from CAPTCHA. General screenshot interpretation
+is not implemented by this observer; an unrecognized surface remains unrecognized.
+
+Initial inspection and application execution reuse existing browser/session ownership,
+Needs You tasks, return-channel commands, and intervention events. Observation runs at
+existing navigation and execution checkpoints. Assistance retains the current page and
+context; repeated handback reobserves the condition. Current destination, preparation
+scope, and authority must pass revalidation before supported work resumes. Handback never
+renews authority. Recorded uploads or submission attempts are not repeated because a
+verification appeared, and task completion does not clear uncertain operation outcomes.
+
+An internal inspection exception, unknown capability, or unverified identity does not
+establish a bad link. Automatic link correction requires observed invalid destinations,
+verified identity mismatch, or a search-results destination. Explicit applicant URL editing
+remains available. Frontend observation recovery uses the backend's current action rather
+than matching diagnostic message text. Other legacy preparation and finalization routing
+continues to use the existing controller and remains a separate consolidation scope.
+
 ## Shared applicant facts and question resolution
 
 Adapters extract employer wording, native label associations, input names and IDs,

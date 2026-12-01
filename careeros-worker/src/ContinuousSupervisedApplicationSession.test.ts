@@ -2,6 +2,8 @@ import {describe,it,expect,vi} from "vitest";
 import {runContinuousSupervisedApplicationSession,type ContinuousSessionOptions} from "./ContinuousSupervisedApplicationSession.js";
 import type {AtsAdapter,HumanChallengeState} from "./adapters/AtsAdapter.js";
 
+vi.mock('./BrowserObservation.js', () => ({observeBrowser: vi.fn().mockResolvedValue({condition:'AVAILABLE',signals:[],visibleChallengeFrames:0})}));
+
 function fixture(challenges:HumanChallengeState[]=["NO_HUMAN_CHALLENGE"],unsatisfied:string|null=null){
   const page={goto:vi.fn(),url:()=>"https://example.test/job",} as never;
   const context={route:vi.fn(),newPage:vi.fn().mockResolvedValue(page),close:vi.fn()};

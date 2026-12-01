@@ -1,3 +1,4 @@
+import {observeBrowser} from './BrowserObservation.js';
 import {verifyJobPageIdentity} from "./JobPageIdentity.js";
 import {ObservationContractError} from "./ObservationContract.js";
 import {ObservationNavigationError} from "./ObservationFailure.js";
@@ -276,8 +277,10 @@ export async function runApplication(applicationId: number,
       });
       let page = await context.newPage();
       await observation.beforeObservationNavigation?.(page);
+      let navigationStatus: number | undefined;
       try {
         const response=await page.goto(preparation.session.normalizedFormUrl, { waitUntil: "domcontentloaded" });
+        navigationStatus = response?.status();
         if(adapter instanceof GenericHtmlAdapter)adapter.observeRedirects(response);
       } catch (error) {
         if(error instanceof ObservationContractError)throw error;
@@ -292,6 +295,16 @@ export async function runApplication(applicationId: number,
       }
       for(;;){
         try{
+          const browserObservation = await observeBrowser(page, {navigationStatus});
+          progress.browserObservation = browserObservation;
+          await dependencies.client.recordObservationProgress?.(applicationId, preparation.session.id, {...progress});
+          if (browserObservation.condition === 'VERIFICATION') throw new ObservationContractError('APPLICATION_VERIFICATION_REQUIRED');
+          if (browserObservation.condition === 'POSSIBLE_VERIFICATION') throw new ObservationContractError('APPLICATION_VERIFICATION_UNCERTAIN');
+          if (browserObservation.condition === 'AUTHENTICATION') throw new ObservationContractError('APPLICATION_SIGN_IN_REQUIRED');
+          if (browserObservation.condition === 'INVALID_DESTINATION') throw new ObservationContractError('APPLICATION_DESTINATION_INVALID');
+          if (browserObservation.condition === 'CLOSED') throw new ObservationContractError('APPLICATION_LISTING_CLOSED');
+          if (browserObservation.condition === 'DISCONNECTED') throw new ObservationNavigationError('BROWSER_DISCONNECTED', null);
+          if (browserObservation.condition === 'NAVIGATION_FAILED') throw new ObservationNavigationError('NAVIGATION_FAILED', null);
           if(adapter instanceof GenericHtmlAdapter){
             page=await adapter.discoverApplicationForm(page,preparation.session.normalizedFormUrl,preparation.jobIdentity??undefined,false);
             const destinationAdapter=registry.find(new URL(page.url()));
@@ -307,14 +320,14 @@ export async function runApplication(applicationId: number,
         }catch(error){
           if(adapter instanceof GenericHtmlAdapter)page=adapter.currentInspectionPage()??page;
           const challenge=await inspectionChallengeKind(page);
-          const signIn=challenge==="SIGN_IN",verification=challenge==="VERIFICATION";
+          const signIn=challenge==="SIGN_IN",verification=challenge==="VERIFICATION"||challenge==="POSSIBLE_VERIFICATION";
           const recoverable=signIn||verification||error instanceof ObservationContractError&&[
             "APPLICATION_FORM_NOT_FOUND","APPLICATION_FORM_AMBIGUOUS","APPLICATION_APPLY_ACTION_UNVERIFIED",
             "APPLICATION_NAVIGATION_LIMIT","CUSTOM_VALIDATION_UNSUPPORTED",
           ].includes(error.code)||error instanceof ObservationNavigationError&&error.category==="NAVIGATION_TIMEOUT";
           if(observationSessionId===undefined||!recoverable||page.isClosed()||!browser.isConnected()||
              !(adapter instanceof GenericHtmlAdapter?adapter.permitsObservationNavigation(page.url()):adapter.canHandle(new URL(page.url()))))throw error;
-          retainedAssistance=await dependencies.client.retainObservationAssistance(applicationId,preparation.session.id,signIn?"SIGN_IN":verification?"VERIFICATION":"PAGE",error instanceof Error&&"navigationStage" in error&&error.navigationStage==="POPUP_NOT_OBSERVED"?"POPUP_NOT_OBSERVED":undefined);
+          retainedAssistance=await dependencies.client.retainObservationAssistance(applicationId,preparation.session.id,signIn?"SIGN_IN":challenge==="POSSIBLE_VERIFICATION"?"POSSIBLE_VERIFICATION":verification?"VERIFICATION":"PAGE",error instanceof Error&&"navigationStage" in error&&error.navigationStage==="POPUP_NOT_OBSERVED"?"POPUP_NOT_OBSERVED":undefined);
           const owned=await dependencies.client.getSupervisedBrowserSession(retainedAssistance.sessionId);
           if(!owned.active||owned.applicationId!==applicationId||owned.preparationSessionId!==preparation.session.id)
             throw new ObservationContractError("APPLICATION_DESTINATION_IDENTITY_UNVERIFIED");
@@ -445,7 +458,7 @@ export async function runApplication(applicationId: number,
       const readOnly=baseReadOnly?.inspectionSession?.(contract.normalizedFormUrl)??baseReadOnly;
       if(readOnly)await dependencies.client.declareProviderExecutionSafety(applicationId,executionIdentity.uploadOperationId!,attempt.attemptId);
       await enter("BROWSER_LAUNCH");
-      browser = await (dependencies.launchBrowser ?? (() => chromium.launch()))();
+      browser = await (dependencies.launchBrowser ?? (() => chromium.launch(executionIdentity.applicationExecutionId ? {headless:false,args:['--start-minimized']} : {})))();
       await dependencies.client.markPreparationExecutionStage(applicationId,
         contract.executionAuthorizationId,attempt.attemptId,"BROWSER_STARTED");
       browserStarted=true;
@@ -475,15 +488,74 @@ export async function runApplication(applicationId: number,
       }
       await enter("PAGE_CREATION");
       const page = await context.newPage();
+      let assistanceSession: string | undefined;
+      let assistanceTask: number | undefined;
+      let humanAssistanceActive = false;
+      let authenticationAction: string | null = null;
+      await context.route('**/*', async route => {
+        const request = route.request();
+        const vendor = inspectionChallengeOrigin(request.url());
+        let frameOrigin: string | null = null;
+        try { frameOrigin = inspectionChallengeOrigin(request.frame().url()); } catch { /* Unowned requests stay guarded. */ }
+        if (humanAssistanceActive && vendor && vendor === frameOrigin) return route.continue();
+        if (humanAssistanceActive && authenticationAction === request.url() && request.method() === 'POST' &&
+            request.isNavigationRequest() && request.frame() === page.mainFrame()) return route.continue();
+        return route.fallback();
+      });
+      const awaitFieldAssistance = async (): Promise<void> => {
+        let observed = await observeBrowser(page);
+        let assisted = false;
+        while (['VERIFICATION', 'POSSIBLE_VERIFICATION', 'AUTHENTICATION'].includes(observed.condition)) {
+          if (!assistanceSession) {
+            const existing = await dependencies.client.getActiveSupervisedBrowserSession(applicationId);
+            if (existing && (existing.applicationId !== applicationId || existing.preparationSessionId !== contract.sessionId)) {
+              throw new Error('Another browser owns this application');
+            }
+            assistanceSession = existing?.sessionId ?? (await dependencies.client.createSupervisedBrowserSession(applicationId, contract.sessionId)).sessionId;
+          }
+          const condition = observed.condition as 'VERIFICATION' | 'POSSIBLE_VERIFICATION' | 'AUTHENTICATION';
+          if (!assistanceTask) assistanceTask = (await dependencies.client.queueHumanChallenge(applicationId, contract.sessionId, assistanceSession, undefined, condition)).id;
+          if (assisted) await dependencies.client.recordBrowserAssistanceObservation(applicationId, assistanceTask, assistanceSession, contract.executionAuthorizationId, observed);
+          await dependencies.client.setSupervisedBrowserSessionState(assistanceSession, 'WAITING_FOR_HUMAN');
+          await dependencies.client.markHumanInterventionReturnChannelReady(applicationId, assistanceTask);
+          const {waitForCareerOsCommand} = await import('./continuousSessionWorker.js');
+          humanAssistanceActive = true;
+          authenticationAction = condition === 'AUTHENTICATION' ? await inspectionLoginAction(page) : null;
+          try {
+            if (await waitForCareerOsCommand(dependencies, assistanceSession, () => page) !== 'CONTINUE') throw new Error('Browser assistance was cancelled');
+          } finally { humanAssistanceActive = false; authenticationAction = null; }
+          observed = await observeBrowser(page);
+          assisted = true;
+        }
+        if (observed.condition === 'DISCONNECTED' || observed.condition === 'INSPECTION_FAILED') throw new Error('Browser observation is unavailable');
+        if (assisted) {
+          await validateInspectionAuthority(dependencies.client, applicationId);
+          const current = await dependencies.client.getCurrentPreparationScope(applicationId);
+          if (Date.parse(contract.expiresAt) <= Date.now() || current.approvalId !== contract.preparationApprovalId ||
+              current.currentPlanHash !== contract.planHash || current.integrity !== 'MATCHING' || !['CURRENT', 'EXECUTED'].includes(current.status)) {
+            throw new Error('Preparation authorization expired or changed during browser assistance');
+          }
+          const observation = registry.capability(adapter!, 'observation');
+          const identity = await observation.inspectIdentity(page);
+          if (!(readOnly?.equivalentDestination(identity.normalizedFormUrl, contract.normalizedFormUrl) ?? identity.normalizedFormUrl === contract.normalizedFormUrl)) {
+            throw new Error('Employer destination changed during browser assistance');
+          }
+          await dependencies.client.recordBrowserAssistanceObservation(applicationId, assistanceTask!, assistanceSession!, contract.executionAuthorizationId, observed);
+          assistanceTask = undefined;
+          await dependencies.client.setSupervisedBrowserSessionState(assistanceSession!, 'ACTIVE');
+        }
+      };
       await enter("NAVIGATION_REQUEST");
       await page.goto(readOnly?readOnly.navigationUrl(contract.normalizedFormUrl):contract.normalizedFormUrl, { waitUntil: "domcontentloaded" });
       if (!adapter.canHandle(new URL(page.url()))) {
         throw new Error("Application form redirected outside the approved ATS");
       }
+      await awaitFieldAssistance();
       if(readOnly){const environment=await readOnly.inspectEnvironment(page);if(environment!=="AVAILABLE")throw new FormCompatibilityError(formDiagnostic(environment));await readOnly.ensureApplicationView?.(page);await readOnly.awaitForm(page);await readOnly.verifyInspectionRequests?.();}else await fieldPreparation.openApplicationForm(page);
       if (!adapter.canHandle(new URL(page.url()))) {
         throw new Error("Application form redirected outside the approved ATS");
       }
+      await awaitFieldAssistance();
       await enter("FIELD_EXECUTION");
       if(executionIdentity.uploadOperationId||executionIdentity.fieldsOnly){const approved=await dependencies.client.getSnapshotQuestions(applicationId,contract.snapshotId);const observation=readOnly??registry.capability(adapter,"observation");const currentIdentity=await observation.inspectIdentity(page);if(!(readOnly?readOnly.equivalentDestination(currentIdentity.normalizedFormUrl,contract.normalizedFormUrl):currentIdentity.normalizedFormUrl===contract.normalizedFormUrl))throw new FormCompatibilityError(formDiagnostic("FORM_DESTINATION_CHANGED"));if(readOnlyBlocked)throw new FormCompatibilityError(formDiagnostic("INSPECTION_REQUEST_BLOCKED"));const observed=await observation.collectObservation(page);const diagnostics=assertApprovedProviderSurface(observed,approved,contract.materials.filter(material=>material.required||executionIdentity.applicationExecutionId&&material.materialId!==null),contract.fields.map(field=>field.externalId));if(executionIdentity.uploadOperationId)for(const diagnostic of diagnostics)await dependencies.client.recordProviderFormDiagnostic(applicationId,executionIdentity.uploadOperationId,attempt.attemptId,diagnostic);}
       await dependencies.client.markPreparationExecutionStage(applicationId,
@@ -501,6 +573,8 @@ export async function runApplication(applicationId: number,
         progress:async event=>{const field=selectionFields.find(f=>f.externalId===event.externalId);if(!field)throw new Error('Selection field identity unavailable');await dependencies.client.recordGuardedFieldProgress(applicationId,contract.executionAuthorizationId,attempt.attemptId,{planItemId:field.id,phase:event.phase,state:event.state,failureCategory:event.failureCategory,interactionBegan:event.interactionBegan});}
       }:undefined,fieldPreparation);
       await dependencies.client.recordFieldResults(applicationId, contract.sessionId, results);
+      await awaitFieldAssistance();
+      if (assistanceSession) await dependencies.client.setSupervisedBrowserSessionState(assistanceSession, 'ENDED');
       if(executionIdentity.fieldsOnly){
         if(!dependencies.onApprovedFieldsPrepared||results.some(r=>r.outcome!=='PREPARED'))throw new Error('Verified answer continuation is unavailable');
         await enter('EXECUTION_COMPLETION');
@@ -629,7 +703,17 @@ function safeInspectionFailureMessage(error: unknown): string {
 function providerFailureCode(error: unknown): string | null {
   if (typeof error === "object" && error !== null && "code" in error
     && typeof error.code === "string" && /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/.test(error.code)) {
-    return error.code;
+    // The legacy event column has a closed database vocabulary. New browser
+    // conditions belong in structured observation/attempt evidence, not this enum.
+    const legacyCodes = new Set([
+      'ASHBY_FORM_ENTRY_NOT_FOUND', 'ASHBY_FORM_NOT_OPENED', 'ASHBY_APPLICATION_ROOT_NOT_FOUND',
+      'ASHBY_STABLE_FIELD_ID_MISSING', 'ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING',
+      'ASHBY_SEARCHABLE_SELECT_IDENTITY_AMBIGUOUS', 'ASHBY_UNSUPPORTED_LAYOUT', 'ASHBY_OBSERVATION_PERSIST_FAILED',
+      'CUSTOM_VALIDATION_UNSUPPORTED', 'CUSTOM_REQUIREDNESS_UNRESOLVED', 'CUSTOM_FIELD_IDENTITY_MISSING',
+      'CUSTOM_FIELD_IDENTITY_AMBIGUOUS', 'CUSTOM_OPTION_IDENTITY_MISSING', 'CUSTOM_OPTION_IDENTITY_AMBIGUOUS',
+      'APPLICATION_FORM_NOT_FOUND', 'APPLICATION_FORM_AMBIGUOUS',
+    ]);
+    return legacyCodes.has(error.code) ? error.code : null;
   }
   return null;
 }
