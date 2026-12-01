@@ -320,13 +320,14 @@ export interface ManualSubmissionResponse {
 export function markApplicationApplied(
   id: number,
   applicationDate: string,
+  notes?:string,
 ): Promise<ManualSubmissionResponse> {
   return apiRequest<ManualSubmissionResponse>(
     `/api/applications/${id}/mark-applied`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ applicationDate }),
+      body: JSON.stringify(notes?{ applicationDate,notes }:{applicationDate}),
     },
   );
 }

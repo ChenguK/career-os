@@ -3,7 +3,7 @@ import {render,screen} from '@testing-library/react';
 import {expect,test,it,vi} from 'vitest';
 import ApplicationProgress from './ApplicationProgress';
 import {getApplicationBatches} from '../api/applicationBatchesApi';
-import {getApplicationTrackerRow} from '../api/applicationsApi';
+import {getApplicationPreparation,getApplicationTrackerRow} from '../api/applicationsApi';
 import type {ApplicationTrackerRow} from '../types/applicationTracker';
 vi.mock('../api/applicationBatchesApi',()=>({getApplicationBatches:vi.fn().mockResolvedValue([]),batchAction:vi.fn(),createApplicationBatch:vi.fn()}));
 vi.mock('../api/applicationsApi',()=>({getApplicationTrackerRow:vi.fn(),getApplicationExecutionOperation:vi.fn().mockResolvedValue(null),getProviderUploadOperation:vi.fn().mockResolvedValue(null),getActiveSupervisedBrowserSession:vi.fn().mockResolvedValue(null),getApplicationPreparation:vi.fn().mockResolvedValue(null),continueJobContext:vi.fn(),preparationAction:vi.fn()}));
@@ -64,4 +64,33 @@ it.each([
  await userEvent.click(screen.getByRole('button',{name:'Review Needs You'}));
  expect(review).toHaveBeenCalledExactlyOnceWith(kind);
  expect(screen.queryByRole('button',{name:'Start This Application'})).not.toBeInTheDocument();
+});
+
+it('reports inline review accurately instead of claiming a companion opened',async()=>{
+ const row={applicationId:202,jobOpportunityId:203,status:'SAVED',applicationUrl:'https://fixture.example',nextBoundary:{kind:'APPLICATION_LINK',actionableUserWork:true,action:{kind:'REVIEW',label:'Review Needs You'}}} as ApplicationTrackerRow;
+ vi.mocked(getApplicationTrackerRow).mockResolvedValue(row);
+ const review=vi.fn().mockResolvedValue({kind:'INLINE_EDITOR',message:'Application link editor opened.'});
+ render(<ApplicationProgress row={row} dirty={false} revision={0} onReview={review} onEditLink={vi.fn()} onRemove={vi.fn()}/>);
+ await userEvent.click(await screen.findByRole('button',{name:'Review Needs You'}));
+ expect(await screen.findByText('Application link editor opened.')).toBeVisible();
+ expect(screen.queryByText(/Check the CareerOS companion/)).toBeNull();
+});
+it('routes a missing résumé to one material action instead of Start or Retry',async()=>{
+ vi.mocked(getApplicationPreparation).mockResolvedValue({observationRetryAvailable:true} as never);
+ const row={applicationId:202,jobOpportunityId:203,status:'SAVED',applicationUrl:'https://fixture.example',nextBoundary:{kind:'MATERIAL',actionableUserWork:true,action:{kind:'EDIT_MATERIALS',label:'Resolve Résumé Selection',reason:'Choose a résumé.'}}} as ApplicationTrackerRow;
+ vi.mocked(getApplicationTrackerRow).mockResolvedValue(row);const review=vi.fn().mockResolvedValue({kind:'INLINE_EDITOR',message:'Résumé selector opened.'});
+ render(<ApplicationProgress row={row} dirty={false} revision={0} onReview={review} onEditLink={vi.fn()} onRemove={vi.fn()}/>);
+ await userEvent.click(await screen.findByRole('button',{name:'Resolve Résumé Selection'}));
+ expect(review).toHaveBeenCalledWith('RESUME_SELECTION');
+ expect(screen.queryByRole('button',{name:'Start This Application'})).toBeNull();expect(screen.queryByRole('button',{name:'Retry This Application'})).toBeNull();
+ vi.mocked(getApplicationPreparation).mockResolvedValue({} as never);
+});
+
+it('offers a direct canonical tab fallback after a blocked companion',async()=>{
+ const row={applicationId:202,jobOpportunityId:203,status:'SAVED',applicationUrl:'https://fixture.example',nextBoundary:{kind:'CAPTCHA',actionableUserWork:true,action:{kind:'REVIEW',label:'Review Needs You'}}} as ApplicationTrackerRow;
+ vi.mocked(getApplicationTrackerRow).mockResolvedValue(row);
+ render(<ApplicationProgress row={row} dirty={false} revision={0} onReview={vi.fn().mockResolvedValue({kind:'FAILED',message:'Companion opening was blocked.',fallbackUrl:'/human-review-controller?applicationId=202&taskId=7'})} onEditLink={vi.fn()} onRemove={vi.fn()}/>);
+ await userEvent.click(await screen.findByRole('button',{name:'Review Needs You'}));
+ expect(await screen.findByRole('link',{name:'Open current task in a tab'})).toHaveAttribute('href','/human-review-controller?applicationId=202&taskId=7');
+ expect(screen.queryByText('CareerOS companion window opened.')).toBeNull();
 });

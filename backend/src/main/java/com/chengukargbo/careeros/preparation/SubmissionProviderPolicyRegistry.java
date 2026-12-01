@@ -17,6 +17,19 @@ public class SubmissionProviderPolicyRegistry {
             : "Provider final-submission policy is ambiguous");
         return matches.getFirst().authorize(context);
     }
+    /** Exact existing destination contracts; upload selection is not provider identity. */
+    public SubmissionProviderPolicy.Descriptor observed(ApplicationFormTarget target,FormObservationSnapshot snapshot){
+        var matches=new java.util.ArrayList<SubmissionProviderPolicy.Descriptor>();
+        for(var policy:policies){
+            for(var ats:com.chengukargbo.careeros.automation.AutomationEnums.AtsType.values()){
+                var context=new SubmissionProviderPolicy.Context(ats,target,snapshot);
+                if(policy.supports(context)){matches.add(policy.authorize(context));break;}
+            }
+        }
+        if(matches.size()!=1)throw new BusinessValidationException("Verify the current employer form before automatic submission capability can be determined.");
+        return matches.getFirst();
+    }
+    public boolean registered(String provider){return policies.stream().filter(p->p.provider().equals(provider)).count()==1;}
     public SubmissionProviderPolicy require(String provider) {
         var matches = policies.stream().filter(policy -> policy.provider().equals(provider)).toList();
         if (matches.size() != 1) throw new BusinessValidationException(matches.isEmpty()

@@ -1,3 +1,6 @@
+import ResumeSelection from "./ResumeSelection";
+import {apiRequest} from "../../../shared/api/apiClient";
+import type {ApplicationActionOutcome} from "./needsYouPresentation";
 import {useEffect,useRef,useState} from "react";
 import {Link} from "react-router-dom";
 import type {Company} from "../../companies/types/company";
@@ -24,11 +27,13 @@ interface TrackerRecordEditorProps {
   onClose: () => void;
   initialFocus?: TrackerEditorFocus;
   resumeMaterials?: CareerMaterial[];
-  onReview?: (kind?:string)=>void|string|Promise<void|string>;
+  onReview?: (kind?:string)=>ApplicationActionOutcome|Promise<ApplicationActionOutcome>;
+  onRefresh?:()=>Promise<void>;
   onRemove?: (confirmed?:boolean)=>void;
 }
 
 export type TrackerEditorFocus =
+  | "RESUME_SELECTION"
   | "APPLICATION_DETAILS"
   | "FOLLOW_UP"
   | "INTERVIEW_PREPARATION";
@@ -95,18 +100,32 @@ function applicationInput(row: ApplicationTrackerRow): ApplicationInput {
   };
 }
 
-export default function TrackerRecordEditor({row,companies,jobs,onSaveJob,onSaveApplication,onAddApplication,onMarkApplied,onClose,initialFocus,resumeMaterials=[],onReview,onRemove}:TrackerRecordEditorProps){
+export default function TrackerRecordEditor({row,companies,jobs,onSaveJob,onSaveApplication,onAddApplication,onMarkApplied,onClose,initialFocus,resumeMaterials=[],onReview,onRefresh,onRemove}:TrackerRecordEditorProps){
  const [jobMessage,setJobMessage]=useState(""),[applicationMessage,setApplicationMessage]=useState(""),[questions,setQuestions]=useState<Question[]>([]),[jobDirty,setJobDirty]=useState(false),[applicationDirty,setApplicationDirty]=useState(false),[revision,setRevision]=useState(0),[archiveError,setArchiveError]=useState("");
  const [materialDirty,setMaterialDirty]=useState(false);
  const [archived,setArchived]=useState(row.lockState==="ARCHIVED");
  const applicationSectionRef=useRef<HTMLDivElement>(null),editor=useRef<HTMLElement>(null);
+ const [resumeOpen,setResumeOpen]=useState(initialFocus==="RESUME_SELECTION");
+ const resumeSection=useRef<HTMLElement>(null);
  const protectedMaterials=!!row.applicationDate||row.lockState==="SUBMITTED"||archived;
  useEffect(()=>{if(initialFocus==="APPLICATION_DETAILS")applicationSectionRef.current?.focus();},[initialFocus]);
  useEffect(()=>{if(row.applicationId===null)return;let active=true;void getQuestions(row.applicationId).then(values=>{if(active)setQuestions(values);}).catch(()=>{});return()=>{active=false;};},[row.applicationId,revision]);
  async function saveJob(input:JobOpportunityInput){setJobMessage("");const result=await onSaveJob(input);setJobDirty(false);setRevision(n=>n+1);setJobMessage("Job details saved.");return result;}
  async function saveApplication(input:ApplicationInput){setApplicationMessage("");const result=await onSaveApplication(input);setApplicationDirty(false);setRevision(n=>n+1);setApplicationMessage("Application details saved.");return result;}
  async function archive(){if(row.applicationId===null)return;try{const updated=await applicationLockAction(row.applicationId,archived?"restore":"archive");setArchived(updated.lockState==="ARCHIVED");setArchiveError("");setRevision(n=>n+1);setApplicationMessage(archived?"Application restored.":"Application archived.");}catch{setArchiveError("CareerOS couldn't update this application. Refresh its status before trying again.");}}
- function review(kind?:string){if(onReview)return onReview(kind);else if(row.applicationId!==null&&!presentExecutionActivity(row.applicationId,"USER_CLICK"))return "Needs You could not open. Allow popups for CareerOS and try again.";}
+ async function review(kind?:string):Promise<ApplicationActionOutcome>{
+  if(kind==="RESUME_SELECTION"){
+   if(jobDirty||applicationDirty||materialDirty)return {kind:"UNAVAILABLE",message:"Save your changes before resolving application materials."};
+   setResumeOpen(true);
+   try{await apiRequest(`/api/applications/${row.applicationId}/resume-selection/resolve`,{method:"POST"});await onRefresh?.();setRevision(n=>n+1);}catch{/* The existing selector still supports an explicit applicant choice. */}
+   window.requestAnimationFrame(()=>{resumeSection.current?.focus();resumeSection.current?.scrollIntoView?.({block:"nearest"});});
+   return {kind:"INLINE_EDITOR",message:"Résumé selector opened."};
+  }
+  if(onReview)return onReview(kind);
+  if(row.applicationId!==null&&presentExecutionActivity(row.applicationId,"USER_CLICK"))return {kind:"COMPANION"};
+  return {kind:"FAILED",message:"Needs You could not open. Allow popups for CareerOS and try again."};
+ }
+
  const unanswered=questions.filter(q=>["UNANSWERED","NEEDS_REVIEW","BLOCKED"].includes(q.status)).length;
  return <section ref={editor} className="tracker-record-editor" aria-labelledby="tracker-record-editor-heading">
  <div className="tracker-record-editor__header"><h2 id="tracker-record-editor-heading" tabIndex={-1}>Edit {row.positionTitle}</h2><button type="button" onClick={onClose}>Close editor</button></div>
@@ -114,15 +133,16 @@ export default function TrackerRecordEditor({row,companies,jobs,onSaveJob,onSave
  {jobMessage&&<p role="status">{jobMessage}</p>}
  {row.applicationId===null?<section><h2>Application Details</h2><p>No Application exists for this job yet.</p><button type="button" onClick={()=>onAddApplication(row.jobOpportunityId)}>Add Application</button></section>:<>
  <div ref={applicationSectionRef} tabIndex={-1} aria-label="Application Details editor">
- <ApplicationForm key={`tracker-application-${row.applicationId}`} compact heading="Application Details" submitLabel="Save Application Details" jobs={jobs} initialValues={applicationInput(row)} resumeMaterials={resumeMaterials} resumeSelectionDisabled={protectedMaterials} isEditing onSubmit={saveApplication} onCancel={onClose} onDirtyChange={setApplicationDirty} initialFocusField={initialFocus==="FOLLOW_UP"?"followUpDate":initialFocus==="INTERVIEW_PREPARATION"?"interviewTopics":undefined}>
+ <ApplicationForm key={`tracker-application-${row.applicationId}-${row.resumeMaterialId??"none"}`} compact heading="Application Details" submitLabel="Save Application Details" jobs={jobs} initialValues={applicationInput(row)} resumeMaterials={resumeMaterials} resumeSelectionDisabled={protectedMaterials} isEditing onSubmit={saveApplication} onCancel={onClose} onDirtyChange={setApplicationDirty} initialFocusField={initialFocus==="FOLLOW_UP"?"followUpDate":initialFocus==="INTERVIEW_PREPARATION"?"interviewTopics":undefined}>
  <section aria-label="Application answers"><Link to={`/questions?applicationId=${row.applicationId}`}>Edit Answers</Link>{unanswered>0&&<p>{unanswered} questions need answers.</p>}</section>
  </ApplicationForm>
+ {resumeOpen&&<section ref={resumeSection} tabIndex={-1} aria-label="Resolve résumé selection"><fieldset disabled={jobDirty||applicationDirty||materialDirty||protectedMaterials}><ResumeSelection applicationId={row.applicationId} onChanged={async()=>{await onRefresh?.();setRevision(n=>n+1);}}/></fieldset></section>}
  <EditorMaterials applicationId={row.applicationId} disabled={protectedMaterials} onDirtyChange={setMaterialDirty} onChanged={()=>setRevision(n=>n+1)} onReview={()=>review()}/>
  {applicationMessage&&<p role="status">{applicationMessage}</p>}{archiveError&&<p role="alert">{archiveError}</p>}
  {!row.applicationDate&&(row.status==="SAVED"||row.status==="PREPARING")&&<button type="button" onClick={()=>onMarkApplied(row)}>Mark as Applied</button>}
  <button type="button" onClick={()=>void archive()}>{archived?"Restore Application":"Archive Application"}</button>
  </div>
- <ApplicationProgress row={row} dirty={jobDirty||applicationDirty||materialDirty} revision={revision} onReview={review} onEditLink={()=>{const input=editor.current?.querySelector<HTMLInputElement>('input[name="applicationUrl"]');input?.focus();input?.scrollIntoView?.({block:"center"});}} onRemove={confirmed=>onRemove?.(confirmed)}/>
+ <ApplicationProgress row={row} dirty={jobDirty||applicationDirty||materialDirty} revision={revision} onReview={review} onEditLink={()=>{const input=editor.current?.querySelector<HTMLInputElement>('input[name="applicationUrl"]');input?.focus();input?.scrollIntoView?.({block:"center"});return input&&document.activeElement===input?{kind:"INLINE_EDITOR",message:"Application link editor opened."}:{kind:"FAILED",message:"CareerOS could not focus the application link. Reopen this editor to try again."};}} onRemove={confirmed=>onRemove?.(confirmed)}/>
  </>}
  </section>;
 }

@@ -66,7 +66,9 @@ public class ProviderUploadOperationService {
         var scope=root==null?readiness.get(app):readiness.getFull(app);
         if(!scope.canAuthorize()||!Objects.equals(scope.scopeHash(),request.expectedScopeHash()))throw error("Upload scope or readiness changed. Refresh and review the documents and destination.");
         var approval=approvals.findById(scope.preparationApprovalId()).orElseThrow(()->error("Preparation approval is unavailable"));
-        var item=approval.getItems().stream().filter(i->i.isRequired()&&"UPLOAD".equals(i.getItemKind())).findFirst().orElseThrow(()->error("Upload scope is empty"));
+        var item=approval.getItems().stream().filter(i->"UPLOAD".equals(i.getItemKind())&&(i.isRequired()||root!=null)
+            &&scope.documents().stream().anyMatch(d->Objects.equals(d.materialId(),i.getMaterialId())))
+            .findFirst().orElseThrow(()->error("Upload scope is empty"));
         var observed=requirements.findBySnapshotIdOrderByDisplayOrderAscExternalFieldIdAsc(approval.getSnapshot().getId()).stream().filter(r->Objects.equals(r.getExternalFieldId(),item.getExternalId())).findFirst().orElseThrow(()->error("Observed upload identity is unavailable"));
         automation.setAts(app,providers.observedAtsType(approval.getSession().getFormTarget(),approval.getSnapshot(),observed,item,scope.provider()));
         var contract=continuation.scopedContract(app,approval.getId(),approval.getPlanHash());

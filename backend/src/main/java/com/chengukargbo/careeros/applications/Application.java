@@ -281,6 +281,10 @@ public class Application {
         return applicationDate;
     }
 
+    void appendManualSubmissionNotes(String detail){
+        if(notes==null||notes.isBlank())notes=detail;
+        else if(!notes.equals(detail)&&!notes.endsWith("\n"+detail))notes=notes+"\n"+detail;
+    }
     void recordManualSubmission(LocalDate confirmedApplicationDate) {
         this.status = ApplicationStatus.APPLIED;
         this.applicationDate = confirmedApplicationDate;

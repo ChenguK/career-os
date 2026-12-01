@@ -98,6 +98,7 @@ import com.chengukargbo.careeros.applications.*;import com.chengukargbo.careeros
    if(owner.getStatus()==AutomationBatch.Status.PAUSED)return new ApplicantAction("NONE","Needs attention",owner.getId(),"Saved evidence does not establish a safe continuation. Support must inspect the previous attempt before further employer actions.",false);
    return new ApplicantAction("PROGRESS","View Progress",owner.getId(),"This application already has an execution owner.",false);
   }
+  var issue=preparationIssue(app);if(issue!=null)return issue;
   if(trackingJdbc!=null&&Boolean.TRUE.equals(trackingJdbc.queryForObject(
    "select exists(select 1 from application_preparation_sessions s join observation_diagnostics d on d.session_id=s.id where s.id=(select max(id) from application_preparation_sessions where application_id=?) and s.state='FAILED' and d.kind='PRIMARY' and d.evidence_json::jsonb->>'category' in ('APPLICATION_FORM_NOT_FOUND','APPLICATION_DESTINATION_IDENTITY_UNVERIFIED','APPLICATION_SEARCH_RESULTS','APPLICATION_FORM_AMBIGUOUS','APPLICATION_NAVIGATION_LIMIT','APPLICATION_APPLY_ACTION_UNVERIFIED'))",
    Boolean.class,app)))
@@ -107,12 +108,37 @@ import com.chengukargbo.careeros.applications.*;import com.chengukargbo.careeros
   if(trackingJdbc!=null&&Boolean.TRUE.equals(trackingJdbc.queryForObject("select coalesce((select state='FAILED' from application_preparation_sessions where application_id=? order by id desc limit 1),false)",Boolean.class,app)))return new ApplicantAction("NONE","Needs attention",null,"The previous preparation stopped. Use an available safe retry or ask support to review its saved evidence before repeating employer actions.",false);
   return new ApplicantAction("START","Start This Application",null,"Start with fresh scoped application authorization.",true);
  }
+ /** Re-evaluate local facts, never error-text equality or a stale terminal-state label. */
+ private ApplicantAction preparationIssue(Long app){
+  if(trackingJdbc==null)return null;
+  if(alreadyApplied(application(app)))return null;
+  boolean missingResume=resumeSelection!=null&&resumeSelection.selectionNeeded(app);
+  if(missingResume)return new ApplicantAction("EDIT_MATERIALS","Resolve Résumé Selection",null,"Choose or confirm an approved résumé for this application before continuing.",false);
+  var prior=items.findByApplicationId(app).stream().max(Comparator.comparing(ApplicationBatchItem::getId)).orElse(null);
+  if(prior==null||prior.getState()!=ApplicationBatchItem.State.BLOCKED||!Set.of("PROVIDER_SUBMISSION_UNSUPPORTED","PROVIDER_IDENTITY_UNKNOWN","MATERIAL_SCOPE_EMPTY","PREPARATION_RECONCILIATION_REQUIRED").contains(Objects.toString(prior.getResultCode(),""))||fullExecutions==null)return null;
+  var review=fullExecutions.review(app);
+  if("MATERIAL_SCOPE_EMPTY".equals(prior.getResultCode())&&review.documents().isEmpty()&&preparationPlans.get(app).items().stream().noneMatch(i->i.kind()==com.chengukargbo.careeros.preparation.AtsPreparationPlanDtos.ItemKind.UPLOAD&&i.artifactId()!=null))return new ApplicantAction("NONE","Review application materials",prior.getBatchId(),"The current plan has no selected upload documents. Automatic execution requires a verified document scope. Select materials in Application Details, or apply on the employer site and use Mark as Applied.",false);
+  if("PREPARATION_RECONCILIATION_REQUIRED".equals(prior.getResultCode())&&!review.canAuthorize()){
+   var boundary=nextBoundaries.currentWork(app);
+   if(boundary.actionableUserWork())return new ApplicantAction("REVIEW","Review Needs You",prior.getBatchId(),boundary.safeReason(),false);
+   if(Set.of("WRITING_GENERATION","JOB_CONTEXT_CAPTURE").contains(boundary.kind()))return null;
+   var approval=preparationApprovals.status(app);
+   if(approval.status()==com.chengukargbo.careeros.preparation.PreparationApprovalDtos.Status.STALE&&!hasEmployerEvidence(app)&&preparationPlans.get(app).summary().automationReady())return null;
+   return new ApplicantAction("NONE","Review saved preparation",prior.getBatchId(),"Automatic execution cannot safely use the current approved preparation. "+String.join(" ",review.blockers())+" Review the saved answers and materials, or complete the employer application and use Mark as Applied.",false);
+  }
+  if("UNKNOWN".equals(review.providerCapability()))return new ApplicantAction("EDIT_LINK","Review Application Link",prior.getBatchId(),"Verify the current employer application link and form before automatic submission.",false);
+  if("UNSUPPORTED".equals(review.providerCapability()))return new ApplicantAction("NONE","Automatic submission unavailable",prior.getBatchId(),"Automatic submission is unavailable for this verified provider. Apply on the employer site and use Mark as Applied to record your result.",false);
+  return null;
+ }
  public Batch create(List<Long> ids){return create(ids,false);}
  public Batch create(List<Long> ids,boolean preparationAuthorized,boolean submissionAuthorized,boolean writingAuthorized){if(writingAuthorized&&!submissionAuthorized)throw new BusinessValidationException("Writing delegation requires full application authorization");var created=create(ids,preparationAuthorized,submissionAuthorized);if(writingAuthorized)recordWritingScope(created.id());return created;}
  public void acceptSubmissionScope(Long id,boolean writingAuthorized){acceptSubmissionScope(id);if(writingAuthorized)recordWritingScope(id);}
  private void recordWritingScope(Long id){if(!writingScope(id))event(id,null,"BATCH_WRITING_DELEGATED","Applicant delegated permitted evidence-supported writing generation, validation, system approval, document generation and selection for this batch under its current 24-hour full-execution scope. Personal review requirements and employer restrictions remain binding.");}
  private boolean writingScope(Long id){return submissionScope(id)&&events.findByBatchIdOrderByOccurredAtAscIdAsc(id).stream().anyMatch(e->"BATCH_WRITING_DELEGATED".equals(e.getEventType())&&e.getOccurredAt().plusHours(24).isAfter(OffsetDateTime.now()));}
- public Batch create(List<Long> ids,boolean preparationAuthorized,boolean submissionAuthorized){List<Long> clean=clean(ids);if(trackingJdbc!=null)for(Long id:clean.stream().sorted().toList()){applications.lockForMaterialSelectionById(id);releaseObsoleteOwnership(id);if(items.findByApplicationId(id).stream().anyMatch(i->!terminal(i)))throw new BusinessValidationException("Application already belongs to an unfinished batch; continue its existing work");if(Boolean.TRUE.equals(trackingJdbc.queryForObject("select exists(select 1 from tracked_entry_removals r join applications a on a.job_opportunity_id=r.job_opportunity_id where a.id=?)",Boolean.class,id)))throw new BusinessValidationException("Removed entries cannot start a new batch");}AutomationBatch b=batches.saveAndFlush(new AutomationBatch());for(int n=0;n<clean.size();n++)items.save(new ApplicationBatchItem(b.getId(),clean.get(n),n+1));event(b.getId(),null,"BATCH_CREATED",clean.size()+" applications selected");if(preparationAuthorized||submissionAuthorized)event(b.getId(),null,"BATCH_PREPARATION_AUTHORIZED","Applicant authorized initialization, employer inspection and supported preparation using existing approved answers; upload and submission retain separate operation-specific authority");if(submissionAuthorized)recordSubmissionScope(b.getId());return view(b);}
+ public Batch create(List<Long> ids,boolean preparationAuthorized,boolean submissionAuthorized){List<Long> clean=clean(ids);if(trackingJdbc!=null)for(Long id:clean.stream().sorted().toList()){applications.lockForMaterialSelectionById(id);releaseObsoleteOwnership(id);if(items.findByApplicationId(id).stream().anyMatch(i->!terminal(i)))throw new BusinessValidationException("Application already belongs to an unfinished batch; continue its existing work");if(clean.size()==1){
+  if((preparationAuthorized||submissionAuthorized)&&resumeSelection!=null)resumeSelection.selectAutomatically(id);
+  var issue=preparationIssue(id);if(issue!=null)throw new BusinessValidationException(issue.reason());
+ }if(Boolean.TRUE.equals(trackingJdbc.queryForObject("select exists(select 1 from tracked_entry_removals r join applications a on a.job_opportunity_id=r.job_opportunity_id where a.id=?)",Boolean.class,id)))throw new BusinessValidationException("Removed entries cannot start a new batch");}AutomationBatch b=batches.saveAndFlush(new AutomationBatch());for(int n=0;n<clean.size();n++)items.save(new ApplicationBatchItem(b.getId(),clean.get(n),n+1));event(b.getId(),null,"BATCH_CREATED",clean.size()+" applications selected");if(preparationAuthorized||submissionAuthorized)event(b.getId(),null,"BATCH_PREPARATION_AUTHORIZED","Applicant authorized initialization, employer inspection and supported preparation using existing approved answers; upload and submission retain separate operation-specific authority");if(submissionAuthorized)recordSubmissionScope(b.getId());return view(b);}
  public Batch create(List<Long> ids,boolean preparationAuthorized){return create(ids,preparationAuthorized,false);}
  public void acceptSubmissionScope(Long id){acceptPreparationScope(id);recordSubmissionScope(id);}
  private void recordSubmissionScope(Long id){if(!submissionScope(id))event(id,null,"BATCH_SUBMISSION_AUTHORIZED","Applicant authorized selected eligible applications through verified submission using approved information, documents and existing writing policies. Valid for 24 hours; changed or uncertain operations require review.");}
@@ -241,11 +267,14 @@ if(item.getState()==ApplicationBatchItem.State.WAITING_FOR_HUMAN&&"APPLICATION_U
   var plan=preparationPlans.get(item.getApplicationId());
   if(!plan.summary().automationReady()||plan.summary().blockedRequired()!=0)return new ExecutionDispatch(true,null,null,List.of("Required answers or selected materials are not ready for supported execution."));
   var approval=preparationApprovals.status(item.getApplicationId());
+  if(approval.status()==com.chengukargbo.careeros.preparation.PreparationApprovalDtos.Status.STALE&&!hasEmployerEvidence(item.getApplicationId())){
+   approval=preparationApprovals.approve(item.getApplicationId(),new com.chengukargbo.careeros.preparation.PreparationApprovalDtos.ApproveRequest(approval.currentPlanHash(),true));
+  }
   if(approval.status()!=com.chengukargbo.careeros.preparation.PreparationApprovalDtos.Status.NONE&&(approval.status()!=com.chengukargbo.careeros.preparation.PreparationApprovalDtos.Status.CURRENT||approval.integrity()!=com.chengukargbo.careeros.preparation.PreparationApprovalDtos.Integrity.MATCHING))return new ExecutionDispatch(true,null,null,List.of("The previous approved scope changed, was revoked or was already executed. Review is required."));
   if(approval.status()==com.chengukargbo.careeros.preparation.PreparationApprovalDtos.Status.NONE)
    preparationApprovals.approve(item.getApplicationId(),new com.chengukargbo.careeros.preparation.PreparationApprovalDtos.ApproveRequest(approval.currentPlanHash(),true));
   var review=fullExecutions.review(item.getApplicationId());
-  if(!review.canAuthorize())return new ExecutionDispatch(true,null,review.blockers().contains("The observed provider cannot currently execute verified final submission for this approved application.")?"UNSUPPORTED":null,review.blockers());
+  if(!review.canAuthorize())return new ExecutionDispatch(true,null,"UNSUPPORTED".equals(review.providerCapability())?"UNSUPPORTED":"UNKNOWN".equals(review.providerCapability())?"PROVIDER_IDENTITY_UNKNOWN":review.documents().isEmpty()?"MATERIAL_SCOPE_EMPTY":"PREPARATION_REVIEW_REQUIRED",review.blockers());
   // Existing full-execution service creates the root and delegates upload/submission checks.
   var operation=fullExecutions.authorize(item.getApplicationId(),new com.chengukargbo.careeros.preparation.ApplicationExecutionOperationService.Consent(review.scopeHash(),true));
   event(batchId,itemId,"ITEM_FULL_EXECUTION_AUTHORIZED",operation.id().toString());

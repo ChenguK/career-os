@@ -103,10 +103,13 @@ export class ProductionApplicationWorkflow {
       if(execution.covered){
         if(execution.operationId)return {state:"READY_FOR_SUBMISSION",resultCode:"APPLICATION_EXECUTION_DISPATCHED",safeReason:"Authorized execution is processing; employer confirmation is still required"};
         // Use the authoritative boundary for missing facts, writing and materials.
+        if(execution.state==="MATERIAL_SCOPE_EMPTY")return {state:"BLOCKED",resultCode:"MATERIAL_SCOPE_EMPTY",safeReason:"The current approved plan has no selected upload documents. Review application materials before continuing."};
+        if(execution.state==="PROVIDER_IDENTITY_UNKNOWN")return {state:"BLOCKED",resultCode:"PROVIDER_IDENTITY_UNKNOWN",safeReason:"Verify the current employer application link and form before automatic submission."};
         if(execution.state==="UNSUPPORTED")return {state:"BLOCKED",resultCode:"PROVIDER_SUBMISSION_UNSUPPORTED",safeReason:execution.blockers.join(" ")};
         const boundary=await this.local(applicationId,claim,steps);
         if(boundary.resultCode==="APPLICATION_EXECUTION_DISPATCHED"||boundary.resultCode==="PROVIDER_SUBMISSION_UNSUPPORTED"||boundary.state==="FAILED")return boundary;
         if(boundary.state==="WAITING_FOR_HUMAN"&&boundary.resultCode!=="FINAL_REVIEW_REQUIRED")return boundary;
+        if(execution.state==="PREPARATION_REVIEW_REQUIRED")return {state:"BLOCKED",resultCode:"PREPARATION_RECONCILIATION_REQUIRED",safeReason:execution.blockers.join(" ")||"Review the current approved preparation before continuing."};
         return blocked(execution.blockers.join(" ")||"Current batch execution scope needs review");
       }
       const authority=await this.dependencies.client.batchApprovedFields(claim.batchId,claim.item.id,claim.claimToken);if(authority){await runApplication(applicationId,this.dependencies,authority);const prepared=await this.dependencies.client.getPreparation(applicationId);if(prepared.session?.state==="READY_FOR_REVIEW")return review();}}

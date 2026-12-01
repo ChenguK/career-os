@@ -80,6 +80,16 @@ class ApplicationControllerTest {
     }
 
     @Test
+    void recordsApplicantConfirmationNotesWithoutStartingAutomation() throws Exception {
+        when(manualSubmissionService.markApplied(eq(1L),eq(LocalDate.of(2026,8,10)),eq("Confirmation page seen")))
+            .thenReturn(new ManualSubmissionDtos.Response(sampleResponse(),new ApplicationLockDtos.Response(4L,1L,ApplicationLockState.SUBMITTED,OffsetDateTime.now(),"Applicant reported",OffsetDateTime.now(),OffsetDateTime.now())));
+        mockMvc.perform(post("/api/applications/1/mark-applied").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"applicationDate\":\"2026-08-10\",\"notes\":\"Confirmation page seen\"}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.lock.lockState").value("SUBMITTED"));
+        verify(manualSubmissionService).markApplied(1L,LocalDate.of(2026,8,10),"Confirmation page seen");
+    }
+
+    @Test
     void recordsManualSubmission() throws Exception {
         when(manualSubmissionService.markApplied(eq(1L), eq(LocalDate.of(2026, 8, 10))))
             .thenReturn(new ManualSubmissionDtos.Response(sampleResponse(),

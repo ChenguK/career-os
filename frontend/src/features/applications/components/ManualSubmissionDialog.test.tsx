@@ -26,6 +26,14 @@ describe("ManualSubmissionDialog", () => {
     expect(onConfirm).toHaveBeenCalledWith("2026-08-10");
   });
 
+  it("records optional applicant confirmation details with the chosen date",async()=>{
+    const onConfirm=vi.fn().mockResolvedValue(undefined);
+    render(<ManualSubmissionDialog row={row} onCancel={vi.fn()} onConfirm={onConfirm}/>);
+    await userEvent.type(screen.getByLabelText('Confirmation details or notes (optional)'),'Employer displayed a confirmation page');
+    await userEvent.click(screen.getByRole('button',{name:'Mark as Applied'}));
+    expect(onConfirm).toHaveBeenCalledWith(expect.any(String),'Employer displayed a confirmation page');
+    expect(screen.getByText(/does not claim independent employer verification/)).toBeVisible();
+  });
   it("cancels without recording submission", async () => {
     const onCancel = vi.fn();
     const onConfirm = vi.fn();

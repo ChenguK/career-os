@@ -19,6 +19,7 @@ public class ProviderUploadReadinessService {
     public record SourceTask(Long taskId,Long batchId) {}
     public record Assessment(Long applicationId,String employer,String destinationUrl,String provider,
         Long preparationApprovalId,List<Document> documents,boolean canAuthorize,List<Blocker> blockers,String scopeHash,List<SourceTask> sourceTasks) {}
+    @org.springframework.beans.factory.annotation.Autowired private SubmissionProviderPolicyRegistry submissionProviders;
     private final ApplicationRepository applications;
     private final PreparationApprovalRepository approvals;
     private final PreparationApprovalService approvalStatus;
@@ -59,7 +60,10 @@ public class ProviderUploadReadinessService {
         String destination=approval==null?null:approval.getSession().getFormTarget().getNormalizedFormUrl();
         // A host is disclosed as a host, not asserted to be an adapter identity.
         String provider=null;
-        if(destination!=null)try{provider=java.net.URI.create(destination).getHost();}catch(IllegalArgumentException ignored){}
+        if(!includeApprovedOptional&&destination!=null)try{provider=java.net.URI.create(destination).getHost();}catch(IllegalArgumentException ignored){}
+        if(includeApprovedOptional&&approval!=null&&submissionProviders!=null)try{
+            provider=submissionProviders.observed(approval.getSession().getFormTarget(),approval.getSnapshot()).provider();
+        }catch(BusinessValidationException unknown){/* Missing provider evidence is separate from selected documents. */}
         if(approval!=null&&jdbc!=null&&Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from provider_upload_operations o join provider_upload_recovery_resolutions r on r.operation_id=o.id where o.application_id=? and o.preparation_approval_id=?)",Boolean.class,applicationId,approval.getId())))blockers.add(new Blocker("FRESH_PREPARATION_APPROVAL_REQUIRED","Review a refreshed form and approve the new preparation before a new execution."));
         if(approval==null)blockers.add(new Blocker("PREPARATION_APPROVAL_MISSING","CareerOS needs a current preparation approval before it can offer employer upload."));
         else {
@@ -85,7 +89,7 @@ public class ProviderUploadReadinessService {
                 if(!verified)blockers.add(new Blocker("MATERIAL_CHANGED","An approved document no longer matches the current selection or stored file. Refresh and review the selection before authorizing upload."));
             }
         }
-        if(documents.isEmpty())blockers.add(new Blocker("UPLOAD_SCOPE_EMPTY","No selected documents are available for employer upload."));
+        if(documents.isEmpty())blockers.add(new Blocker("UPLOAD_SCOPE_EMPTY","Choose or reconcile the application documents before employer upload."));
         if(plans==null){var eligibility=uploads.eligibility(applicationId);if(!eligibility.eligible())blockers.add(new Blocker(eligibility.reasonCode(),explain(eligibility.reasonCode())));blockers.add(new Blocker("SCOPED_UPLOAD_DISPATCH_UNAVAILABLE","Upload execution is unavailable."));}
         else if(approval!=null)try{
             var plan=plans.get(applicationId);
@@ -99,13 +103,16 @@ public class ProviderUploadReadinessService {
             var providers=new HashSet<String>();
             for(var item:approval.getItems())if((item.isRequired()||includeApprovedOptional&&item.getMaterialId()!=null)&&"UPLOAD".equals(item.getItemKind())){
                 var requirement=observed.stream().filter(r->Objects.equals(r.getExternalFieldId(),item.getExternalId())).findFirst().orElseThrow(()->new BusinessValidationException("Approved upload field is missing from the observed form."));
+                if(item.getMaterialId()==null)throw new BusinessValidationException("Choose the required application document before upload.");
                 var material=materials.findById(item.getMaterialId()).orElseThrow(()->new BusinessValidationException("Selected document is unavailable."));
                 MaterialFileCompatibility.require(requirement,material);
                 providers.add(policies.observed(approval.getSession().getFormTarget(),approval.getSnapshot(),requirement,item).provider());
             }
-            if(providers.size()!=1)throw new BusinessValidationException("Provider identity is unavailable or ambiguous.");
+            if(providers.size()>1||includeApprovedOptional&&provider!=null&&!providers.isEmpty()&&!providers.contains(provider))throw new BusinessValidationException("The observed upload fields disagree with the verified employer form. Review the current form.");
+            if(provider==null&&providers.size()==1)provider=providers.iterator().next();
+            if(provider==null)blockers.add(new Blocker("PROVIDER_IDENTITY_UNKNOWN","Verify the current employer form before automatic submission capability can be determined."));
             if(approval.getItems().stream().noneMatch(PreparationExecutableItemPolicy::isExecutableQuestion)||approval.getItems().stream().anyMatch(i->i.isRequired()&&"QUESTION".equals(i.getItemKind())&&!PreparationExecutableItemPolicy.isExecutableQuestion(i)))throw new BusinessValidationException("The approved employer answers require a supported preparation path before document upload.");
-            provider=providers.iterator().next();
+            if(!includeApprovedOptional){if(providers.size()!=1)throw new BusinessValidationException("The upload provider needs verification.");provider=providers.iterator().next();}
             if(approval.getSession().getState()!=PreparationEnums.SessionState.WAITING_FOR_USER||approval.getSession().getResumeState()!=PreparationEnums.SessionState.PREPARING_FIELDS)
                 throw new BusinessValidationException("An existing provider execution needs reconciliation before another upload can be authorized.");
             continuation.requireScopedReady(applicationId);

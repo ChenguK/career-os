@@ -5,7 +5,7 @@ import type { ApplicationTrackerRow } from "../types/applicationTracker";
 interface Props {
   row: ApplicationTrackerRow;
   onCancel: () => void;
-  onConfirm: (applicationDate: string) => Promise<void>;
+  onConfirm: (applicationDate: string,notes?:string) => Promise<void>;
 }
 
 function localToday(): string {
@@ -18,6 +18,7 @@ function localToday(): string {
 
 export default function ManualSubmissionDialog({ row, onCancel, onConfirm }: Props) {
   const [applicationDate, setApplicationDate] = useState(localToday);
+  const [notes,setNotes]=useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -26,7 +27,7 @@ export default function ManualSubmissionDialog({ row, onCancel, onConfirm }: Pro
     setBusy(true);
     setError("");
     try {
-      await onConfirm(applicationDate);
+      if(notes.trim())await onConfirm(applicationDate,notes.trim());else await onConfirm(applicationDate);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The submission could not be recorded.");
       setBusy(false);
@@ -39,6 +40,8 @@ export default function ManualSubmissionDialog({ row, onCancel, onConfirm }: Pro
       <p><strong>{row.companyName ?? "Unknown company"}</strong><br />{row.positionTitle}</p>
       <p>Use this when you submitted the application outside CareerOS.</p>
       <label>Date applied<input type="date" required max={localToday()} value={applicationDate} onChange={(event) => setApplicationDate(event.target.value)} /></label>
+      <label>Confirmation details or notes (optional)<textarea value={notes} maxLength={4000} onChange={event=>setNotes(event.target.value)}/></label>
+      <p>This records your confirmation; it does not claim independent employer verification.</p>
       {error && <p role="alert">{error}</p>}
       <div className="approved-answer-actions">
         <button type="button" disabled={busy} onClick={onCancel}>Cancel</button>

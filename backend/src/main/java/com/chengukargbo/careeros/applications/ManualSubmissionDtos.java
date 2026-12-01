@@ -10,7 +10,7 @@ import jakarta.validation.constraints.NotNull;
 public final class ManualSubmissionDtos {
     private ManualSubmissionDtos() {}
 
-    public record Request(@NotNull LocalDate applicationDate) {}
+    public record Request(@NotNull LocalDate applicationDate,@jakarta.validation.constraints.Size(max=4000) String notes) {public Request(LocalDate date){this(date,null);}}
 
     public record Response(
         ApplicationResponse application,

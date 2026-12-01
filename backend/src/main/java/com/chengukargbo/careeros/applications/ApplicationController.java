@@ -77,7 +77,7 @@ public class ApplicationController {
         @PathVariable Long id,
         @Valid @RequestBody ManualSubmissionDtos.Request request
     ) {
-        return manualSubmissionService.markApplied(id, request.applicationDate());
+        return request.notes()==null?manualSubmissionService.markApplied(id,request.applicationDate()):manualSubmissionService.markApplied(id, request.applicationDate(),request.notes());
     }
 
     @DeleteMapping("/{id}")

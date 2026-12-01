@@ -95,6 +95,21 @@ class ProviderUploadOperationPostgresTest {
  ApplicationExecutionOperationService.Operation fullAuthorize(){var review=applicationExecutions.review(app);assertThat(review.canAuthorize()).as(review.blockers().toString()).isTrue();return applicationExecutions.authorize(app,new ApplicationExecutionOperationService.Consent(review.scopeHash(),true));}
  void fullStages(ApplicationExecutionOperationService.Operation root){for(String stage:List.of("PREPARING","FORM_INSPECTED","RESTORING_ANSWERS","UPLOADING_DOCUMENTS"))applicationExecutions.stage(app,root.id(),stage);}
  ApplicationExecutionOperationService.FinalValidation finalReadback(String answer){return new ApplicationExecutionOperationService.FinalValidation("https://jobs.ashbyhq.com/upload-fixture/requisition","ashby:upload-fixture:requisition",List.of(new ApplicationExecutionOperationService.Readback("_systemfield_name","\""+answer+"\"")));}
+ @Test void fullAuthorizationIncludesSelectedOptionalUploadsWithoutBroadeningUploadOnlyScope(){
+  jdbc.update("update observed_material_requirements set required=false where snapshot_id=?",snapshot);
+  plan=new Response(app,snapshot,"a".repeat(64),plan.items().stream().map(i->i.kind()==ItemKind.UPLOAD
+   ?new Item(i.kind(),i.externalId(),i.label(),false,i.inputType(),i.canonicalKey(),i.mappingState(),i.authoritySource(),i.status(),i.blocker(),i.safeValue(),i.artifactId(),i.artifactName(),i.explanation(),i.displayOrder()):i).toList(),plan.summary());
+  when(plans.get(app)).thenReturn(plan);
+  approval=approvals.approve(app,new PreparationApprovalDtos.ApproveRequest(approvals.currentPlanHash(app),true)).approvalId();
+  assertThat(readiness.get(app).canAuthorize()).isFalse();
+  assertThat(readiness.getFull(app).documents()).hasSize(2);
+  var root=fullAuthorize();var upload=operations.latest(app);
+  assertThat(upload.scope().documents()).hasSize(2);
+  assertThat(jdbc.queryForObject("select application_execution_operation_id from provider_upload_operations where id=?",UUID.class,upload.id())).isEqualTo(root.id());
+  fullStages(root);prepare(upload);upload(upload,resume,"PROVIDER_ACCEPTED");upload(upload,cover,"PROVIDER_ACCEPTED");
+  assertThat(operations.reconcile(app,upload.id()).state()).isEqualTo("CONFIRMED");
+  assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Integer.class,app)).isZero();
+ }
  @Test void recoveryFailureExplanationSurvivesExitAndCannotMaskSubmissionUncertainty(){
   var root=fullAuthorize();fullStages(root);var op=operations.latest(app);prepare(op);upload(op,resume,"PROVIDER_ACCEPTED");upload(op,cover,"PROVIDER_ACCEPTED");operations.reconcile(app,op.id());applicationExecutions.stage(app,root.id(),"UPLOADS_VERIFIED");
   String explanation="The employer browser could not be restored. Check its attachment fields before another attempt.";

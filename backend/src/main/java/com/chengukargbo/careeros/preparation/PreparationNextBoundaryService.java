@@ -7,6 +7,7 @@ import org.springframework.transaction.annotation.Transactional;
 /** Reconstructs the actual local boundary, never infers it from coarse automation state. */
 @Service
 public class PreparationNextBoundaryService {
+ @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy private ApplicationResumeSelectionService resumeSelections;
  public record Boundary(String kind,String compactReason,String resultCode,String safeReason,String owner,boolean actionableUserWork,String compactStatus,String controllerType,String batchPolicy,com.chengukargbo.careeros.batch.ApplicationBatchService.ApplicantAction action){public Boundary(String kind,String compactReason,String resultCode,String safeReason,String owner,boolean actionable,String compactStatus,String controllerType,String batchPolicy){this(kind,compactReason,resultCode,safeReason,owner,actionable,compactStatus,controllerType,batchPolicy,null);}}
  private com.chengukargbo.careeros.batch.ApplicationBatchService batches;
  @org.springframework.beans.factory.annotation.Autowired void batchActions(@org.springframework.context.annotation.Lazy com.chengukargbo.careeros.batch.ApplicationBatchService value){batches=value;}
@@ -47,6 +48,8 @@ public class PreparationNextBoundaryService {
  private static Boundary user(String kind,String compact,String code,String message,String controller){return new Boundary(kind,compact,code,message,"USER",true,"Needs You: "+message,controller,"PAUSE");}
  @Transactional(readOnly=true)
  public Boundary get(Long app){return withAction(app,project(app,false));}
+ /** Local work without action decoration, used when validating a new start. */
+ public Boundary currentWork(Long app){return project(app,false);}
  public Boundary project(Long app){return withAction(app,project(app,true));}
  private Boundary project(Long app,boolean includeActiveProcessing){
   if(jdbc!=null){
@@ -98,6 +101,7 @@ public class PreparationNextBoundaryService {
    var provider=jdbc.queryForList("select category from application_human_review_tasks t where application_id=? and state<>'RESOLVED' and coalesce(t.intervention_state,'PENDING_USER') not in ('CANCELLED','COMPLETED') and (t.preparation_session_id is null or t.preparation_session_id=(select max(s.id) from application_preparation_sessions s where s.application_id=t.application_id)) and (category in ('COMPLETE_HUMAN_CHALLENGE','HUMAN_PROVIDER_INPUT_REQUIRED','FINAL_APPLICATION_REVIEW') or category='PROVIDER_MANUAL_ACTION' and external_control_id is null) and (category<>'HUMAN_PROVIDER_INPUT_REQUIRED' or return_channel_ready_at is not null) and (category<>'COMPLETE_HUMAN_CHALLENGE' or supervised_browser_session_id is null or return_channel_ready_at is not null) and not exists(select 1 from human_intervention_recovery_operations o where o.source_human_review_task_id=t.id and o.state='COMPLETED') order by id desc limit 1",app);
    if(!provider.isEmpty()){String category=provider.getFirst().get("category").toString();return category.equals("COMPLETE_HUMAN_CHALLENGE")?user("CAPTCHA","CAPTCHA","CAPTCHA_REQUIRED","CAPTCHA","CAPTCHA"):category.equals("FINAL_APPLICATION_REVIEW")?user("FINAL_REVIEW","REVIEW","FINAL_REVIEW_REQUIRED","Finish Application","FINAL_REVIEW"):category.equals("PROVIDER_MANUAL_ACTION")?user("HUMAN_FINALIZATION","MANUAL","HUMAN_FINALIZATION_REQUIRED","Finish Application","HUMAN_FINALIZATION"):user("PROVIDER_INTERACTION","MANUAL","PROVIDER_INPUT_REQUIRED","Provider Input","PROVIDER_INTERACTION");}
    if(includeActiveProcessing&&Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from application_batch_items where application_id=? and state='RUNNING')",Boolean.class,app)))return new Boundary("PROCESSING",null,"PROCESSING","CareerOS is processing this application","CAREEROS",false,"Preparing application",null,"CONTINUE");
+   if(resumeSelections!=null&&resumeSelections.selectionNeeded(app))return user("MATERIAL","REVIEW","RESUME_SELECTION_REQUIRED","Choose or confirm a résumé for this application.","LOCAL_MATERIAL");
    if(Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from application_human_review_tasks where application_id=? and state<>'RESOLVED' and external_control_id='CAREEROS_PREPARATION_APPROVAL')",Boolean.class,app)))return user("PREPARATION_AUTHORITY","REVIEW","PREPARATION_APPROVAL_REQUIRED","Start application","PREPARATION_APPROVAL");
    if(!Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from application_preparation_sessions where application_id=?)",Boolean.class,app)))return new Boundary("NONE",null,"NO_PREPARATION_WORK","No active preparation work","NONE",false,"No action needed",null,"STOP");
   }

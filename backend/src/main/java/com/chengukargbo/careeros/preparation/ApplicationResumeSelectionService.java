@@ -92,12 +92,14 @@ public class ApplicationResumeSelectionService {
         if (application.getResumeMaterial() != null || application.getApplicationDate() != null
             || !Set.of(ApplicationStatus.SAVED, ApplicationStatus.PREPARING).contains(application.getStatus())) return;
         if (Boolean.TRUE.equals(jdbc.queryForObject("""
-            select exists(select 1 from preparation_approvals where application_id=?)
+            select exists(select 1 from preparation_approval_items i join preparation_approvals p on p.id=i.approval_id where p.application_id=? and i.material_id is not null)
+                or exists(select 1 from preparation_execution_authorizations where application_id=?)
                 or exists(select 1 from approved_material_plans p join application_preparation_sessions s on s.id=p.session_id where s.application_id=?)
                 or exists(select 1 from submission_authorizations where application_id=?)
                 or exists(select 1 from human_finalization_boundaries where application_id=?)
                 or exists(select 1 from supervised_browser_sessions where application_id=? and ended_at is null)
-            """, Boolean.class, app, app, app, app, app))) return;
+            """, Boolean.class, app, app, app, app, app, app))) return;
+        if(Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from application_execution_operations where application_id=?) or exists(select 1 from provider_upload_operations where application_id=?)",Boolean.class,app,app)))return;
         try { locks.requireMaterialChange(app); }
         catch (BusinessValidationException blocked) { return; }
         var match = match(application);
@@ -115,6 +117,11 @@ public class ApplicationResumeSelectionService {
         events.publishEvent(PreparationReadinessChanged.application(app));
     }
 
+    public boolean selectionNeeded(Long app){
+        boolean field=Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from applications a join application_preparation_sessions s on s.application_id=a.id join form_observation_snapshots f on f.preparation_session_id=s.id join observed_material_requirements m on m.snapshot_id=f.id where a.id=? and a.status in ('SAVED','PREPARING') and a.application_date is null and m.material_type='RESUME' and s.id=(select max(id) from application_preparation_sessions where application_id=a.id))",Boolean.class,app));
+        return field&&!current(app).ready();
+    }
+    @Transactional public Packet resolve(Long app){selectAutomatically(app);return current(app);}
     private List<ObservedMaterialRequirement> fields(Long app){return snapshots.findFirstByFormTargetApplicationIdOrderBySequenceNumberDesc(app)
         .map(s->requirements.findBySnapshotIdOrderByDisplayOrderAscExternalFieldIdAsc(s.getId()).stream()
             .filter(r->r.getMaterialType()==PreparationEnums.MaterialType.RESUME).toList()).orElse(List.of());}

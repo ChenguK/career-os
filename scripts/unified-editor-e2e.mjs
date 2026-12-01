@@ -10,7 +10,7 @@ const {chromium}=createRequire(path.join(root,'careeros-worker/package.json'))('
 const [port,app,job,mode]=process.argv.slice(2);for(const value of [port,app,job])assert.match(value,/^\d+$/);
 const api=`http://127.0.0.1:${port}`,ui='http://127.0.0.1:5198';
 const request=async p=>{const r=await fetch(api+p);assert(r.ok);return r.json();};
-const row=await request(`/api/applications/tracker/jobs/${job}`);assert.equal(row.applicationId,Number(app));assert.match(row.companyName,/^(Scoped fixture |Synthetic failed observation |Synthetic context recovery )/);
+const row=await request(`/api/applications/tracker/jobs/${job}`);assert.equal(row.applicationId,Number(app));assert.match(row.companyName,/^(Scoped fixture |Synthetic failed observation |Synthetic context recovery |Synthetic blocked preparation )/);
 const vite=spawn(process.execPath,[path.join(root,'frontend/node_modules/vite/bin/vite.js'),'--host','127.0.0.1','--port','5198','--strictPort'],{cwd:path.join(root,'frontend'),stdio:'ignore'});
 let browser,closing=false,fixtureBatchId;const posts=[];
 const input=createInterface({input:process.stdin});const lines=input[Symbol.asyncIterator]();
@@ -25,7 +25,7 @@ import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook
   if(!url.pathname.startsWith('/api/'))return route.continue();
   if(req.method()!=='GET'){
    posts.push({path:url.pathname,method:req.method(),search:url.search,body:req.postDataJSON()});
-   assert(url.pathname===`/api/jobs/${job}`||url.pathname===`/api/applications/${app}`||url.pathname==='/api/application-batches'||/^\/api\/application-batches\/\d+\/start$/.test(url.pathname)||url.pathname===`/api/applications/${app}/human-review/reconcile`||url.pathname===`/api/applications/${app}/needs-you/reconcile`||url.pathname===`/api/applications/${app}/needs-you/open`||mode==='retry'&&url.pathname===`/api/applications/${app}/preparation/retry`||mode==='context'&&url.pathname===`/api/applications/${app}/preparation/next-boundary/continue-context`,'Unexpected mutation: '+req.method()+' '+url.pathname);
+   assert(url.pathname===`/api/jobs/${job}`||url.pathname===`/api/applications/${app}`||url.pathname==='/api/application-batches'||/^\/api\/application-batches\/\d+\/start$/.test(url.pathname)||url.pathname===`/api/applications/${app}/human-review/reconcile`||url.pathname===`/api/applications/${app}/needs-you/reconcile`||url.pathname===`/api/applications/${app}/needs-you/open`||mode==='materials'&&url.pathname===`/api/applications/${app}/resume-selection/resolve`||mode==='retry'&&url.pathname===`/api/applications/${app}/preparation/retry`||mode==='context'&&url.pathname===`/api/applications/${app}/preparation/next-boundary/continue-context`,'Unexpected mutation: '+req.method()+' '+url.pathname);
   }
   if(req.method()==='GET'&&url.pathname==='/api/application-batches'){const batches=fixtureBatchId?[await request(`/api/application-batches/${fixtureBatchId}`)]:[];return route.fulfill({json:batches});}
   const response=await route.fetch({url:api+url.pathname+url.search});if(req.method()==='POST'&&url.pathname==='/api/application-batches'&&response.ok())fixtureBatchId=(await response.json()).id;if(!response.ok())console.error("Fixture API failure",req.method(),url.pathname,response.status(),await response.text());await route.fulfill({response});
@@ -34,7 +34,21 @@ import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook
  await page.getByRole('heading',{name:'Job Details',exact:true}).waitFor();await page.getByRole('heading',{name:'Application Details',exact:true}).waitFor();await page.getByRole('heading',{name:'Application Progress',exact:true}).waitFor();console.error('editor fixture: canonical fields displayed');
  await page.setViewportSize({width:420,height:760});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Unified editor fits a narrow viewport');await page.screenshot({path:'/private/tmp/careeros-183-editor.png',fullPage:true});await page.setViewportSize({width:1100,height:760});
  assert.equal(await page.getByText('Application Lock',{exact:true}).count(),0);assert.equal(await page.getByRole('heading',{name:'Needs You queue'}).count(),0);
- if(mode==='context'){
+ if(mode==='materials'){
+  assert.equal(await page.getByRole('button',{name:'Start This Application',exact:true}).count(),0);
+  await page.getByRole('button',{name:'Resolve Résumé Selection',exact:true}).click();
+  await page.getByText('Résumé selector opened.',{exact:true}).waitFor();
+  await page.getByText('Selected for application. Ready.',{exact:true}).waitFor();
+  const selected=await request(`/api/applications/${app}/resume-selection`);assert(selected.selectedMaterialId);
+  await page.getByRole('button',{name:'Start This Application',exact:true}).click();
+  await page.getByText('CareerOS is working on this application.',{exact:true}).waitFor();
+  assert.equal(posts.filter(p=>p.path==='/api/application-batches').length,1);
+  const batch=await request(`/api/application-batches/${fixtureBatchId}`);assert.equal(batch.state,'RUNNING');
+  assert.equal(await page.getByRole('button',{name:'Start This Application',exact:true}).count(),0);
+  assert.equal(context.pages().length,1);
+  assert.equal(await page.getByText(/Check the CareerOS companion window/).count(),0);
+  console.log('VERIFIED_HEADED_MATERIAL_RECONCILIATION_AND_SINGLE_AUTHORIZED_START');
+ }else if(mode==='context'){
   await page.getByText('Needs job details',{exact:true}).waitFor();
   await page.getByText('No cover letter selected',{exact:true}).waitFor();
   assert.equal(await page.getByText(/Material selection is saved in CareerOS/).count(),0);

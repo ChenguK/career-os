@@ -1,4 +1,4 @@
-export interface ApplicationAction {kind:"EDIT_LINK"|"START"|"CONTINUE"|"PROGRESS"|"REVIEW"|"CHECK_STATUS"|"NOT_ELIGIBLE"|"NONE";label:string;batchId:number|null;reason:string;freshAuthorization:boolean}
+export interface ApplicationAction {kind:"EDIT_LINK"|"EDIT_MATERIALS"|"START"|"CONTINUE"|"PROGRESS"|"REVIEW"|"CHECK_STATUS"|"NOT_ELIGIBLE"|"NONE";label:string;batchId:number|null;reason:string;freshAuthorization:boolean}
 import type { RemoteType } from "../../jobs/types/job";
 import type { ApplicationStatus } from "./application";
 

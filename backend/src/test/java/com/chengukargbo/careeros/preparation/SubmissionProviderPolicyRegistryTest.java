@@ -21,6 +21,15 @@ class SubmissionProviderPolicyRegistryTest {
         assertThatThrownBy(()->new SubmissionProviderPolicyRegistry(List.of()).require("MISSING"))
             .hasMessageContaining("unavailable");
     }
+    @Test void observedIdentityRejectsDuplicateProviderRegistrations(){
+        var one=mock(SubmissionProviderPolicy.class);var two=mock(SubmissionProviderPolicy.class);
+        for(var policy:List.of(one,two)){
+            when(policy.supports(any())).thenReturn(true);
+            when(policy.authorize(any())).thenReturn(new SubmissionProviderPolicy.Descriptor("ASHBY","FINAL_SUBMISSION","ashby:submit",1));
+        }
+        assertThat(new SubmissionProviderPolicyRegistry(List.of(one)).observed(null,null).provider()).isEqualTo("ASHBY");
+        assertThatThrownBy(()->new SubmissionProviderPolicyRegistry(List.of(one,two)).observed(null,null)).hasMessageContaining("Verify");
+    }
     private SubmissionProviderPolicy policy(String provider,boolean supports){var policy=mock(SubmissionProviderPolicy.class);
         when(policy.provider()).thenReturn(provider);when(policy.supports(context)).thenReturn(supports);
         when(policy.authorize(context)).thenReturn(new SubmissionProviderPolicy.Descriptor(provider,"FINAL_SUBMISSION",provider.toLowerCase()+":submit",1));return policy;}

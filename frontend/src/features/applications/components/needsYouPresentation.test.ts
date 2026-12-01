@@ -1,5 +1,5 @@
 import{beforeEach,describe,expect,it,vi}from"vitest";
-import{presentNeedsYouTask,presentExecutionActivity,returnToCareerOS,registerCareerOSMainWindow,CAREEROS_MAIN_WINDOW}from"./needsYouPresentation";
+import{applicationActionFeedback,presentNeedsYouTask,presentExecutionActivity,returnToCareerOS,registerCareerOSMainWindow,CAREEROS_MAIN_WINDOW}from"./needsYouPresentation";
 const captcha={id:411,applicationId:2517,batchId:null,category:"COMPLETE_HUMAN_CHALLENGE",compactStatus:"CAPTCHA" as const,explanation:"Complete CAPTCHA",state:"IN_PROGRESS" as const,externalControlId:null,preparationSessionId:4813};
 describe("typed Needs You presentation boundary",()=>{beforeEach(()=>{vi.restoreAllMocks();vi.spyOn(window,"open").mockReturnValue({} as Window)});
  it("opens a durable typed CAPTCHA task from an explicit click",()=>{presentNeedsYouTask(captcha,"USER_CLICK");expect(window.open).toHaveBeenCalledWith("/human-review-controller?applicationId=2517&taskId=411","careeros-human-review","popup,width=420,height=680")});
@@ -19,3 +19,26 @@ describe("Return to CareerOS",()=>{
 });
 
 it("opens a task-free execution outcome in the existing companion without creating authority",()=>{vi.spyOn(window,"open").mockReturnValue({focus:vi.fn()} as unknown as Window);presentExecutionActivity(12,"USER_CLICK");expect(window.open).toHaveBeenCalledWith("/human-review-controller?applicationId=12&activity=preparation","careeros-human-review","popup,width=420,height=680");});
+
+it.each([
+ ['INLINE_EDITOR','Application editor opened.'],['COMPANION','CareerOS companion window opened.'],
+ ['EMPLOYER_BROWSER','Return to the employer browser to continue.'],['ALREADY_OPEN','The current task is already open.'],
+] as const)('reports the confirmed %s outcome without inventing a companion', (kind,message)=>{
+ expect(applicationActionFeedback({kind})).toEqual({message,failed:false});
+});
+it('does not treat missing or failed action outcomes as opening success',()=>{
+ expect(applicationActionFeedback(undefined).failed).toBe(true);
+ expect(applicationActionFeedback({kind:'FAILED'}).failed).toBe(true);
+ expect(applicationActionFeedback({kind:'UNAVAILABLE'}).failed).toBe(true);
+});
+
+it('does not report a closed returned window as an opened companion',()=>{
+ vi.spyOn(window,'open').mockReturnValue({closed:true} as Window);
+ expect(presentNeedsYouTask(captcha,'USER_CLICK')).toBeNull();
+ expect(presentExecutionActivity(2517,'USER_CLICK')).toBeNull();
+});
+
+it('returns an opening failure when browser policy throws',()=>{
+ vi.spyOn(window,'open').mockImplementation(()=>{throw new Error('Blocked by browser policy');});
+ expect(presentNeedsYouTask(captcha,'USER_CLICK')).toBeNull();
+});

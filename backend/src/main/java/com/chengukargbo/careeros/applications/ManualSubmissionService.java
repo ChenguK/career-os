@@ -35,6 +35,16 @@ public class ManualSubmissionService {
     @Autowired(required=false) void setCoverLetters(GeneratedCoverLetterService value){coverLetters=value;}
     @Autowired(required=false) void setCleanup(ManualSubmissionCleanupService value){cleanup=value;}
 
+    public Response markApplied(Long app,LocalDate date,String notes){
+        if(notes!=null&&notes.length()>4000)throw new BusinessValidationException("Confirmation notes must be 4000 characters or fewer");
+        var result=markApplied(app,date);
+        if(notes!=null&&!notes.isBlank()){
+            var application=applications.findById(app).orElseThrow(()->new ApplicationNotFoundException(app));
+            application.appendManualSubmissionNotes(notes.trim());
+            result=new Response(ApplicationResponse.from(applications.saveAndFlush(application)),result.lock());
+        }
+        return result;
+    }
     public Response markApplied(Long applicationId, LocalDate applicationDate) {
         if (applicationDate == null) {
             throw new BusinessValidationException("Application date is required");

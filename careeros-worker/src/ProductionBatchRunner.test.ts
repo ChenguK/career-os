@@ -9,6 +9,10 @@ function dependencies(client: Partial<CareerOsClient>): WorkerDependencies {
 }
 
 describe("production batch workflow", () => {
+  it.each(["PROVIDER_IDENTITY_UNKNOWN","MATERIAL_SCOPE_EMPTY"])("keeps %s separate from verified unsupported submission",async code=>{
+    const client={getPreparation:vi.fn().mockResolvedValue({session:{state:"OBSERVED"}}),getAutomation:vi.fn().mockResolvedValue({state:"APPROVED_FOR_PREP"}),batchExecuteApproved:vi.fn().mockResolvedValue({covered:true,state:code,blockers:["Verify current form"]})};
+    expect(await new ProductionApplicationWorkflow(dependencies(client)).process(8,{batchId:300,item:{id:2,applicationId:8},claimToken:"current"})).toMatchObject({state:"BLOCKED",resultCode:code});
+  });
   it("preserves a dispatch reached after local preparation instead of overwriting it with review",async()=>{
     const client={getPreparation:vi.fn().mockResolvedValue({session:{state:"OBSERVED"}}),getAutomation:vi.fn().mockResolvedValue({state:"APPROVED_FOR_PREP"}),batchExecuteApproved:vi.fn().mockResolvedValueOnce({covered:true,operationId:null,blockers:["Materials not ready"]}).mockResolvedValue({covered:true,operationId:"root",state:"AUTHORIZED",blockers:[]}),getPreparationNextBoundary:vi.fn().mockResolvedValue({kind:"WRITING_GENERATION",owner:"CAREEROS"}),prepareBatchWriting:vi.fn().mockResolvedValue({kind:"FINAL_REVIEW",owner:"USER"})};
     expect(await new ProductionApplicationWorkflow(dependencies(client)).process(8,{batchId:300,item:{id:2,applicationId:8},claimToken:"current"})).toMatchObject({state:"READY_FOR_SUBMISSION",resultCode:"APPLICATION_EXECUTION_DISPATCHED"});expect(client.batchExecuteApproved).toHaveBeenCalledTimes(2);expect(client.prepareBatchWriting).toHaveBeenCalledOnce();
