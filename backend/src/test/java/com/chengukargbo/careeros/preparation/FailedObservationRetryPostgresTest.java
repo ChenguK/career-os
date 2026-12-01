@@ -178,6 +178,13 @@ class FailedObservationRetryPostgresTest {
   assertThat(jdbc.queryForObject("select count(*) from application_human_review_tasks where application_id=? and external_control_id='CAREEROS_APPLICATION_LINK'", Integer.class, app)).isZero();
  }
 
+ @Test void recognizedVerificationCreatesACaptchaTaskWithAnAccurateExplanation() {
+  activateOwnedInspection();
+  var retained = lifecycles.retainObservation(app, session, "VERIFICATION");
+  assertThat(jdbc.queryForObject("select category from application_human_review_tasks where id=?",String.class,retained.taskId())).isEqualTo("COMPLETE_HUMAN_CHALLENGE");
+  assertThat(jdbc.queryForObject("select explanation from application_human_review_tasks where id=?",String.class,retained.taskId())).contains("CAPTCHA", "controlled browser");
+ }
+
  @Test void browserConditionEvidenceUsesExistingPrivacySafeDiagnosticRecords() {
   activateOwnedInspection();
   var browser = new ObservationDiagnosticDtos.BrowserEvidence(ObservationDiagnosticDtos.BrowserCondition.VERIFICATION,

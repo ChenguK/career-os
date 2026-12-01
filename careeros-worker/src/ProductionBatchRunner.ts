@@ -80,9 +80,11 @@ export class ProductionApplicationWorkflow {
       if(preparation.session?.id!==sessionId)throw new Error("Observation preparation ownership changed");
       const browser=await this.dependencies.client.getActiveSupervisedBrowserSession(applicationId);
       if(browser?.active&&browser.applicationId===applicationId&&browser.preparationSessionId===sessionId&&
-         ["WAITING_FOR_HUMAN","REVALIDATING"].includes(browser.state))
-        return {state:"WAITING_FOR_HUMAN",compactReason:"MANUAL",resultCode:"INSPECTION_ASSISTANCE_REQUIRED",
-          safeReason:"Complete the employer sign-in or verification step in the retained browser, then hand back to CareerOS."};
+         ["WAITING_FOR_HUMAN","REVALIDATING"].includes(browser.state)) {
+        const boundary = await this.dependencies.client.getPreparationNextBoundary(applicationId);
+        return {state: 'WAITING_FOR_HUMAN', compactReason: boundary.compactReason,
+          resultCode: boundary.resultCode, safeReason: boundary.safeReason};
+      }
       if(preparation.session.state==="FAILED"){
         const evidence=await this.dependencies.client.getObservationFailure(applicationId,sessionId);
         if(evidence)throw new ObservationRunFailure(evidence,new Error("Owned inspection failed"));

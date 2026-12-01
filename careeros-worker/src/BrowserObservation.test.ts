@@ -53,6 +53,12 @@ it.each(['<div role="checkbox" aria-checked="true">Verified</div>', '<div role="
   }, frame);
 });
 
+it('does not mistake a selected challenge image for completed verification', async () => {
+  await fixture('<iframe title="reCAPTCHA challenge" src="https://www.google.com/recaptcha/api2/bframe"></iframe>', async page => {
+    expect((await observeBrowser(page)).condition).toBe('VERIFICATION');
+  }, '<div role="checkbox" aria-checked="true" aria-label="Image 1">Selected image</div>');
+});
+
 it('does not let one solved widget clear a different unresolved challenge', async () => {
   await fixture('<iframe title="reCAPTCHA" src="https://www.google.com/recaptcha/api2/anchor"></iframe><iframe title="Verification challenge" src="https://fixture.invalid/challenge"></iframe>', async page => {
     expect((await observeBrowser(page)).condition).toBe('VERIFICATION');

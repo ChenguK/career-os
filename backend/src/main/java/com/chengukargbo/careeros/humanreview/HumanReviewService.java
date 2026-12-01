@@ -258,8 +258,11 @@ public class HumanReviewService {
         boolean changed;do{changed=false;for(var operation:history)if(operation.getResultingHumanReviewTaskId()!=null&&superseded.contains(operation.getResultingHumanReviewTaskId()))changed|=superseded.add(operation.getSourceHumanReviewTaskId());}while(changed);
         return actionable(active.stream().filter(task->task.getId()==null||!superseded.contains(task.getId())).toList());
     }
-    private List<HumanReviewTask> actionable(List<HumanReviewTask> values){return values.stream().filter(task->jdbc==null||!retainedBrowserTask(task)||Boolean.TRUE.equals(jdbc.queryForObject("select return_channel_ready_at is not null from application_human_review_tasks where id=?",Boolean.class,task.getId()))).toList();}
-    private static boolean retainedBrowserTask(HumanReviewTask task) {
+    private List<HumanReviewTask> actionable(List<HumanReviewTask> values){return values.stream().filter(task->jdbc==null||!requiresExecutionReturnChannel(task)||Boolean.TRUE.equals(jdbc.queryForObject("select return_channel_ready_at is not null from application_human_review_tasks where id=?",Boolean.class,task.getId()))).toList();}
+    private static boolean requiresExecutionReturnChannel(HumanReviewTask task) {
+        // Read-only inspection owns a separate, already-validated session command channel.
+        // Its applicant-facing CAPTCHA label does not turn it into an execution intervention.
+        if (task.getExternalControlId() != null && task.getExternalControlId().startsWith("CAREEROS_READ_ONLY_INSPECTION:")) return false;
         boolean browserAssistance = task.getCategory() == Category.PROVIDER_MANUAL_ACTION &&
             task.getSupervisedBrowserSession() != null && task.getBoundaryKey() != null &&
             task.getBoundaryKey().startsWith("HUMAN_CHALLENGE:");

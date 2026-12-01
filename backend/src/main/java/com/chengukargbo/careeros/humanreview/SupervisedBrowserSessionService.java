@@ -116,7 +116,20 @@ import com.chengukargbo.careeros.applications.ApplicationRepository;import com.c
   applications.lockForMaterialSelectionById(app).orElseThrow(()->new BusinessValidationException("Application not found"));
   if(sessions.findFirstByApplicationIdAndEndedAtIsNullOrderByIdDesc(app).isPresent())throw new BusinessValidationException("A supervised browser already owns this application");
   var session=sessions.saveAndFlush(new SupervisedBrowserSession(app,preparationSessionId));
-  var task=new HumanReviewTask(app,null,com.chengukargbo.careeros.handoff.HumanActionRequest.Category.REVIEW_REQUIRED_FIELDS,"Inspect the employer application. CareerOS will not fill, upload, save or submit.","CAREEROS_READ_ONLY_INSPECTION:"+inspectionId,preparationSessionId);
+  var category = com.chengukargbo.careeros.handoff.HumanActionRequest.Category.REVIEW_REQUIRED_FIELDS;
+  String explanation = "Inspect the employer application. CareerOS will not fill, upload, save or submit.";
+  if (inspectionId.startsWith("INITIAL_OBSERVATION_VERIFICATION_")) {
+   category = com.chengukargbo.careeros.handoff.HumanActionRequest.Category.COMPLETE_HUMAN_CHALLENGE;
+   explanation = "Complete the CAPTCHA or employer verification in the controlled browser, then hand back to CareerOS.";
+  } else if (inspectionId.startsWith("INITIAL_OBSERVATION_SIGN_IN_")) {
+   category = com.chengukargbo.careeros.handoff.HumanActionRequest.Category.PROVIDER_MANUAL_ACTION;
+   explanation = "Sign in in the controlled employer browser, then hand back to CareerOS.";
+  } else if (inspectionId.startsWith("INITIAL_OBSERVATION_POSSIBLE_VERIFICATION_")) {
+   category = com.chengukargbo.careeros.handoff.HumanActionRequest.Category.PROVIDER_MANUAL_ACTION;
+   explanation = "Check the possible employer verification step in the controlled browser, then hand back to CareerOS.";
+  }
+  var task = new HumanReviewTask(app, null, category, explanation,
+    "CAREEROS_READ_ONLY_INSPECTION:" + inspectionId, preparationSessionId);
   task.establishIntervention(session,"READ_ONLY_INSPECTION:"+inspectionId);task.start();task=tasks.saveAndFlush(task);return new InspectionReview(session.getOpaqueId(),task.getId());
  }
  private List<HumanReviewTask> inspectionTasks(SupervisedBrowserSession session){return tasks.findByApplicationIdAndPreparationSessionIdOrderByIdAsc(session.getApplicationId(),session.getPreparationSessionId()).stream().filter(t->t.getExternalControlId()!=null&&t.getExternalControlId().startsWith("CAREEROS_READ_ONLY_INSPECTION:")&&t.getSupervisedBrowserSession()!=null&&Objects.equals(t.getSupervisedBrowserSession().getId(),session.getId())).toList();}

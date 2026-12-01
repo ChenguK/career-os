@@ -58,7 +58,13 @@ export async function observeBrowser(page: Page, context: BrowserObservationCont
         if (!iframe || !await iframe.isVisible()) continue;
         const url = new URL(frame.url());
         if (!/(^|\.)(google\.com|recaptcha\.net|hcaptcha\.com|challenges\.cloudflare\.com)$/.test(url.hostname)) continue;
-        const checked = await frame.locator('[role="checkbox"][aria-checked="true"],.recaptcha-checkbox-checked,[data-verification-state="complete"]').first().isVisible().catch(() => false);
+        const anchorChecked = await frame.getByRole('checkbox', {
+          name: /^(i(?:'m| am) not a robot|i am human|verify you are human|verified)$/i,
+        }).and(frame.locator('[aria-checked="true"]')).first().isVisible().catch(() => false);
+        // A selected image/grid cell is not a completed verification checkbox.
+        const providerComplete = await frame.locator('.recaptcha-checkbox-checked,[data-verification-state="complete"]')
+          .first().isVisible().catch(() => false);
+        const checked = anchorChecked || providerComplete;
         const success = await frame.locator('[role="status"],[aria-live],.success-text')
           .filter({hasText: /^\s*(success!?|verification (complete|successful)|you are verified)\s*$/i})
           .first().isVisible().catch(() => false);

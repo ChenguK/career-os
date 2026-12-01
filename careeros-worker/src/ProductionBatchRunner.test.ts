@@ -9,6 +9,18 @@ function dependencies(client: Partial<CareerOsClient>): WorkerDependencies {
 }
 
 describe("production batch workflow", () => {
+  it('uses the canonical CAPTCHA reason for a retained inspection instead of generic manual assistance', async () => {
+    const boundary = {kind:'INSPECTION_VERIFICATION',owner:'USER',actionableUserWork:true,compactReason:'CAPTCHA',resultCode:'INSPECTION_ASSISTANCE_REQUIRED',safeReason:'Complete employer verification'};
+    const client = {
+      getPreparation:vi.fn().mockResolvedValue({session:{id:12,state:'OPENING'}}),
+      getAutomation:vi.fn().mockResolvedValue({state:'APPROVED_FOR_PREP'}),
+      getActiveSupervisedBrowserSession:vi.fn().mockResolvedValue({active:true,applicationId:8,preparationSessionId:12,state:'WAITING_FOR_HUMAN'}),
+      getPreparationNextBoundary:vi.fn().mockResolvedValue(boundary),
+    };
+    expect(await new ProductionApplicationWorkflow(dependencies(client)).process(8)).toMatchObject({
+      state:'WAITING_FOR_HUMAN',compactReason:'CAPTCHA',safeReason:boundary.safeReason,
+    });
+  });
   it.each(["PROVIDER_IDENTITY_UNKNOWN","MATERIAL_SCOPE_EMPTY"])("keeps %s separate from verified unsupported submission",async code=>{
     const client={getPreparation:vi.fn().mockResolvedValue({session:{state:"OBSERVED"}}),getAutomation:vi.fn().mockResolvedValue({state:"APPROVED_FOR_PREP"}),batchExecuteApproved:vi.fn().mockResolvedValue({covered:true,state:code,blockers:["Verify current form"]})};
     expect(await new ProductionApplicationWorkflow(dependencies(client)).process(8,{batchId:300,item:{id:2,applicationId:8},claimToken:"current"})).toMatchObject({state:"BLOCKED",resultCode:code});
@@ -118,6 +130,7 @@ it.each(['INITIALIZED','OPENING'])('uses the owned observation worker and releas
   getPreparation:vi.fn().mockResolvedValue({session:{id:202,state}}),
   getAutomation:vi.fn().mockResolvedValue({state:'APPROVED_FOR_PREP'}),
   launchObservationWorker:vi.fn(),
+  getPreparationNextBoundary:vi.fn().mockResolvedValue({compactReason:'CAPTCHA',resultCode:'INSPECTION_ASSISTANCE_REQUIRED',safeReason:'Complete employer verification'}),
   getActiveSupervisedBrowserSession:vi.fn().mockResolvedValue({active:true,applicationId:203,preparationSessionId:202,state:'WAITING_FOR_HUMAN'}),
  };
  const deps=dependencies(client as unknown as Partial<CareerOsClient>);
