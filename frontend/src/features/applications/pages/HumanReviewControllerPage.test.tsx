@@ -18,6 +18,16 @@ vi.mock("../../../shared/api/apiClient",()=>({apiRequest:vi.fn().mockResolvedVal
 const localTask={id:165,applicationId:2517,batchId:null,category:"REVIEW_GENERATED_WRITTEN_RESPONSE",compactStatus:"QUESTION" as const,explanation:"Question",state:"PENDING" as const,externalControlId:"principles",preparationSessionId:2907,taskKind:"HUMAN_ONLY_NARRATIVE" as const};
 
 describe("HumanReviewControllerPage",()=>{
+ it("keeps unresolved batch assistance open after the availability prompt times out",async()=>{
+  vi.mocked(getApplicationBatch).mockResolvedValue({id:88,humanAvailabilityMode:"ASK_EACH_TIME",items:[{applicationId:2517,state:"WAITING_FOR_HUMAN",compactReason:"QUESTION"}]} as never);
+  vi.mocked(setBatchHumanAvailability).mockResolvedValue({} as never);
+  const close=vi.spyOn(window,"close").mockImplementation(()=>{});
+  vi.useFakeTimers();
+  render(<MemoryRouter initialEntries={["/human-review-controller?batchId=88"]}><HumanReviewControllerPage/></MemoryRouter>);
+  await act(async()=>{await vi.advanceTimersByTimeAsync(0);});
+  try{await act(async()=>{await vi.advanceTimersByTimeAsync(11000);});expect(close).not.toHaveBeenCalled();expect(screen.queryByText(/Activity complete/)).toBeNull();expect(screen.getByRole("alert")).toHaveTextContent("still needs help");}
+  finally{vi.useRealTimers();close.mockRestore();}
+ });
  it('superseded preparation leaves a current explicit start action without silently renewing consent',async()=>{
   vi.mocked(getHumanReviewTasks).mockResolvedValue([]);vi.mocked(getNeedsYouPacket).mockResolvedValue({applicationId:2517,company:'Fixture',role:'Engineer',items:[],state:'PREPARATION_NOT_STARTED',nextBoundary:null} as never);
   render(<MemoryRouter initialEntries={['/human-review-controller?applicationId=2517']}><HumanReviewControllerPage/></MemoryRouter>);expect(await screen.findByRole('button',{name:'Start This Application'})).toBeEnabled();expect(screen.getByText(/complete and submit this application/)).toBeVisible();

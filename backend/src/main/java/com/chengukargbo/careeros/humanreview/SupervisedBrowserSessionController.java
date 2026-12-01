@@ -3,10 +3,10 @@ import org.springframework.http.*;import org.springframework.web.bind.annotation
 @RestController @RequestMapping("/api") public class SupervisedBrowserSessionController{
  record Create(Long preparationSessionId){} record State(String state){} record Terminal(String state,String classification,String message){} record Finalization(String state){} record Command(Long applicationId,Long taskId){} record Acknowledge(long commandVersion){}
  private final SupervisedBrowserSessionService service;public SupervisedBrowserSessionController(SupervisedBrowserSessionService service){this.service=service;}
- record ObservationAssistance(String kind){}
+ record ObservationAssistance(String kind,String interruption){}
  @PostMapping("/applications/{applicationId}/preparation/sessions/{preparationId}/inspection-assistance")
  public SupervisedBrowserSessionService.InspectionReview retainObservation(@PathVariable Long applicationId,@PathVariable Long preparationId,@RequestBody ObservationAssistance body){
-  return service.retainObservation(applicationId,preparationId,body.kind());
+  return service.retainObservation(applicationId,preparationId,body.kind(),body.interruption());
  }
  @PostMapping("/applications/{applicationId}/preparation/sessions/{preparationId}/inspection-assistance/{id}/complete")
  public SupervisedBrowserSessionService.View completeObservation(@PathVariable Long applicationId,@PathVariable Long preparationId,@PathVariable String id){

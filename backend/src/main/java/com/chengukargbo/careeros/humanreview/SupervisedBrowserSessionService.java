@@ -22,6 +22,7 @@ import com.chengukargbo.careeros.applications.ApplicationRepository;import com.c
  @org.springframework.beans.factory.annotation.Autowired private HumanInterventionEventRepository controllerEvents;
  @org.springframework.beans.factory.annotation.Autowired private OwnedSupervisedWorkerRegistry inspectionWorkers;
  @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy private com.chengukargbo.careeros.preparation.ObservationDiagnosticService inspectionDiagnostics;
+ @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy private HumanReviewService inspectionHumans;
  public record ControllerReadiness(Long taskId,String sessionId,boolean accepted,boolean present,boolean launchClaimed){}
  public ControllerReadiness requireController(String id,Long app){var session=ownedControllerSession(id,app);var task=controllerTask(session);
   if(task==null){if(session.getState()!=SupervisedBrowserSession.State.INITIALIZED)throw new BusinessValidationException("Controller readiness must precede browser launch");task=new HumanReviewTask(app,null,com.chengukargbo.careeros.handoff.HumanActionRequest.Category.REVIEW_REQUIRED_FIELDS,"Complete the next step in the supervised employer browser. CareerOS will keep this controller available.",CONTROLLER_READINESS,session.getPreparationSessionId());task.establishIntervention(session,"SUPERVISED_BROWSER_READINESS");task=tasks.saveAndFlush(task);}
@@ -44,8 +45,10 @@ import com.chengukargbo.careeros.applications.ApplicationRepository;import com.c
  private ControllerReadiness controllerView(SupervisedBrowserSession session,HumanReviewTask task){String last=controllerJdbc.query("select event_type from human_intervention_events where human_review_task_id=? and event_type in ('SUPERVISED_READY','SUPERVISED_DEFERRED') order by id desc limit 1",rs->rs.next()?rs.getString(1):null,task.getId());boolean present=Boolean.TRUE.equals(controllerJdbc.queryForObject("select controller_resolvable_at>now()-interval '10 seconds' from application_human_review_tasks where id=?",Boolean.class,task.getId()));return new ControllerReadiness(task.getId(),session.getOpaqueId(),"SUPERVISED_READY".equals(last),present,controllerEvents.existsByTaskIdAndEventType(task.getId(),"SUPERVISED_LAUNCH_CLAIMED"));}
  private void controllerEvent(HumanReviewTask task,SupervisedBrowserSession session,String event){controllerEvents.saveAndFlush(new HumanInterventionEvent(task.getId(),session.getId(),event,task.getInterventionState(),task.getInterventionState(),null,null));}
  public record InspectionReview(String sessionId,Long taskId){}
- public InspectionReview retainObservation(Long app,Long preparation,String kind){
-  if(!Set.of("SIGN_IN","VERIFICATION").contains(kind))throw new BusinessValidationException("Unsupported inspection assistance");
+ public InspectionReview retainObservation(Long app,Long preparation,String kind){return retainObservation(app,preparation,kind,null);}
+ public InspectionReview retainObservation(Long app,Long preparation,String kind,String interruption){
+  if(interruption!=null&&!"POPUP_NOT_OBSERVED".equals(interruption))throw new BusinessValidationException("Unsupported inspection interruption");
+  if(!Set.of("SIGN_IN","VERIFICATION","PAGE").contains(kind))throw new BusinessValidationException("Unsupported inspection assistance");
   controllerJdbc.execute("select pg_advisory_xact_lock(202, 1)");
   applications.lockForMaterialSelectionById(app).orElseThrow(()->new BusinessValidationException("Application not found"));
   if(!Boolean.TRUE.equals(controllerJdbc.queryForObject("select exists(select 1 from application_preparation_sessions s join observation_worker_launches w on w.session_id=s.id where s.id=? and s.application_id=? and s.state in ('OPENING','COLLECTING_QUESTIONS') and s.id=(select max(id) from application_preparation_sessions where application_id=s.application_id))",Boolean.class,preparation,app)))
@@ -62,7 +65,9 @@ import com.chengukargbo.careeros.applications.ApplicationRepository;import com.c
   Integer retained=controllerJdbc.queryForObject("select count(distinct s.id) from supervised_browser_sessions s join application_human_review_tasks t on t.supervised_browser_session_id=s.id where s.ended_at is null and t.external_control_id like 'CAREEROS_READ_ONLY_INSPECTION:INITIAL_OBSERVATION_%'",Integer.class);
   if(retained!=null&&retained>=3)throw new BusinessValidationException("Three inspections are already waiting for assistance. Retry this inspection after completing one.");
   var result=createInspection(app,preparation,"INITIAL_OBSERVATION_"+kind+"_"+preparation);
-  require(result.sessionId()).state(SupervisedBrowserSession.State.WAITING_FOR_HUMAN);
+  var retainedSession=require(result.sessionId());
+  retainedSession.state(SupervisedBrowserSession.State.WAITING_FOR_HUMAN);
+  if(interruption!=null)controllerEvent(tasks.findById(result.taskId()).orElseThrow(),retainedSession,"INSPECTION_POPUP_NOT_OBSERVED");
   return result;
  }
  public void failObservationAssistance(Long app,Long preparation,String classification,String message){
@@ -115,7 +120,12 @@ import com.chengukargbo.careeros.applications.ApplicationRepository;import com.c
   task.establishIntervention(session,"READ_ONLY_INSPECTION:"+inspectionId);task.start();task=tasks.saveAndFlush(task);return new InspectionReview(session.getOpaqueId(),task.getId());
  }
  private List<HumanReviewTask> inspectionTasks(SupervisedBrowserSession session){return tasks.findByApplicationIdAndPreparationSessionIdOrderByIdAsc(session.getApplicationId(),session.getPreparationSessionId()).stream().filter(t->t.getExternalControlId()!=null&&t.getExternalControlId().startsWith("CAREEROS_READ_ONLY_INSPECTION:")&&t.getSupervisedBrowserSession()!=null&&Objects.equals(t.getSupervisedBrowserSession().getId(),session.getId())).toList();}
- private void settleInspectionTasks(SupervisedBrowserSession session){if(session.getEndedAt()!=null){inspectionTasks(session).stream().filter(t->t.getState()!=HumanReviewTask.State.RESOLVED).forEach(HumanReviewTask::resolve);var readiness=controllerTask(session);if(readiness!=null&&readiness.getState()!=HumanReviewTask.State.RESOLVED)readiness.resolve();}}
+ private void settleInspectionTasks(SupervisedBrowserSession session){if(session.getEndedAt()!=null){
+  var inspection=inspectionTasks(session);
+  inspection.stream().filter(t->t.getState()!=HumanReviewTask.State.RESOLVED).forEach(HumanReviewTask::resolve);
+  var readiness=controllerTask(session);if(readiness!=null&&readiness.getState()!=HumanReviewTask.State.RESOLVED)readiness.resolve();
+  if(session.getState()==SupervisedBrowserSession.State.FAILED&&inspectionHumans!=null&&inspection.stream().anyMatch(t->t.getExternalControlId().startsWith("CAREEROS_READ_ONLY_INSPECTION:INITIAL_OBSERVATION_")))inspectionHumans.queueApplicationLink(session.getApplicationId(),session.getPreparationSessionId());
+ }}
  public RecoveryLifecycle createRecovery(Long applicationId,Long preparationSessionId,Long operationId,Long dispatchAttemptId){if(!applications.existsById(applicationId))throw new BusinessValidationException("Application not found");applications.lockForMaterialSelectionById(applicationId).orElseThrow(()->new BusinessValidationException("Application not found"));if(sessions.findFirstByApplicationIdAndEndedAtIsNullOrderByIdDesc(applicationId).isPresent())throw new BusinessValidationException("A supervised lifecycle already owns this application");var value=new SupervisedBrowserSession(applicationId,preparationSessionId);value.bindRecoveryDispatch(operationId,dispatchAttemptId);value=sessions.saveAndFlush(value);return new RecoveryLifecycle(value.getId(),value.getOpaqueId());}
  record RecoveryLifecycle(Long id,String opaqueId){}
  @Transactional(readOnly=true) public View active(Long applicationId){return sessions.findFirstByApplicationIdAndEndedAtIsNullOrderByIdDesc(applicationId).map(this::view).orElse(null);}

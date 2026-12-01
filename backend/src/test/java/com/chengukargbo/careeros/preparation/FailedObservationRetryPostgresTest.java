@@ -49,7 +49,8 @@ class FailedObservationRetryPostgresTest {
    assertThat(jdbc.queryForObject("select count(*) from observation_worker_launches where session_id=?",Integer.class,session)).isZero();
   }finally{org.springframework.test.context.transaction.TestTransaction.start();}
  }
- @Test void headedControllerReturnsTheActualRetainedInspectionPage()throws Exception{
+ @ParameterizedTest @ValueSource(strings={"verification","journey","lost"})
+ void headedControllerReturnsTheActualRetainedInspectionPage(String mode)throws Exception{
   jdbc.update("delete from observation_diagnostics where session_id=?",session);
   jdbc.update("update application_preparation_sessions set state='INITIALIZED',completed_at=null where id=?",session);
   jdbc.update("update application_form_targets set normalized_form_url='https://inspection-fixture.example/application' where id=?",target);
@@ -57,13 +58,13 @@ class FailedObservationRetryPostgresTest {
   jdbc.update("insert into observation_worker_launches(session_id) values(?)",session);
   org.springframework.test.context.transaction.TestTransaction.flagForCommit();org.springframework.test.context.transaction.TestTransaction.end();
   java.nio.file.Path root=java.nio.file.Path.of(System.getProperty("user.dir")).toAbsolutePath();if(root.endsWith("backend"))root=root.getParent();
-  var process=new ProcessBuilder(System.getenv().getOrDefault("CAREEROS_WORKER_NODE","node"),root.resolve("scripts/retained-inspection-e2e.mjs").toString(),Integer.toString(port),app.toString(),session.toString()).directory(root.toFile()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+  var process=new ProcessBuilder(System.getenv().getOrDefault("CAREEROS_WORKER_NODE","node"),root.resolve("scripts/retained-inspection-e2e.mjs").toString(),Integer.toString(port),app.toString(),session.toString(),mode).directory(root.toFile()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
   try{
    assertThat(process.waitFor(90,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
    String output=new String(process.getInputStream().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
    assertThat(process.exitValue()).as(output).isZero();
-   assertThat(output).contains("VERIFIED_RETAINED_INSPECTION_CONTROLLER_HAND_BACK");
-   assertThat(jdbc.queryForObject("select count(*) from form_observation_snapshots where preparation_session_id=?",Integer.class,session)).isEqualTo(1);
+   assertThat(output).contains(mode.equals("lost")?"VERIFIED_RETAINED_INSPECTION_SESSION_LOSS":"VERIFIED_RETAINED_INSPECTION_CONTROLLER_HAND_BACK");
+   assertThat(jdbc.queryForObject("select count(*) from form_observation_snapshots where preparation_session_id=?",Integer.class,session)).isEqualTo(mode.equals("lost")?0:1);
    assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Integer.class,app)).isZero();
    assertThat(jdbc.queryForObject("select count(*) from material_upload_authorizations where application_id=?",Integer.class,app)).isZero();
   }finally{process.destroyForcibly();if(!org.springframework.test.context.transaction.TestTransaction.isActive())org.springframework.test.context.transaction.TestTransaction.start();}
@@ -75,10 +76,11 @@ class FailedObservationRetryPostgresTest {
   jdbc.update("insert into observation_worker_launches(session_id) values(?) on conflict do nothing",session);
   entities.clear();
  }
- @Test void retainedObservationReusesOneBrowserAndCompletesOnlyAfterVerifiedHandback(){
+ @ParameterizedTest @ValueSource(strings={"SIGN_IN","PAGE"})
+ void retainedObservationReusesOneBrowserAndCompletesOnlyAfterVerifiedHandback(String kind){
   activateOwnedInspection();
-  var review=lifecycles.retainObservation(app,session,"SIGN_IN");
-  assertThat(lifecycles.retainObservation(app,session,"SIGN_IN")).isEqualTo(review);
+  var review=lifecycles.retainObservation(app,session,kind);
+  assertThat(lifecycles.retainObservation(app,session,kind)).isEqualTo(review);
   assertThat(lifecycles.get(review.sessionId()).state()).isEqualTo("WAITING_FOR_HUMAN");
   assertThat(lifecycles.get(review.sessionId()).active()).isTrue();
   assertThatThrownBy(()->lifecycles.completeObservation(review.sessionId(),app,session)).hasMessageContaining("revalidated");
@@ -129,6 +131,13 @@ class FailedObservationRetryPostgresTest {
   entities.flush();fixture();activateOwnedInspection();
   assertThatThrownBy(()->lifecycles.retainObservation(app,session,"VERIFICATION")).hasMessageContaining("Three inspections");
   assertThat(jdbc.queryForObject("select count(*) from supervised_browser_sessions where application_id=?",Integer.class,app)).isZero();
+ }
+ @Test void unavailablePopupIsRecordedWithoutClaimingBrowserBlocking(){
+  activateOwnedInspection();
+  var retained=lifecycles.retainObservation(app,session,"PAGE","POPUP_NOT_OBSERVED");
+  entities.flush();
+  assertThat(jdbc.queryForObject("select count(*) from human_intervention_events where human_review_task_id=? and event_type='INSPECTION_POPUP_NOT_OBSERVED'",Integer.class,retained.taskId())).isEqualTo(1);
+  assertThat(lifecycles.get(retained.sessionId()).active()).isTrue();
  }
  @Test void unclaimedInspectionCannotCreateABrowserOwner(){
   jdbc.update("update application_preparation_sessions set state='OPENING',completed_at=null where id=?",session);

@@ -595,6 +595,20 @@ export default function ApplicationsPage() {
     }
   }
 
+  const recoveredApplication=useRef<number|null>(null);
+  useEffect(()=>{
+    const id=Number(new URLSearchParams(location.search).get("reviewApplication"));
+    const visible=trackerRows.find(value=>value.applicationId===id);
+    const application=applications.find(value=>value.id===id);
+    if(!Number.isSafeInteger(id)||id<=0||!visible&&!application||recoveredApplication.current===id)return;
+    recoveredApplication.current=id;
+    void (visible?Promise.resolve(visible):getApplicationTrackerRow(application!.jobOpportunityId)).then(row=>{
+      if(recoveredApplication.current!==id)return;
+      setEditingRecord(row);setCreatingForJobId(null);setIsImportOpen(false);setMessage("");setError("");setEditorFocus(undefined);
+      window.requestAnimationFrame(()=>document.getElementById("tracker-record-editor-heading")?.scrollIntoView?.({block:"start"}));
+    }).catch(()=>setError("CareerOS could not open this application's recovery step. Reopen its recovery link to try again."));
+  },[location.search,trackerRows,applications]);
+
   function handleEdit(row: ApplicationTrackerRow) {
     setEditingRecord(row);
     setCreatingForJobId(null);

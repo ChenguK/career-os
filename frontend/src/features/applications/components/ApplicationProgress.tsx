@@ -10,8 +10,8 @@ function applicantReason(message:string|undefined,fallback:string){return messag
 function applicationProgress(activity:ApplicationActivity){
  const {row,batch,execution,upload,browser,preparation,outcome}=activity;
  const action=row.nextBoundary?.action;
- if(row.nextBoundary?.kind==="INSPECTION_SIGN_IN"||row.nextBoundary?.kind==="INSPECTION_VERIFICATION")
-  return {label:row.nextBoundary.kind==="INSPECTION_SIGN_IN"?"Needs You — Sign in":"Needs You — Complete verification",
+ if(row.nextBoundary?.kind==="INSPECTION_SIGN_IN"||row.nextBoundary?.kind==="INSPECTION_VERIFICATION"||row.nextBoundary?.kind==="INSPECTION_ASSISTANCE")
+  return {label:"Needs You",
     message:"Open the retained employer browser, complete this step, then hand back to CareerOS.",start:false};
  if(outcome?.resultCode==="JOB_CLOSED")return {label:"Unavailable",message:"This position is no longer accepting applications.",start:false};
  if(action?.kind==="EDIT_LINK")return {label:"Needs You",message:action.reason,start:false};

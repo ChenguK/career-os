@@ -52,8 +52,9 @@ test('opens the existing application URL editor when navigation identity needs r
 });
 
 it.each([
- ['INSPECTION_SIGN_IN','Needs You — Sign in'],
- ['INSPECTION_VERIFICATION','Needs You — Complete verification'],
+ ['INSPECTION_SIGN_IN','Needs You'],
+ ['INSPECTION_VERIFICATION','Needs You'],
+ ['INSPECTION_ASSISTANCE','Needs You'],
 ])('opens the existing retained inspection task for %s',async(kind,label)=>{
  const row={applicationId:202,jobOpportunityId:203,status:'PREPARING',applicationUrl:'https://fixture.example/job',nextBoundary:{kind,actionableUserWork:true,action:{kind:'REVIEW',label:'Review Needs You'}}} as ApplicationTrackerRow;
  vi.mocked(getApplicationTrackerRow).mockResolvedValue(row);

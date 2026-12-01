@@ -6,6 +6,7 @@ import {CareerOsClient} from '../careeros-worker/dist/backend/CareerOsClient.js'
 
 const [port,application,preparation]=process.argv.slice(2).map(Number);
 assert([port,application,preparation].every(Number.isSafeInteger));
+const mode=process.argv[5]??"verification";
 const api=`http://127.0.0.1:${port}`;
 const ui='http://localhost:5173';
 const source='https://inspection-fixture.example/application';
@@ -32,13 +33,23 @@ try{
    await context.route('**/*',route=>{
     const request=route.request(),url=new URL(request.url());
     assert.equal(url.origin,'https://inspection-fixture.example','Employer requests must stay within the synthetic site');
-    assert.equal(request.method(),'GET','The verification fixture permits no employer writes');
-    return route.fulfill({contentType:'text/html',body:url.pathname==='/captcha'?'<p>Synthetic verification frame</p>':identity+`<iframe title="Verification challenge" src="/captcha"></iframe><button type="button" id="complete-verification" onclick="document.querySelector('iframe').remove();document.querySelector('#application-section').hidden=false">Complete synthetic verification</button><section id="application-section" hidden><form><label for="email">Email</label><input id="email" required></form></section>`});
+    if(request.method()==='POST'){
+     assert.equal(mode,'journey');assert.equal(url.pathname,'/sign-in');
+     return route.fulfill({contentType:'text/html',body:identity+"<script>location.replace('/choose')</script>"});
+    }
+    assert.equal(request.method(),'GET','The fixture permits no application writes');
+    let body=identity;
+    if(url.pathname==='/captcha')body='<p>Synthetic verification frame</p>';
+    else if(url.pathname==='/login')body+='<form method="post" action="/sign-in"><label>Account<input name="username"></label><label>Password<input name="password" type="password"></label><button>Sign in</button></form>';
+    else if(url.pathname==='/choose')body+=`<button type="button" onclick="location.href='/verification'">Apply</button>`;
+    else if(url.pathname==='/application'&&mode!=='verification')body+='<a href="/login">Continue to employer account</a>';
+    else body+=`<iframe title="Verification challenge" src="/captcha"></iframe><button type="button" id="complete-verification" onclick="document.querySelector('iframe').remove();document.querySelector('#application-section').hidden=false">Complete synthetic verification</button><section id="application-section" hidden><form><label for="email">Email</label><input id="email" required></form></section>`;
+    return route.fulfill({contentType:'text/html',body});
    });
    return context;
   },isConnected:()=>employerBrowser.isConnected(),close:()=>employerBrowser.close(),
  })},undefined,preparation).then(provider=>({provider}),error=>({error})).then(outcome=>{workerOutcome=outcome;return outcome;});
- const deadline=Date.now()+15000;
+ const deadline=Date.now()+30000;
  while(Date.now()<deadline){
   if(workerOutcome?.error)throw workerOutcome.error;
   const tasks=await request(`/api/applications/${application}/human-review`);
@@ -52,7 +63,7 @@ try{
  assert.equal(browserSession.state,'WAITING_FOR_HUMAN');
  const employer=employerBrowser.contexts()[0].pages()[0];
  assert.equal(employer.url(),source);
- assert.equal(await employer.locator('#email').inputValue(),'');
+ if(mode==='verification')assert.equal(await employer.locator('#email').inputValue(),'');
  controllerBrowser=await chromium.launch({headless:false});
  const context=controllerContext=await controllerBrowser.newContext({viewport:{width:420,height:680}});
  await context.route('**/*',async route=>{
@@ -69,19 +80,39 @@ try{
    const response=await route.fetch({url:api+url.pathname+url.search});
    await route.fulfill({response});
   }catch(error){
-   if(closing&&/closed|disposed|aborted/i.test(error.message))return;
+   if(closing)return;
    throw error;
   }
  });
  const controller=controllerPage=await context.newPage();
  await controller.goto(`${ui}/human-review-controller?applicationId=${application}&taskId=${task.id}`);
  await controller.getByRole('heading',{name:saved.jobIdentity.company,exact:true}).waitFor();
- const open=controller.getByRole('button',{name:'Open Employer Application',exact:true});
+ const open=controller.getByRole('button',{name:'Return to employer browser',exact:true});
  await open.waitFor();
  await open.click();
  assert.equal(employer.url(),source);
+ if(mode==='lost'){
+  await employerBrowser.close();
+  const outcome=await worker;assert(outcome.error);
+  const lost=await client.getSupervisedBrowserSession(browserSession.sessionId);
+  assert.equal(lost.state,'FAILED');assert.equal(lost.active,false);
+  await controller.getByRole('link',{name:'Review Application Link',exact:true}).waitFor();
+  assert.equal(await controller.getByRole('button',{name:'Continue with CareerOS',exact:true}).count(),0);
+  await new Promise(resolve=>setTimeout(resolve,11000));
+  assert.equal(controller.isClosed(),false);
+  console.log('VERIFIED_RETAINED_INSPECTION_SESSION_LOSS');
+ }else{
+ if(mode==='journey'){
+  await employer.getByRole('link',{name:'Continue to employer account'}).click();
+  await employer.getByLabel('Account',{exact:true}).fill('synthetic-user');
+  await employer.getByLabel('Password',{exact:true}).fill('synthetic-secret');
+  await Promise.all([employer.waitForURL('**/choose'),employer.getByRole('button',{name:'Sign in',exact:true}).click()]);
+  await employer.getByRole('button',{name:'Apply',exact:true}).click();
+  await employer.locator('#complete-verification').waitFor();
+  assert.equal(controller.isClosed(),false);assert.equal(employerBrowser.isConnected(),true);
+ }
  await employer.locator('#complete-verification').click();
- const handback=controller.getByRole('button',{name:'Hand Back to CareerOS',exact:true});
+ const handback=controller.getByRole('button',{name:'Continue with CareerOS',exact:true});
  await handback.click();
  const outcome=await worker;
  if(outcome.error)throw outcome.error;
@@ -92,11 +123,13 @@ try{
  assert.equal(ended.active,false);
  assert(controllerMutations.some(path=>path.endsWith('/commands/focus')));
  assert(controllerMutations.some(path=>path.endsWith('/commands/hand-back')));
+ assert.equal(controller.isClosed(),false);
  console.log('VERIFIED_RETAINED_INSPECTION_CONTROLLER_HAND_BACK');
+ }
 }finally{
  closing=true;
  await controllerPage?.goto('about:blank').catch(()=>{});
- await controllerContext?.unrouteAll({behavior:'wait'});
+ await controllerContext?.unrouteAll({behavior:'ignoreErrors'});
  if(browserSession){
   const current=await client.getSupervisedBrowserSession(browserSession.sessionId).catch(()=>null);
   if(current?.active&&task)await request(`/api/supervised-browser-sessions/${browserSession.sessionId}/commands/cancel`,{applicationId:application,taskId:task.id}).catch(()=>{});

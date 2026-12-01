@@ -58,8 +58,8 @@ export class CareerOsClient {
   getActiveSupervisedBrowserSession(applicationId:number):Promise<SupervisedBrowserSession|null>{
     return this.call(`/api/applications/${applicationId}/supervised-browser-session`).then(value=>value??null);
   }
-  retainObservationAssistance(applicationId:number,sessionId:number,kind:"SIGN_IN"|"VERIFICATION"):Promise<{sessionId:string;taskId:number}>{
-    return this.call(`/api/applications/${applicationId}/preparation/sessions/${sessionId}/inspection-assistance`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({kind})});
+  retainObservationAssistance(applicationId:number,sessionId:number,kind:"SIGN_IN"|"VERIFICATION"|"PAGE",interruption?:"POPUP_NOT_OBSERVED"):Promise<{sessionId:string;taskId:number}>{
+    return this.call(`/api/applications/${applicationId}/preparation/sessions/${sessionId}/inspection-assistance`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({kind,interruption})});
   }
   completeObservationAssistance(applicationId:number,sessionId:number,browserId:string):Promise<SupervisedBrowserSession>{
     return this.call(`/api/applications/${applicationId}/preparation/sessions/${sessionId}/inspection-assistance/${browserId}/complete`,{method:"POST"});

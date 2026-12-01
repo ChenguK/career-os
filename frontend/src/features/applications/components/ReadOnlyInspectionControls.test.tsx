@@ -18,8 +18,8 @@ it('deferring a read-only review is not activity completion',async()=>{const don
 it('uses the retained inspection controller for sign-in and an explicit handback',async()=>{
  const inspection={...task,externalControlId:'CAREEROS_READ_ONLY_INSPECTION:INITIAL_OBSERVATION_SIGN_IN_3'};
  render(<ReadOnlyInspectionControls applicationId={9} task={inspection} onClose={vi.fn()}/>);
- expect(screen.getByRole('heading',{name:'Sign in to continue'})).toBeVisible();
- const button=await screen.findByRole('button',{name:'Hand Back to CareerOS'});
+ expect(screen.getByRole('heading',{name:'Application needs your help'})).toBeVisible();
+ const button=await screen.findByRole('button',{name:'Continue with CareerOS'});
  await waitFor(()=>expect(button).toBeEnabled());
  await userEvent.click(button);
  expect(commandSupervisedBrowserSession).toHaveBeenCalledExactlyOnceWith('opaque-private',9,7,'hand-back');
@@ -29,6 +29,8 @@ it('does not offer functional handback after a retained inspection is lost',asyn
  vi.mocked(getActiveSupervisedBrowserSession).mockResolvedValue({...session,state:'FAILED',active:false,terminalClassification:'INSPECTION_BACKEND_RESTARTED'});
  render(<ReadOnlyInspectionControls applicationId={9} task={{...task,externalControlId:'CAREEROS_READ_ONLY_INSPECTION:INITIAL_OBSERVATION_VERIFICATION_3'}} onClose={vi.fn()}/>);
  expect(await screen.findByText(/inspection browser is no longer available/)).toBeVisible();
- expect(screen.getByRole('button',{name:'Hand Back to CareerOS'})).toBeDisabled();
+ expect(screen.queryByRole('button',{name:'Continue with CareerOS'})).toBeNull();
+ expect(screen.getByRole('link',{name:'Review Application Link'})).toHaveAttribute('href','/applications?reviewApplication=9');
+ expect(screen.queryByRole('button',{name:'Return to employer browser'})).toBeNull();
  expect(commandSupervisedBrowserSession).not.toHaveBeenCalled();
 });

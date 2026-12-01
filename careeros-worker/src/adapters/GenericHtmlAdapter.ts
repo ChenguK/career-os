@@ -100,6 +100,31 @@ export class GenericHtmlAdapter implements AtsAdapter {
 
   private inspectionPage:Page|undefined;
   currentInspectionPage():Page|undefined{return this.inspectionPage;}
+  async verifyAssistedPage(page:Page,identity:{company:string;title:string}):Promise<void>{
+    if(!this.permitsObservationNavigation(page.url()))throw new ObservationContractError("APPLICATION_DESTINATION_IDENTITY_UNVERIFIED");
+    await this.verifyJobIdentity(page,identity);
+  }
+  /** Human navigation remains read-only; final identity is checked again on handback. */
+  async permitsApplicantNavigation(url:string,page:Page,identity?:{company:string;title:string}):Promise<boolean>{
+    const destination=this.navigationUrl(url);
+    if(!destination)return false;
+    if(this.permitsObservationNavigation(url))return true;
+    const current=this.navigationUrl(page.url());
+    if(!current||!this.permitsObservationNavigation(current.href))return false;
+    if(destination.origin!==current.origin){
+      if(!identity)return false;
+      await this.verifyJobIdentity(page,identity);
+      const links=page.getByRole("link",{name:/^(apply|apply now|apply for this job)$/i});
+      let matching=false;
+      for(const link of await links.all())if(await link.isVisible()){
+        const href=await link.getAttribute("href");
+        if(href&&this.navigationUrl(new URL(href,page.url()).href)?.href===destination.href)matching=true;
+      }
+      if(!matching)return false;
+    }
+    this.navigationDestinations.add(destination.href);
+    return true;
+  }
   private async hasInspectionChallenge(page:Page):Promise<boolean>{
     return await inspectionChallengeKind(page)!==null;
   }
@@ -151,7 +176,10 @@ export class GenericHtmlAdapter implements AtsAdapter {
       let result=page;
       let navigationRoot:string|null=null;
       if(popup){
-        const [surface]=await Promise.all([page.waitForEvent("popup",{timeout}),button.click({timeout})]);
+        const [surface]=await Promise.all([page.waitForEvent("popup",{timeout:Math.min(timeout,5000)}).catch(error=>{
+          console.info(JSON.stringify({event:"APPLICATION_NAVIGATION",stage:"POPUP_NOT_OBSERVED",blockedByBrowser:"UNKNOWN",parentAvailable:!page.isClosed()}));
+          throw Object.assign(new ObservationNavigationError("NAVIGATION_TIMEOUT",error),{navigationStage:"POPUP_NOT_OBSERVED"});
+        }),button.click({timeout})]);
         if(await surface.opener()!==page)throw new ObservationContractError("APPLICATION_APPLY_ACTION_UNVERIFIED");
         result=surface;
         await result.waitForLoadState("domcontentloaded",{timeout});
@@ -207,7 +235,7 @@ export class GenericHtmlAdapter implements AtsAdapter {
         let destination:Page|null;
         try{destination=await this.followApplyButton(page,identity,deadline);}
         catch(error){
-          if(error instanceof ObservationContractError)throw error;
+          if(error instanceof ObservationContractError||error instanceof ObservationNavigationError)throw error;
           throw new ObservationNavigationError(
             page.isClosed()||!page.context().browser()?.isConnected()?"BROWSER_DISCONNECTED":
               error instanceof Error&&error.name==="TimeoutError"?"NAVIGATION_TIMEOUT":"NAVIGATION_FAILED",error);
@@ -239,7 +267,7 @@ export class GenericHtmlAdapter implements AtsAdapter {
       try {
         this.observeRedirects(await page.goto(destination.href,{waitUntil:"domcontentloaded",timeout:Math.max(1,deadline-Date.now())}));
       } catch(error) {
-        if(error instanceof ObservationContractError)throw error;
+        if(error instanceof ObservationContractError||error instanceof ObservationNavigationError)throw error;
         throw new ObservationNavigationError(
           page.isClosed() || !page.context().browser()?.isConnected() ? "BROWSER_DISCONNECTED" :
             error instanceof Error && error.name==="TimeoutError" ? "NAVIGATION_TIMEOUT" : "NAVIGATION_FAILED",error);

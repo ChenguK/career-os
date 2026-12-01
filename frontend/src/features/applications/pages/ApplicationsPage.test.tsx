@@ -300,6 +300,19 @@ describe("ApplicationsPage", () => {
     expect(choices).toHaveTextContent("Proposed résumé: match.pdf");
     expect(createApplicationBatch).not.toHaveBeenCalled();
   });
+  it("opens recovery for an application outside the current tracker page",async()=>{
+    vi.mocked(getApplicationTracker).mockResolvedValue({content:[],page:0,size:25,totalRows:0,totalPages:0});
+    testingLibraryRender(<MemoryRouter initialEntries={["/applications?reviewApplication=101"]}><ApplicationsPage/></MemoryRouter>);
+    expect(await screen.findByRole("button",{name:"Close editor"})).toBeVisible();
+    expect(getApplicationTrackerRow).toHaveBeenCalledWith(application.jobOpportunityId);
+    expect(createApplicationBatch).not.toHaveBeenCalled();
+  });
+  it("opens the existing editor once from the lost-browser recovery link",async()=>{
+    testingLibraryRender(<MemoryRouter initialEntries={["/applications?reviewApplication=101"]}><ApplicationsPage/></MemoryRouter>);
+    expect(await screen.findByRole("button",{name:"Close editor"})).toBeVisible();
+    expect(screen.getByRole("heading",{name:"Job Details"})).toBeVisible();
+    expect(createApplicationBatch).not.toHaveBeenCalled();
+  });
   it("starts selected applications with one scoped action and shows compact progress",async()=>{const user=userEvent.setup();const open=vi.spyOn(window,"open").mockReturnValue({} as Window);render(<ApplicationsPage/>);await screen.findByRole("table");await user.click(screen.getByLabelText("Select Platform Engineer for batch"));await user.click(screen.getByRole("button",{name:"Start Application Batch (1)"}));expect(screen.queryByRole("dialog")).toBeNull();await waitFor(()=>expect(screen.getByLabelText("Batch control")).toHaveTextContent("Batch 4"));expect(screen.queryByRole("heading",{name:"Application Batch"})).toBeNull();expect(createApplicationBatch).toHaveBeenCalledWith([101]);expect(batchAction).toHaveBeenCalledWith(4,"start");expect(open).not.toHaveBeenCalled();});
   it("opens current execution consent when a cancelled legacy task has been superseded",async()=>{
     vi.mocked(getHumanReviewTasks).mockResolvedValue([]);
