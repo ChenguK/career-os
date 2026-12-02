@@ -1,7 +1,8 @@
+import {launchEmployerBrowser} from './EmployerBrowserLaunch.js';
 import {observeBrowser} from './BrowserObservation.js';
 import {enforceSubmissionParticipation} from './SubmissionParticipation.js';
 import {executeApprovedFields} from './GuardedFieldExecution.js';
-import {chromium,type Page} from "playwright";
+import {type Page} from "playwright";
 import {stdout} from "node:process";
 import type {WorkerDependencies} from "./worker.js";
 import {runApplication,verificationRequest,triggerDiagnosticRequest} from "./worker.js";
@@ -98,7 +99,8 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
   };
   const executionStage=async(stage:string)=>{if(id.applicationExecutionId)await deps.client.applicationExecutionStage(applicationId,id.applicationExecutionId,stage);};
   const outcome=await runContinuousSupervisedApplicationSession({reuseExistingPage:deps.reuseExistingPage,normalizedFormUrl:restorationContract.normalizedFormUrl,adapters,
-    launchHeadedBrowser:async()=>{if(requiresCompanion)await awaitSupervisedController(deps,applicationId,supervised.sessionId,true);return (deps.launchBrowser??(()=>chromium.launch({headless:false})))();},
+    launchHeadedBrowser:()=>launchEmployerBrowser(deps,requiresCompanion?{applicationId,sessionId:supervised.sessionId}:undefined),
+    ...(!requiresCompanion?{launchAssistanceBrowser:()=>launchEmployerBrowser(deps,{applicationId,sessionId:supervised.sessionId})}:{}),
     requiredExternalIds:[...questions.filter(question=>question.active&&question.required).map(question=>question.externalQuestionId),...id.materials.map(item=>item.externalId)],optionalExternalIds:[...new Set([...id.optionalExternalIds,...questions.filter(question=>question.active&&!question.required).map(question=>question.externalQuestionId)])],
     executeTextRestoration:async(page:Page)=>{if(requiresCompanion)await awaitSupervisedController(deps,applicationId,supervised.sessionId);await executionStage("RESTORING_ANSWERS");if(id.recovery&&!recoveryBoundaryRecorded){await deps.client.heartbeatRecoveryDispatch(id.recovery.dispatchId,id.recovery.workerId);await deps.client.beginRecoveryProviderInteraction(id.recovery.dispatchId,id.recovery.workerId);recoveryBoundaryRecorded=true;}const begun=await deps.client.beginTextRestoration(applicationId,id.sessionId,restoration.id);
       if(begun.status!=="CONSUMED")throw new Error("Text restoration authorization was not consumed");
@@ -172,7 +174,7 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
       if(id.applicationExecutionId&&satisfaction!=="VERIFIED_ATTACHED")throw new Error("Full application execution requires confirmed document uploads");
       uploadedDocuments.push({externalId:contract.externalId,filename:contract.materialFilename,bytes:contract.materialSize,mime:contract.materialMimeType,sha256:createHash("sha256").update(bytes).digest("hex")});
       satisfactions.push({externalId:contract.externalId,state:satisfaction});}if(id.postUploadRecovery&&id.uploadOperationId)await deps.client.providerUploadOperation(applicationId,id.uploadOperationId,"reconcile");await executionStage("UPLOADS_VERIFIED");return satisfactions;},
-    onProviderPageReady:async page=>{providerPage=page;await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"ACTIVE");},
+    onProviderPageReady:async page=>{providerPage=page;await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"ACTIVE");if(challengeTask){const task=await challengeTask;await deps.client.markHumanInterventionReturnChannelReady(applicationId,task.id);}},
     validateCurrentSurface:async page=>{if(!sameDestination((await observation.inspectIdentity(page)).normalizedFormUrl))throw new FormCompatibilityError(formDiagnostic("FORM_DESTINATION_CHANGED","FINAL_FORM_VALIDATION"));assertApprovedSurface(await observation.collectObservation(page),questions,id.materials,restorationContract.items.map(item=>item.externalId));await executionStage("FORM_INSPECTED");},
     humanFinalizationRequest:async()=>adapter.executionMode==="HUMAN_FINALIZATION",
     onHumanFinalizationReady:async page=>{const identity=await observation.inspectIdentity(page);if(!identity.externalFormKey)throw new Error("Provider form identity is unavailable for Human Finalization");await deps.client.setSupervisedBrowserSessionState(supervised.sessionId,"WAITING_FOR_HUMAN");humanFinalizationBoundary=await deps.client.createHumanFinalizationBoundary(applicationId,{preparationSessionId:id.sessionId,snapshotId:id.snapshotId,preparationApprovalId:id.preparationApprovalId,approvedFieldPlanId:id.approvedFieldPlanId,supervisedBrowserSessionId:supervised.sessionId,provider:adapter.provider,formExternalKey:identity.externalFormKey,preparedAnswerCount:restorationContract.items.length,materialAttached:id.materials.length>0,humanOwnedActions:["PROJECTS","CAPTCHA_IF_PRESENT","FINAL_REVIEW","SUBMIT"]});if(id.recovery){await deps.client.markRecoveryWaitingForHuman(id.recovery.dispatchId,id.recovery.workerId);await deps.client.bindRecoveryEvidence(id.recovery.dispatchId,undefined,undefined,humanFinalizationBoundary.taskId);}},
@@ -197,7 +199,7 @@ async function runContinuousSupervisedPreparationInternal(applicationId:number,d
           : deps.client.queueHumanChallenge(applicationId, id.sessionId, supervised.sessionId, id.recovery?.dispatchId);
       }
       const task = await challengeTask;
-      await deps.client.markHumanInterventionReturnChannelReady(applicationId, task.id);
+      if(requiresCompanion)await deps.client.markHumanInterventionReturnChannelReady(applicationId, task.id);
     },
     revalidateAuthorization: async page => {
       // Read the existing scoped contract again; handback never renews consent.
@@ -273,9 +275,10 @@ export async function runApprovedAnswerContinuation(app:number,sessionId:string,
  if(session.applicationId!==app||session.preparationSessionId!==identity.sessionId||!session.active||session.state!=='INITIALIZED')throw new Error('Current answer continuation does not own this browser');
  try{
   // Readiness precedes consumption; a deferred applicant cannot outlive a consumed grant.
-  await awaitSupervisedController(deps,app,sessionId,true);
+  await deps.client.requireSupervisedController(app,sessionId);
+  await awaitSupervisedController(deps,app,sessionId);
   await runApplication(app,{...deps,
-   launchBrowser:async()=>{await deps.client.setSupervisedBrowserSessionState(sessionId,'ACTIVE');return deps.launchBrowser?deps.launchBrowser():chromium.launch({headless:false});},
+   launchBrowser:async()=>{const browser=await launchEmployerBrowser(deps,{applicationId:app,sessionId});await deps.client.setSupervisedBrowserSessionState(sessionId,'ACTIVE');return browser;},
    onApprovedFieldsPrepared:async(page,contract)=>{
     const registry=new AtsAdapterRegistry(deps.createAdapters?.()??deps.adapters??[]),adapter=registry.resolve(new URL(contract.normalizedFormUrl));
     const observation=registry.capability(adapter,'observation'),questions=await deps.client.getSnapshotQuestions(app,contract.snapshotId);
@@ -332,7 +335,7 @@ export async function runApplicantLedCompletion(app:number,sessionId:string,deps
  const adapters=deps.createAdapters?.()??deps.adapters??[],registry=new AtsAdapterRegistry(adapters),adapter=registry.resolve(new URL(contract.normalizedFormUrl)),observation=registry.capability(adapter,'observation');
  let boundary:{boundaryId:number;taskId:number}|undefined;const abort=new AbortController();let passive:Promise<void>|undefined;
  try{await runContinuousSupervisedApplicationSession({normalizedFormUrl:contract.normalizedFormUrl,adapters,requiredExternalIds:[],optionalExternalIds:[],
-  launchHeadedBrowser:async()=>{await awaitSupervisedController(deps,app,sessionId,true,pollMs);const fresh=await deps.client.getApplicantLedContract(app,sessionId);if(fresh.scopeHash!==contract.scopeHash)throw new Error('Saved preparation changed');return (deps.launchBrowser??(()=>chromium.launch({headless:false})))();},
+  launchHeadedBrowser:async()=>{const fresh=await deps.client.getApplicantLedContract(app,sessionId);if(fresh.scopeHash!==contract.scopeHash)throw new Error('Saved preparation changed');return launchEmployerBrowser(deps,{applicationId:app,sessionId,pollMs});},
   executeTextRestoration:async()=>{throw new Error('Applicant-led mode prohibits automated restoration');},executeSingleFileUpload:async()=>{throw new Error('Applicant-led mode prohibits automated upload');},waitForContinue:async()=> 'CANCEL',
   validateCurrentSurface:async page=>{const identity=await observation.inspectIdentity(page);if(identity.externalFormKey!==contract.formExternalKey||!(adapter.capabilities?.readOnlyObservation?.equivalentDestination(identity.normalizedFormUrl,contract.normalizedFormUrl)??identity.normalizedFormUrl===contract.normalizedFormUrl))throw new Error('Applicant-led employer identity changed');},
   onProviderPageReady:async()=>{await deps.client.setSupervisedBrowserSessionState(sessionId,'ACTIVE');},

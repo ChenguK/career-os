@@ -14,3 +14,5 @@ it('collects partial readable controls and their exact unsupported interaction i
  }finally{await page.close();}
 });
 it('fails explicitly when a visible required control cannot be identified rather than silently omitting it',async()=>{const page=await browser.newPage();try{await page.setContent('<form><label>Email<input id=email></label><input required aria-label="Unknown"></form>');await expect(collectSharedFormObservation(page,'form')).rejects.toThrow('CUSTOM_FIELD_IDENTITY_MISSING');}finally{await page.close();}});
+
+it('preserves explicit visible required markers without inventing optionality',async()=>{const page=await browser.newPage();try{await page.setContent('<form><label for=name>Name *</label><input id=name><fieldset><legend>Choose a schedule *</legend><label><input id=one name=schedule type=radio value=one>One</label><label><input id=two name=schedule type=radio value=two>Two</label></fieldset></form>');const observation=await collectSharedFormObservation(page,'form');expect(observation.questions.map(q=>q.required)).toEqual([true,true]);}finally{await page.close();}});

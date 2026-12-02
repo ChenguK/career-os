@@ -37,6 +37,7 @@ class BatchIndependencePostgresTest {
   Long session=jdbc.queryForObject("insert into application_preparation_sessions(application_id,form_target_id,state,started_at,last_progress_at,created_at,updated_at) values(?,?,'OPENING',now(),now(),now(),now()) returning id",Long.class,app,target);
   jdbc.update("insert into observation_worker_launches(session_id) values(?)",session);
   var retained=lifecycles.retainObservation(app,session,"VERIFICATION");
+  lifecycles.requireController(retained.sessionId(),app);lifecycles.controllerPresence(retained.sessionId(),app);lifecycles.claimControllerLaunch(retained.sessionId(),app);lifecycles.state(retained.sessionId(),"WAITING_FOR_HUMAN");
   if(handbackBeforeReport){
    var command=lifecycles.command(retained.sessionId(),"HAND_BACK",app,retained.taskId());
    lifecycles.state(retained.sessionId(),"REVALIDATING");

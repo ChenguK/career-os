@@ -2,7 +2,7 @@ import {useState} from 'react';
 import {apiRequest} from '../../../shared/api/apiClient';
 import type {JobOpportunity} from '../../jobs/types/job';
 export interface UrlIntakeResult {
- state:string;message:string;job:JobOpportunity|null;applicationId:number|null;provider:string|null;
+ preview?:Record<string,string>;state:string;message:string;job:JobOpportunity|null;applicationId:number|null;provider:string|null;
  postingUrl:string|null;sourceUrl:string|null;observedAt:string|null;missing:string[];
  eligibility:{blocked:boolean;message:string|null;state:string;requirements:string[]}|null;
 }
@@ -13,7 +13,7 @@ export default function AddJobByUrl({onSaved,onOpen}:{onSaved:()=>Promise<void>;
   <h2 id="url-intake-title">Add Job by URL</h2><p>Paste a public job link. CareerOS will read the posting and save it to your tracker. This does not start or authorize an application.</p>
   <form onSubmit={add}><label htmlFor="job-intake-url">Job posting or application URL</label><input id="job-intake-url" type="url" required maxLength={1000} value={url} onChange={e=>setUrl(e.target.value)} disabled={busy}/><button disabled={busy} type="submit">{busy?'Discovering job…':result&&!result.job?'Retry Discovery':'Add Job'}</button></form>
   {busy&&<p role="status">Reading the public posting and checking its identity…</p>}{error&&<p role="alert">{error}</p>}
-  {result&&<div aria-live="polite"><p role="status">{result.message}</p>{!result.job&&<a href="/jobs">Add Details Manually</a>}{result.job&&<>
+  {result&&<div aria-live="polite"><p role="status">{result.message}</p>{!result.job&&<>{result.preview&&Object.keys(result.preview).length>0&&<dl>{Object.entries(result.preview).map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}{result.missing.length>0&&<p>Needs review: {result.missing.join(', ')}</p>}<a href="/jobs">Add Details Manually</a></>}{result.job&&<>
    <h3>{result.job.companyName??'Employer name unverified'} — {result.job.positionTitle}</h3>
    <p>{result.job.remoteType==='UNKNOWN'?'Work arrangement unspecified':result.job.remoteType} · {result.job.location??'Location not published'} · {result.provider}</p>
    <p>{result.job.salaryMin!==null||result.job.salaryMax!==null?`${result.job.salaryCurrency} ${result.job.salaryMin??'Unspecified'}–${result.job.salaryMax??'Unspecified'} ${result.job.salaryNotes??''}`:'Compensation not published'}</p>

@@ -54,3 +54,9 @@ export function applicationActionFeedback(result:ApplicationActionOutcome):{mess
  const messages={INLINE_EDITOR:"Application editor opened.",COMPANION:"CareerOS companion window opened.",EMPLOYER_BROWSER:"Return to the employer browser to continue.",ALREADY_OPEN:"The current task is already open.",UNAVAILABLE:"This action is currently unavailable. Review the current application step.",FAILED:"CareerOS couldn't open this step."};
  return {message:result.message??messages[result.kind],failed:result.kind==='UNAVAILABLE'||result.kind==='FAILED'};
 }
+
+/** Shared applicant wording; task and action authority still come from the backend projection. */
+export function currentAssistance(kind:string|null|undefined,reason?:string|null){
+ const labels:Record<string,string>={INSPECTION_SIGN_IN:'Sign in to the employer',INSPECTION_VERIFICATION:'Complete employer verification',INSPECTION_ASSISTANCE:'Review the employer application',PROVIDER_INTERACTION:'Review application question',APPLICATION_QUESTIONS:'Review application questions'};
+ const title=labels[kind??''];return title?{title,message:reason&&reason!==title?reason:'Complete the requested step, then return control to CareerOS.'}:null;
+}

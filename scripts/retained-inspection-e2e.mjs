@@ -19,17 +19,24 @@ const escape=value=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replace
 const identity=`<h1>${escape(saved.jobIdentity.title)}</h1><p>${escape(saved.jobIdentity.company)}</p>`;
 let employerBrowser,controllerBrowser,controllerContext,controllerPage,task,browserSession,worker,workerOutcome;
 let closing=false;
-const controllerMutations=[];
+const controllerMutations=[];const launchEvents=[];let visibleLaunches=0;
 async function request(path,body){
  const response=await fetch(api+path,body===undefined?undefined:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  assert(response.ok,`Fixture API ${path} returned ${response.status}`);
  return response.status===204?null:response.json();
 }
 try{
- employerBrowser=await chromium.launch({headless:false});
- worker=runApplication(application,{client,adapters:[new GenericHtmlAdapter()],launchBrowser:async()=>({
-  newContext:async options=>{
-   const context=await employerBrowser.newContext(options);
+ worker=runApplication(application,{client,adapters:[new GenericHtmlAdapter()],launchBrowser:async options=>{
+  if(!options.headless){
+   const gate=await client.getSupervisedController(application,browserSession.sessionId);
+   assert(gate.present&&gate.accepted&&gate.launchClaimed,'Visible employer browser requires the real connected controller and launch claim');
+   assert(controllerPage&&!controllerPage.isClosed());launchEvents.push('CONTROLLER_READY_ACKNOWLEDGED');visibleLaunches++;
+  }
+  employerBrowser=await chromium.launch({headless:options.headless});
+  if(!options.headless)launchEvents.push('VISIBLE_EMPLOYER_OPENED');
+  const ownedBrowser=employerBrowser;
+  return {newContext:async options=>{
+   const context=await ownedBrowser.newContext(options);
    await context.route('**/*',route=>{
     const request=route.request(),url=new URL(request.url());
     assert.equal(url.origin,'https://inspection-fixture.example','Employer requests must stay within the synthetic site');
@@ -42,14 +49,14 @@ try{
     if(url.pathname==='/captcha')body='<p>Synthetic verification frame</p>';
     else if(url.pathname==='/login')body+='<form method="post" action="/sign-in"><label>Account<input name="username"></label><label>Password<input name="password" type="password"></label><button>Sign in</button></form>';
     else if(url.pathname==='/choose')body+=`<button type="button" onclick="location.href='/verification'">Apply</button>`;
-    else if(url.pathname==='/application'&&mode!=='verification')body+='<a href="/login">Continue to employer account</a>';
+    else if(url.pathname==='/application'&&mode==='journey')body+='<a href="/login">Continue to employer account</a>';
     else body+=`<iframe title="Verification challenge" src="/captcha"></iframe><button type="button" id="complete-verification" onclick="document.querySelector('iframe').remove();document.querySelector('#application-section').hidden=false">Complete synthetic verification</button><section id="application-section" hidden><form><label for="email">Email</label><input id="email" required></form></section>`;
     return route.fulfill({contentType:'text/html',body});
    });
    return context;
-  },isConnected:()=>employerBrowser.isConnected(),close:()=>employerBrowser.close(),
- })},undefined,preparation).then(provider=>({provider}),error=>({error})).then(outcome=>{workerOutcome=outcome;return outcome;});
- const deadline=Date.now()+30000;
+  },isConnected:()=>ownedBrowser.isConnected(),close:()=>ownedBrowser.close(),
+ };}},undefined,preparation).then(provider=>({provider}),error=>({error})).then(outcome=>{workerOutcome=outcome;if(outcome.error)console.error('CONTROLLED_WORKER_FAILURE',outcome.error);return outcome;});
+ const deadline=Date.now()+45000;
  while(Date.now()<deadline){
   if(workerOutcome?.error)throw workerOutcome.error;
   const tasks=await request(`/api/applications/${application}/human-review`);
@@ -60,8 +67,9 @@ try{
  assert(task,'A durable retained inspection task must be available');
  browserSession=await request(`/api/applications/${application}/supervised-browser-session`);
  assert.equal(browserSession.preparationSessionId,preparation);
- assert.equal(browserSession.state,'WAITING_FOR_HUMAN');
- const employer=employerBrowser.contexts()[0].pages()[0];
+ assert.equal(browserSession.state,'INITIALIZED');
+ let employer=employerBrowser.contexts()[0].pages()[0];
+ launchEvents.push("CONTROLLER_SESSION_ESTABLISHED");
  assert.equal(employer.url(),source);
  if(mode==='verification')assert.equal(await employer.locator('#email').inputValue(),'');
  controllerBrowser=await chromium.launch({headless:false});
@@ -86,11 +94,16 @@ try{
    throw error;
   }
  });
- const controller=controllerPage=await context.newPage();
+ const controller=controllerPage=await context.newPage();launchEvents.push("CONTROLLER_OPENED");
  await controller.goto(`${ui}/human-review-controller?applicationId=${application}&taskId=${task.id}`);
  await controller.getByRole('heading',{name:saved.jobIdentity.company,exact:true}).waitFor();
  const open=controller.getByRole('button',{name:'Return to employer browser',exact:true});
  await open.waitFor();
+ const revealDeadline=Date.now()+15000;
+ while(Date.now()<revealDeadline&&(!visibleLaunches||!employerBrowser.contexts()[0]?.pages()[0]))await new Promise(resolve=>setTimeout(resolve,50));
+ assert.equal(visibleLaunches,1);employer=employerBrowser.contexts()[0].pages()[0];await employer.waitForLoadState('domcontentloaded');
+ assert.deepEqual(launchEvents,['CONTROLLER_SESSION_ESTABLISHED','CONTROLLER_OPENED','CONTROLLER_READY_ACKNOWLEDGED','VISIBLE_EMPLOYER_OPENED']);
+ console.log('VERIFIED_CONTROLLER_BEFORE_EMPLOYER '+launchEvents.join(' -> '));
  await open.click();
  assert.equal(employer.url(),source);
  if(mode==='lost'){
@@ -152,6 +165,8 @@ try{
  }
 }finally{
  closing=true;
+ if(!browserSession){browserSession=await request(`/api/applications/${application}/supervised-browser-session`).catch(()=>null);if(browserSession&&!task){const tasks=await request(`/api/applications/${application}/human-review`);task=tasks.find(t=>t.externalControlId?.startsWith('CAREEROS_READ_ONLY_INSPECTION:INITIAL_OBSERVATION_'));}}
+
  await controllerPage?.goto('about:blank').catch(()=>{});
  await controllerContext?.unrouteAll({behavior:'ignoreErrors'});
  if(browserSession){

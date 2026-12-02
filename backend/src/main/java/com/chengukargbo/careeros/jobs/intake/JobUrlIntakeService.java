@@ -20,7 +20,9 @@ import com.chengukargbo.careeros.preparation.PreparationAuthorityService;
 @Service
 public class JobUrlIntakeService {
  public record Result(String state,String message,JobOpportunityResponse job,Long applicationId,String provider,
-   String postingUrl,String sourceUrl,OffsetDateTime observedAt,List<String> missing,PreparationAuthorityService.Constraint eligibility){}
+   String postingUrl,String sourceUrl,OffsetDateTime observedAt,List<String> missing,PreparationAuthorityService.Constraint eligibility,Map<String,String> preview){
+  public Result(String state,String message,JobOpportunityResponse job,Long applicationId,String provider,String postingUrl,String sourceUrl,OffsetDateTime observedAt,List<String> missing,PreparationAuthorityService.Constraint eligibility){this(state,message,job,applicationId,provider,postingUrl,sourceUrl,observedAt,missing,eligibility,Map.of());}
+ }
  @org.springframework.beans.factory.annotation.Autowired private BrowserJobReader browser;
  private final List<OfficialJobPostingSource> sources;private final ApplicationUrlService urls;private final JobOpportunityRepository jobs;
  private final JobOpportunityService jobService;private final CompanyRepository companies;private final ApplicationRepository applications;
@@ -29,10 +31,11 @@ public class JobUrlIntakeService {
  private final JdbcTemplate jdbc;private final TransactionTemplate transaction;
  public JobUrlIntakeService(List<OfficialJobPostingSource> sources,ApplicationUrlService urls,JobOpportunityRepository jobs,JobOpportunityService jobService,CompanyRepository companies,ApplicationRepository applications,ApplicationService applicationService,ApplicationGenerationContextService contexts,PreparationAuthorityService eligibility,JdbcTemplate jdbc,PlatformTransactionManager manager,com.chengukargbo.careeros.automation.ApplicationAutomationService automation){this.automation=automation;this.sources=sources;this.urls=urls;this.jobs=jobs;this.jobService=jobService;this.companies=companies;this.applications=applications;this.applicationService=applicationService;this.contexts=contexts;this.eligibility=eligibility;this.jdbc=jdbc;transaction=new TransactionTemplate(manager);}
  public Result add(String input){
-  Result result=addObserved(input);
+  Result result;try{result=addObserved(input);}catch(RuntimeException failure){result=failure("PERSISTENCE_FAILED","CareerOS could not save this posting. Retry or review its details manually. No application execution was authorized.");}
   // Small bounded outcome in the existing backend log; never query tokens, descriptions or applicant facts.
   String destination="invalid";try{URI u=URI.create(input);destination=u.getHost()+u.getPath();}catch(RuntimeException ignored){}
-  org.slf4j.LoggerFactory.getLogger(getClass()).info("JOB_URL_INTAKE destination={} outcome={} duplicate={} missing={}",destination,result.state(),"EXISTING_JOB_FOUND".equals(result.state()),result.missing());
+  String observed="none";try{URI u=URI.create(result.postingUrl());observed=u.getHost()+u.getPath();}catch(RuntimeException ignored){}
+  org.slf4j.LoggerFactory.getLogger(getClass()).info("JOB_URL_INTAKE destination={} observed={} method={} outcome={} duplicate={} fields={} missing={}",destination,observed,result.provider()==null?"BROWSER_OR_NOT_STARTED":"GENERIC_HTML".equals(result.provider())?"BROWSER_VISIBLE":"OFFICIAL_SOURCE",result.state(),"EXISTING_JOB_FOUND".equals(result.state()),result.job()==null?result.preview().keySet():List.of("title","employer","description","location"),result.missing());
   return result;
  }
  private Result addObserved(String input){
@@ -59,10 +62,15 @@ public class JobUrlIntakeService {
     case "SIGN_IN_REQUIRED" -> "This posting requires sign-in. Add its public details manually. Nothing was authorized.";
     case "POSTING_UNAVAILABLE" -> "This posting is no longer publicly available. Nothing was changed.";
     case "MISSING_JOB_IDENTITY" -> "CareerOS could not identify one job on this page. Use a direct posting link or add its details manually.";
+    case "BROWSER_UNAVAILABLE" -> "CareerOS could not start its job reader. Retry after the browser service is available, or add details manually.";
+    case "UNSAFE_DESTINATION" -> "This link reached a destination CareerOS cannot safely inspect. Use a public employer posting or add details manually.";
+    case "NAVIGATION_FAILED" -> "The public posting did not load. Check the link and retry, or add its details manually.";
     case "PAGE_INACCESSIBLE" -> "The posting could not be accessed publicly. Check the link or add its details manually.";
     default -> "CareerOS could not verify all job details. Add the missing information manually. Nothing was authorized.";
    };
-   return new Result(o.state(),message,null,null,null,o.postingUrl(),input.toString(),OffsetDateTime.now(),o.missing()==null?List.of():o.missing(),null);
+   Map<String,String> preview=new LinkedHashMap<>();
+   if(o.title()!=null)preview.put("Job title",o.title());if(o.company()!=null)preview.put("Employer",o.company());if(o.location()!=null)preview.put("Location",o.location());if(o.text()!=null)preview.put("Description",o.text());
+   return new Result(o.state(),message,null,null,null,o.postingUrl(),input.toString(),OffsetDateTime.now(),o.missing()==null?List.of():o.missing(),null,Map.copyOf(preview));
   }
   try{
    String destination=urls.normalize(o.postingUrl());if(destination==null||!destination.startsWith("https:")||o.title()==null||o.title().isBlank()||o.title().length()>200||o.company()==null||o.company().isBlank()||o.company().length()>200||o.text()==null||o.text().length()<100||o.text().length()>200000||o.location()!=null&&o.location().length()>200)throw new IllegalArgumentException();

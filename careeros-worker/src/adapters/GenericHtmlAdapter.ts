@@ -435,7 +435,7 @@ export async function collectSharedFormObservation(page:Page,formSelector:string
     return form.evaluate(form => {
       const controls = Array.from(form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
         "input:not([type=hidden]):not([type=submit]):not([type=button]),textarea,select,[role=combobox]:not(input):not(select)"));
-      const required=(e:Element)=>e.hasAttribute('required')||e.getAttribute('aria-required')==='true'||!!e.closest('fieldset[aria-required="true"],[role=group][aria-required="true"]');
+      const required=(e:Element)=>e.hasAttribute('required')||e.getAttribute('aria-required')==='true'||!!e.closest('fieldset[aria-required="true"],[role=group][aria-required="true"]')||[...((e as HTMLInputElement).labels??[])].some(l=>/[*✱]\s*$/.test(l.textContent??''))||/[*✱]\s*$/.test(e.closest('fieldset')?.querySelector(':scope > legend')?.textContent??'');
       const identity = (control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement) =>
         control.id ? `id:${control.id}` : control.name ? `name:${control.name}` : null;
       const label = (control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement) => {
@@ -500,5 +500,8 @@ export async function collectSharedFormObservation(page:Page,formSelector:string
             autocomplete:control.getAttribute('autocomplete'),scopeLabel:sectionLabel} });
       });
       return { questions, materialRequirements };
+    }).catch(error=>{
+      if(String(error).includes('CUSTOM_FIELD_IDENTITY_MISSING'))throw new ObservationContractError('CUSTOM_FIELD_IDENTITY_MISSING');
+      throw error;
     });
 }

@@ -29,8 +29,8 @@ fixture observer does not register live Ashby survey confirmation support.
 
 CareerOS Core owns applicant consent, approved application snapshots, scope
 validation, durable execution state, idempotency, task and batch ownership,
-recovery decisions, and verified lifecycle transitions. Provider adapters own
-form inspection, exact field identities, upload protocols, submission controls,
+recovery decisions, and verified lifecycle transitions. Shared browser inspection reads ordinary controls. Provider adapters add
+verified field identities, dynamic provider semantics, upload protocols, submission controls,
 and interpretation of provider acknowledgments.
 
 ## Browser-first execution
@@ -55,6 +55,35 @@ allowlist when enabled. Applicant-led completion opens the existing browser unde
 applicant control. Automated execution uses the shared orchestration and authorization
 services with provider-specific evidence surfaced as typed results. Core records the
 outcome and enforces recovery and duplicate-submission boundaries.
+
+## Shared job and form inspection
+
+URL intake prefers a supported official posting source and otherwise uses the existing
+worker in an isolated, read-only browser mode. The fallback collects a single visible
+job title, employer, description and location when identifiable; missing facts remain
+unknown and are shown for manual review. It grants no application authority. HTTPS GET
+requests use validated public IPv4 addresses pinned at socket lookup, bounded redirects
+and response sizes, without applicant cookies or credentials. IPv6-only sources and
+pages requiring authentication, verification or unsupported hydration remain unavailable.
+Intake outcomes are recorded in bounded backend logs without URL query tokens.
+
+Generic HTML and Greenhouse observation use one shared DOM collector for native controls,
+choice groups, associated labels, ARIA requiredness and observable custom dropdowns.
+Greenhouse augments that snapshot with its verified upload-widget identities and preserves
+existing native-option identifiers. Reading a grouped selection does not grant interaction
+support: current planning still blocks selections without verified execution/readback.
+A missing stable control identity stops inspection explicitly rather than omitting a question.
+
+Visible employer launches pass through the shared controller-readiness boundary. Background
+inspection and full automatic execution need no companion until assistance is necessary.
+Before any employer mutation, a background session can transfer its storage state and current
+safe destination into the gated headed browser; subsequent assistance retains that page.
+Read-only inspection readiness reuses its existing task, not execution consent. The actual
+controller posts presence before launch is claimed; popup failure leaves the task waiting
+for a deliberate controller-opening action. A background session that has already begun
+employer mutation cannot be reconstructed solely to display it: it stops for evidence review
+rather than replaying fields, attachments or submission. That late visibility transition
+remains unsupported; explicit supervised workflows already start with a headed browser.
 
 ## Shared browser observation and assistance
 

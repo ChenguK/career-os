@@ -1,7 +1,8 @@
+import {launchEmployerBrowser} from './EmployerBrowserLaunch.js';
 import {createHash} from 'node:crypto';
 import {waitForCareerOsCommand} from './continuousSessionWorker.js';
 import {discoverApplicationPage,assessInspectionRequest} from './AdaptivePageDiscovery.js';
-import {chromium,type Browser,type BrowserContext,type Request} from "playwright";
+import {type Browser,type BrowserContext,type Request} from "playwright";
 import {AtsAdapterRegistry} from "./adapters/AtsAdapterRegistry.js";
 import type {ReadOnlyObservationCapability,InspectionRequestEvidence} from "./adapters/AtsAdapter.js";
 import type {FormIdentity,FormObservation,ObservedQuestionRecord} from "./domain.js";
@@ -83,7 +84,7 @@ export async function runProviderFormInspection(app:number,inspectionId:string,c
   if(capability.safetyContractVersion!==contract.safetyContractVersion)throw new Error('Unsupported inspection contract');
   if(options.retainForReview){const review=await deps.client.retainProviderInspectionReview(app,inspectionId,claimToken);reviewSession=review.sessionId;}
   const inspect=async()=>{
-   checkDeadline();browser=await (deps.launchBrowser??(()=>chromium.launch({headless:!options.retainForReview})))();if(stopped){await browser.close();checkDeadline();}checkDeadline();
+   checkDeadline();browser=await launchEmployerBrowser(deps,reviewSession?{applicationId:app,sessionId:reviewSession}:undefined);if(stopped){await browser.close();checkDeadline();}checkDeadline();
    context=await browser.newContext({serviceWorkers:'block'});
    if(options.retainForReview){await context.routeWebSocket('**/*',socket=>socket.close());await context.exposeBinding('__careerosInspectionChanged',()=>{reviewChanged=true;});await context.addInitScript(()=>{for(const event of ['input','change'])document.addEventListener(event,()=>{void (window as unknown as {__careerosInspectionChanged:()=>Promise<void>}).__careerosInspectionChanged();},true);});}if(stopped){await context.close();checkDeadline();}checkDeadline();
    await installReadOnlyRequestGuard(context,capability,contract.identity.normalizedFormUrl,(navigation,provider,request)=>{navigationBlocked||=navigation;criticalRequestBlocked||=provider&&request?.hydration!=='NO';},undefined,()=>false,request=>{if(reviewSession&&request.origin==='PROVIDER'&&!request.permitted&&['APPLICATION_MUTATION','UNKNOWN_POST'].includes(request.classification))reviewChanged=true;if(discoveryInteractionStarted&&!request.permitted&&['APPLICATION_MUTATION','UNKNOWN_POST'].includes(request.classification))discoveryActionBlocked=true;request.assessment=assessInspectionRequest(request,{inspectionAuthorized:true,historicalOutcome:'UNKNOWN'});if(evidence.requests.length<24)evidence.requests.push(request);else if(!request.permitted){const index=evidence.requests.findIndex(saved=>saved.permitted);if(index>=0)evidence.requests[index]=request;}});

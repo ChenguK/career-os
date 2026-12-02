@@ -3,7 +3,7 @@ import {render,screen,waitFor} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ReadOnlyInspectionControls from './ReadOnlyInspectionControls';
 import {getActiveSupervisedBrowserSession,getSupervisedBrowserSession,commandSupervisedBrowserSession,type HumanReviewTask,type SupervisedBrowserSession} from '../api/applicationsApi';
-vi.mock('../api/applicationsApi',()=>({getActiveSupervisedBrowserSession:vi.fn(),getSupervisedBrowserSession:vi.fn(),commandSupervisedBrowserSession:vi.fn()}));
+vi.mock('../api/applicationsApi',()=>({getLatestSupervisedBrowserSession:vi.fn().mockResolvedValue(null),presentSupervisedController:vi.fn().mockResolvedValue({present:true}),getActiveSupervisedBrowserSession:vi.fn(),getSupervisedBrowserSession:vi.fn(),commandSupervisedBrowserSession:vi.fn()}));
 const task={id:7,applicationId:9,preparationSessionId:3,state:'IN_PROGRESS',externalControlId:'CAREEROS_READ_ONLY_INSPECTION:private-id'} as HumanReviewTask;
 const session={sessionId:'opaque-private',applicationId:9,preparationSessionId:3,state:'WAITING_FOR_HUMAN',command:'NONE',commandVersion:0,active:true,finalizationState:null} as SupervisedBrowserSession;
 beforeEach(()=>{vi.resetAllMocks();vi.mocked(getActiveSupervisedBrowserSession).mockResolvedValue(session);vi.mocked(getSupervisedBrowserSession).mockResolvedValue(session);vi.mocked(commandSupervisedBrowserSession).mockResolvedValue(session);});

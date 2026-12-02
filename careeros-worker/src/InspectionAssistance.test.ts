@@ -45,6 +45,7 @@ it.each(['verification','popup','login','cancel','lost','mismatch','empty','bloc
  let workerBrowser:Browser|undefined;
  const view=()=>({sessionId:'owned-inspection',applicationId:203,preparationSessionId:202,state,command,commandVersion:1,active:!['ENDED','FAILED','CANCELLED'].includes(state),finalizationState:null});
  const client={
+  requireSupervisedController:vi.fn(),getSupervisedController:vi.fn(async()=>({accepted:true,present:true,launchClaimed:false})),claimSupervisedControllerLaunch:vi.fn(),
   getPreparation:vi.fn(async()=>({capability:'INSPECTION',jobIdentity:{company:'Fixture Company',title:'Software Engineer',applicationUrl:start},session:{id:202,applicationId:203,state:preparationState,normalizedFormUrl:start}})),
   getAutomation:vi.fn(async()=>({state:'APPROVED_FOR_PREP',submissionMode:'PREPARE_ONLY'})),
   getLock:vi.fn(async()=>({lockState:'NOT_SUBMITTED'})),

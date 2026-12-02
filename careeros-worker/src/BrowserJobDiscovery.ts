@@ -3,6 +3,7 @@ import {request as httpsRequest} from 'node:https';
 import {isIP} from 'node:net';
 import {chromium,type Browser,type Page} from 'playwright';
 import {observeBrowser} from './BrowserObservation.js';
+import {readOnlyRequestAllowed} from './providerFormInspectionWorker.js';
 
 export function publicJobUrl(value:string):URL {
  const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password||u.port||u.hostname==='localhost'||u.hostname.endsWith('.localhost')||isIP(u.hostname.replaceAll('[','').replaceAll(']','')))throw new Error('UNSAFE_URL');u.hash='';return u;
@@ -16,6 +17,8 @@ export interface BrowserJob {state:string;sourceUrl:string;postingUrl:string|nul
 export async function readBrowserJob(page:Page,sourceUrl:string):Promise<BrowserJob>{
  const observation=await observeBrowser(page);
  const base={sourceUrl,postingUrl:page.url(),title:null,company:null,text:null,location:null,method:'BROWSER_VISIBLE',missing:[]};
+ if(observation.condition==='CLOSED')return {...base,state:'POSTING_UNAVAILABLE'};
+ if(observation.condition==='INVALID_DESTINATION')return {...base,state:'MISSING_JOB_IDENTITY'};
  if(['VERIFICATION','POSSIBLE_VERIFICATION','AUTHENTICATION'].includes(observation.condition))return {...base,state:observation.condition==='AUTHENTICATION'?'SIGN_IN_REQUIRED':'VERIFICATION_REQUIRED'};
  return page.evaluate(({sourceUrl})=>{
   const visible=(e:Element)=>e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
@@ -43,13 +46,13 @@ export async function readBrowserJob(page:Page,sourceUrl:string):Promise<Browser
  },{sourceUrl});
 }
 export async function discoverBrowserJob(url:string,launch:()=>Promise<Browser>=()=>chromium.launch()):Promise<BrowserJob>{
- const initial=publicJobUrl(url);let browser:Browser|undefined;
- try{browser=await launch();const context=await browser.newContext({serviceWorkers:'block',acceptDownloads:false});let navigations=0;
+ const initial=publicJobUrl(url);let browser:Browser|undefined;let restricted=false;
+ try{browser=await launch();const context=await browser.newContext({serviceWorkers:'block',acceptDownloads:false});await context.routeWebSocket('**/*',socket=>socket.close());let navigations=0;
   await context.route('**/*',async route=>{
    const r=route.request();try{
-    const destination=publicJobUrl(r.url());if(r.method()!=='GET'||['websocket','eventsource'].includes(r.resourceType()))return route.abort();
+    let destination:URL;try{destination=publicJobUrl(r.url());}catch{restricted=true;return route.abort();}if(!readOnlyRequestAllowed(r)||r.method()!=='GET'||['websocket','eventsource'].includes(r.resourceType()))return route.abort();
     if(r.isNavigationRequest()&&r.frame()===r.frame().page().mainFrame()&&++navigations>5)return route.abort();
-    const addresses=await lookup(destination.hostname,{all:true,family:4});if(!addresses.length||addresses.some(a=>!publicJobAddress(a.address)))return route.abort();
+    const addresses=await lookup(destination.hostname,{all:true,family:4});if(!addresses.length||addresses.some(a=>!publicJobAddress(a.address))){restricted=true;return route.abort();}
     // Pin the validated address at the actual socket lookup, including all redirected/subresource requests.
     const result=await new Promise<{status:number;headers:Record<string,string>;body:Buffer}>((resolve,reject)=>{
      const req=httpsRequest(destination,{method:'GET',headers:{Accept:'text/html,application/json,*/*;q=0.5'},lookup:(_host,_options,callback)=>callback(null,addresses[0].address,4),timeout:10000},response=>{
@@ -62,5 +65,6 @@ export async function discoverBrowserJob(url:string,launch:()=>Promise<Browser>=
   if(response?.status()===404||response?.status()===410)return {state:'POSTING_UNAVAILABLE',sourceUrl:url,postingUrl:page.url(),title:null,company:null,text:null,location:null,method:'BROWSER_VISIBLE',missing:[]};
   if(response&&response.status()>=400)return {state:'PAGE_INACCESSIBLE',sourceUrl:url,postingUrl:page.url(),title:null,company:null,text:null,location:null,method:'BROWSER_VISIBLE',missing:[]};
   return await readBrowserJob(page,url);
- }finally{await browser?.close();}
+ }catch{return {state:!browser?'BROWSER_UNAVAILABLE':restricted?'UNSAFE_DESTINATION':'NAVIGATION_FAILED',sourceUrl:url,postingUrl:null,title:null,company:null,text:null,location:null,method:'BROWSER_VISIBLE',missing:[]};}
+ finally{await browser?.close();}
 }

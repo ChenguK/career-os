@@ -49,6 +49,7 @@ class FailedObservationRetryPostgresTest {
    assertThat(jdbc.queryForObject("select count(*) from observation_worker_launches where session_id=?",Integer.class,session)).isZero();
   }finally{org.springframework.test.context.transaction.TestTransaction.start();}
  }
+ @Test void headedControllerFirstVerificationJourney()throws Exception{headedControllerReturnsTheActualRetainedInspectionPage("verification");}
  @ParameterizedTest @ValueSource(strings={"verification","journey","lost"})
  void headedControllerReturnsTheActualRetainedInspectionPage(String mode)throws Exception{
   jdbc.update("delete from observation_diagnostics where session_id=?",session);
@@ -252,6 +253,26 @@ class FailedObservationRetryPostgresTest {
  }
  @ParameterizedTest @ValueSource(strings={"providerMutated","formDiscovered","collectionBegan","normalizationBegan","persistenceBegan","persistenceCompleted"})
  void rechecksChangedEvidenceAtRetry(String field){assertThat(preparation.canRetryObservation(app)).isTrue();jdbc.update("update observation_diagnostics set evidence_json=? where session_id=?",PROOF.replace("\""+field+"\":false","\""+field+"\":true"),session);assertThat(preparation.canRetryObservation(app)).isFalse();assertThatThrownBy(()->preparation.retryObservation(app)).hasMessageContaining("safe retry");}
+ @Autowired com.chengukargbo.careeros.humanreview.SupervisedBrowserSessionService browsers;
+ @Test void laterAssistanceCannotOverrideTheOriginalControllerPauseOrLaunchClaim(){
+  var lifecycle=browsers.create(app,session);var gate=browsers.requireController(lifecycle.sessionId(),app);
+  browsers.controllerPresence(lifecycle.sessionId(),app);browsers.controllerDecision(lifecycle.sessionId(),app,true);browsers.claimControllerLaunch(lifecycle.sessionId(),app);browsers.state(lifecycle.sessionId(),"ACTIVE");
+  browsers.controllerDecision(lifecycle.sessionId(),app,false);
+  var later=humans.queue(app,null,com.chengukargbo.careeros.handoff.HumanActionRequest.Category.COMPLETE_HUMAN_CHALLENGE,"Fixture verification",null,session);
+  jdbc.update("update application_human_review_tasks set supervised_browser_session_id=(select id from supervised_browser_sessions where opaque_id=?) where id=?",lifecycle.sessionId(),later.id());entities.clear();
+  var current=browsers.controllerStatus(lifecycle.sessionId(),app);assertThat(current.taskId()).isEqualTo(gate.taskId());assertThat(current.accepted()).isFalse();assertThat(current.launchClaimed()).isTrue();
+ }
+ @Test void inspectionControllerPresencePrecedesVisibleLaunchWithoutGrantingExecution(){
+  var retained=browsers.createInspection(app,session,"INITIAL_OBSERVATION_VERIFICATION_"+session);
+  var gate=browsers.requireController(retained.sessionId(),app);assertThat(gate.present()).isFalse();
+  assertThatThrownBy(()->browsers.claimControllerLaunch(retained.sessionId(),app)).hasMessageContaining("ready, connected");
+  assertThatThrownBy(()->browsers.command(retained.sessionId(),"HAND_BACK",app,retained.taskId())).hasMessageContaining("still opening");
+  assertThat(browsers.controllerPresence(retained.sessionId(),app).present()).isTrue();
+  assertThat(browsers.claimControllerLaunch(retained.sessionId(),app).launchClaimed()).isTrue();
+  assertThatThrownBy(()->browsers.claimControllerLaunch(retained.sessionId(),app)).hasMessageContaining("ready, connected");
+  assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Integer.class,app)).isZero();
+  assertThat(jdbc.queryForObject("select count(*) from preparation_execution_authorizations where application_id=?",Integer.class,app)).isZero();
+ }
  @Test void cogStyleReadOnlyCollectionFailureAllowsFreshInspectionButPreservesFailedSession(){
   jdbc.update("update observation_diagnostics set phase='CONTROL_COLLECTION',evidence_json=? where session_id=?",PROOF.replace("\"formDiscovered\":false","\"formDiscovered\":true").replace("\"collectionBegan\":false","\"collectionBegan\":true").replace("}",",\"category\":\"CUSTOM_VALIDATION_UNSUPPORTED\"}"),session);
   assertThat(preparation.canRetryObservation(app)).isTrue();var next=preparation.retryObservation(app);assertThat(next.session().id()).isNotEqualTo(session);assertThat(jdbc.queryForObject("select state from application_preparation_sessions where id=?",String.class,session)).isEqualTo("FAILED");

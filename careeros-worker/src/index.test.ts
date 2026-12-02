@@ -92,7 +92,7 @@ describe("worker startup", () => {
         questionText: "Email", answerType: "TEXT", required: true,
         pageKey: "application", displayOrder: 0, options: [] }], materialRequirements: [] }),
     };
-    const page = { goto: vi.fn(), url: () => "https://jobs.ashbyhq.com/acme/job-1" };
+    const page = { isClosed:()=>false,context:()=>({browser:()=>({isConnected:()=>true})}),evaluate:vi.fn().mockResolvedValue({frameHints:0,interstitial:false,possible:false,signIn:false,invalid:false,closed:false}),goto: vi.fn(), url: () => "https://jobs.ashbyhq.com/acme/job-1" };
     const context = { route: vi.fn(), newPage: vi.fn().mockResolvedValue(page), close: vi.fn() };
     const browser = { newContext: vi.fn().mockResolvedValue(context), close: vi.fn() };
 

@@ -1,4 +1,4 @@
-import {applicationActionFeedback,type ApplicationActionOutcome} from "./needsYouPresentation";
+import {currentAssistance,applicationActionFeedback,type ApplicationActionOutcome} from "./needsYouPresentation";
 import ApplicationConstraint from "./ApplicationConstraint";
 import {useCallback,useEffect,useRef,useState} from "react";
 import {batchAction,createApplicationBatch,getApplicationBatches,type ApplicationBatch,type BatchItem} from "../api/applicationBatchesApi";
@@ -11,14 +11,14 @@ function applicantReason(message:string|undefined,fallback:string){return messag
 function applicationProgress(activity:ApplicationActivity){
  const {row,batch,execution,upload,browser,preparation,outcome}=activity;
  const action=row.nextBoundary?.action;
- if(row.nextBoundary?.kind==="INSPECTION_SIGN_IN"||row.nextBoundary?.kind==="INSPECTION_VERIFICATION"||row.nextBoundary?.kind==="INSPECTION_ASSISTANCE")
-  return {label:"Needs You",
-    message:"Open the retained employer browser, complete this step, then hand back to CareerOS.",start:false};
+ const assistance=currentAssistance(row.nextBoundary?.kind,row.nextBoundary?.safeReason);
+ if(assistance&&(action?.kind==='REVIEW'||row.nextBoundary?.kind?.startsWith('INSPECTION_')))
+  return {label:'Needs You',message:`${assistance.title}. ${assistance.message}`,start:false};
  if(outcome?.resultCode==="JOB_CLOSED")return {label:"Unavailable",message:"This position is no longer accepting applications.",start:false};
  if(action?.kind==="EDIT_MATERIALS")return {label:"Needs You",message:action.reason,start:false};
  if(action?.kind==="EDIT_LINK")return {label:"Needs You",message:action.reason,start:false};
  if(row.nextBoundary?.kind==="JOB_CONTEXT_CAPTURE"&&action?.kind!=="CHECK_STATUS")return {label:"Needs job details",message:row.nextBoundary.safeReason??"CareerOS needs the job description to continue. It will try to retrieve it from the employer’s posting.",start:false};
- if(action?.kind==="NONE"&&["SAVED","PREPARING"].includes(row.status??""))return {label:"Unavailable",message:action.reason,start:false};
+ if(action?.kind==="NONE"&&["SAVED","PREPARING"].includes(row.status??""))return {label:preparation?.session?.state==="FAILED"?"Preparation stopped":"Unavailable",message:action.reason,start:false};
  if(action?.kind==="START"&&outcome?.resultCode==="PROCESSOR_LAUNCH_FAILED")return {label:"Preparation failed",message:"CareerOS could not start the application worker. Retry authorizes CareerOS to complete and submit this application using your approved information and documents, including permitted evidence-supported writing.",start:true};
  if(action?.kind==="START")return {label:"Ready to start",message:"CareerOS will complete and submit this application using your approved information and documents, including automatically preparing and selecting evidence-supported writing where the employer permits it. Anything requiring your attention will go to Needs You.",start:true};
  if(action?.kind==="CONTINUE")return {label:"Ready to continue",message:action.reason,start:false};
@@ -63,7 +63,7 @@ export default function ApplicationProgress({row,dirty,revision,onReview,onEditL
  async function review(){setReviewing(true);setError("");setFallbackUrl(null);setNotice("Opening the current Needs You step…");try{const message=await onReview(activity.execution||activity.upload?"APPLICATION_EXECUTION":(activity.row.nextBoundary?.action?.kind==="EDIT_MATERIALS"||activity.row.nextBoundary?.resultCode==="RESUME_SELECTION_REQUIRED")?"RESUME_SELECTION":activity.row.nextBoundary?.kind);if(message&&typeof message!=="string"&&message.fallbackUrl?.startsWith("/human-review-controller?"))setFallbackUrl(message.fallbackUrl);const feedback=applicationActionFeedback(message);if(feedback.failed){setError(feedback.message);setNotice("");}else setNotice(feedback.message);}catch{setError("CareerOS couldn't open this step. Nothing was submitted. Please try again.");setNotice("");}finally{setReviewing(false);}}
  function editLink(){const feedback=applicationActionFeedback(onEditLink());setError(feedback.failed?feedback.message:"");setNotice(feedback.failed?"":feedback.message);}
  const progress=applicationProgress(activity),current=activity.row,ready=loaded&&checkedRevision===revision;
- const needs=progress.label.startsWith("Needs You")||progress.label==="Unavailable"||progress.label==="Failed";
+ const needs=progress.label.startsWith("Needs You")||progress.label==="Unavailable"||progress.label==="Preparation stopped"||progress.label==="Failed";
  const eligibilityConflict=progress.label==="Not a match";
  const retryAvailable=!["EDIT_LINK","EDIT_MATERIALS","REVIEW","CHECK_STATUS"].includes(current.nextBoundary?.action?.kind??"")&&ready&&progress.label!=="Preparation failed"&&!eligibilityConflict&&activity.preparation?.observationRetryAvailable&&!activity.batch&&!activity.execution&&!activity.upload&&!activity.browser?.active;
  const action=current.nextBoundary?.action;

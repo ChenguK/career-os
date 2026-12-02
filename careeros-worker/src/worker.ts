@@ -1,3 +1,4 @@
+import {launchEmployerBrowser} from './EmployerBrowserLaunch.js';
 import {observeBrowser} from './BrowserObservation.js';
 import {verifyJobPageIdentity} from "./JobPageIdentity.js";
 import {ObservationContractError} from "./ObservationContract.js";
@@ -24,7 +25,7 @@ export interface WorkerDependencies {
   createAdapters?: () => AtsAdapter[];
   /** Injection-only compatibility for tests; production uses the lazy factory. */
   adapters?: AtsAdapter[];
-  launchBrowser?: () => Promise<Browser>;
+  launchBrowser?: (options?:{headless:boolean}) => Promise<Browser>;
   reuseExistingPage?:boolean;
   /** Retain the existing execution page after verified fields, without upload authority. */
   onApprovedFieldsPrepared?: (page:import('playwright').Page,contract:import('./domain.js').PreparationExecutionContract)=>Promise<void>;
@@ -220,6 +221,7 @@ export async function runApplication(applicationId: number,
     await dependencies.client.markOpening(applicationId, preparation.session.id);
     let retainedAssistance:{sessionId:string;taskId:number}|undefined;
     let humanAssistanceActive=false;
+    let employerVisible=false;
     let manualAuthentication:{url:string;page:import("playwright").Page}|null=null;
     let browser: Browser | undefined;
     let context: BrowserContext | undefined;
@@ -237,10 +239,10 @@ export async function runApplication(applicationId: number,
     };
     try {
       await checkpoint('FORM_DISCOVERY');
-      browser = await (dependencies.launchBrowser ?? (() => chromium.launch(observationSessionId===undefined?{}:{headless:false,args:["--start-minimized"]})))();
+      browser = await launchEmployerBrowser(dependencies);
       context = await browser.newContext({serviceWorkers:"block"});
       let restrictedDestination = false;
-      await context.route("**/*", async route => {
+      const inspectionRoute:Parameters<BrowserContext["route"]>[1] = async route => {
         const request = route.request();
         // A popup's first navigation can be routed before Playwright creates its frame.
         let frame: import('playwright').Frame | undefined;
@@ -252,12 +254,12 @@ export async function runApplication(applicationId: number,
           try{humanChallenge=inspectionChallengeOrigin(request.url())!==null&&inspectionChallengeOrigin(request.url())===inspectionChallengeOrigin(frame.url());}catch{/* Unknown challenge destinations remain blocked. */}
         }
         let hydration=false;
-        if(humanAssistanceActive&&!humanAuthentication&&!humanChallenge&&request.method()==="POST"){
+        if(!humanAuthentication&&!humanChallenge&&request.method()==="POST"){
           const evidence=adapter.capabilities?.readOnlyObservation?.classifyRequest?.(request,preparation.session!.normalizedFormUrl);
           hydration=evidence?.permitted===true&&evidence.classification==="VERIFIED_READ_ONLY_HYDRATION"&&evidence.hydration==="YES"&&evidence.origin==="PROVIDER"&&evidence.route==="GRAPHQL";
         }
         const writeRequest=!["GET","HEAD","OPTIONS"].includes(request.method());
-        if((adapter instanceof GenericHtmlAdapter||humanAssistanceActive)&&writeRequest&&!humanAuthentication&&!humanChallenge&&!hydration){
+        if(writeRequest&&!humanAuthentication&&!humanChallenge&&!hydration){
           await route.abort("blockedbyclient");
           return;
         }
@@ -274,7 +276,8 @@ export async function runApplication(applicationId: number,
           if (!allowed) { restrictedDestination = true; await route.abort("blockedbyclient"); return; }
         }
         await route.fallback();
-      });
+      };
+      await context.route("**/*",inspectionRoute);
       let page = await context.newPage();
       await observation.beforeObservationNavigation?.(page);
       let navigationStatus: number | undefined;
@@ -318,7 +321,7 @@ export async function runApplication(applicationId: number,
           await observation.openApplicationForm(page);
           break;
         }catch(error){
-          if(adapter instanceof GenericHtmlAdapter)page=adapter.currentInspectionPage()??page;
+          if(adapter instanceof GenericHtmlAdapter){const current=adapter.currentInspectionPage();if(current&&!current.isClosed())page=current;}
           const challenge=await inspectionChallengeKind(page);
           const signIn=challenge==="SIGN_IN",verification=challenge==="VERIFICATION"||challenge==="POSSIBLE_VERIFICATION";
           const recoverable=signIn||verification||error instanceof ObservationContractError&&[
@@ -331,6 +334,21 @@ export async function runApplication(applicationId: number,
           const owned=await dependencies.client.getSupervisedBrowserSession(retainedAssistance.sessionId);
           if(!owned.active||owned.applicationId!==applicationId||owned.preparationSessionId!==preparation.session.id)
             throw new ObservationContractError("APPLICATION_DESTINATION_IDENTITY_UNVERIFIED");
+          if(!employerVisible){
+          if(!dependencies.launchBrowser||dependencies.launchBrowser.length>0){
+            const destination=page.url(),storageState=await context.storageState();
+            const visible=await launchEmployerBrowser(dependencies,{applicationId,sessionId:retainedAssistance.sessionId});
+            await context.close();await browser.close();browser=visible;
+            context=await browser.newContext({serviceWorkers:'block',storageState});await context.route('**/*',inspectionRoute);
+            page=await context.newPage();await page.goto(destination,{waitUntil:'domcontentloaded'});
+          }else{
+            // Fixture-owned browsers obey the same gate before they are presented.
+            const {awaitSupervisedController}=await import('./continuousSessionWorker.js');
+            await awaitSupervisedController(dependencies,applicationId,retainedAssistance.sessionId,true);
+          }
+          employerVisible=true;
+          }
+          await dependencies.client.setSupervisedBrowserSessionState(retainedAssistance.sessionId,"WAITING_FOR_HUMAN");
           humanAssistanceActive=true;
           const refreshLogin=async()=>{
             const observed=page,url=observed.url();
@@ -458,7 +476,7 @@ export async function runApplication(applicationId: number,
       const readOnly=baseReadOnly?.inspectionSession?.(contract.normalizedFormUrl)??baseReadOnly;
       if(readOnly)await dependencies.client.declareProviderExecutionSafety(applicationId,executionIdentity.uploadOperationId!,attempt.attemptId);
       await enter("BROWSER_LAUNCH");
-      browser = await (dependencies.launchBrowser ?? (() => chromium.launch(executionIdentity.applicationExecutionId ? {headless:false,args:['--start-minimized']} : {})))();
+      browser = await launchEmployerBrowser(dependencies);
       await dependencies.client.markPreparationExecutionStage(applicationId,
         contract.executionAuthorizationId,attempt.attemptId,"BROWSER_STARTED");
       browserStarted=true;

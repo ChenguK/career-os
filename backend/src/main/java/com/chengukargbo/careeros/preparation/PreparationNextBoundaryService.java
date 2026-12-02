@@ -28,7 +28,7 @@ public class PreparationNextBoundaryService {
   * A stale or foreign lifecycle must never expose controls for a different browser. */
  String activeHandoffKind(Long app){
   if(jdbc==null)return null;
-  var inspections=jdbc.queryForList("select t.external_control_id from application_human_review_tasks t join supervised_browser_sessions s on s.id=t.supervised_browser_session_id where t.application_id=? and s.application_id=t.application_id and s.preparation_session_id=t.preparation_session_id and not exists(select 1 from application_preparation_sessions newer where newer.application_id=s.application_id and newer.id>s.preparation_session_id) and s.ended_at is null and s.last_seen_at>now()-interval '2 minutes' and s.state in ('WAITING_FOR_HUMAN','REVALIDATING') and t.state<>'RESOLVED' and t.external_control_id like 'CAREEROS_READ_ONLY_INSPECTION:INITIAL_OBSERVATION_%' order by t.id desc limit 1",String.class,app);
+  var inspections=jdbc.queryForList("select t.external_control_id from application_human_review_tasks t join supervised_browser_sessions s on s.id=t.supervised_browser_session_id where t.application_id=? and s.application_id=t.application_id and s.preparation_session_id=t.preparation_session_id and not exists(select 1 from application_preparation_sessions newer where newer.application_id=s.application_id and newer.id>s.preparation_session_id) and s.ended_at is null and s.last_seen_at>now()-interval '2 minutes' and s.state in ('INITIALIZED','WAITING_FOR_HUMAN','REVALIDATING') and t.state<>'RESOLVED' and t.external_control_id like 'CAREEROS_READ_ONLY_INSPECTION:INITIAL_OBSERVATION_%' order by t.id desc limit 1",String.class,app);
   if (!inspections.isEmpty()) {
    String control = inspections.getFirst();
    if (control.contains("_SIGN_IN_")) return "INSPECTION_SIGN_IN";
@@ -43,7 +43,7 @@ public class PreparationNextBoundaryService {
     where t.application_id=? and s.application_id=t.application_id and s.preparation_session_id=t.preparation_session_id
       and not exists(select 1 from application_preparation_sessions newer where newer.application_id=s.application_id and newer.id>s.preparation_session_id)
       and s.ended_at is null and s.last_seen_at>now()-interval '2 minutes'
-      and s.state in ('WAITING_FOR_HUMAN','REVALIDATING') and t.state in ('PENDING','IN_PROGRESS')
+      and s.state in ('INITIALIZED','WAITING_FOR_HUMAN','REVALIDATING') and t.state in ('PENDING','IN_PROGRESS')
       and ((t.category='PROVIDER_MANUAL_ACTION' and t.boundary_key in ('HUMAN_CHALLENGE:AUTHENTICATION','HUMAN_CHALLENGE:POSSIBLE_VERIFICATION') and t.return_channel_ready_at is not null)
         or (t.category in ('COMPLETE_HUMAN_CHALLENGE','HUMAN_PROVIDER_INPUT_REQUIRED','FINAL_APPLICATION_REVIEW') and t.return_channel_ready_at is not null)
         or (t.category='PROVIDER_MANUAL_ACTION' and t.external_control_id='HUMAN_FINALIZATION'
