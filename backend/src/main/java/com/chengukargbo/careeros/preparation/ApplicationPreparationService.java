@@ -35,8 +35,8 @@ public class ApplicationPreparationService {
               and a.application_date is null and l.lock_state='NOT_SUBMITTED' and au.state not in ('NOT_APPROVED','BLOCKED')
               and not exists(select 1 from tracked_entry_removals r where r.job_opportunity_id=a.job_opportunity_id)
               and s.id=(select id from application_preparation_sessions where application_id=a.id order by created_at desc,id desc limit 1)
-              and exists(select 1 from observation_diagnostics d where d.session_id=s.id and d.kind='PRIMARY' and d.phase='FORM_DISCOVERY'
-                and d.evidence_json::jsonb @> '{"providerMutated":false,"formDiscovered":false,"collectionBegan":false,"normalizationBegan":false,"persistenceBegan":false,"persistenceCompleted":false}'::jsonb)
+              and exists(select 1 from observation_diagnostics d where d.session_id=s.id and d.kind='PRIMARY' and (d.phase='FORM_DISCOVERY' or d.phase='CONTROL_COLLECTION' and d.evidence_json::jsonb->>'category'='CUSTOM_VALIDATION_UNSUPPORTED')
+                and d.evidence_json::jsonb @> '{"providerMutated":false,"normalizationBegan":false,"persistenceBegan":false,"persistenceCompleted":false}'::jsonb and (d.phase='CONTROL_COLLECTION' or d.evidence_json::jsonb @> '{"formDiscovered":false,"collectionBegan":false}'::jsonb))
               and not exists(select 1 from form_observation_snapshots x where x.preparation_session_id=s.id)
               and not exists(select 1 from preparation_execution_authorizations x where x.application_id=a.id)
               and not exists(select 1 from application_execution_operations x where x.application_id=a.id)
@@ -46,8 +46,8 @@ public class ApplicationPreparationService {
               and not exists(select 1 from supervised_browser_sessions x where x.application_id=a.id)
               and not exists(select 1 from application_preparation_sessions x where x.application_id=a.id and
                 (x.state<>'FAILED' or exists(select 1 from form_observation_snapshots z where z.preparation_session_id=x.id)
-                  or not exists(select 1 from observation_diagnostics z where z.session_id=x.id and z.kind='PRIMARY' and z.phase='FORM_DISCOVERY'
-                    and z.evidence_json::jsonb @> '{"providerMutated":false,"formDiscovered":false,"collectionBegan":false,"normalizationBegan":false,"persistenceBegan":false,"persistenceCompleted":false}'::jsonb)))
+                  or not exists(select 1 from observation_diagnostics z where z.session_id=x.id and z.kind='PRIMARY' and (z.phase='FORM_DISCOVERY' or z.phase='CONTROL_COLLECTION' and z.evidence_json::jsonb->>'category'='CUSTOM_VALIDATION_UNSUPPORTED')
+                    and z.evidence_json::jsonb @> '{"providerMutated":false,"normalizationBegan":false,"persistenceBegan":false,"persistenceCompleted":false}'::jsonb and (z.phase='CONTROL_COLLECTION' or z.evidence_json::jsonb @> '{"formDiscovered":false,"collectionBegan":false}'::jsonb))))
               and not exists(select 1 from application_batch_items x where x.application_id=a.id and x.state not in ('COMPLETED','SUBMITTED','SKIPPED','BLOCKED','FAILED')))
             """,Boolean.class,app));
     }

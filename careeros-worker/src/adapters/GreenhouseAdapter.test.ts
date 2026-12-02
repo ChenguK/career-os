@@ -95,9 +95,9 @@ describe("Greenhouse application-form discovery",()=>{
       await expect(new GreenhouseAdapter().openApplicationForm(page)).rejects.toThrow("APPLICATION_FORM_AMBIGUOUS");
     }finally{await page.close();}
   });
-  it("preserves the unsupported custom-validation stop",async()=>{
+  it("reads custom-validation forms without granting execution support",async()=>{
     const page=await fixture(`<form id="application-form" method="get" novalidate>${fields}</form>`);
-    try{await expect(new GreenhouseAdapter().openApplicationForm(page)).rejects.toThrow("CUSTOM_VALIDATION_UNSUPPORTED");}finally{await page.close();}
+    try{await expect(new GreenhouseAdapter().openApplicationForm(page)).resolves.toBeUndefined();}finally{await page.close();}
   });
   it("does not accept a GET form from its id alone",async()=>{
     const page=await fixture(`<form id="application-form" method="get"><input id="search"></form>`);

@@ -3,8 +3,7 @@ import {createHash} from 'node:crypto';
 import type {Page} from 'playwright';
 import type {AtsAdapter,AtsCapabilities,SingleFilePayload,FinalizationEvidence,SubmissionAttempt,RestorationProgress} from './AtsAdapter.js';
 import type {FormObservation,ObservedQuestionRecord,AuthorizedCapturedAnswer,MaterialRetentionObservation,ResumeUploadDiagnostic,ApprovedFieldPlanItem,FieldPreparationResult} from '../domain.js';
-import {GenericHtmlAdapter} from './GenericHtmlAdapter.js';
-import {ObservationContractError} from '../ObservationContract.js';
+import {GenericHtmlAdapter,collectSharedFormObservation} from './GenericHtmlAdapter.js';
 
 const FORM='form:not([role="search"]):not([method="get" i]), form#application-form:not([role="search"]):has(input#first_name):has(input#last_name)';
 const ACTION='greenhouse:public-applicant-submit';
@@ -20,37 +19,22 @@ export class GreenhouseAdapter implements AtsAdapter {
   materialRetentionVerification:this,requiredStateVerification:this,humanChallenge:this,humanAnswerCapture:this,submission:this};
  canHandle(url:URL){return url.protocol==='https:'&&!url.username&&!url.password&&(url.port===''||url.port==='443')&&["boards.greenhouse.io","job-boards.greenhouse.io"].includes(url.hostname);}
  async inspectIdentity(page:Page){const url=new URL(page.url());if(!this.canHandle(url)||!/^\/[^/]+\/jobs\/\d+\/?$/.test(url.pathname))throw new Error('Greenhouse job identity is unavailable');url.hash='';return{normalizedFormUrl:url.toString(),externalRequisitionId:url.pathname.split('/')[3]!,externalFormKey:`greenhouse:${url.pathname.split('/')[3]}`};}
- async openApplicationForm(page:Page){await this.inspectIdentity(page);await this.html.openApplicationForm(page);}
+ async openApplicationForm(page:Page){await this.inspectIdentity(page);await this.html.openApplicationForm(page,false);}
  private form(page:Page){return page.locator(FORM);}
  private control(page:Page,id:string){if(!id.startsWith('id:')&&!id.startsWith('name:'))throw new Error('Greenhouse field identity is unsupported');const key=id.startsWith('id:')?'id':'name';const value=id.slice(key.length+1).replace(/\\/g,'\\\\').replace(/"/g,'\\"');return this.form(page).locator(`[${key}="${value}"]`);}
  async collectObservation(page:Page,_progress?:unknown,options?:{captureJobContext:boolean}):Promise<FormObservation>{
   await this.openApplicationForm(page);
-  const value=await this.form(page).evaluate(form=>{
-   const questions:FormObservation['questions']=[],materialRequirements:FormObservation['materialRequirements']=[];
-   const visible=(e:Element)=>e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden'&&!e.closest('[hidden],[aria-hidden="true"]');
-   const label=(e:Element)=>{const labelled=e.getAttribute('aria-labelledby');return (labelled?labelled.split(/\s+/).map(id=>document.getElementById(id)?.textContent??'').join(' '):e.getAttribute('aria-label')??(e.id?form.querySelector(`label[for="${CSS.escape(e.id)}"]`)?.textContent:null))?.replace(/\*\s*$/,'').trim()??'';};
-   const required=(e:Element)=>e.getAttribute('aria-required')==='true'||e.hasAttribute('required');
-   const ids=new Set<string>();
-   for(const [displayOrder,group] of [...form.querySelectorAll('.file-upload[role=group]')].entries()){
-    const labelled=group.getAttribute('aria-labelledby');const key=labelled==='upload-label-resume'?'resume':labelled==='upload-label-cover_letter'?'cover_letter':null;
-    if(!key)throw new Error('CUSTOM_FIELD_IDENTITY_MISSING');const id=`id:${key}`;if(ids.has(id))throw new Error('CUSTOM_FIELD_IDENTITY_AMBIGUOUS');ids.add(id);
-    const input=group.querySelector<HTMLInputElement>('input[type=file]');materialRequirements.push({externalFieldId:id,materialType:key==='resume'?'RESUME':'COVER_LETTER',label:label(group),required:required(group),acceptTypes:input?.accept??null,displayOrder,pageKey:'application'});
-   }
-   for(const [displayOrder,e] of [...form.querySelectorAll<HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement>('input:not([type=hidden]):not([type=submit]),textarea,select')].entries()){
-    if(e.closest('.iti__dropdown-content')||e.getAttribute('aria-hidden')==='true')continue;
-    const file=e instanceof HTMLInputElement&&e.type==='file';if(!file&&!visible(e))continue;
-    const id=e.id?`id:${e.id}`:e.name?`name:${e.name}`:'';if(file&&e.closest('.file-upload[role=group]'))continue;if(!id||ids.has(id))throw new Error('CUSTOM_FIELD_IDENTITY_AMBIGUOUS');ids.add(id);
-    if(file){const group=e.closest('.file-upload[role=group]');const materialType=e.id==='resume'||e.name==='resume'?'RESUME':e.id==='cover_letter'||e.name==='cover_letter'?'COVER_LETTER':'OTHER';materialRequirements.push({externalFieldId:id,materialType,label:group?label(group):label(e),required:group?required(group):required(e),acceptTypes:e.getAttribute('accept'),displayOrder,pageKey:'application'});continue;}
-    const text=label(e)||id;
-    const type=e instanceof HTMLInputElement?e.type:'text';
-    // Dynamic option IDs and grouped-checkbox requiredness need their own verified contract.
-    if(e.getAttribute('role')==='combobox'&&required(e)||e.closest('fieldset.checkbox')||e instanceof HTMLInputElement&&e.type==='radio')throw new Error('CUSTOM_VALIDATION_UNSUPPORTED');
-    const answerType=e.getAttribute('role')==='combobox'?'SINGLE_SELECT':e instanceof HTMLSelectElement?(e.multiple?'MULTI_SELECT':'SINGLE_SELECT'):type==='checkbox'?'BOOLEAN':type==='radio'?'SINGLE_SELECT':type==='number'?'NUMBER':'TEXT';
-    const opts=e instanceof HTMLSelectElement?[...e.options].filter(o=>o.value&&!o.disabled).map((o,i)=>({externalOptionId:`value:${o.value}`,value:o.value,label:o.label,displayOrder:i})):type==='radio'?[{externalOptionId:id,value:e.value,label:text,displayOrder:0}]:[];
-    questions.push({externalQuestionId:id,questionText:text,answerType,required:required(e),pageKey:'application',displayOrder,options:opts,fieldEvidence:{constraints:{observed:true,pattern:e.getAttribute('pattern'),min:e.getAttribute('min'),max:e.getAttribute('max'),inputMode:e.getAttribute('inputmode'),validationMessage:'validity' in e&&e.validity.customError&&!e.value&&'validationMessage' in e?String(e.validationMessage).slice(0,1000):null,customError:'validity' in e&&Boolean(e.validity.customError)},...((e instanceof HTMLInputElement||e instanceof HTMLTextAreaElement)&&e.maxLength>=0?{maxLength:e.maxLength}:{}),placeholder:e.getAttribute('placeholder'),instructions:e.getAttribute('aria-describedby')?.split(/\s+/).map(id=>document.getElementById(id)?.textContent??'').join(' ')||null,interactionKind:e.getAttribute('role')==='combobox'||e.hasAttribute('list')||e.hasAttribute('aria-autocomplete')?'AUTOCOMPLETE':e instanceof HTMLSelectElement?'NATIVE_SELECT':'PLAIN',accessibleLabel:text===id?null:text,inputName:e.getAttribute('name'),inputId:e.id||null,inputType:e instanceof HTMLSelectElement?'select':e instanceof HTMLTextAreaElement?'textarea':e instanceof HTMLInputElement?e.type:null,autocomplete:e.getAttribute('autocomplete'),scopeLabel:e.closest('fieldset')?.querySelector(':scope > legend')?.textContent?.trim()||null}});
-   }
-   return{questions,materialRequirements};
-  }).catch(error=>{if(String(error).includes('CUSTOM_'))throw new ObservationContractError(String(error).includes('CUSTOM_VALIDATION_UNSUPPORTED')?'CUSTOM_VALIDATION_UNSUPPORTED':'CUSTOM_FIELD_IDENTITY_AMBIGUOUS');throw error;});
+  const value=await collectSharedFormObservation(page,FORM);
+  // Preserve existing Greenhouse approved native-option identities for backward compatibility.
+  for(const q of value.questions)if(q.fieldEvidence?.inputType==='select')for(const option of q.options)option.externalOptionId=`value:${option.value}`;
+  // Greenhouse upload widgets supply stable material identities absent from their hidden inputs.
+  const widgets=await this.form(page).locator('.file-upload[role=group]').evaluateAll(groups=>groups.map((group,displayOrder)=>{
+   const key=group.getAttribute('aria-labelledby')==='upload-label-resume'?'resume':group.getAttribute('aria-labelledby')==='upload-label-cover_letter'?'cover_letter':null;
+   if(!key)throw new Error('CUSTOM_FIELD_IDENTITY_MISSING');
+   return {externalFieldId:`id:${key}`,materialType:key==='resume'?'RESUME' as const:'COVER_LETTER' as const,label:document.getElementById(`upload-label-${key}`)?.textContent?.trim()??key,required:group.getAttribute('aria-required')==='true'||group.hasAttribute('required'),acceptTypes:group.querySelector('input')?.getAttribute('accept')??null,displayOrder,pageKey:'application'};
+  }));
+  for(const widget of widgets){value.materialRequirements=value.materialRequirements.filter(m=>m.externalFieldId!==widget.externalFieldId);value.materialRequirements.push(widget);}
+
   return{...value,jobContext:options?.captureJobContext?await this.readJobContext(page):undefined};
  }
  async readJobContext(page:Page){await this.inspectIdentity(page);return page.evaluate(()=>{const descriptions=document.querySelectorAll('#content,.job__description'),titles=document.querySelectorAll('h1');if(descriptions.length!==1||titles.length!==1||descriptions[0]!.querySelector('form,input,textarea,select'))return undefined;const text=(descriptions[0] as HTMLElement).innerText.trim(),title=(titles[0] as HTMLElement).innerText.trim();return text.length>=100&&text.length<=200000&&title?{sourceUrl:location.href,postingUrl:location.href,title,text}:undefined;});}
@@ -128,7 +112,8 @@ export class GreenhouseAdapter implements AtsAdapter {
   const observed=await this.collectObservation(page);const state=await this.inspectRequiredStateWithoutSubmit(page,observed);
   const target=new URL(page.url());const scoped=await form.count()===1&&await form.evaluate((f,expected)=>f.id==='application-form'&&(f as HTMLFormElement).action===expected, target.origin+target.pathname+target.search);const submitLabel=count===1?(await control.innerText()).trim():'';
   const challengePresent=await this.inspectHumanChallenge(page)!=='NO_HUMAN_CHALLENGE';const pendingProviderState=await form.locator('[role=progressbar],[aria-busy=true]').count()>0;
-  return{providerActionIdentity:identity,classification:identity!==ACTION||!scoped||submitLabel!=='Submit application'?'UNSUPPORTED':count===0?'MISSING':count>1?'AMBIGUOUS':!visible?'HIDDEN':challengePresent?'CHALLENGE_BLOCKED':pendingProviderState?'PENDING_PROVIDER_STATE':state.length?'DISABLED_PROVIDER_VALIDATION':enabled?'READY':'DISABLED_NO_BLOCKER',controlCount:count,visible,enabled,nativeFormValid:await form.evaluate(f=>(f as HTMLFormElement).checkValidity()),invalidRequiredControls:state,blockerCount:state.length+Number(challengePresent)+Number(pendingProviderState),challengePresent,pendingProviderState,observedAt:new Date().toISOString()};
+  const unsupported=await form.getAttribute('novalidate')!==null||observed.questions.some(q=>['AUTOCOMPLETE','CUSTOM_SELECTION'].includes(q.fieldEvidence?.interactionKind??''));
+  return{providerActionIdentity:identity,classification:unsupported||identity!==ACTION||!scoped||submitLabel!=='Submit application'?'UNSUPPORTED':count===0?'MISSING':count>1?'AMBIGUOUS':!visible?'HIDDEN':challengePresent?'CHALLENGE_BLOCKED':pendingProviderState?'PENDING_PROVIDER_STATE':state.length?'DISABLED_PROVIDER_VALIDATION':enabled?'READY':'DISABLED_NO_BLOCKER',controlCount:count,visible,enabled,nativeFormValid:await form.evaluate(f=>(f as HTMLFormElement).checkValidity()),invalidRequiredControls:state,blockerCount:state.length+Number(challengePresent)+Number(pendingProviderState),challengePresent,pendingProviderState,observedAt:new Date().toISOString()};
  }
  private async inspectRequiredStateWithoutSubmit(page:Page,observed:FormObservation){const invalid=[];
   for(const q of observed.questions.filter(q=>q.required)){const c=this.control(page,q.externalQuestionId);const valid=await c.count()===1&&await c.evaluate((e:HTMLInputElement)=>e.getAttribute('aria-invalid')!=='true'&&(e.type==='checkbox'||e.type==='radio'?e.checked:!!e.value.trim())&&e.checkValidity());if(!valid)invalid.push({externalId:q.externalQuestionId,controlType:q.answerType,conditional:false,safeMessage:'A required application answer needs attention'});}
