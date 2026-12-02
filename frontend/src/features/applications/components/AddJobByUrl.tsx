@@ -10,7 +10,7 @@ export default function AddJobByUrl({onSaved,onOpen}:{onSaved:()=>Promise<void>;
  const [open,setOpen]=useState(false),[url,setUrl]=useState(''),[busy,setBusy]=useState(false),[result,setResult]=useState<UrlIntakeResult|null>(null),[error,setError]=useState('');
  async function add(event:React.FormEvent){event.preventDefault();setBusy(true);setError('');setResult(null);try{const value=await apiRequest<UrlIntakeResult>('/api/jobs/url-intake',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})});setResult(value);if(value.job)await onSaved();}catch(e){setError(e instanceof Error?e.message:'Job discovery is unavailable. Retry your link.');}finally{setBusy(false);}}
  return <><button type="button" onClick={()=>setOpen(true)}>Add Job by URL</button>{open&&<section aria-labelledby="url-intake-title">
-  <h2 id="url-intake-title">Add Job by URL</h2><p>Paste an official job link. CareerOS will read the posting and save it to your tracker. This does not start or authorize an application.</p>
+  <h2 id="url-intake-title">Add Job by URL</h2><p>Paste a public job link. CareerOS will read the posting and save it to your tracker. This does not start or authorize an application.</p>
   <form onSubmit={add}><label htmlFor="job-intake-url">Job posting or application URL</label><input id="job-intake-url" type="url" required maxLength={1000} value={url} onChange={e=>setUrl(e.target.value)} disabled={busy}/><button disabled={busy} type="submit">{busy?'Discovering job…':result&&!result.job?'Retry Discovery':'Add Job'}</button></form>
   {busy&&<p role="status">Reading the public posting and checking its identity…</p>}{error&&<p role="alert">{error}</p>}
   {result&&<div aria-live="polite"><p role="status">{result.message}</p>{!result.job&&<a href="/jobs">Add Details Manually</a>}{result.job&&<>
@@ -19,7 +19,7 @@ export default function AddJobByUrl({onSaved,onOpen}:{onSaved:()=>Promise<void>;
    <p>{result.job.salaryMin!==null||result.job.salaryMax!==null?`${result.job.salaryCurrency} ${result.job.salaryMin??'Unspecified'}–${result.job.salaryMax??'Unspecified'} ${result.job.salaryNotes??''}`:'Compensation not published'}</p>
    {result.eligibility?.message&&<p>{result.eligibility.message}</p>}<p>{result.eligibility?.blocked?'This job conflicts with a saved requirement.':'No additional hard blocker established. Geographic and work-authorization requirements still need verification where unspecified.'}</p>
    {result.missing.length>0&&<ul>{result.missing.map(m=><li key={m}>{m}</li>)}</ul>}
-   <p>Source: <a href={result.sourceUrl??result.postingUrl??undefined} target="_blank" rel="noreferrer">Official employer posting</a>{result.observedAt?` · Observed ${new Date(result.observedAt).toLocaleString()}`:''}</p>
+   <p>Source: <a href={result.sourceUrl??result.postingUrl??undefined} target="_blank" rel="noreferrer">Observed job posting</a>{result.observedAt?` · Observed ${new Date(result.observedAt).toLocaleString()}`:''}</p>
    <details><summary>Job description and qualifications</summary><p style={{whiteSpace:'pre-wrap'}}>{result.job.jobDescription}</p></details>
    <button type="button" onClick={()=>void onOpen(result.job!.id).catch(e=>setError(e instanceof Error?e.message:'The saved job could not open.'))}>Open Job</button>
   </>}</div>}
