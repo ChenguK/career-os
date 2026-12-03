@@ -1,3 +1,4 @@
+import type {ApplicationPreparation, PreparationSession} from "./domain.js";
 import {launchEmployerBrowser} from './EmployerBrowserLaunch.js';
 import {observeBrowser, inspectionLoginAction, inspectionChallengeOrigin} from './BrowserObservation.js';
 import {verifyJobPageIdentity} from "./JobPageIdentity.js";
@@ -202,20 +203,29 @@ export async function recoverJobContext(applicationId:number,sessionId:number,de
  }finally{await browser.close();}
 }
 
-export async function runApplication(applicationId: number,
-  dependencies: WorkerDependencies, executionIdentity?: ExecutionIdentity,observationSessionId?:number): Promise<string> {
+/** Dispatch only after validating the current persisted preparation session. */
+export async function runApplication(applicationId: number, dependencies: WorkerDependencies,
+  executionIdentity?: ExecutionIdentity, observationSessionId?: number): Promise<string> {
   const preparation = await dependencies.client.getPreparation(applicationId);
-  if (!preparation.session) {
-    throw new Error("Application does not have a preparation session");
-  }
-  if(observationSessionId!==undefined&&(preparation.session.id!==observationSessionId||preparation.session.state!=='INITIALIZED'))
+  const session = preparation.session;
+  if (!session) throw new Error("Application does not have a preparation session");
+  if (observationSessionId !== undefined && (session.id !== observationSessionId || session.state !== 'INITIALIZED'))
     throw new Error('Observation-only session is inactive or mismatched');
-  if (preparation.session.state === "INITIALIZED") {
+  if (session.state === 'INITIALIZED')
+    return observePreparation(applicationId, dependencies, preparation, session, observationSessionId);
+  if (session.state === 'WAITING_FOR_USER' || session.state === 'PREPARING_FIELDS')
+    return executeApprovedPreparation(applicationId, dependencies, session, executionIdentity);
+  throw new Error("Preparation must be explicitly resumed before worker execution");
+}
+
+/** Read-only discovery, retained assistance, identity checks and durable snapshot reporting. */
+async function observePreparation(applicationId: number, dependencies: WorkerDependencies,
+  preparation: ApplicationPreparation, session: PreparationSession, observationSessionId?: number): Promise<string> {
     await validateInspectionAuthority(dependencies.client, applicationId);
     const registry=adapterRegistry(dependencies);
-    let adapter = registry.resolve(new URL(preparation.session.normalizedFormUrl));
+    let adapter = registry.resolve(new URL(session.normalizedFormUrl));
     let observation=adapter.capabilities?.customValidationObservation ?? registry.capability(adapter,"observation");
-    await dependencies.client.markOpening(applicationId, preparation.session.id);
+    await dependencies.client.markOpening(applicationId, session.id);
     let retainedAssistance:{sessionId:string;taskId:number}|undefined;
     let humanAssistanceActive=false;
     let employerVisible=false;
@@ -232,7 +242,7 @@ export async function runApplication(applicationId: number,
       if(phase==='CONTROL_NORMALIZATION')progress.normalizationBegan=true;
       if(phase==='SNAPSHOT_PERSISTENCE')progress.persistenceBegan=true;
       if(process.env.CAREEROS_OBSERVATION_SESSION_ID)console.info('CAREEROS_OBSERVATION_PROGRESS:'+JSON.stringify(progress));
-      await dependencies.client.recordObservationProgress?.(applicationId,preparation.session!.id,{...progress});
+      await dependencies.client.recordObservationProgress?.(applicationId,session.id,{...progress});
     };
     try {
       await checkpoint('FORM_DISCOVERY');
@@ -252,7 +262,7 @@ export async function runApplication(applicationId: number,
         }
         let hydration=false;
         if(!humanAuthentication&&!humanChallenge&&request.method()==="POST"){
-          const evidence=adapter.capabilities?.readOnlyObservation?.classifyRequest?.(request,preparation.session!.normalizedFormUrl);
+          const evidence=adapter.capabilities?.readOnlyObservation?.classifyRequest?.(request,session.normalizedFormUrl);
           hydration=evidence?.permitted===true&&evidence.classification==="VERIFIED_READ_ONLY_HYDRATION"&&evidence.hydration==="YES"&&evidence.origin==="PROVIDER"&&evidence.route==="GRAPHQL";
         }
         const writeRequest=!["GET","HEAD","OPTIONS"].includes(request.method());
@@ -279,7 +289,7 @@ export async function runApplication(applicationId: number,
       await observation.beforeObservationNavigation?.(page);
       let navigationStatus: number | undefined;
       try {
-        const response=await page.goto(preparation.session.normalizedFormUrl, { waitUntil: "domcontentloaded" });
+        const response=await page.goto(session.normalizedFormUrl, { waitUntil: "domcontentloaded" });
         navigationStatus = response?.status();
         if(adapter instanceof GenericHtmlAdapter)adapter.observeRedirects(response);
       } catch (error) {
@@ -297,7 +307,7 @@ export async function runApplication(applicationId: number,
         try{
           const browserObservation = await observeBrowser(page, {navigationStatus});
           progress.browserObservation = browserObservation;
-          await dependencies.client.recordObservationProgress?.(applicationId, preparation.session.id, {...progress});
+          await dependencies.client.recordObservationProgress?.(applicationId, session.id, {...progress});
           if (browserObservation.condition === 'VERIFICATION') throw new ObservationContractError('APPLICATION_VERIFICATION_REQUIRED');
           if (browserObservation.condition === 'POSSIBLE_VERIFICATION') throw new ObservationContractError('APPLICATION_VERIFICATION_UNCERTAIN');
           if (browserObservation.condition === 'AUTHENTICATION') throw new ObservationContractError('APPLICATION_SIGN_IN_REQUIRED');
@@ -306,7 +316,7 @@ export async function runApplication(applicationId: number,
           if (browserObservation.condition === 'DISCONNECTED') throw new ObservationNavigationError('BROWSER_DISCONNECTED', null);
           if (browserObservation.condition === 'NAVIGATION_FAILED') throw new ObservationNavigationError('NAVIGATION_FAILED', null);
           if(adapter instanceof GenericHtmlAdapter){
-            page=await adapter.discoverApplicationForm(page,preparation.session.normalizedFormUrl,preparation.jobIdentity??undefined,false);
+            page=await adapter.discoverApplicationForm(page,session.normalizedFormUrl,preparation.jobIdentity??undefined,false);
             const destinationAdapter=registry.find(new URL(page.url()));
             if(destinationAdapter&&destinationAdapter!==adapter){
               adapter=destinationAdapter;
@@ -327,9 +337,9 @@ export async function runApplication(applicationId: number,
           ].includes(error.code)||error instanceof ObservationNavigationError&&error.category==="NAVIGATION_TIMEOUT";
           if(observationSessionId===undefined||!recoverable||page.isClosed()||!browser.isConnected()||
              !(adapter instanceof GenericHtmlAdapter?adapter.permitsObservationNavigation(page.url()):adapter.canHandle(new URL(page.url()))))throw error;
-          retainedAssistance=await dependencies.client.retainObservationAssistance(applicationId,preparation.session.id,signIn?"SIGN_IN":challenge==="POSSIBLE_VERIFICATION"?"POSSIBLE_VERIFICATION":verification?"VERIFICATION":"PAGE",error instanceof Error&&"navigationStage" in error&&error.navigationStage==="POPUP_NOT_OBSERVED"?"POPUP_NOT_OBSERVED":undefined);
+          retainedAssistance=await dependencies.client.retainObservationAssistance(applicationId,session.id,signIn?"SIGN_IN":challenge==="POSSIBLE_VERIFICATION"?"POSSIBLE_VERIFICATION":verification?"VERIFICATION":"PAGE",error instanceof Error&&"navigationStage" in error&&error.navigationStage==="POPUP_NOT_OBSERVED"?"POPUP_NOT_OBSERVED":undefined);
           const owned=await dependencies.client.getSupervisedBrowserSession(retainedAssistance.sessionId);
-          if(!owned.active||owned.applicationId!==applicationId||owned.preparationSessionId!==preparation.session.id)
+          if(!owned.active||owned.applicationId!==applicationId||owned.preparationSessionId!==session.id)
             throw new ObservationContractError("APPLICATION_DESTINATION_IDENTITY_UNVERIFIED");
           if(!employerVisible){
           if(!dependencies.launchBrowser||dependencies.launchBrowser.length>0){
@@ -387,7 +397,7 @@ export async function runApplication(applicationId: number,
           }
           await validateInspectionAuthority(dependencies.client,applicationId);
           const current=await dependencies.client.getPreparation(applicationId);
-          if(current.session?.id!==preparation.session.id||
+          if(current.session?.id!==session.id||
              JSON.stringify(current.jobIdentity)!==JSON.stringify(preparation.jobIdentity))
             throw new ObservationContractError("APPLICATION_DESTINATION_IDENTITY_UNVERIFIED");
         }
@@ -395,18 +405,18 @@ export async function runApplication(applicationId: number,
       progress.formDiscovered=true;
       await validateInspectionAuthority(dependencies.client, applicationId);
       const identity = await observation.inspectIdentity(page);
-      await dependencies.client.markCollectingQuestions(applicationId, preparation.session.id);
+      await dependencies.client.markCollectingQuestions(applicationId, session.id);
       await checkpoint(observation===adapter.capabilities?.customValidationObservation?'SCHEMA_CAPTURE':'CONTROL_COLLECTION');
       const observed = await observation.collectObservation(page,checkpoint,{captureJobContext:preparation.jobContextRequired===true});
       progress.controlCount=observed.questions.length+observed.materialRequirements.length;
       await checkpoint('CONTRACT_VALIDATION');
       await checkpoint('SNAPSHOT_PERSISTENCE');
         await dependencies.client.recordObservations(
-          applicationId, preparation.session.id, identity,
+          applicationId, session.id, identity,
           observed.questions, observed.materialRequirements, observed.customContract, observed.jobContext,
         );
         progress.persistenceCompleted=true;
-        if(retainedAssistance)await dependencies.client.completeObservationAssistance(applicationId,preparation.session.id,retainedAssistance.sessionId);
+        if(retainedAssistance)await dependencies.client.completeObservationAssistance(applicationId,session.id,retainedAssistance.sessionId);
     } catch (error) {
       if(retainedAssistance)try{await dependencies.client.terminateSupervisedBrowserSession(retainedAssistance.sessionId,"INSPECTION_ASSISTANCE_STOPPED","Inspection assistance ended before a verified observation was saved");}catch{/* Owned process exit and restart cleanup also retire unavailable inspection sessions. */}
       const evidence=failureEvidence(error,progress);
@@ -414,8 +424,8 @@ export async function runApplication(applicationId: number,
       if(process.env.CAREEROS_OBSERVATION_SESSION_ID)console.error(failurePrefix+JSON.stringify(evidence));
       let reportingError:unknown;
       try {
-        if(dependencies.client.recordObservationFailure)await dependencies.client.recordObservationFailure(applicationId,preparation.session.id,evidence);
-        else await dependencies.client.markFailed(applicationId, preparation.session.id,
+        if(dependencies.client.recordObservationFailure)await dependencies.client.recordObservationFailure(applicationId,session.id,evidence);
+        else await dependencies.client.markFailed(applicationId, session.id,
           progress.phase==='SNAPSHOT_PERSISTENCE'?'Application form observation could not be saved.':safeInspectionFailureMessage(error), true,
           progress.phase==='SNAPSHOT_PERSISTENCE'?null:providerFailureCode(error));
       } catch (secondary) {reportingError=secondary;evidence.reportingFailed=true;evidence.reportingHttpStatus=secondary instanceof BackendRequestError?secondary.status:null;}
@@ -426,12 +436,15 @@ export async function runApplication(applicationId: number,
       try{await browser?.close();}catch{/* Still attempt both owned-resource cleanup operations. */}
     }
     return adapter.provider;
-  } else if (preparation.session.state === "WAITING_FOR_USER" ||
-    preparation.session.state === "PREPARING_FIELDS") {
+}
+
+/** Consume the existing approved authority before browser creation, then journal verified results. */
+async function executeApprovedPreparation(applicationId: number, dependencies: WorkerDependencies,
+  session: PreparationSession, executionIdentity?: ExecutionIdentity): Promise<string> {
     if (!executionIdentity) {
       throw new Error("Preparation execution requires session, approval, and plan hash identity");
     }
-    if (executionIdentity.sessionId !== preparation.session.id) {
+    if (executionIdentity.sessionId !== session.id) {
       throw new Error("Preparation execution session identity does not match");
     }
     const contract = await dependencies.client.resumeWithApproval(applicationId, executionIdentity);
@@ -636,9 +649,6 @@ export async function runApplication(applicationId: number,
         "FIELD_EXECUTION","FIELD_RESULTS_NOT_ALL_PREPARED");
     }
     return adapter!.provider;
-  } else {
-    throw new Error("Preparation must be explicitly resumed before worker execution");
-  }
 }
 
 function adapterRegistry(dependencies: WorkerDependencies): AtsAdapterRegistry {
