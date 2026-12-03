@@ -111,3 +111,20 @@ it('does not start a task after its final-review load completes for an unmounted
  await act(async () => { complete({confirmationEligible: true} as never); });
  expect(startHumanReviewTask).not.toHaveBeenCalled();
 });
+
+it('sends only one handback command for overlapping clicks and stops polling on unmount', async () => {
+ const current = {sessionId:'owned',applicationId:7,preparationSessionId:3,state:'WAITING_FOR_HUMAN',
+  command:'NONE',commandVersion:0,active:true} as const;
+ vi.mocked(getHumanReviewTasks).mockResolvedValue([{...task,preparationSessionId:3,
+  state:'IN_PROGRESS',taskKind:'FINAL_REVIEW',externalControlId:'CAREEROS_ATTACHMENT_CHECK'}] as never);
+ vi.mocked(getActiveSupervisedBrowserSession).mockResolvedValue(current);
+ vi.mocked(getLatestSupervisedBrowserSession).mockResolvedValue(current);
+ vi.mocked(commandSupervisedBrowserSession).mockResolvedValue({...current,commandVersion:1});
+ const view=render(<HumanReviewPanel applicationId={7} taskId={1} onClose={vi.fn()}/>);
+ const control=await screen.findByRole('button',{name:'Return Control'});
+ fireEvent.click(control);fireEvent.click(control);
+ await waitFor(()=>expect(commandSupervisedBrowserSession).toHaveBeenCalledExactlyOnceWith('owned',7,1,'hand-back'));
+ view.unmount();
+ await act(async()=>{});
+ expect(handBackHumanReviewTask).not.toHaveBeenCalled();
+});

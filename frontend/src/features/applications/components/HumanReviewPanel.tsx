@@ -1,18 +1,17 @@
 import SubmissionRecoveryPanel from "./SubmissionRecoveryPanel";
 import { apiRequest } from "../../../shared/api/apiClient";
 import CompletionCountdown from "./CompletionCountdown";
-import { openSupervisedEmployerApplication } from './supervisedBrowserActions';
+import { openSupervisedEmployerApplication, handBackOwnedBrowser } from './supervisedBrowserActions';
 import { savePreparedReviewFeedback } from '../api/applicationsApi';
 import ApplicantLedReference from './ApplicantLedReference';
 import { getSupervisedControllerReadiness, decideSupervisedReadiness, authorizeManualFinalSubmission, presentSupervisedController } from '../api/applicationsApi';
 import ReadOnlyInspectionControls from './ReadOnlyInspectionControls';
 import { useEffect, useRef, useState } from "react";
-import { commandSupervisedBrowserSession, continueSupervisedPreparation, createUserOwnedProject, getActiveSupervisedBrowserSession, getLatestSupervisedBrowserSession, getSupervisedBrowserSession, getHumanReviewTasks, getQuestionAssistance, getLatestHumanFinalization, reportHumanFinalizationOutcome, handBackHumanReviewTask, reconcileCompletedHandBack, reconcileHumanReviewQueue, recordHumanProviderHandBackIntent, saveHumanReviewTask, startHumanReviewTask, type HumanFinalizationBoundary, type HumanReviewTask, type HumanReviewTransition, type QuestionAssistance, type SupervisedBrowserSession } from "../api/applicationsApi";
+import { continueSupervisedPreparation, getActiveSupervisedBrowserSession, getLatestSupervisedBrowserSession, getSupervisedBrowserSession, getHumanReviewTasks, getQuestionAssistance, getLatestHumanFinalization, reportHumanFinalizationOutcome, handBackHumanReviewTask, reconcileCompletedHandBack, reconcileHumanReviewQueue, saveHumanReviewTask, startHumanReviewTask, type HumanFinalizationBoundary, type HumanReviewTask, type HumanReviewTransition, type QuestionAssistance, type SupervisedBrowserSession } from "../api/applicationsApi";
 import { getLatestCapturedApplicationAnswers, getPreparationWorkflow, prepareFinalReview, type CapturedApplicationAnswers, type PreparationReviewArtifact, type PreparationWorkflow } from "../../questions/questionsApi";
 import HumanHandoffPanel from "./HumanHandoffPanel";
 import HumanInterventionControls from "./HumanInterventionControls";
 import PreparationApprovalPanel from "./PreparationApprovalPanel";
-import { unresolvedHandbackMessage } from "./humanReviewMessages";
 const modeLabel: Record<QuestionAssistance["mode"], string> = { FULL_AI_ASSISTANCE: "Full AI assistance", LIMITED_HUMAN_AUTHORSHIP_ASSISTANCE: "Limited human-authorship assistance", HUMAN_ONLY_NO_AI_ASSISTANCE: "Human only — no AI assistance" };
 export default function HumanReviewPanel({ applicationId, taskId, onClose, autoStartBatchId = null, autoStartFirst = false, onResolved, companion = false }: {
     applicationId: number;
@@ -249,7 +248,7 @@ export default function HumanReviewPanel({ applicationId, taskId, onClose, autoS
     finally {
         setLaunching(false);
     } }
-    async function applyTransition(transition: HumanReviewTransition) { setStatus(transition.message); const loaded = await getHumanReviewTasks(applicationId); setTasks(loaded); if (transition.completedTask) {
+    async function applyTransition(transition: HumanReviewTransition, savedTasks?: HumanReviewTask[]) { setStatus(transition.message); const loaded = savedTasks ?? await getHumanReviewTasks(applicationId); setTasks(loaded); if (transition.completedTask) {
         completed();
         return;
     } if (transition.outcome === "NEXT_HUMAN_TASK")
@@ -260,49 +259,38 @@ export default function HumanReviewPanel({ applicationId, taskId, onClose, autoS
         else
             onClose();
     } }
-    async function handBack(task: HumanReviewTask) { try {
+    const handbackRequest = useRef<AbortController | null>(null);
+    const currentTaskId = taskId ?? tasks.find(task => task.state !== 'RESOLVED')?.id;
+    useEffect(() => () => {
+        handbackRequest.current?.abort();
+        handbackRequest.current = null;
+    }, [applicationId, currentTaskId, session?.sessionId]);
+    async function handBack(task: HumanReviewTask) {
+        if (handbackRequest.current) return;
+        const controller = new AbortController();
+        handbackRequest.current = controller;
         setError("");
-        if (!session?.active)
-            throw new Error("Prepared browser unavailable; Hand Back cannot safely target a different page.");
-        if (task.taskKind === "PROVIDER_INTERACTION" && !finalization?.humanOwnedActions.includes('PREPARED_REVIEW')) {
-            if (saveProject)
-                await createUserOwnedProject({ sourceApplicationId: applicationId, projectName, projectUrl: projectUrl || null, projectDescription: projectDescription || null });
-            await recordHumanProviderHandBackIntent(applicationId, task.id, providerDisposition);
-        }
-        await commandSupervisedBrowserSession(session.sessionId, applicationId, task.id, "hand-back");
         setStatus("Hand Back received. CareerOS is checking the retained browser…");
-        let observed = session;
-        for (let attempt = 0; attempt < 60; attempt++) {
-            await new Promise(resolve => setTimeout(resolve, 500));
-            observed = await getSupervisedBrowserSession(session.sessionId);
-            if (observed.state === "FAILED" || observed.state === "CANCELLED")
-                throw new Error("Application revalidation ended; the Human Review task remains open unless the application was manually submitted.");
-            if (observed.state === "ENDED" || (observed.state === "WAITING_FOR_HUMAN" && observed.command === "NONE" && observed.commandVersion > session.commandVersion))
-                break;
+        try {
+            const result = await handBackOwnedBrowser({applicationId, task, session,
+                preparedReview: !!finalization?.humanOwnedActions.includes('PREPARED_REVIEW'),
+                providerDisposition, signal: controller.signal,
+                project: saveProject ? {projectName, projectUrl: projectUrl || null,
+                    projectDescription: projectDescription || null} : undefined});
+            if (handbackRequest.current !== controller || controller.signal.aborted || result.kind === 'ABORTED') return;
+            setSession(result.session);
+            if (result.kind === 'TRANSITION') await applyTransition(result.transition, result.tasks);
+            else if (result.kind === 'ATTACHMENT_REVIEW') setStatus(result.message);
+            else { setStatus(""); setError(result.message); }
+        } catch (error) {
+            if (handbackRequest.current === controller && !controller.signal.aborted) {
+                setStatus("");
+                setError(error instanceof Error ? error.message : "CareerOS could not revalidate this task.");
+            }
+        } finally {
+            if (handbackRequest.current === controller) handbackRequest.current = null;
         }
-        setSession(observed);
-        if (observed.state === "WAITING_FOR_HUMAN" && observed.command === "NONE" && task.externalControlId === "CAREEROS_ATTACHMENT_CHECK") {
-            setStatus("Required answers checked. Verify the attachments before any new upload or submission.");
-            return;
-        }
-        if (observed.state !== "ENDED")
-            throw new Error(unresolvedHandbackMessage(observed.reviewBlocker));
-        if (task.compactStatus === "QUESTION") {
-            const workflow = await getPreparationWorkflow(applicationId);
-            if (workflow.needsInputCount > 0 || workflow.humanRequests.length > 0)
-                throw new Error(unresolvedHandbackMessage("REQUIRED_FIELD"));
-        }
-        if (finalization?.humanOwnedActions.includes('PREPARED_REVIEW')) {
-            await applyTransition(await reconcileCompletedHandBack(applicationId, task.id));
-            return;
-        }
-        setStatus("Validation succeeded.");
-        await applyTransition(await handBackHumanReviewTask(applicationId, task.id, false));
     }
-    catch (e) {
-        setStatus("");
-        setError(e instanceof Error ? e.message : "CareerOS could not revalidate this task.");
-    } }
     async function confirmReview(task: HumanReviewTask) { try {
         setError("");
         await applyTransition(await handBackHumanReviewTask(applicationId, task.id, true));
