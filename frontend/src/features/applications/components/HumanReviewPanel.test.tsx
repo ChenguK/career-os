@@ -1,4 +1,4 @@
-import{fireEvent,render,screen,waitFor}from"@testing-library/react";import{beforeEach,describe,expect,it,vi}from"vitest";import HumanReviewPanel from"./HumanReviewPanel";import{getHumanInterventionDecision,savePreparedReviewFeedback,getActiveSupervisedBrowserSession,getLatestSupervisedBrowserSession,getHumanReviewTasks,getQuestionAssistance,getLatestHumanFinalization,startHumanReviewTask,reportHumanFinalizationOutcome,authorizeManualFinalSubmission,getSupervisedBrowserSession,commandSupervisedBrowserSession,handBackHumanReviewTask}from"../api/applicationsApi";
+import{act,fireEvent,render,screen,waitFor}from"@testing-library/react";import{beforeEach,describe,expect,it,vi}from"vitest";import HumanReviewPanel from"./HumanReviewPanel";import{getHumanInterventionDecision,savePreparedReviewFeedback,getActiveSupervisedBrowserSession,getLatestSupervisedBrowserSession,getHumanReviewTasks,getQuestionAssistance,getLatestHumanFinalization,startHumanReviewTask,reportHumanFinalizationOutcome,authorizeManualFinalSubmission,getSupervisedBrowserSession,commandSupervisedBrowserSession,handBackHumanReviewTask}from"../api/applicationsApi";
 import{getLatestCapturedApplicationAnswers,getPreparationWorkflow,prepareFinalReview}from"../../questions/questionsApi";
 vi.mock("../api/applicationsApi",()=>({getNeedsYouCompletionQueue:vi.fn().mockResolvedValue([]),getHumanInterventionDecision:vi.fn(),savePreparedReviewFeedback:vi.fn(),getHumanReviewTasks:vi.fn(),getQuestionAssistance:vi.fn(),getLatestHumanFinalization:vi.fn(),reportHumanFinalizationOutcome:vi.fn(),startHumanReviewTask:vi.fn(),saveHumanReviewTask:vi.fn(),handBackHumanReviewTask:vi.fn(),reconcileCompletedHandBack:vi.fn(),reconcileHumanReviewQueue:vi.fn().mockResolvedValue(null),getActiveSupervisedBrowserSession:vi.fn(),getLatestSupervisedBrowserSession:vi.fn(),getSupervisedBrowserSession:vi.fn(),commandSupervisedBrowserSession:vi.fn(),continueSupervisedPreparation:vi.fn(),getSupervisedControllerReadiness:vi.fn().mockResolvedValue(null),decideSupervisedReadiness:vi.fn(),authorizeManualFinalSubmission:vi.fn()}));
 vi.mock("../../questions/questionsApi",()=>({getPreparationWorkflow:vi.fn(),prepareFinalReview:vi.fn(),getLatestCapturedApplicationAnswers:vi.fn(),completePreparationReview:vi.fn()}));
@@ -97,4 +97,17 @@ it("routes a recovery attachment task to live controls without preparing another
  const attachment={...task,compactStatus:'REVIEW' as const,taskKind:'FINAL_REVIEW' as const,externalControlId:'CAREEROS_ATTACHMENT_CHECK:resume',explanation:'Check attachment: Resume.pdf. Inspect its completed upload.'};vi.mocked(getHumanReviewTasks).mockResolvedValue([attachment]);
  vi.mocked(getHumanInterventionDecision).mockResolvedValue({interventionState:'USER_IN_CONTROL',continueAllowed:true} as never);render(<HumanReviewPanel applicationId={7} taskId={attachment.id} onClose={vi.fn()}/>);
  expect(await screen.findByRole('heading',{name:'Check attachment'})).toBeVisible();expect(screen.getByRole('button',{name:'Hand Back'})).toBeVisible();expect(prepareFinalReview).not.toHaveBeenCalled();expect(screen.queryByRole('button',{name:'Confirm Review Complete'})).toBeNull();
+});
+
+it('does not start a task after its final-review load completes for an unmounted panel', async () => {
+ const reviewTask = {...task, compactStatus: 'REVIEW' as const, taskKind: 'FINAL_REVIEW' as const};
+ vi.mocked(getHumanReviewTasks).mockResolvedValue([reviewTask]);
+ let complete!: (value: Awaited<ReturnType<typeof prepareFinalReview>>) => void;
+ vi.mocked(prepareFinalReview).mockReturnValue(new Promise(resolve => { complete = resolve; }));
+ vi.mocked(getPreparationWorkflow).mockResolvedValue({} as never);
+ const view = render(<HumanReviewPanel applicationId={7} autoStartFirst onClose={vi.fn()}/>);
+ await waitFor(() => expect(prepareFinalReview).toHaveBeenCalledWith(7));
+ view.unmount();
+ await act(async () => { complete({confirmationEligible: true} as never); });
+ expect(startHumanReviewTask).not.toHaveBeenCalled();
 });
