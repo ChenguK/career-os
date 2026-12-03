@@ -39,3 +39,21 @@ export function safeFailureLine(error:unknown):string {
   if(error instanceof RecoveryStageFailure)return `CAREEROS_RECOVERY_FAILURE:${error.stage}`;
   return 'CareerOS worker failed; detailed observation diagnostic unavailable';
 }
+
+export function providerFailureCode(error: unknown): string | null {
+  if (typeof error === "object" && error !== null && "code" in error
+    && typeof error.code === "string" && /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/.test(error.code)) {
+    // The legacy event column has a closed database vocabulary. New browser
+    // conditions belong in structured observation/attempt evidence, not this enum.
+    const legacyCodes = new Set([
+      'ASHBY_FORM_ENTRY_NOT_FOUND', 'ASHBY_FORM_NOT_OPENED', 'ASHBY_APPLICATION_ROOT_NOT_FOUND',
+      'ASHBY_STABLE_FIELD_ID_MISSING', 'ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING',
+      'ASHBY_SEARCHABLE_SELECT_IDENTITY_AMBIGUOUS', 'ASHBY_UNSUPPORTED_LAYOUT', 'ASHBY_OBSERVATION_PERSIST_FAILED',
+      'CUSTOM_VALIDATION_UNSUPPORTED', 'CUSTOM_REQUIREDNESS_UNRESOLVED', 'CUSTOM_FIELD_IDENTITY_MISSING',
+      'CUSTOM_FIELD_IDENTITY_AMBIGUOUS', 'CUSTOM_OPTION_IDENTITY_MISSING', 'CUSTOM_OPTION_IDENTITY_AMBIGUOUS',
+      'APPLICATION_FORM_NOT_FOUND', 'APPLICATION_FORM_AMBIGUOUS',
+    ]);
+    return legacyCodes.has(error.code) ? error.code : null;
+  }
+  return null;
+}

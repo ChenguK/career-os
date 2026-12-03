@@ -4,12 +4,12 @@ import {verifyJobPageIdentity} from "./JobPageIdentity.js";
 import {ObservationContractError} from "./ObservationContract.js";
 import {ObservationNavigationError} from "./ObservationFailure.js";
 import {executeApprovedFields} from './GuardedFieldExecution.js';
-import {mismatchCategories,boundedFormFailure,formDiagnostic,FormCompatibilityError} from "./FormCompatibilityDiagnostics.js";
+import {boundedFormFailure,formDiagnostic,FormCompatibilityError} from "./FormCompatibilityDiagnostics.js";
 import {installReadOnlyRequestGuard,readOnlyRequestAllowed} from "./providerFormInspectionWorker.js";
 import type { AtsAdapter } from "./adapters/AtsAdapter.js";
 import { AshbyAdapter } from "./adapters/AshbyAdapter.js";
 import { GenericHtmlAdapter,inspectionChallengeKind } from "./adapters/GenericHtmlAdapter.js";
-import {classifyPreparationFailure} from "./PreparationExecutionBoundary.js";
+import {classifyPreparationFailure,validateExecutionContract,sanitizedExecutionError,type ExecutionIdentity} from "./PreparationExecutionBoundary.js";
 import type {PreparationLocalExecutionStage} from "./domain.js";
 import { CorporateToolsAdapter } from "./adapters/CorporateToolsAdapter.js";
 import { GreenhouseAdapter } from "./adapters/GreenhouseAdapter.js";
@@ -17,8 +17,8 @@ import { AtsAdapterRegistry } from "./adapters/AtsAdapterRegistry.js";
 import { CareerOsClient,BackendRequestError } from "./backend/CareerOsClient.js";
 import { chromium, type Browser, type BrowserContext } from "playwright";
 import { createHash } from "node:crypto";
-import {failureEvidence,failurePrefix,ObservationRunFailure,type ObservationProgress,type ObservationPhase} from './ObservationFailure.js';
-import { classifyApprovedFieldIdentity, hasApprovedFieldValue,assertApprovedProviderSurface } from "./ApprovedFieldExecutionIdentity.js";
+import {providerFailureCode,failureEvidence,failurePrefix,ObservationRunFailure,type ObservationProgress,type ObservationPhase} from './ObservationFailure.js';
+import { assertApprovedProviderSurface } from "./ApprovedFieldExecutionIdentity.js";
 
 export interface WorkerDependencies {
   client: CareerOsClient;
@@ -31,10 +31,7 @@ export interface WorkerDependencies {
   onApprovedFieldsPrepared?: (page:import('playwright').Page,contract:import('./domain.js').PreparationExecutionContract)=>Promise<void>;
 }
 
-export interface ExecutionIdentity {
-  sessionId: number; preparationApprovalId: number; planHash: string;
-  uploadOperationId?:string;applicationExecutionId?:string;fieldsOnly?:boolean;
-}
+export type {ExecutionIdentity} from "./PreparationExecutionBoundary.js";
 export interface UploadExecutionIdentity {sessionId:number;authorizationId:number;}
 export interface RetentionVerificationIdentity {resultId:number;}
 
@@ -644,59 +641,8 @@ export async function runApplication(applicationId: number,
   }
 }
 
-function sanitizedExecutionError(stage:PreparationLocalExecutionStage,error:unknown):string{
-  if(error&&typeof error==="object"&&"safeCode" in error&&typeof error.safeCode==="string"&&mismatchCategories.some(category=>category===error.safeCode))return error.safeCode;
-  if(stage==="ADAPTER_RESOLUTION")return "ADAPTER_UNAVAILABLE";
-  if(stage==="CAPABILITY_RESOLUTION")return "REQUIRED_CAPABILITY_UNAVAILABLE";
-  if(stage==="BROWSER_LAUNCH")return "BROWSER_LAUNCH_FAILED";
-  if(stage==="BROWSER_CONTEXT_CREATION")return "BROWSER_CONTEXT_CREATION_FAILED";
-  if(stage==="PAGE_CREATION")return "PAGE_CREATION_FAILED";
-  if(stage==="NAVIGATION_SETUP")return "NAVIGATION_SETUP_FAILED";
-  if(stage==="NAVIGATION_REQUEST")return "NAVIGATION_REQUEST_FAILED";
-  if(stage==="PROVIDER_CONTACT")return "PROVIDER_CONTACT_FAILED";
-  if(stage==="FIELD_EXECUTION")return providerFailureCode(error)??"FIELD_OPERATION_FAILED";
-  if(stage==="MATERIAL_UPLOAD")return "MATERIAL_CAPABILITY_FAILED";
-  if(stage==="PROVIDER_VERIFICATION")return "PROVIDER_VERIFICATION_FAILED";
-  if(stage==="EXECUTION_COMPLETION")return "EXECUTION_COMPLETION_FAILED";
-  return "LOCAL_EXECUTION_VALIDATION_FAILED";
-}
-
 function adapterRegistry(dependencies: WorkerDependencies): AtsAdapterRegistry {
   return new AtsAdapterRegistry(dependencies.createAdapters?.() ?? dependencies.adapters ?? []);
-}
-
-function validateExecutionContract(applicationId:number,identity:ExecutionIdentity,
-  contract: import("./domain.js").PreparationExecutionContract):void {
-  if(contract.applicationId!==applicationId||contract.sessionId!==identity.sessionId||
-    contract.preparationApprovalId!==identity.preparationApprovalId||contract.planHash!==identity.planHash)
-    throw new Error("Backend execution contract identity does not match");
-  if(contract.approvalVersion<=0||contract.executionAuthorizationId<=0||
-    contract.approvedFieldPlanId<=0||contract.snapshotId<=0||!contract.schemaVersion||
-    !/^[0-9a-f]{64}$/.test(contract.snapshotFingerprint)||
-    contract.fields.some(field=>field.source!=="PREPARATION_APPROVAL"||
-      field.sourceRecordId!==contract.preparationApprovalId||
-      !Number.isFinite(Date.parse(field.sourceVerifiedAt))))
-    throw new Error("Backend execution contract is incomplete or contains mutable authority");
-  if(contract.authorizationStatus!=="CURRENT"||!Number.isFinite(Date.parse(contract.expiresAt)))
-    throw new Error("Preparation execution authorization is inactive or malformed");
-  if(contract.fields.some(field=>classifyApprovedFieldIdentity(field)==="INSUFFICIENT_EXECUTION_IDENTITY"))
-    throw new Error("EXECUTABLE_FIELD_EXTERNAL_ID_MISSING");
-  if(!Number.isSafeInteger(contract.expectedExecutableFieldCount)||
-    contract.expectedExecutableFieldCount<0||
-    contract.fields.length!==contract.expectedExecutableFieldCount)
-    throw new Error("EXECUTABLE_FIELD_COUNT_MISMATCH");
-  if(new Set(contract.fields.map(field=>field.externalId)).size!==contract.fields.length)
-    throw new Error("EXECUTABLE_FIELD_EXTERNAL_ID_DUPLICATE");
-  if(contract.fields.some(field=>!["TEXT","BOOLEAN","NUMBER","SINGLE_SELECT"].includes(field.answerType)))
-    throw new Error("EXECUTABLE_FIELD_TYPE_UNSUPPORTED");
-  if(contract.fields.some(field=>!hasApprovedFieldValue(field)))
-    throw new Error("EXECUTABLE_FIELD_APPROVED_VALUE_MISSING");
-  const excluded=new Set([...contract.intentionallyUnmappedOptionalIds,
-    ...contract.materials.map(material=>material.externalId)]);
-  if(contract.fields.some(field=>excluded.has(field.externalId)))
-    throw new Error("EXECUTION_CONTRACT_ITEM_LEAKAGE");
-  if(contract.submissionMode!=="PREPARE_ONLY"||contract.uploadAuthorized!==false)
-    throw new Error("Execution contract exceeds preparation-only authority");
 }
 
 async function validateInspectionAuthority(client: CareerOsClient, applicationId: number): Promise<void> {
@@ -716,24 +662,6 @@ function safeInspectionFailureMessage(error: unknown): string {
     return error.safeUserMessage;
   }
   return "Application form inspection could not be completed";
-}
-
-function providerFailureCode(error: unknown): string | null {
-  if (typeof error === "object" && error !== null && "code" in error
-    && typeof error.code === "string" && /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/.test(error.code)) {
-    // The legacy event column has a closed database vocabulary. New browser
-    // conditions belong in structured observation/attempt evidence, not this enum.
-    const legacyCodes = new Set([
-      'ASHBY_FORM_ENTRY_NOT_FOUND', 'ASHBY_FORM_NOT_OPENED', 'ASHBY_APPLICATION_ROOT_NOT_FOUND',
-      'ASHBY_STABLE_FIELD_ID_MISSING', 'ASHBY_SEARCHABLE_SELECT_IDENTITY_MISSING',
-      'ASHBY_SEARCHABLE_SELECT_IDENTITY_AMBIGUOUS', 'ASHBY_UNSUPPORTED_LAYOUT', 'ASHBY_OBSERVATION_PERSIST_FAILED',
-      'CUSTOM_VALIDATION_UNSUPPORTED', 'CUSTOM_REQUIREDNESS_UNRESOLVED', 'CUSTOM_FIELD_IDENTITY_MISSING',
-      'CUSTOM_FIELD_IDENTITY_AMBIGUOUS', 'CUSTOM_OPTION_IDENTITY_MISSING', 'CUSTOM_OPTION_IDENTITY_AMBIGUOUS',
-      'APPLICATION_FORM_NOT_FOUND', 'APPLICATION_FORM_AMBIGUOUS',
-    ]);
-    return legacyCodes.has(error.code) ? error.code : null;
-  }
-  return null;
 }
 
 export function defaultDependencies(baseUrl: string): WorkerDependencies {
