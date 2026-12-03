@@ -58,7 +58,9 @@ public class JobIntakeSessionService {
  private String present(String observed,String previous){return observed==null||observed.isBlank()?previous:observed;}
  private Map<String,Object> safeDiagnostic(Map<String,Object> input){
   if(input==null)return Map.of();var safe=new LinkedHashMap<String,Object>();
-  for(String key:List.of("stage","category","code","urlIdentity")){Object value=input.get(key);if(value instanceof String text&&text.matches(key.equals("urlIdentity")?"[a-f0-9]{64}":"[A-Z0-9_]{1,64}"))safe.put(key,text);}
+  for(String key:List.of("stage","category","code","urlIdentity","lastBlockedReason","lastBlockedResource","lastBlockedMethod","lastFailedResource","lastResourceFailure","lastHttpRejectedResource","lastScriptError")){Object value=input.get(key);if(value instanceof String text&&text.matches(key.equals("urlIdentity")?"[a-f0-9]{64}":"[A-Z0-9_]{1,64}"))safe.put(key,text);}
+  for(String key:List.of("blockedRequestCount","failedResourceCount","httpRejectedCount","lastHttpRejectedStatus","scriptRequestCount","scriptErrorCount","challengeFrameCount","scriptElementCount")){Object value=input.get(key);if(value instanceof Number n&&n.intValue()>=0&&n.intValue()<=100000)safe.put(key,n.intValue());}
+  Object origin=input.get("lastBlockedOrigin");if(origin instanceof String value&&value.matches("https://[a-zA-Z0-9.-]{1,253}"))safe.put("lastBlockedOrigin",value);
   Object status=input.get("httpStatus");if(status instanceof Number n&&n.intValue()>=100&&n.intValue()<=599)safe.put("httpStatus",n.intValue());return safe;
  }
  private void validate(BrowserJobReader.Observation o){if(o==null||o.state()==null||o.state().length()>64||o.sourceUrl()==null||o.sourceUrl().length()>1000||o.title()!=null&&o.title().length()>200||o.company()!=null&&o.company().length()>200||o.text()!=null&&o.text().length()>200000||o.location()!=null&&o.location().length()>200||o.postingUrl()!=null&&o.postingUrl().length()>1000||o.missing()!=null&&o.missing().size()>20)throw new BusinessValidationException("The observed job evidence exceeds supported limits");if(o.postingUrl()!=null)urls.normalize(o.postingUrl());}

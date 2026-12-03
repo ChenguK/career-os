@@ -93,6 +93,9 @@ Human review does not bypass the network guard or establish
 that the site will become accessible. Successful browser observations retain their captured
 facts and safe diagnostics separately from canonical records returned by deduplication.
 The former unowned intake CLI mode is removed; production intake starts with session ownership.
+Existing intake diagnostics also retain bounded resource-policy, HTTP-rejection, network-failure
+and script-error counts plus visible challenge-frame/script-element counts. Blocked origins
+exclude paths and queries; request bodies, cookies and verification solutions are never recorded.
 
 Generic HTML and Greenhouse observation use one shared DOM collector for native controls,
 choice groups, associated labels, ARIA requiredness and observable custom dropdowns.

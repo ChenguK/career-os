@@ -28,8 +28,8 @@ class JobIntakeSessionPostgresTest {
   finally{process.destroyForcibly();java.nio.file.Files.deleteIfExists(metadata);org.springframework.test.context.transaction.TestTransaction.start();}
  }
  @Test void anObservedAccessRestrictionRemainsAvailableForOwnedReadOnlyAssistance(){
-  var status=service.observation(id,token,new BrowserJobReader.Observation("PAGE_INACCESSIBLE",source,source,null,null,null,null,"BROWSER_VISIBLE",List.of(),Map.of("category","HTTP_ERROR","httpStatus",403)));
-  assertThat(status.active()).isTrue();assertThat(status.result().preview()).isEmpty();assertThat(status.result().job()).isNull();
+  var status=service.observation(id,token,new BrowserJobReader.Observation("PAGE_INACCESSIBLE",source,source,null,null,null,null,"BROWSER_VISIBLE",List.of(),Map.of("category","HTTP_ERROR","httpStatus",403,"blockedRequestCount",1,"lastBlockedReason","READ_ONLY_POLICY","lastBlockedResource","FETCH","lastBlockedMethod","POST","token","must-not-be-stored")));
+  assertThat(status.active()).isTrue();assertThat(status.result().diagnostic()).containsEntry("blockedRequestCount",1).containsEntry("lastBlockedReason","READ_ONLY_POLICY").doesNotContainKey("token");assertThat(status.result().preview()).isEmpty();assertThat(status.result().job()).isNull();
   assertThat(jdbc.queryForObject("select count(*) from applications",Long.class)).isEqualTo(apps);
  }
  @Test void noFakeApplicationAndNoAuthorityDuringIntake(){assertThat(service.get(id).url()).isEqualTo(source);assertThat(jdbc.queryForObject("select count(*) from applications",Long.class)).isEqualTo(apps);for(String table:List.of("application_execution_operations","submission_authorizations","material_upload_authorizations"))assertThat(jdbc.queryForObject("select count(*) from "+table+" where application_id is null",Long.class)).isZero();}

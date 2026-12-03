@@ -5,7 +5,7 @@ import {execFileSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {chromium,type Browser} from 'playwright';
-import {navigateBrowserJob,pinnedJobLookup,intakeFailure,readBrowserJob,publicJobAddress} from './BrowserJobDiscovery.js';
+import {installJobIntakeGuard,navigateBrowserJob,pinnedJobLookup,intakeFailure,readBrowserJob,publicJobAddress} from './BrowserJobDiscovery.js';
 let directory:string,server:ReturnType<typeof createServer>,browser:Browser;
 beforeAll(async()=>{directory=mkdtempSync(join(tmpdir(),'careeros-207-network-'));execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',join(directory,'key'),'-out',join(directory,'cert'),'-days','1','-subj','/CN=fixture.invalid'],{stdio:'ignore'});server=createServer({key:readFileSync(join(directory,'key')),cert:readFileSync(join(directory,'cert'))},(_req,res)=>{res.end('fixture response');});await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));browser=await chromium.launch();});
 afterAll(async()=>{await browser.close();await new Promise<void>(r=>server.close(()=>r()));rmSync(directory,{recursive:true,force:true});});
@@ -15,3 +15,5 @@ it('detects observable CAPTCHA in an HTTP 403 document and retains partial job f
 it('does not infer CAPTCHA from an HTTP error without visible evidence',async()=>{const page=await browser.newPage();try{await page.setContent('<h1>Access denied</h1>');expect((await readBrowserJob(page,'https://fixture.invalid/job')).state).not.toBe('VERIFICATION_REQUIRED');}finally{await page.close();}});
 
 it('retains the underlying guarded failure when a visible browser navigation cannot render a public document',async()=>{const page={goto:async()=>{throw new Error('net::ERR_FAILED');},evaluate:async()=>false,url:()=> 'chrome-error://chromewebdata/'};expect(await navigateBrowserJob(page as never,'https://fixture.invalid/job',{failure:()=>({category:'TLS_FAILURE',code:'CERT_HAS_EXPIRED'}),restricted:()=>false})).toMatchObject({state:'TLS_FAILURE',title:null,diagnostic:{category:'TLS_FAILURE',code:'CERT_HAS_EXPIRED'}});});
+
+it('records blocked resource structure without URL paths, tokens or request bodies',async()=>{let handler:((r:unknown)=>Promise<unknown>)|undefined;const context={routeWebSocket:async()=>{},route:async(_p:unknown,h:typeof handler)=>{handler=h;}};const guard=await installJobIntakeGuard(context as never,'https://fixture.invalid/job');const abort=async()=>{};await handler!({request:()=>({url:()=> 'https://fixture.invalid/verify?token=not-recorded',method:()=> 'POST',resourceType:()=> 'fetch',isNavigationRequest:()=>false}),abort});expect(guard.evidence()).toEqual({blockedRequestCount:1,failedResourceCount:0,httpRejectedCount:0,scriptRequestCount:0,scriptErrorCount:0,lastBlockedOrigin:'https://fixture.invalid',lastBlockedReason:'READ_ONLY_POLICY',lastBlockedResource:'FETCH',lastBlockedMethod:'POST'});});

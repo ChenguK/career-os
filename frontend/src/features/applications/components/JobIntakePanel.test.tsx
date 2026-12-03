@@ -18,3 +18,5 @@ it('describes a possible verification condition without claiming a CAPTCHA was o
 });
 
 it('offers access review without claiming a CAPTCHA after the observed HTTP rejection',async()=>{vi.mocked(apiRequest).mockResolvedValue({...status,state:'INITIALIZED',active:true,result:{...result,state:'PAGE_INACCESSIBLE',preview:{}}});render(<JobIntakePanel id={id}/>);expect(await screen.findByRole('heading',{name:'Review website access'})).toBeVisible();expect(screen.getByRole('button',{name:'Open browser to review access'})).toBeVisible();expect(screen.getByText(/has not identified a CAPTCHA/)).toBeVisible();});
+
+it('explains when only a verification heading was observed and no CAPTCHA widget was detected',async()=>{vi.mocked(apiRequest).mockResolvedValue({...status,state:'WAITING_FOR_HUMAN',active:true,result:{...result,state:'POSSIBLE_VERIFICATION',diagnostic:{challengeFrameCount:0}}});render(<JobIntakePanel id={id}/>);expect(await screen.findByText(/has not detected a CAPTCHA widget/)).toBeVisible();});

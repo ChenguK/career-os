@@ -3,6 +3,7 @@ import {useState} from 'react';
 import {apiRequest} from '../../../shared/api/apiClient';
 import type {JobOpportunity} from '../../jobs/types/job';
 export interface UrlIntakeResult {
+ diagnostic?:{challengeFrameCount?:number};
  preview?:Record<string,string>;state:string;message:string;job:JobOpportunity|null;applicationId:number|null;provider:string|null;
  postingUrl:string|null;sourceUrl:string|null;observedAt:string|null;missing:string[];
  eligibility:{blocked:boolean;message:string|null;state:string;requirements:string[]}|null;

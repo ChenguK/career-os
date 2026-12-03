@@ -50,8 +50,9 @@ export async function readBrowserJob(page:Page,sourceUrl:string):Promise<Browser
   return {state:search?'MISSING_JOB_IDENTITY':missing.length?'INFORMATION_INCOMPLETE':'DISCOVERED',sourceUrl,postingUrl:locationHref(),title,company,text:text?.slice(0,200000)??null,location,method:metadata?'BROWSER_STRUCTURED_VISIBLE':'BROWSER_VISIBLE',missing};
   function locationHref(){return window.location.href;}
  },{sourceUrl});
- if(assistance&&result.title&&/^(?:additional\s+)?verification required[.!]?$/i.test(result.title))return {...result,state:assistance,title:null,missing:[...new Set([...result.missing,'Job title'])]};
- return assistance?{...result,state:assistance}:result;
+ const diagnostic={stage:'DOM',category:assistance??result.state,code:null,httpStatus:null,urlIdentity:createHash('sha256').update(sourceUrl).digest('hex'),challengeFrameCount:observation.visibleChallengeFrames,scriptElementCount:await page.locator('script').count()};
+ if(assistance&&result.title&&/^(?:additional\s+)?verification required[.!]?$/i.test(result.title))return {...result,diagnostic,state:assistance,title:null,missing:[...new Set([...result.missing,'Job title'])]};
+ return assistance?{...result,diagnostic,state:assistance}:{...result,diagnostic};
 }
 /** Socket lookup always uses the already validated address, including Node 22 all-address requests. */
 export const pinnedJobLookup=(address:string):NonNullable<import('node:https').RequestOptions['lookup']>=>(_host,options,callback)=>{
@@ -62,20 +63,20 @@ export function intakeFailure(error:unknown):{category:string;code:string|null}{
  const category=code&&['ENOTFOUND','EAI_AGAIN'].includes(code)?'DNS_FAILURE':code&&/TLS|CERT|SSL|EPROTO|VERIFY_LEAF|SELF_SIGNED/.test(code)?'TLS_FAILURE':code==='ETIMEDOUT'||value?.name==='TimeoutError'?'NAVIGATION_TIMEOUT':code&&['ECONNREFUSED','ECONNRESET','ENETUNREACH','EHOSTUNREACH','EPIPE'].includes(code)?'CONNECTION_FAILURE':'NAVIGATION_FAILED';return {category,code};
 }
 /** Shared navigation and evidence classification for background and applicant-visible intake. */
-export async function navigateBrowserJob(page:Page,url:string,guard:{failure:()=>{category:string;code:string|null}|undefined;restricted:()=>boolean}):Promise<BrowserJob>{
+export async function navigateBrowserJob(page:Page,url:string,guard:{failure:()=>{category:string;code:string|null}|undefined;restricted:()=>boolean;evidence?:()=>Record<string,string|number>}):Promise<BrowserJob>{
  const initial=publicJobUrl(url);let response:import('playwright').Response|null=null;
  let failure:{category:string;code:string|null}|undefined;
  try{response=await page.goto(initial.href,{waitUntil:'domcontentloaded',timeout:20000});}catch(error){failure=intakeFailure(error);}
  failure=guard.failure()??failure;
  const available=await page.evaluate(()=>location.protocol==='https:'&&!!document.body?.innerText.trim()).catch(()=>false);
- const diagnostic=(category:string,httpStatus:number|null=response?.status()??null):IntakeDiagnostic=>({stage:category==='DNS_FAILURE'?'DNS':category==='TLS_FAILURE'?'TLS':'NAVIGATION',category,code:failure?.code??null,httpStatus,urlIdentity:createHash('sha256').update(initial.href).digest('hex')});
+ const diagnostic=(category:string,httpStatus:number|null=response?.status()??null):IntakeDiagnostic=>({stage:category==='DNS_FAILURE'?'DNS':category==='TLS_FAILURE'?'TLS':'NAVIGATION',category,code:failure?.code??null,httpStatus,urlIdentity:createHash('sha256').update(initial.href).digest('hex'),...guard.evidence?.()});
  if(!available){const state=guard.restricted()?'UNSAFE_DESTINATION':failure?.category??'NAVIGATION_FAILED';return {state,sourceUrl:url,postingUrl:page.url().startsWith('https:')?page.url():null,title:null,company:null,text:null,location:null,method:'BROWSER_VISIBLE',missing:[],diagnostic:diagnostic(state)};}
  const observed=await readBrowserJob(page,url),status=response?.status()??null;
- if(['VERIFICATION_REQUIRED','POSSIBLE_VERIFICATION','SIGN_IN_REQUIRED'].includes(observed.state))return {...observed,diagnostic:diagnostic(observed.state)};
- if(status===404||status===410)return {...observed,state:'POSTING_UNAVAILABLE',diagnostic:diagnostic('HTTP_ERROR')};
- if(status&&status>=400)return {...observed,state:'PAGE_INACCESSIBLE',diagnostic:diagnostic('HTTP_ERROR')};
- if(failure)return {...observed,state:failure.category,diagnostic:diagnostic(failure.category)};
- return {...observed,diagnostic:diagnostic(observed.state)};
+ if(['VERIFICATION_REQUIRED','POSSIBLE_VERIFICATION','SIGN_IN_REQUIRED'].includes(observed.state))return {...observed,diagnostic:{...observed.diagnostic,...diagnostic(observed.state)}};
+ if(status===404||status===410)return {...observed,state:'POSTING_UNAVAILABLE',diagnostic:{...observed.diagnostic,...diagnostic('HTTP_ERROR')}};
+ if(status&&status>=400)return {...observed,state:'PAGE_INACCESSIBLE',diagnostic:{...observed.diagnostic,...diagnostic('HTTP_ERROR')}};
+ if(failure)return {...observed,state:failure.category,diagnostic:{...observed.diagnostic,...diagnostic(failure.category)}};
+ return {...observed,diagnostic:{...observed.diagnostic,...diagnostic(observed.state)}};
 }
 export async function discoverBrowserJob(url:string,launch:()=>Promise<Browser>=()=>chromium.launch()):Promise<BrowserJob>{
  const initial=publicJobUrl(url);let browser:Browser|undefined;
@@ -88,17 +89,21 @@ export async function discoverBrowserJob(url:string,launch:()=>Promise<Browser>=
 /** Shared guarded transport for background and retained intake; human POST scope is verification/sign-in only. */
 export async function installJobIntakeGuard(context:BrowserContext,initial:string,applicantControlled:()=>boolean=()=>false){
  let navigations=0,restricted=false;let failure:{category:string;code:string|null}|undefined;
+ const evidence:Record<string,string|number>={blockedRequestCount:0,failedResourceCount:0,httpRejectedCount:0,scriptRequestCount:0,scriptErrorCount:0};
+ context.on?.('page',page=>page.on('pageerror',error=>{evidence.scriptErrorCount=Number(evidence.scriptErrorCount)+1;evidence.lastScriptError=error.name.toUpperCase().replace(/[^A-Z0-9_]/g,'').slice(0,64);}));
+ const blocked=(reason:string,r:import('playwright').Request)=>{evidence.blockedRequestCount=Number(evidence.blockedRequestCount)+1;evidence.lastBlockedReason=reason;evidence.lastBlockedResource=r.resourceType().toUpperCase();evidence.lastBlockedMethod=r.method();evidence.lastBlockedOrigin=new URL(r.url()).origin;};
  await context.routeWebSocket('**/*',socket=>socket.close());
   await context.route('**/*',async route=>{
    const r=route.request();const main=r.isNavigationRequest()&&r.frame()===r.frame().page().mainFrame();
+   if(r.resourceType()==='script')evidence.scriptRequestCount=Number(evidence.scriptRequestCount)+1;
    try{
     let destination:URL;try{destination=publicJobUrl(r.url());}catch{restricted=true;return route.abort();}
     const manual=applicantControlled();
     let login=false;try{login=manual&&main&&r.method()==='POST'&&await inspectionLoginAction(r.frame().page())===r.url();}catch{/* Unassociated requests cannot receive login permission. */}
     const challenge=manual&&inspectionChallengeOrigin(r.url())!==null;
-    if(!readOnlyRequestAllowed(r)&&!(r.method()==='POST'&&(login||challenge)))return route.abort();
-    if(main&&manual&&destination.origin!==new URL(initial).origin&&!r.redirectedFrom())return route.abort();
-    if(['websocket','eventsource'].includes(r.resourceType()))return route.abort();
+    if(!readOnlyRequestAllowed(r)&&!(r.method()==='POST'&&(login||challenge))){blocked('READ_ONLY_POLICY',r);return route.abort();}
+    if(main&&manual&&destination.origin!==new URL(initial).origin&&!r.redirectedFrom()){blocked('DESTINATION_SCOPE',r);return route.abort();}
+    if(['websocket','eventsource'].includes(r.resourceType())){blocked('STREAM_NOT_SUPPORTED',r);return route.abort();}
     if(main&&++navigations>5){restricted=true;return route.abort();}
     const addresses=await lookup(destination.hostname,{all:true,family:4});if(!addresses.length||addresses.some(a=>!publicJobAddress(a.address))){restricted=true;return route.abort();}
     const awaitedCookies=manual?(await context.cookies(destination.href)).map(c=>c.name+'='+c.value).join('; '):'';
@@ -109,8 +114,8 @@ export async function installJobIntakeGuard(context:BrowserContext,initial:strin
      const req=httpsRequest(destination,{method:r.method(),headers,lookup:pinnedJobLookup(addresses[0].address),timeout:10000},response=>{
       const chunks:Buffer[]=[];let size=0;response.on('data',(chunk:Buffer)=>{size+=chunk.length;if(size>4_000_000){response.destroy();reject(Object.assign(new Error('Response limit'),{code:'RESPONSE_TOO_LARGE'}));}else chunks.push(chunk);});response.on('error',reject);response.on('end',()=>{const headers:Record<string,string>={};for(const key of ['content-type','location'])if(typeof response.headers[key]==='string')headers[key]=response.headers[key]!;if(manual&&response.headers['set-cookie'])headers['set-cookie']=response.headers['set-cookie'].join('\n');resolve({status:response.statusCode??502,headers,body:Buffer.concat(chunks)});});
      });req.on('timeout',()=>req.destroy(Object.assign(new Error('Navigation timeout'),{code:'ETIMEDOUT'})));req.on('error',reject);req.end(payload??undefined);
-    });await route.fulfill(result);
-   }catch(error){if(main)failure=intakeFailure(error);await route.abort();}
+    });if(result.status>=400){evidence.httpRejectedCount=Number(evidence.httpRejectedCount)+1;evidence.lastHttpRejectedResource=r.resourceType().toUpperCase();evidence.lastHttpRejectedStatus=result.status;}await route.fulfill(result);
+   }catch(error){const detail=intakeFailure(error);evidence.failedResourceCount=Number(evidence.failedResourceCount)+1;evidence.lastFailedResource=r.resourceType().toUpperCase();evidence.lastResourceFailure=detail.code??detail.category;if(main)failure=detail;await route.abort();}
   });
- return {failure:()=>failure,restricted:()=>restricted};
+ return {failure:()=>failure,restricted:()=>restricted,evidence:()=>({...evidence})};
 }

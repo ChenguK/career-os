@@ -23,7 +23,7 @@ export async function runJobIntakeSession(id:string,token:string,deps:WorkerDepe
     human=false;await deps.client.intakeWorker(id,token,'acknowledge',{commandVersion:current.commandVersion});
     // No reload: inspect the exact applicant-assisted document and context.
     const currentUrl=new URL(page.url());if(currentUrl.protocol!=='https:'||currentUrl.origin!==new URL(source).origin)throw new Error('Intake destination changed');
-    const observed:BrowserJob=await readBrowserJob(page,source);await deps.client.intakeWorker(id,token,'observation',{observation:observed});
+    const observed:BrowserJob=await readBrowserJob(page,source);if(visibleObservation.diagnostic)observed.diagnostic={...visibleObservation.diagnostic,...observed.diagnostic,stage:'DOM',category:observed.state,httpStatus:null,...guard.evidence()};await deps.client.intakeWorker(id,token,'observation',{observation:observed});
     if(!['VERIFICATION_REQUIRED','POSSIBLE_VERIFICATION','SIGN_IN_REQUIRED','PAGE_INACCESSIBLE'].includes(observed.state))return;human=true;
    }
    await deps.client.intakeWorker(id,token,'heartbeat');await new Promise(resolve=>setTimeout(resolve,pollMs));
