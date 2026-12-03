@@ -42,7 +42,18 @@ describe("explicit read-only employer inspection with intercepted fixtures",()=>
  });
  it("reports an expired provider session",async()=>expect((await run(html,401)).result.diagnostics[0].category).toBe("SESSION_EXPIRED"));
  it("reports an unavailable provider",async()=>expect((await run(html,503)).result.diagnostics[0].category).toBe("PROVIDER_FORM_UNAVAILABLE"));
- it("bounds a missing form wait",async()=>expect((await run("<p>Unavailable</p>",200,undefined,1000)).result.diagnostics[0].category).toBe("INSPECTION_TIMEOUT"));
+ it("bounds missing-form discovery without authorizing employer actions", async () => {
+  const started = Date.now();
+  const {result} = await run("<p>Unavailable</p>", 200, undefined, 1000);
+  expect(Date.now() - started).toBeLessThan(5000);
+  expect(result.observation).toBeNull();
+  expect(result.applicationChangingActionAttempted).toBe(false);
+  const diagnostic = result.diagnostics[0];
+  // The overall deadline and the bounded navigation deadline race. Both must stop safely.
+  expect(["INSPECTION_TIMEOUT", "INSPECTION_NAVIGATION_BLOCKED"]).toContain(diagnostic.category);
+  if (diagnostic.category === "INSPECTION_NAVIGATION_BLOCKED")
+   expect(diagnostic.inspectionEvidence?.applicationNavigation?.state).toBe("TIMEOUT");
+ });
  it("reports missing submission capability without finalization",async()=>expect((await run(html.replace(/<button.*?<\/button>/,""))).result.diagnostics.some(d=>d.category==="SUBMISSION_CAPABILITY_UNAVAILABLE")).toBe(true));
 });
 it.each([['POST','https://jobs.ashbyhq.com/api'],['GET','https://jobs.ashbyhq.com/save'],['GET','http://jobs.ashbyhq.com/fixture'],['GET','https://127.0.0.1/path'],['GET','https://user:secret@fixture.example/path']])("blocks unsafe request %s %s",(method,url)=>expect(readOnlyRequestAllowed({url:()=>url,method:()=>method,resourceType:()=>"fetch"})).toBe(false));

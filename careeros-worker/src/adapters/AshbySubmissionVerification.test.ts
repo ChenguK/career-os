@@ -11,6 +11,10 @@ describe("Ashby deterministic public submission verification",()=>{
 
   async function fixture(response:unknown|"PENDING",html=readyForm(),status=200):Promise<Page>{
     const page=await browser.newPage();
+    // Supply observable challenge evidence and keep this fixture fully offline.
+    await page.route("https://captcha.example/**", route => route.fulfill({
+      status: 200, contentType: "text/html", body: '<p>Verification challenge</p>',
+    }));
     await page.route("https://jobs.ashbyhq.com/**",async route=>{
       const request=route.request();
       if(isAshbySubmissionRequest(request)){
@@ -94,7 +98,7 @@ describe("Ashby deterministic public submission verification",()=>{
   it.each([
     ["missing finalization control",`<form data-ashby-application-form><input required value="ready"></form>`,"MISSING"],
     ["ambiguous finalization control",readyForm(`<button>Submit</button><button>Submit</button>`),"AMBIGUOUS"],
-    ["CAPTCHA",readyForm()+`<iframe src="https://captcha.example/challenge"></iframe>`,"DISABLED"],
+    ["CAPTCHA",readyForm()+`<iframe title="Verification challenge" src="https://captcha.example/challenge"></iframe>`,"DISABLED"],
     ["authentication",readyForm()+`<input type="password">`,"DISABLED"],
     ["required text missing",readyForm(undefined,`<input id="required-name" required value="">`),"DISABLED"],
     ["required resume missing",readyForm(undefined,`<input id="required-resume" type="file" required>`),"DISABLED"],
@@ -123,7 +127,7 @@ describe("Ashby deterministic public submission verification",()=>{
     ["invalid select",readyForm(`<button disabled>Submit</button>`,`<select id="required-state" required><option value="">Choose</option></select>`),"DISABLED_PROVIDER_VALIDATION",1,true,false],
     ["conditional required",readyForm(`<button disabled>Submit</button>`,`<input id="conditional-detail" aria-required="true" aria-invalid="true">`),"DISABLED_PROVIDER_VALIDATION",1,true,false],
     ["required acknowledgement",readyForm(`<button disabled>Submit</button>`,`<input id="privacy-ack" type="checkbox" required>`),"DISABLED_PROVIDER_VALIDATION",1,true,false],
-    ["challenge",readyForm(`<button disabled>Submit</button>`)+`<iframe src="https://captcha.example/challenge"></iframe>`,"CHALLENGE_BLOCKED",1,true,false],
+    ["challenge",readyForm(`<button disabled>Submit</button>`)+`<iframe title="Verification challenge" src="https://captcha.example/challenge"></iframe>`,"CHALLENGE_BLOCKED",1,true,false],
     ["pending",readyForm(`<button disabled>Submit</button>`,`<div data-state="pending"></div>`),"PENDING_PROVIDER_STATE",1,true,false],
   ])("records structured finalization evidence for %s",async(_label,html,classification,count,visible,enabled)=>{
     const page=await fixture(success(0),html);const evidence=await new AshbyAdapter().inspectFinalizationEvidence(page,"ashby:public-applicant-submit");

@@ -1,5 +1,59 @@
 # ATS provider architecture
 
+## Source ownership and dependencies
+
+The backend owns canonical state and permission decisions; the worker owns browser
+observations and execution within those decisions. React presents persisted progress
+and the current backend action. Provider capability and applicant authorization are
+independent requirements.
+
+```mermaid
+flowchart LR
+  UI[Tracker / editor] --> API[Backend lifecycle and authorization]
+  API <--> DB[(PostgreSQL records and journals)]
+  API --> Worker[Owned worker subprocess]
+  Worker --> Shared[Shared browser observation / guarded actions]
+  Shared --> Adapter[Provider capabilities where required]
+  Worker --> Evidence[Observed results via API]
+  Evidence --> DB
+  API --> Task[Needs You / existing controller]
+  Task --> Worker
+```
+
+| Decision or capability | Authoritative implementation |
+| --- | --- |
+| URL intake and canonical save | `JobUrlIntakeService`, `JobIntakeSessionService`; worker `BrowserJobDiscovery` |
+| Job and Application records | `JobOpportunityService`, `ApplicationService` and their repositories; distinct canonical entities |
+| Résumé matching and selection | `ResumeRoutingService`, `ApplicationResumeSelectionService` |
+| Preparation lifecycle | `ApplicationPreparationService`, `ApplicationPreparationWorkflowService` |
+| Approved answers and field plan | `ApprovedAnswerService`, `ApprovedFieldPlanService`, preparation authority services |
+| Shared inspection | Worker `BrowserObservation`, `SharedFormObservation`, `providerFormInspectionWorker`; backend observation persistence |
+| Browser ownership and lifecycle | `SupervisedBrowserSessionService`, `JobIntakeSessionService`, `OwnedSupervisedWorkerRegistry` |
+| Applicant assistance | Existing human-review tasks and controller; readiness and handback retain the owned session |
+| Upload execution and evidence | `ResumeUploadExecutionService`, `ProviderUploadOperationService`; adapter upload capabilities |
+| Submission authority and execution | `SubmissionService`, `ApplicationExecutionOperationService`; adapter submission capabilities |
+| Confirmation | Adapter/browser-visible verification reported to operation journals; a click or USER report alone is not independent confirmation |
+| Status and next action | `ApplicationStatusHistoryService`, `PreparationNextBoundaryService`, `ApplicationBatchService.applicantAction` |
+| Applicant-facing labels | Frontend `applicationPresentation`; no grant of execution authority |
+
+`ApplicationProgress` polls evidence and invokes existing API actions. Its pure status
+presentation shares a module with compact tracker labels, while preserving their different
+levels of detail. The controller selects existing panels in explicit routing order.
+Neither component defines a competing lifecycle.
+
+`SharedFormObservation` collects ordinary DOM contracts for both Generic HTML and
+Greenhouse. Generic HTML still supplies reusable native interactions; provider adapters
+retain their own upload and confirmation semantics. `AtsAdapterRegistry` resolves explicit,
+legacy and declared native capabilities conservatively. Similar-looking compatibility
+paths are not interchangeable permissions.
+
+Retained intake and initial-inspection sessions share the repository's
+`countRetainedInspections` query. Each lifecycle service still holds advisory lock `(202, 1)`
+across the capacity check and creation in its transaction. Ownership checks, controller
+presence and restricted networking remain in their existing services and worker guards.
+
+For setup and isolated verification commands, see the [README](../README.md).
+
 ## Product objective: automation first
 
 CareerOS targets approximately 50–100 eligible applications per day. This is an objective,
