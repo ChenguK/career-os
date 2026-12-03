@@ -72,8 +72,8 @@ import com.chengukargbo.careeros.applications.ApplicationRepository;import com.c
    current.state(SupervisedBrowserSession.State.WAITING_FOR_HUMAN);
    return new InspectionReview(current.getOpaqueId(),task.get().getId());
   }
-  Integer retained=controllerJdbc.queryForObject("select count(distinct s.id) from supervised_browser_sessions s left join application_human_review_tasks t on t.supervised_browser_session_id=s.id where s.ended_at is null and (s.intake_url is not null or t.external_control_id like 'CAREEROS_READ_ONLY_INSPECTION:INITIAL_OBSERVATION_%')",Integer.class);
-  if(retained!=null&&retained>=3)throw new BusinessValidationException("Three inspections are already waiting for assistance. Retry this inspection after completing one.");
+  long retained=sessions.countRetainedInspections();
+  if(retained>=3)throw new BusinessValidationException("Three inspections are already waiting for assistance. Retry this inspection after completing one.");
   var result=createInspection(app,preparation,"INITIAL_OBSERVATION_"+kind+"_"+preparation);
   var retainedSession=require(result.sessionId());
   // Remain INITIALIZED until the ready controller has permitted a visible browser launch.

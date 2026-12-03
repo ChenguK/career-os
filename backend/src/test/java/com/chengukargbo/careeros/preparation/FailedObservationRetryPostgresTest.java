@@ -133,6 +133,30 @@ class FailedObservationRetryPostgresTest {
   assertThatThrownBy(()->lifecycles.retainObservation(app,session,"VERIFICATION")).hasMessageContaining("Three inspections");
   assertThat(jdbc.queryForObject("select count(*) from supervised_browser_sessions where application_id=?",Integer.class,app)).isZero();
  }
+ @Autowired com.chengukargbo.careeros.humanreview.SupervisedBrowserSessionRepository browserSessions;
+ @Autowired com.chengukargbo.careeros.humanreview.JobIntakeSessionService intakeSessions;
+ @Test void intakeAndApplicationAssistanceShareCapacityAndReleaseEndedOwners() {
+  for (int index = 0; index < 2; index++) {
+   if (index > 0) { entities.flush(); fixture(); }
+   activateOwnedInspection();
+   lifecycles.retainObservation(app, session, "VERIFICATION");
+  }
+  // Start through the real service; this rollback-only test never launches its after-commit worker.
+  var intake = intakeSessions.start("https://fixture.example/intake");
+  assertThat(browserSessions.countRetainedInspections()).isEqualTo(3);
+  assertThatThrownBy(() -> intakeSessions.start("https://fixture.example/another"))
+   .hasMessageContaining("Three inspections");
+
+  entities.flush(); fixture(); activateOwnedInspection();
+  assertThatThrownBy(() -> lifecycles.retainObservation(app, session, "VERIFICATION"))
+   .hasMessageContaining("Three inspections");
+  intakeSessions.command(intake.sessionId(), "CANCEL");
+  browserSessions.flush();
+  assertThat(browserSessions.countRetainedInspections()).isEqualTo(2);
+  var resumed = lifecycles.retainObservation(app, session, "VERIFICATION");
+  assertThat(lifecycles.get(resumed.sessionId()).applicationId()).isEqualTo(app);
+  assertThat(browserSessions.countRetainedInspections()).isEqualTo(3);
+ }
  @Test void unavailablePopupIsRecordedWithoutClaimingBrowserBlocking(){
   activateOwnedInspection();
   var retained=lifecycles.retainObservation(app,session,"PAGE","POPUP_NOT_OBSERVED");

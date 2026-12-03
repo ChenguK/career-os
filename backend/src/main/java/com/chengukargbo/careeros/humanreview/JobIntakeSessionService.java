@@ -22,7 +22,7 @@ public class JobIntakeSessionService {
   jdbc.execute("select pg_advisory_xact_lock(202,1)");
   var existing=jdbc.queryForList("select opaque_id from supervised_browser_sessions where intake_url=? and ended_at is null order by id desc limit 1",String.class,url);
   if(!existing.isEmpty())return view(require(existing.getFirst()));
-  int retained=jdbc.queryForObject("select count(distinct s.id) from supervised_browser_sessions s left join application_human_review_tasks t on t.supervised_browser_session_id=s.id where s.ended_at is null and (s.intake_url is not null or t.external_control_id like 'CAREEROS_READ_ONLY_INSPECTION:INITIAL_OBSERVATION_%')",Integer.class);
+  long retained=sessions.countRetainedInspections();
   if(retained>=3)throw new BusinessValidationException("Three inspections are already active. Complete or save one for later first.");
   byte[] bytes=new byte[32];new SecureRandom().nextBytes(bytes);String token=HexFormat.of().formatHex(bytes);
   var session=sessions.saveAndFlush(SupervisedBrowserSession.intake(url,hash(token)));String id=session.getOpaqueId();Long key=session.getId();
