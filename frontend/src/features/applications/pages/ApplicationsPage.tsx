@@ -1,3 +1,4 @@
+import {useTrackerResults} from "../hooks/useTrackerResults";
 import ApplicationBatchIssues from "../components/ApplicationBatchIssues";
 import type {ApplicationActionOutcome} from "../components/needsYouPresentation";
 import {registerCareerOSMainWindow} from "../components/needsYouPresentation";
@@ -24,7 +25,6 @@ import {
   removeTrackedJob,
   exportApplicationTrackerCsv,
   exportApplicationTrackerXlsx,
-  getApplicationTracker,
   getApplicationTrackerRow,
   getApplications,
   getHumanReviewTasks,
@@ -74,12 +74,7 @@ export default function ApplicationsPage() {
   const [jobs, setJobs] = useState<JobOpportunity[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [resumeMaterials,setResumeMaterials]=useState<CareerMaterial[]>([]);
-  const [trackerRows, setTrackerRows] = useState<
-    ApplicationTrackerRow[]
-  >([]);
   const [trackerPage, setTrackerPage] = useState(0);
-  const [trackerTotalRows, setTrackerTotalRows] = useState(0);
-  const [trackerTotalPages, setTrackerTotalPages] = useState(0);
 
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search, 300);
@@ -109,7 +104,6 @@ export default function ApplicationsPage() {
     useState<number | null>(null);
 
   const [isLoading, setIsLoading] = useState(true);
-  const [isTrackerLoading, setIsTrackerLoading] = useState(true);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [isImportOpen, setIsImportOpen] = useState(false);
@@ -213,28 +207,6 @@ export default function ApplicationsPage() {
           ? caughtError.message
           : "Companies could not be loaded.",
       );
-    }
-  }, []);
-
-  const loadTracker = useCallback(async (
-    query: ApplicationTrackerQuery,
-  ) => {
-    setIsTrackerLoading(true);
-    try {
-      let result = await getApplicationTracker(query);
-      if(result.totalRows>0&&result.page>=result.totalPages)result=await getApplicationTracker({...query,page:Math.max(0,result.totalPages-1)});
-      setTrackerRows(result.content);
-      setTrackerPage(result.page);
-      setTrackerTotalRows(result.totalRows);
-      setTrackerTotalPages(result.totalPages);
-    } catch (caughtError) {
-      setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "Tracker data could not be loaded.",
-      );
-    } finally {
-      setIsTrackerLoading(false);
     }
   }, []);
 
@@ -344,6 +316,9 @@ export default function ApplicationsPage() {
     ],
   );
 
+  const {trackerRows, trackerTotalRows, trackerTotalPages, isTrackerLoading,
+    loadTracker, setTrackerRows} = useTrackerResults(trackerQuery, humanReviewRevision, setTrackerPage, setError);
+
   const hasActiveCriteria = Boolean(
     search.trim() ||
     statusFilter ||
@@ -432,43 +407,6 @@ export default function ApplicationsPage() {
       isCancelled = true;
     };
   }, [location.pathname, location.state, navigate]);
-
-  useEffect(() => {
-    let isCancelled = false;
-
-    async function loadTrackerPage() {
-      setIsTrackerLoading(true);
-
-      try {
-        const result = await getApplicationTracker(trackerQuery);
-
-        if (!isCancelled) {
-          setTrackerRows(result.content);
-          setTrackerPage(result.page);
-          setTrackerTotalRows(result.totalRows);
-          setTrackerTotalPages(result.totalPages);
-        }
-      } catch (caughtError) {
-        if (!isCancelled) {
-          setError(
-            caughtError instanceof Error
-              ? caughtError.message
-              : "Tracker data could not be loaded.",
-          );
-        }
-      } finally {
-        if (!isCancelled) {
-          setIsTrackerLoading(false);
-        }
-      }
-    }
-
-    void loadTrackerPage();
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [trackerQuery,humanReviewRevision]);
 
   function resetPage() {
     setTrackerPage(0);
