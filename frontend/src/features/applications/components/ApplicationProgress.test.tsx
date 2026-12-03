@@ -102,3 +102,21 @@ it('offers applicant-reported Applied from an indeterminate failure without offe
  await userEvent.click(await screen.findByRole('button',{name:'Mark as Applied'}));expect(mark).toHaveBeenCalledOnce();
  expect(screen.queryByRole('button',{name:'Start a New Attempt'})).toBeNull();expect(screen.queryByRole('button',{name:'Start This Application'})).toBeNull();
 });
+
+test('an unchanged backend blocker never offers Start or creates an equivalent blocked batch after reopening', async () => {
+ const {createApplicationBatch} = await import('../api/applicationBatchesApi');
+ vi.mocked(createApplicationBatch).mockClear();
+ const row = {applicationId: 210, jobOpportunityId: 211, status: 'SAVED',
+  applicationUrl: 'https://fixture.example/apply', nextBoundary: {kind: 'NONE',
+   action: {kind: 'NONE', label: 'Automatic submission unavailable',
+    reason: 'This provider cannot verify submission for this application.'}}} as ApplicationTrackerRow;
+ vi.mocked(getApplicationTrackerRow).mockResolvedValue(row);
+ for (let opening = 0; opening < 2; opening++) {
+  const view = render(<ApplicationProgress row={row} dirty={false} revision={opening}
+   onReview={vi.fn()} onEditLink={vi.fn()} onRemove={vi.fn()}/>);
+  expect(await screen.findByText('This provider cannot verify submission for this application.')).toBeVisible();
+  expect(screen.queryByRole('button', {name: /Start|Retry/})).toBeNull();
+  view.unmount();
+ }
+ expect(createApplicationBatch).not.toHaveBeenCalled();
+});
