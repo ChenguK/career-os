@@ -1,0 +1,15 @@
+import {afterAll,beforeAll,expect,it} from 'vitest';
+import {createServer,request} from 'node:https';
+import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {chromium,type Browser} from 'playwright';
+import {pinnedJobLookup,intakeFailure,readBrowserJob,publicJobAddress} from './BrowserJobDiscovery.js';
+let directory:string,server:ReturnType<typeof createServer>,browser:Browser;
+beforeAll(async()=>{directory=mkdtempSync(join(tmpdir(),'careeros-207-network-'));execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',join(directory,'key'),'-out',join(directory,'cert'),'-days','1','-subj','/CN=fixture.invalid'],{stdio:'ignore'});server=createServer({key:readFileSync(join(directory,'key')),cert:readFileSync(join(directory,'cert'))},(_req,res)=>{res.end('fixture response');});await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));browser=await chromium.launch();});
+afterAll(async()=>{await browser.close();await new Promise<void>(r=>server.close(()=>r()));rmSync(directory,{recursive:true,force:true});});
+it('uses the actual Node HTTPS socket path with the validated lookup for all-address mode',async()=>{const port=(server.address() as import('node:net').AddressInfo).port;let all=false;const pinned=pinnedJobLookup('127.0.0.1');const body=await new Promise<string>((resolve,reject)=>{const req=request(`https://fixture.invalid:${port}`,{ca:readFileSync(join(directory,'cert')),lookup:(host,options,callback)=>{all=options.all===true;return pinned(host,options,callback);}},res=>{let text='';res.on('data',v=>text+=String(v));res.on('end',()=>resolve(text));});req.on('error',reject);req.end();});expect(all).toBe(true);expect(body).toBe('fixture response');expect(publicJobAddress('127.0.0.1')).toBe(false);});
+it.each([['ENOTFOUND','DNS_FAILURE'],['ERR_TLS_CERT_ALTNAME_INVALID','TLS_FAILURE'],['ECONNRESET','CONNECTION_FAILURE'],['ETIMEDOUT','NAVIGATION_TIMEOUT']])('preserves bounded %s diagnosis',(code,category)=>expect(intakeFailure({code})).toEqual({code,category}));
+it('detects observable CAPTCHA in an HTTP 403 document and retains partial job facts',async()=>{const context=await browser.newContext();try{await context.route('**/*',r=>r.fulfill({status:403,contentType:'text/html',body:new URL(r.request().url()).pathname==='/captcha'?'<p>Fixture verification</p>':'<h1>Technical Writer</h1><p data-company-name>Fixture Company</p><iframe title="Verification challenge" src="/captcha"></iframe>'}));const page=await context.newPage();await page.goto('https://fixture.invalid/job');expect(await readBrowserJob(page,page.url())).toMatchObject({state:'VERIFICATION_REQUIRED',title:'Technical Writer',company:'Fixture Company'});}finally{await context.close();}});
+it('does not infer CAPTCHA from an HTTP error without visible evidence',async()=>{const page=await browser.newPage();try{await page.setContent('<h1>Access denied</h1>');expect((await readBrowserJob(page,'https://fixture.invalid/job')).state).not.toBe('VERIFICATION_REQUIRED');}finally{await page.close();}});
