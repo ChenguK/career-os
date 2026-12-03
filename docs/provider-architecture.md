@@ -63,9 +63,28 @@ worker in an isolated, read-only browser mode. The fallback collects a single vi
 job title, employer, description and location when identifiable; missing facts remain
 unknown and are shown for manual review. It grants no application authority. HTTPS GET
 requests use validated public IPv4 addresses pinned at socket lookup, bounded redirects
-and response sizes, without applicant cookies or credentials. IPv6-only sources and
-pages requiring authentication, verification or unsupported hydration remain unavailable.
-Intake outcomes are recorded in bounded backend logs without URL query tokens.
+and response sizes, without applicant cookies or credentials during automatic discovery.
+The socket lookup supports Node's all-address callback contract while pinning the validated
+address. Available page evidence is inspected before HTTP error classification; a 403 alone
+is not treated as CAPTCHA. Bounded diagnostics retain stage, category, safe error code,
+HTTP status and a hashed URL identity rather than query tokens or cookies.
+IPv6-only sources and unsupported hydration remain unavailable.
+
+Intake extends the existing supervised session with exclusive intake ownership before a
+canonical application exists. It uses the existing worker registry, browser launch boundary
+and named companion controller. A fresh controller-presence acknowledgment and single-use
+launch claim precede a headed browser. In applicant-controlled assistance only, guarded
+CAPTCHA and visible sign-in requests can carry that isolated context's cookies; CareerOS
+never enters credentials. Application answers, uploads and submission are not authorized.
+Handback revalidates ownership and destination, then reads the same page without reload.
+Sessions share retained-inspection capacity and bounded expiry; restart retires ownership
+rather than relaunching an old browser. Cross-origin sign-in flows are not generally supported.
+
+Partial observations persist within the supervised intake record. Same-posting handback
+retains earlier captured fields and safe diagnostics. The existing JobForm is prefilled
+for correction; one approval uses canonical company/job/application services and URL
+identity deduplication. Corrections are applicant-provided, not employer verification.
+Intake sessions do not create fake applications or mutation authority.
 
 Generic HTML and Greenhouse observation use one shared DOM collector for native controls,
 choice groups, associated labels, ARIA requiredness and observable custom dropdowns.
@@ -1893,8 +1912,8 @@ Lever application execution or grant preparation/submission authority.
 Discovery uses GET-only official endpoints on a fixed hostname allowlist, public
 DNS-address checks, HTTPS certificate verification, time/response-size bounds and
 no redirect following. Credentials, private/local destinations and custom ports
-are rejected. Unknown sites are not fetched: the generic form observer requires
-an existing scoped preparation session and is not a URL-intake permission bypass.
+are rejected. Unknown public sites use the guarded read-only intake worker described
+above. Intake scope cannot be used to bypass application execution permission.
 Authentication restrictions, malformed data and unavailable postings return a
 retryable applicant result; no placeholder job is fabricated.
 

@@ -22,6 +22,7 @@ interface JobFormProps {
   ) => Promise<JobOpportunity>;
   onCancel?: () => void;
   compact?: boolean;
+  companyName?:string;onCompanyNameChange?:(name:string)=>void;
   onDirtyChange?: (dirty:boolean)=>void;
 }
 
@@ -31,7 +32,7 @@ export default function JobForm({
   companies,
   initialValues = emptyJobInput,
   onSubmit,
-  onCancel, compact=false, onDirtyChange,
+  onCancel, compact=false, onDirtyChange,companyName,onCompanyNameChange,
 }: JobFormProps) {
   const [form, setForm] =
     useState<JobOpportunityInput>(initialValues);
@@ -108,7 +109,7 @@ export default function JobForm({
       <form className="job-form" onSubmit={handleSubmit}>
         <label>
           Company
-          <select
+          {onCompanyNameChange?<input aria-label="Company" name="companyName" required maxLength={200} value={companyName??''} onChange={e=>onCompanyNameChange(e.target.value)}/>:<select
             name="companyId"
             value={form.companyId ?? ""}
             onChange={handleCompanyChange}
@@ -120,7 +121,7 @@ export default function JobForm({
                 {company.name}
               </option>
             ))}
-          </select>
+          </select>}
         </label>
 
         <label>

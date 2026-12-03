@@ -10,8 +10,8 @@ public class SupervisedBrowserSession {
     public enum Command { NONE, FOCUS, HAND_BACK, CANCEL }
     @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
     @Column(name="opaque_id",nullable=false,unique=true,length=36) private String opaqueId;
-    @Column(name="application_id",nullable=false) private Long applicationId;
-    @Column(name="preparation_session_id",nullable=false) private Long preparationSessionId;
+    @Column(name="application_id") private Long applicationId;
+    @Column(name="preparation_session_id") private Long preparationSessionId;
     @Enumerated(EnumType.STRING) @Column(nullable=false,length=24) private State state;
     @Enumerated(EnumType.STRING) @Column(nullable=false,length=16) private Command command=Command.NONE;
     @Column(name="command_version",nullable=false) private long commandVersion;
@@ -24,6 +24,18 @@ public class SupervisedBrowserSession {
     @Column(name="terminal_classification",length=64) private String terminalClassification;
     @Column(name="terminal_message",length=240) private String terminalMessage;
     @Column(name="terminal_observed_at") private OffsetDateTime terminalObservedAt;
+    @Column(name="intake_url",length=1000) private String intakeUrl;
+    @Column(name="intake_result_json",columnDefinition="text") private String intakeResultJson;
+    @Column(name="intake_worker_hash",length=64) private String intakeWorkerHash;
+    @Column(name="intake_controller_seen_at") private OffsetDateTime intakeControllerSeenAt;
+    @Column(name="intake_launch_claimed",nullable=false) private boolean intakeLaunchClaimed;
+    public boolean isIntake(){return intakeUrl!=null;}public String getIntakeUrl(){return intakeUrl;}public String getIntakeResultJson(){return intakeResultJson;}public String getIntakeWorkerHash(){return intakeWorkerHash;}
+    void intakeResult(String value){intakeResultJson=value;}
+    static SupervisedBrowserSession intake(String url,String workerHash){var s=new SupervisedBrowserSession(null,null);s.intakeUrl=url;s.intakeWorkerHash=workerHash;return s;}
+    void intakePresence(){intakeControllerSeenAt=OffsetDateTime.now();}
+    boolean intakePresent(){return intakeControllerSeenAt!=null&&intakeControllerSeenAt.isAfter(OffsetDateTime.now().minusSeconds(10));}
+    void claimIntakeLaunch(){if(!intakePresent()||intakeLaunchClaimed||endedAt!=null)throw new IllegalStateException("A ready companion and an unused launch claim are required");intakeLaunchClaimed=true;}
+    boolean intakeLaunchClaimed(){return intakeLaunchClaimed;}
     protected SupervisedBrowserSession(){}
     SupervisedBrowserSession(Long applicationId,Long preparationSessionId){opaqueId=UUID.randomUUID().toString();this.applicationId=applicationId;this.preparationSessionId=preparationSessionId;state=State.INITIALIZED;createdAt=lastSeenAt=OffsetDateTime.now();}
     void state(State value){if(value==State.ENDED)terminal(value,"COMPLETED","Supervised lifecycle completed");else if(value==State.CANCELLED)terminal(value,"EXPLICIT_CANCELLATION","Supervised lifecycle was cancelled");else if(value==State.FAILED)terminal(value,"UNKNOWN_TERMINAL_FAILURE","Supervised lifecycle failed without a reported classification");else{state=value;lastSeenAt=OffsetDateTime.now();}}

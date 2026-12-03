@@ -1,8 +1,9 @@
 import {lookup} from 'node:dns/promises';
+import {inspectionLoginAction,inspectionChallengeOrigin} from './worker.js';
 import {createHash} from 'node:crypto';
 import {request as httpsRequest} from 'node:https';
 import {isIP} from 'node:net';
-import {chromium,type Browser,type Page} from 'playwright';
+import {chromium,type Browser,type Page,type BrowserContext} from 'playwright';
 import {observeBrowser} from './BrowserObservation.js';
 import {readOnlyRequestAllowed} from './providerFormInspectionWorker.js';
 
@@ -21,7 +22,7 @@ export async function readBrowserJob(page:Page,sourceUrl:string):Promise<Browser
  const base={sourceUrl,postingUrl:page.url(),title:null,company:null,text:null,location:null,method:'BROWSER_VISIBLE',missing:[]};
  if(observation.condition==='CLOSED')return {...base,state:'POSTING_UNAVAILABLE'};
  if(observation.condition==='INVALID_DESTINATION')return {...base,state:'MISSING_JOB_IDENTITY'};
- const assistance=['VERIFICATION','POSSIBLE_VERIFICATION','AUTHENTICATION'].includes(observation.condition)?observation.condition==='AUTHENTICATION'?'SIGN_IN_REQUIRED':'VERIFICATION_REQUIRED':null;
+ const assistance=['VERIFICATION','POSSIBLE_VERIFICATION','AUTHENTICATION'].includes(observation.condition)?observation.condition==='AUTHENTICATION'?'SIGN_IN_REQUIRED':observation.condition==='POSSIBLE_VERIFICATION'?'POSSIBLE_VERIFICATION':'VERIFICATION_REQUIRED':null;
  const result=await page.evaluate(({sourceUrl})=>{
   const visible=(e:Element)=>e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
   const nodes:Record<string,unknown>[]=[];
@@ -62,32 +63,50 @@ export async function discoverBrowserJob(url:string,launch:()=>Promise<Browser>=
  let failure:{category:string;code:string|null}|undefined;
  const diagnostic=(category:string,httpStatus:number|null=null):IntakeDiagnostic=>({stage:category==='DNS_FAILURE'?'DNS':category==='TLS_FAILURE'?'TLS':'NAVIGATION',category,code:failure?.code??null,httpStatus,urlIdentity:identity});
  const empty=(state:string):BrowserJob=>({state,sourceUrl:url,postingUrl:page&&page.url()!=='about:blank'?page.url():null,title:null,company:null,text:null,location:null,method:'BROWSER_VISIBLE',missing:[],diagnostic:diagnostic(state)});
- try{browser=await launch();const context=await browser.newContext({serviceWorkers:'block',acceptDownloads:false});await context.routeWebSocket('**/*',socket=>socket.close());let navigations=0;
-  await context.route('**/*',async route=>{
-   const r=route.request();const main=r.isNavigationRequest()&&r.frame()===r.frame().page().mainFrame();
-   try{
-    let destination:URL;try{destination=publicJobUrl(r.url());}catch{restricted=true;return route.abort();}
-    if(!readOnlyRequestAllowed(r)||r.method()!=='GET'||['websocket','eventsource'].includes(r.resourceType()))return route.abort();
-    if(main&&++navigations>5){restricted=true;return route.abort();}
-    const addresses=await lookup(destination.hostname,{all:true,family:4});if(!addresses.length||addresses.some(a=>!publicJobAddress(a.address))){restricted=true;return route.abort();}
-    const result=await new Promise<{status:number;headers:Record<string,string>;body:Buffer}>((resolve,reject)=>{
-     const req=httpsRequest(destination,{method:'GET',headers:{Accept:'text/html,application/json,*/*;q=0.5'},lookup:pinnedJobLookup(addresses[0].address),timeout:10000},response=>{
-      const chunks:Buffer[]=[];let size=0;response.on('data',(chunk:Buffer)=>{size+=chunk.length;if(size>4_000_000){response.destroy();reject(Object.assign(new Error('Response limit'),{code:'RESPONSE_TOO_LARGE'}));}else chunks.push(chunk);});response.on('error',reject);response.on('end',()=>{const headers:Record<string,string>={};for(const key of ['content-type','location'])if(typeof response.headers[key]==='string')headers[key]=response.headers[key]!;resolve({status:response.statusCode??502,headers,body:Buffer.concat(chunks)});});
-     });req.on('timeout',()=>req.destroy(Object.assign(new Error('Navigation timeout'),{code:'ETIMEDOUT'})));req.on('error',reject);req.end();
-    });await route.fulfill(result);
-   }catch(error){if(main)failure=intakeFailure(error);await route.abort();}
-  });
+ try{browser=await launch();const context=await browser.newContext({serviceWorkers:'block',acceptDownloads:false});
+  const guard=await installJobIntakeGuard(context,initial.href);
   page=await context.newPage();let response:import('playwright').Response|null=null;
   try{response=await page.goto(initial.href,{waitUntil:'domcontentloaded',timeout:20000});}catch(error){failure??=intakeFailure(error);}
   // A challenge document can be available even when navigation timed out or returned 403.
   const available=page.url()!=='about:blank'&&await page.evaluate(()=>!!document.body?.innerText.trim()).catch(()=>false);
+  failure=guard.failure()??failure;restricted=guard.restricted();
   if(!available)return empty(restricted?'UNSAFE_DESTINATION':failure?.category??'NAVIGATION_FAILED');
   const observed=await readBrowserJob(page,url);const status=response?.status()??null;
-  if(['VERIFICATION_REQUIRED','SIGN_IN_REQUIRED'].includes(observed.state))return {...observed,diagnostic:diagnostic(observed.state,status)};
+  if(['VERIFICATION_REQUIRED','POSSIBLE_VERIFICATION','SIGN_IN_REQUIRED'].includes(observed.state))return {...observed,diagnostic:diagnostic(observed.state,status)};
   if(status===404||status===410)return {...observed,state:'POSTING_UNAVAILABLE',diagnostic:diagnostic('HTTP_ERROR',status)};
   if(status&&status>=400)return {...observed,state:'PAGE_INACCESSIBLE',diagnostic:diagnostic('HTTP_ERROR',status)};
   if(failure)return {...observed,state:failure.category,diagnostic:diagnostic(failure.category,status)};
   return {...observed,diagnostic:diagnostic(observed.state,status)};
  }catch(error){failure??=intakeFailure(error);return empty(!browser?'BROWSER_UNAVAILABLE':restricted?'UNSAFE_DESTINATION':failure.category);}
  finally{await browser?.close();}
+}
+
+/** Shared guarded transport for background and retained intake; human POST scope is verification/sign-in only. */
+export async function installJobIntakeGuard(context:BrowserContext,initial:string,applicantControlled:()=>boolean=()=>false){
+ let navigations=0,restricted=false;let failure:{category:string;code:string|null}|undefined;
+ await context.routeWebSocket('**/*',socket=>socket.close());
+  await context.route('**/*',async route=>{
+   const r=route.request();const main=r.isNavigationRequest()&&r.frame()===r.frame().page().mainFrame();
+   try{
+    let destination:URL;try{destination=publicJobUrl(r.url());}catch{restricted=true;return route.abort();}
+    const manual=applicantControlled();
+    let login=false;try{login=manual&&main&&r.method()==='POST'&&await inspectionLoginAction(r.frame().page())===r.url();}catch{/* Unassociated requests cannot receive login permission. */}
+    const challenge=manual&&inspectionChallengeOrigin(r.url())!==null;
+    if(!readOnlyRequestAllowed(r)&&!(r.method()==='POST'&&(login||challenge)))return route.abort();
+    if(main&&manual&&destination.origin!==new URL(initial).origin&&!r.redirectedFrom())return route.abort();
+    if(['websocket','eventsource'].includes(r.resourceType()))return route.abort();
+    if(main&&++navigations>5){restricted=true;return route.abort();}
+    const addresses=await lookup(destination.hostname,{all:true,family:4});if(!addresses.length||addresses.some(a=>!publicJobAddress(a.address))){restricted=true;return route.abort();}
+    const awaitedCookies=manual?(await context.cookies(destination.href)).map(c=>c.name+'='+c.value).join('; '):'';
+    const result=await new Promise<{status:number;headers:Record<string,string>;body:Buffer}>((resolve,reject)=>{
+     const payload=r.method()==='POST'?r.postDataBuffer():null;if(payload&&payload.length>4_000_000){reject(new Error('Request limit'));return;}
+     const headers:Record<string,string>={Accept:'text/html,application/json,*/*;q=0.5'};
+     if(manual){const cookies=awaitedCookies; if(cookies)headers.Cookie=cookies;for(const key of ['content-type','origin','referer','user-agent']){const value=r.headers()[key];if(value)headers[key]=value;}}
+     const req=httpsRequest(destination,{method:r.method(),headers,lookup:pinnedJobLookup(addresses[0].address),timeout:10000},response=>{
+      const chunks:Buffer[]=[];let size=0;response.on('data',(chunk:Buffer)=>{size+=chunk.length;if(size>4_000_000){response.destroy();reject(Object.assign(new Error('Response limit'),{code:'RESPONSE_TOO_LARGE'}));}else chunks.push(chunk);});response.on('error',reject);response.on('end',()=>{const headers:Record<string,string>={};for(const key of ['content-type','location'])if(typeof response.headers[key]==='string')headers[key]=response.headers[key]!;if(manual&&response.headers['set-cookie'])headers['set-cookie']=response.headers['set-cookie'].join('\n');resolve({status:response.statusCode??502,headers,body:Buffer.concat(chunks)});});
+     });req.on('timeout',()=>req.destroy(Object.assign(new Error('Navigation timeout'),{code:'ETIMEDOUT'})));req.on('error',reject);req.end(payload??undefined);
+    });await route.fulfill(result);
+   }catch(error){if(main)failure=intakeFailure(error);await route.abort();}
+  });
+ return {failure:()=>failure,restricted:()=>restricted};
 }

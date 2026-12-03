@@ -1,3 +1,4 @@
+import JobIntakePanel from '../components/JobIntakePanel';
 import PreparationApprovalPanel from "../components/PreparationApprovalPanel";
 import ApplicationConstraint from "../components/ApplicationConstraint";
 import CompletionCountdown from "../components/CompletionCountdown";
@@ -30,6 +31,8 @@ export default function HumanReviewControllerPage() {
   useEffect(()=>{if(!Number.isSafeInteger(batchId)||batchId<=0)return;let cancelled=false;const load=()=>getApplicationBatch(batchId).then(next=>{if(!cancelled)setBatch(next);}).catch(e=>setError(e instanceof Error?e.message:"Attention channel could not load."));void load();const timer=window.setInterval(()=>void load(),1000);return()=>{cancelled=true;clearInterval(timer);};},[batchId]);
   const waiting=useMemo(()=>batch?.items.find(item=>item.state==="WAITING_FOR_HUMAN")??null,[batch]);
   async function decideBatch(value:"YES"|"SAVE_FOR_LATER"|"TIMEOUT"){try{await setBatchHumanAvailability(batchId,value);if(value==="YES"&&waiting)setAccepted(waiting.applicationId);else if(value==="SAVE_FOR_LATER")window.close();else {setAvailabilityExpired(true);setError("Your application still needs help. This controller will stay open until you continue or save for later.");}}catch(e){setError(e instanceof Error?e.message:"Availability decision failed.");}}
+  const intakeId=params.get('intakeId');
+  if(intakeId)return <main className="human-review-controller"><JobIntakePanel id={intakeId} companion/><ReturnToCareerOS/></main>;
   if(completion)return <main className="human-review-controller"><CompletionCountdown message={completion} onClose={()=>window.close()} onNext={task=>{setManualTasks(null);setAccepted(null);setCompletion(null);setParams({applicationId:String(task.applicationId),taskId:String(task.taskId)},{replace:true});}}/><ReturnToCareerOS/></main>;
   if(Number.isSafeInteger(manualApplicationId)&&manualApplicationId>0){
     if(manualTasks===null)return <main className="human-review-controller"><p role={error?"alert":"status"}>{error||"Checking the current application step…"}</p><ReturnToCareerOS/></main>;
@@ -80,7 +83,7 @@ function NeedsYouWork({applicationId,tasks,taskId,forceLocal=false,preparationRe
   packet.coverLetterStep?.recommended&&!packet.coverLetterStep.skipped&&!packet.coverLetter?.ready;
  const submissionRecovery=packet?.nextBoundary?.kind==="SUBMISSION_HOLD"||
   packet?.nextBoundary?.resultCode==="SUBMISSION_CONFIRMATION_REQUIRED";
- const startRequired=!submissionRecovery&&!verifyingForm&&!finalReview&&!optionalCoverReview&&(packet?.nextBoundary?.action?["START","CONTINUE"].includes(packet.nextBoundary.action.kind):packet?.nextBoundary?.controllerType==="PREPARATION_APPROVAL"||(packet?.nextBoundary?.kind==="NONE"||packet?.state==="PREPARATION_NOT_STARTED")&&tasks.length===0);
+ const startRequired=!inspectionTask&&!submissionRecovery&&!verifyingForm&&!finalReview&&!optionalCoverReview&&(packet?.nextBoundary?.action?["START","CONTINUE"].includes(packet.nextBoundary.action.kind):packet?.nextBoundary?.controllerType==="PREPARATION_APPROVAL"||(packet?.nextBoundary?.kind==="NONE"||packet?.state==="PREPARATION_NOT_STARTED")&&tasks.length===0);
  const finishActivityRef=useRef(finishActivity);useEffect(()=>{finishActivityRef.current=finishActivity;});
  const watchedTasks=useRef(new Set<number>()),receivedTasks=useRef(new Set<number>());
  useEffect(()=>{if(taskId)watchedTasks.current.add(taskId);},[taskId]);

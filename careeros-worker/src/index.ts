@@ -12,6 +12,13 @@ export async function startWorker(
   environment: NodeJS.ProcessEnv = process.env,
   dependencies?: WorkerDependencies,
 ): Promise<"idle" | "completed"> {
+  if(environment.CAREEROS_JOB_INTAKE_SESSION_ID){
+    const allowed=new Set(['CAREEROS_JOB_INTAKE_SESSION_ID','CAREEROS_INTAKE_WORKER_TOKEN','CAREEROS_API_URL']);
+    if(Object.entries(environment).some(([key,value])=>key.startsWith('CAREEROS_')&&!!value&&!allowed.has(key)))throw new Error('Job intake cannot include application authority');
+    const id=environment.CAREEROS_JOB_INTAKE_SESSION_ID,token=environment.CAREEROS_INTAKE_WORKER_TOKEN;
+    if(!/^[a-f0-9-]{36}$/.test(id)||!token?.match(/^[a-f0-9]{64}$/))throw new Error('Intake worker identity is invalid');
+    const {runJobIntakeSession}=await import('./JobIntakeSessionWorker.js');await runJobIntakeSession(id,token,dependencies??defaultDependencies(environment.CAREEROS_API_URL??DEFAULT_WORKER_API_ORIGIN));return 'completed';
+  }
   if(environment.CAREEROS_JOB_INTAKE_URL){
     if(Object.entries(environment).some(([key,value])=>key.startsWith('CAREEROS_')&&!!value&&key!=='CAREEROS_JOB_INTAKE_URL'))throw new Error('Job intake cannot include application authority');
     const {discoverBrowserJob}=await import('./BrowserJobDiscovery.js');

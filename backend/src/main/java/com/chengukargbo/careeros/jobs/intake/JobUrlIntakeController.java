@@ -8,5 +8,5 @@ public class JobUrlIntakeController {
  public record Request(@NotBlank @Size(max=1000) String url){}
  private final JobUrlIntakeService service;
  public JobUrlIntakeController(JobUrlIntakeService service){this.service=service;}
- @PostMapping public JobUrlIntakeService.Result add(@Valid @RequestBody Request request){return service.add(request.url());}
+ @PostMapping public Object add(@Valid @RequestBody Request request){return service.start(request.url());}
 }

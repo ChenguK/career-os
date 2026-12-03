@@ -60,3 +60,5 @@ export function currentAssistance(kind:string|null|undefined,reason?:string|null
  const labels:Record<string,string>={INSPECTION_SIGN_IN:'Sign in to the employer',INSPECTION_VERIFICATION:'Complete employer verification',INSPECTION_ASSISTANCE:'Review the employer application',PROVIDER_INTERACTION:'Review application question',APPLICATION_QUESTIONS:'Review application questions'};
  const title=labels[kind??''];return title?{title,message:reason&&reason!==title?reason:'Complete the requested step, then return control to CareerOS.'}:null;
 }
+
+export function presentIntakeActivity(id:string):Window|null{return /^[a-f0-9-]{36}$/.test(id)?openCompanion(`/human-review-controller?intakeId=${encodeURIComponent(id)}`):null;}

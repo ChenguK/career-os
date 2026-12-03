@@ -1,4 +1,4 @@
-import {launchEmployerBrowser} from './EmployerBrowserLaunch.js';
+import {launchEmployerBrowser,awaitOwnedController} from './EmployerBrowserLaunch.js';
 import {observeBrowser} from './BrowserObservation.js';
 import {enforceSubmissionParticipation} from './SubmissionParticipation.js';
 import {executeApprovedFields} from './GuardedFieldExecution.js';
@@ -300,16 +300,7 @@ export async function runApprovedAnswerContinuation(app:number,sessionId:string,
 
 /** UI readiness is independent of execution authority and worker heartbeat. Never launch twice. */
 export async function awaitSupervisedController(deps:WorkerDependencies,app:number,sessionId:string,beforeLaunch=false,pollMs=500):Promise<void>{
- if(beforeLaunch)await deps.client.requireSupervisedController(app,sessionId);
- for(;;){
-  const session=await deps.client.getSupervisedBrowserSession(sessionId);
-  if(['CANCELLED','ENDED','FAILED'].includes(session.state)||session.command==='CANCEL')throw terminalError('EXPLICIT_CANCELLATION','Supervised browser readiness was cancelled');
-  const controller=await deps.client.getSupervisedController(app,sessionId);
-  if(beforeLaunch&&controller?.launchClaimed)throw terminalError('BROWSER_ALREADY_LAUNCHED','An existing browser launch must not be repeated');
-  if(controller?.accepted&&controller.present){if(beforeLaunch)await deps.client.claimSupervisedControllerLaunch(app,sessionId);return;}
-  await deps.client.heartbeatSupervisedBrowserSession(sessionId);
-  await new Promise(resolve=>setTimeout(resolve,pollMs));
- }
+ return awaitOwnedController({require:()=>deps.client.requireSupervisedController(app,sessionId),session:()=>deps.client.getSupervisedBrowserSession(sessionId),gate:()=>deps.client.getSupervisedController(app,sessionId),claim:()=>deps.client.claimSupervisedControllerLaunch(app,sessionId),heartbeat:()=>deps.client.heartbeatSupervisedBrowserSession(sessionId)},beforeLaunch,pollMs);
 }
 
 export async function waitForCareerOsCommand(deps:WorkerDependencies,sessionId:string,page:()=>Page|undefined,options:{pollMs?:number;controlLossMs?:number;maximumWaitMs?:number}={}):Promise<"CONTINUE"|"CANCEL">{

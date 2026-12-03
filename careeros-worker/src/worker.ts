@@ -747,13 +747,13 @@ export function defaultDependencies(baseUrl: string): WorkerDependencies {
   };
 }
 
-async function inspectionLoginAction(page:import('playwright').Page):Promise<string|null>{
+export async function inspectionLoginAction(page:import('playwright').Page):Promise<string|null>{
  const login=page.locator('form:has(input[type="password"]):visible');
  if(await login.count()!==1||await login.getByRole("button",{name:/^(sign in|log in)$/i}).count()!==1||await login.locator('input[type="file"],textarea,select').count()>0)return null;
  const action=new URL(await login.getAttribute("action")||page.url(),page.url());
  return action.protocol==="https:"&&!action.username&&!action.password&&action.origin===new URL(page.url()).origin?action.href:null;
 }
-function inspectionChallengeOrigin(value:string):string|null{
+export function inspectionChallengeOrigin(value:string):string|null{
  const url=new URL(value);
  const vendor=url.hostname==="hcaptcha.com"||url.hostname.endsWith(".hcaptcha.com")||["www.google.com","www.recaptcha.net","recaptcha.net"].includes(url.hostname)&&url.pathname.startsWith("/recaptcha/")||url.hostname==="challenges.cloudflare.com";
  return vendor&&url.protocol==="https:"&&!url.username&&!url.password?url.origin:null;

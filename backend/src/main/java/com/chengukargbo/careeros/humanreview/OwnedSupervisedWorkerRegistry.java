@@ -3,6 +3,9 @@ import java.util.*;import java.util.concurrent.*;import org.springframework.ster
 /** Only handles registered by the owning launcher; never broad process discovery. */
 @Service public class OwnedSupervisedWorkerRegistry {
  private final Map<Long,Set<Process>> owned=new ConcurrentHashMap<>();
+ public void registerIntake(Long session,Process process,Runnable afterExit){register(Math.negateExact(session),process,afterExit);}
+ public boolean hasLiveIntake(Long session){return hasLiveWorker(Math.negateExact(session));}
+ public void stopIntake(Long session){stop(Math.negateExact(session));}
  public void register(Long id,Process process){register(id,process,()->{});}
  public void register(Long id,Process process,Runnable afterExit){owned.computeIfAbsent(id,k->ConcurrentHashMap.newKeySet()).add(process);process.onExit().thenRun(()->{var set=owned.get(id);if(set!=null){set.remove(process);if(set.isEmpty())owned.remove(id,set);}afterExit.run();});}
  public boolean hasLiveWorker(Long id){var processes=owned.get(id);return processes!=null&&processes.stream().anyMatch(Process::isAlive);}

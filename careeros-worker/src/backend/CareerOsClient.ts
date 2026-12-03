@@ -32,6 +32,8 @@ export class BackendRequestError extends Error {
 export class CareerOsClient {
   prepareBatchWriting(batchId:number,itemId:number,claimToken:string):ReturnType<CareerOsClient["getPreparationNextBoundary"]>{return this.call(`/api/application-batches/${batchId}/items/${itemId}/writing`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({claimToken})});}
   prepareOwnedWork(applicationId:number):ReturnType<CareerOsClient["getPreparationNextBoundary"]>{return this.call(`/api/applications/${applicationId}/preparation/next-boundary/prepare-owned-work`,{method:"POST"});}
+  getIntakeSession(id:string):Promise<IntakeSession>{return this.call(`/api/jobs/url-intake/sessions/${id}`);}
+  intakeWorker(id:string,token:string,action:string,body:unknown={}):Promise<IntakeSession>{return this.call(`/api/jobs/url-intake/sessions/${id}/worker/${action}`,{method:'POST',headers:{'Content-Type':'application/json','X-CareerOS-Intake-Token':token},body:JSON.stringify(body)});}
   private readonly baseUrl: string;
 
   constructor(baseUrl: string, private readonly request: typeof fetch = fetch) {
@@ -408,3 +410,5 @@ export class CareerOsClient {
 }
 
 export interface SupervisedBrowserSession{sessionId:string;applicationId:number;preparationSessionId:number;state:"INITIALIZED"|"ACTIVE"|"WAITING_FOR_HUMAN"|"REVALIDATING"|"ENDED"|"FAILED"|"CANCELLED";command:"NONE"|"FOCUS"|"HAND_BACK"|"CANCEL";commandVersion:number;active:boolean;finalizationState:"READY"|"BLOCKED"|"DISABLED"|"MISSING"|"AMBIGUOUS"|"INDETERMINATE"|null;terminalClassification?:string|null;terminalMessage?:string|null;terminalObservedAt?:string|null}
+
+export interface IntakeSession{sessionId:string;state:string;url:string;active:boolean;command:string;commandVersion:number;controllerPresent:boolean;launchClaimed:boolean;result?:{state:string;preview?:Record<string,string>}}
