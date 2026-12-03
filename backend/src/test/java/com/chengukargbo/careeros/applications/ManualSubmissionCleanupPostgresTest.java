@@ -15,6 +15,17 @@ import org.junit.jupiter.api.Test;import org.springframework.beans.factory.annot
   assertThat(jdbc.queryForObject("select state from application_batch_items where application_id=?",String.class,a)).isEqualTo("SKIPPED");
   assertThat(jdbc.queryForObject("select state from application_batch_items where application_id=?",String.class,b)).isEqualTo("WAITING_FOR_HUMAN");
  }
+ @Test void recordingManualOutcomeNeverRewritesIndeterminateUploadEvidence(){
+  Long app=fixture();Long prep=jdbc.queryForObject("select preparation_session_id from supervised_browser_sessions where application_id=?",Long.class,app);
+  Long target=jdbc.queryForObject("select form_target_id from application_preparation_sessions where id=?",Long.class,prep);
+  Long snapshot=jdbc.queryForObject("insert into form_observation_snapshots(form_target_id,preparation_session_id,sequence_number,snapshot_fingerprint,observed_at,created_at) values(?,?,1,repeat('b',64),now(),now()) returning id",Long.class,target,prep);
+  Long approval=jdbc.queryForObject("insert into preparation_approvals(application_id,session_id,snapshot_id,snapshot_fingerprint,schema_version,plan_hash,version_number,approval_source,approved_at,created_at) values(?,?,?,repeat('b',64),'1',repeat('a',64),1,'USER',now(),now()) returning id",Long.class,app,prep,snapshot);
+  UUID operation=UUID.randomUUID();jdbc.update("insert into provider_upload_operations(id,application_id,preparation_approval_id,scope_hash,scope_json,state,expires_at,safe_message) values(?,?,?,repeat('c',64),'{}','INDETERMINATE',now()-interval '1 day','Earlier upload uncertain')",operation,app,approval);
+  String before=jdbc.queryForObject("select to_jsonb(p)::text from provider_upload_operations p where id=?",String.class,operation);
+  cleanup.cleanup(app);em.flush();
+  assertThat(jdbc.queryForObject("select to_jsonb(p)::text from provider_upload_operations p where id=?",String.class,operation)).isEqualTo(before);
+  assertThat(jdbc.queryForObject("select count(*) from provider_upload_operation_reconciliations where operation_id=?",Integer.class,operation)).isZero();
+ }
  private Long fixture(){
   Long job=jdbc.queryForObject("insert into job_opportunities(position_title,remote_type,salary_currency,priority,created_at,updated_at) values('Cleanup fixture','REMOTE','USD',3,now(),now()) returning id",Long.class);
   Long app=jdbc.queryForObject("insert into applications(job_opportunity_id,status,cover_letter_needed,application_date,created_at,updated_at) values(?,'APPLIED',false,current_date,now(),now()) returning id",Long.class,job);

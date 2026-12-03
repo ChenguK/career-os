@@ -1823,6 +1823,20 @@ submission uses the existing manual-submission handler to record Applied with th
 date and close the owned browser. An uncertain report does not mark Applied. User reports
 and independently observed confirmations retain their distinct provenance.
 
+The editor's current-action projection remains authoritative for Start, Continue and
+status review. A CHECK_STATUS or REVIEW action cannot fall through to a new batch start.
+A proven read-only terminal failure can offer Start a New Attempt through the existing
+retry service, preserving its prior session and requiring fresh scoped authorization.
+Unknown employer mutations do not qualify. A failed or expired browser retains its
+recovery explanation rather than reporting a usable handback or a successful completion.
+
+Apply Entirely Myself is the explicit full-form fallback in the existing supervised
+browser, not a promise of prefilled answers or attachments. Mark as Applied is directly
+available in Application Progress for saved/preparing applications. Its existing manual
+submission dialog requires the applicant to choose the actual date and optionally add
+confirmation notes. This records USER provenance, prevents further automated submission
+and preserves historical operations; it does not reconcile an indeterminate upload.
+
 A failed pre-interaction preparation can restore a saved review checkpoint through the
 existing preparation lifecycle. Recovery requires durable failure journals, no field-result
 or upload/submission action records, expired prior execution permissions, and no active

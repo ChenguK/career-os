@@ -139,10 +139,9 @@ export default function TrackerRecordEditor({row,companies,jobs,onSaveJob,onSave
  {resumeOpen&&<section ref={resumeSection} tabIndex={-1} aria-label="Resolve résumé selection"><fieldset disabled={jobDirty||applicationDirty||materialDirty||protectedMaterials}><ResumeSelection applicationId={row.applicationId} onChanged={async()=>{await onRefresh?.();setRevision(n=>n+1);}}/></fieldset></section>}
  <EditorMaterials applicationId={row.applicationId} disabled={protectedMaterials} onDirtyChange={setMaterialDirty} onChanged={()=>setRevision(n=>n+1)} onReview={()=>review()}/>
  {applicationMessage&&<p role="status">{applicationMessage}</p>}{archiveError&&<p role="alert">{archiveError}</p>}
- {!row.applicationDate&&(row.status==="SAVED"||row.status==="PREPARING")&&<button type="button" onClick={()=>onMarkApplied(row)}>Mark as Applied</button>}
  <button type="button" onClick={()=>void archive()}>{archived?"Restore Application":"Archive Application"}</button>
  </div>
- <ApplicationProgress row={row} dirty={jobDirty||applicationDirty||materialDirty} revision={revision} onReview={review} onEditLink={()=>{const input=editor.current?.querySelector<HTMLInputElement>('input[name="applicationUrl"]');input?.focus();input?.scrollIntoView?.({block:"center"});return input&&document.activeElement===input?{kind:"INLINE_EDITOR",message:"Application link editor opened."}:{kind:"FAILED",message:"CareerOS could not focus the application link. Reopen this editor to try again."};}} onRemove={confirmed=>onRemove?.(confirmed)}/>
+ <ApplicationProgress onMarkApplied={()=>onMarkApplied(row)} row={row} dirty={jobDirty||applicationDirty||materialDirty} revision={revision} onReview={review} onEditLink={()=>{const input=editor.current?.querySelector<HTMLInputElement>('input[name="applicationUrl"]');input?.focus();input?.scrollIntoView?.({block:"center"});return input&&document.activeElement===input?{kind:"INLINE_EDITOR",message:"Application link editor opened."}:{kind:"FAILED",message:"CareerOS could not focus the application link. Reopen this editor to try again."};}} onRemove={confirmed=>onRemove?.(confirmed)}/>
  </>}
  </section>;
 }

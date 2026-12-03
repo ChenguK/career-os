@@ -17,7 +17,7 @@ function localToday(): string {
 }
 
 export default function ManualSubmissionDialog({ row, onCancel, onConfirm }: Props) {
-  const [applicationDate, setApplicationDate] = useState(localToday);
+  const [applicationDate, setApplicationDate] = useState("");
   const [notes,setNotes]=useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -45,7 +45,7 @@ export default function ManualSubmissionDialog({ row, onCancel, onConfirm }: Pro
       {error && <p role="alert">{error}</p>}
       <div className="approved-answer-actions">
         <button type="button" disabled={busy} onClick={onCancel}>Cancel</button>
-        <button type="submit" className="high-risk-action" disabled={busy}>{busy ? "Recording…" : "Mark as Applied"}</button>
+        <button type="submit" className="high-risk-action" disabled={busy||!applicationDate}>{busy ? "Recording…" : "Mark as Applied"}</button>
       </div>
     </form>
   </section>;

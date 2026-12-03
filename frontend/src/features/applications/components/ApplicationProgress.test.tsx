@@ -37,7 +37,7 @@ test('shows the failed worker launch and offers fresh authorization when the bac
  vi.mocked(getApplicationBatches).mockResolvedValueOnce([{id:201,state:'COMPLETED',items:[{applicationId:9702,state:'FAILED',resultCode:'PROCESSOR_LAUNCH_FAILED'}]}] as never);
  render(<ApplicationProgress row={row} dirty={false} revision={0} onReview={vi.fn()} onEditLink={vi.fn()} onRemove={vi.fn()}/>);
  expect(await screen.findByText('Preparation failed')).toBeVisible();
- expect(screen.getByRole('button',{name:'Retry This Application'})).toBeEnabled();
+ expect(screen.getByRole('button',{name:'Start a New Attempt'})).toBeEnabled();
  expect(screen.queryByText('Preparing application')).not.toBeInTheDocument();
 });
 
@@ -82,7 +82,7 @@ it('routes a missing résumé to one material action instead of Start or Retry',
  render(<ApplicationProgress row={row} dirty={false} revision={0} onReview={review} onEditLink={vi.fn()} onRemove={vi.fn()}/>);
  await userEvent.click(await screen.findByRole('button',{name:'Resolve Résumé Selection'}));
  expect(review).toHaveBeenCalledWith('RESUME_SELECTION');
- expect(screen.queryByRole('button',{name:'Start This Application'})).toBeNull();expect(screen.queryByRole('button',{name:'Retry This Application'})).toBeNull();
+ expect(screen.queryByRole('button',{name:'Start This Application'})).toBeNull();expect(screen.queryByRole('button',{name:'Start a New Attempt'})).toBeNull();
  vi.mocked(getApplicationPreparation).mockResolvedValue({} as never);
 });
 
@@ -93,4 +93,12 @@ it('offers a direct canonical tab fallback after a blocked companion',async()=>{
  await userEvent.click(await screen.findByRole('button',{name:'Review Needs You'}));
  expect(await screen.findByRole('link',{name:'Open current task in a tab'})).toHaveAttribute('href','/human-review-controller?applicationId=202&taskId=7');
  expect(screen.queryByText('CareerOS companion window opened.')).toBeNull();
+});
+
+it('offers applicant-reported Applied from an indeterminate failure without offering a fresh attempt',async()=>{
+ const row={applicationId:202,jobOpportunityId:203,status:'SAVED',applicationDate:null,applicationUrl:'https://fixture.example',nextBoundary:{kind:'APPLICATION_EXECUTION',action:{kind:'CHECK_STATUS',label:'Check Submission Status',reason:'The earlier employer outcome remains uncertain.'}}} as ApplicationTrackerRow;
+ vi.mocked(getApplicationTrackerRow).mockResolvedValue(row);const mark=vi.fn();
+ render(<ApplicationProgress row={row} dirty={false} revision={0} onReview={vi.fn()} onEditLink={vi.fn()} onRemove={vi.fn()} onMarkApplied={mark}/>);
+ await userEvent.click(await screen.findByRole('button',{name:'Mark as Applied'}));expect(mark).toHaveBeenCalledOnce();
+ expect(screen.queryByRole('button',{name:'Start a New Attempt'})).toBeNull();expect(screen.queryByRole('button',{name:'Start This Application'})).toBeNull();
 });

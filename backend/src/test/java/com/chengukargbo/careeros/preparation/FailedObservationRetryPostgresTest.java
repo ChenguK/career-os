@@ -236,6 +236,17 @@ class FailedObservationRetryPostgresTest {
   assertThat(jdbc.queryForObject("select count(*) from provider_upload_operations where application_id=?",Integer.class,app)).isZero();
   assertThat(preparation.get(app).observationRetryAvailable()).isFalse();
  }
+ @Test void headedFailedPreparationCanRecordAnApplicantReportedOutcomeWithoutRetry()throws Exception{
+  Long job=jdbc.queryForObject("select job_opportunity_id from applications where id=?",Long.class,app);
+  org.springframework.test.context.transaction.TestTransaction.flagForCommit();org.springframework.test.context.transaction.TestTransaction.end();
+  var root=java.nio.file.Path.of(System.getProperty("user.dir")).toAbsolutePath().getParent();
+  var process=new ProcessBuilder(System.getenv().getOrDefault("CAREEROS_WORKER_NODE","node"),root.resolve("scripts/unified-editor-e2e.mjs").toString(),Integer.toString(port),app.toString(),job.toString(),"manual").directory(root.toFile()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+  try{assertThat(process.waitFor(90,java.util.concurrent.TimeUnit.SECONDS)).isTrue();String output=new String(process.getInputStream().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);assertThat(process.exitValue()).as(output).isZero();assertThat(output).contains("VERIFIED_FAILED_PREPARATION_MANUAL_OUTCOME_WITH_EXPLICIT_DATE");
+   assertThat(jdbc.queryForObject("select state from application_preparation_sessions where id=?",String.class,session)).isEqualTo("FAILED");
+   assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Integer.class,app)).isZero();
+   assertThat(jdbc.queryForObject("select count(*) from application_batch_items where application_id=?",Integer.class,app)).isZero();
+  }finally{process.destroyForcibly();org.springframework.test.context.transaction.TestTransaction.start();}
+ }
  @Test void headedEditorRetriesWithoutAnotherApprovalScreenOrEmployerAction()throws Exception{
   Long job=jdbc.queryForObject("select job_opportunity_id from applications where id=?",Long.class,app);
   org.springframework.test.context.transaction.TestTransaction.flagForCommit();org.springframework.test.context.transaction.TestTransaction.end();
