@@ -39,7 +39,7 @@ public class JobIntakeSessionService {
  public Status observation(String id,String token,BrowserJobReader.Observation observation){var s=worker(id,token);validate(observation);if(!observation.sourceUrl().equals(s.getIntakeUrl()))throw new BusinessValidationException("Intake source identity changed");
   observation=retainPartial(view(s).result(),observation);
   observation=new BrowserJobReader.Observation(observation.state(),observation.sourceUrl(),observation.postingUrl(),observation.title(),observation.company(),observation.text(),observation.location(),observation.method(),observation.missing(),safeDiagnostic(observation.diagnostic()));
-  boolean assistance=Set.of("VERIFICATION_REQUIRED","POSSIBLE_VERIFICATION","SIGN_IN_REQUIRED").contains(observation.state());
+  boolean assistance=Set.of("VERIFICATION_REQUIRED","POSSIBLE_VERIFICATION","SIGN_IN_REQUIRED","PAGE_INACCESSIBLE").contains(observation.state());
   org.slf4j.LoggerFactory.getLogger(getClass()).info("JOB_INTAKE_OBSERVATION session={} state={} diagnostic={}",id,observation.state(),observation.diagnostic());
   var result=intake.completeObservation(s.getIntakeUrl(),observation,!s.intakeLaunchClaimed());s.intakeResult(json.writeValueAsString(result));
   if(assistance)s.state(s.intakeLaunchClaimed()?SupervisedBrowserSession.State.WAITING_FOR_HUMAN:SupervisedBrowserSession.State.INITIALIZED);

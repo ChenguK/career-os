@@ -23,6 +23,9 @@ export async function readBrowserJob(page:Page,sourceUrl:string):Promise<Browser
  if(observation.condition==='CLOSED')return {...base,state:'POSTING_UNAVAILABLE'};
  if(observation.condition==='INVALID_DESTINATION')return {...base,state:'MISSING_JOB_IDENTITY'};
  const assistance=['VERIFICATION','POSSIBLE_VERIFICATION','AUTHENTICATION'].includes(observation.condition)?observation.condition==='AUTHENTICATION'?'SIGN_IN_REQUIRED':observation.condition==='POSSIBLE_VERIFICATION'?'POSSIBLE_VERIFICATION':'VERIFICATION_REQUIRED':null;
+ // An access interstitial heading is evidence about access, never a job title.
+ const accessDenied=await page.locator('h1').filter({hasText:/^\s*(request blocked|access denied|access forbidden|forbidden|you have been blocked)\s*[.!]?\s*$/i}).isVisible().catch(()=>false);
+ if(accessDenied)return {...base,state:assistance??'PAGE_INACCESSIBLE'};
  const result=await page.evaluate(({sourceUrl})=>{
   const visible=(e:Element)=>e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
   const nodes:Record<string,unknown>[]=[];
@@ -47,6 +50,7 @@ export async function readBrowserJob(page:Page,sourceUrl:string):Promise<Browser
   return {state:search?'MISSING_JOB_IDENTITY':missing.length?'INFORMATION_INCOMPLETE':'DISCOVERED',sourceUrl,postingUrl:locationHref(),title,company,text:text?.slice(0,200000)??null,location,method:metadata?'BROWSER_STRUCTURED_VISIBLE':'BROWSER_VISIBLE',missing};
   function locationHref(){return window.location.href;}
  },{sourceUrl});
+ if(assistance&&result.title&&/^(?:additional\s+)?verification required[.!]?$/i.test(result.title))return {...result,state:assistance,title:null,missing:[...new Set([...result.missing,'Job title'])]};
  return assistance?{...result,state:assistance}:result;
 }
 /** Socket lookup always uses the already validated address, including Node 22 all-address requests. */
@@ -57,27 +61,27 @@ export function intakeFailure(error:unknown):{category:string;code:string|null}{
  const value=error as {code?:unknown;name?:string};const code=typeof value?.code==='string'&&/^[A-Z0-9_]{3,64}$/.test(value.code)?value.code:null;
  const category=code&&['ENOTFOUND','EAI_AGAIN'].includes(code)?'DNS_FAILURE':code&&/TLS|CERT|SSL|EPROTO|VERIFY_LEAF|SELF_SIGNED/.test(code)?'TLS_FAILURE':code==='ETIMEDOUT'||value?.name==='TimeoutError'?'NAVIGATION_TIMEOUT':code&&['ECONNREFUSED','ECONNRESET','ENETUNREACH','EHOSTUNREACH','EPIPE'].includes(code)?'CONNECTION_FAILURE':'NAVIGATION_FAILED';return {category,code};
 }
-export async function discoverBrowserJob(url:string,launch:()=>Promise<Browser>=()=>chromium.launch()):Promise<BrowserJob>{
- const initial=publicJobUrl(url);let browser:Browser|undefined,page:Page|undefined,restricted=false;
- const identity=createHash('sha256').update(initial.href).digest('hex');
+/** Shared navigation and evidence classification for background and applicant-visible intake. */
+export async function navigateBrowserJob(page:Page,url:string,guard:{failure:()=>{category:string;code:string|null}|undefined;restricted:()=>boolean}):Promise<BrowserJob>{
+ const initial=publicJobUrl(url);let response:import('playwright').Response|null=null;
  let failure:{category:string;code:string|null}|undefined;
- const diagnostic=(category:string,httpStatus:number|null=null):IntakeDiagnostic=>({stage:category==='DNS_FAILURE'?'DNS':category==='TLS_FAILURE'?'TLS':'NAVIGATION',category,code:failure?.code??null,httpStatus,urlIdentity:identity});
- const empty=(state:string):BrowserJob=>({state,sourceUrl:url,postingUrl:page&&page.url()!=='about:blank'?page.url():null,title:null,company:null,text:null,location:null,method:'BROWSER_VISIBLE',missing:[],diagnostic:diagnostic(state)});
+ try{response=await page.goto(initial.href,{waitUntil:'domcontentloaded',timeout:20000});}catch(error){failure=intakeFailure(error);}
+ failure=guard.failure()??failure;
+ const available=await page.evaluate(()=>location.protocol==='https:'&&!!document.body?.innerText.trim()).catch(()=>false);
+ const diagnostic=(category:string,httpStatus:number|null=response?.status()??null):IntakeDiagnostic=>({stage:category==='DNS_FAILURE'?'DNS':category==='TLS_FAILURE'?'TLS':'NAVIGATION',category,code:failure?.code??null,httpStatus,urlIdentity:createHash('sha256').update(initial.href).digest('hex')});
+ if(!available){const state=guard.restricted()?'UNSAFE_DESTINATION':failure?.category??'NAVIGATION_FAILED';return {state,sourceUrl:url,postingUrl:page.url().startsWith('https:')?page.url():null,title:null,company:null,text:null,location:null,method:'BROWSER_VISIBLE',missing:[],diagnostic:diagnostic(state)};}
+ const observed=await readBrowserJob(page,url),status=response?.status()??null;
+ if(['VERIFICATION_REQUIRED','POSSIBLE_VERIFICATION','SIGN_IN_REQUIRED'].includes(observed.state))return {...observed,diagnostic:diagnostic(observed.state)};
+ if(status===404||status===410)return {...observed,state:'POSTING_UNAVAILABLE',diagnostic:diagnostic('HTTP_ERROR')};
+ if(status&&status>=400)return {...observed,state:'PAGE_INACCESSIBLE',diagnostic:diagnostic('HTTP_ERROR')};
+ if(failure)return {...observed,state:failure.category,diagnostic:diagnostic(failure.category)};
+ return {...observed,diagnostic:diagnostic(observed.state)};
+}
+export async function discoverBrowserJob(url:string,launch:()=>Promise<Browser>=()=>chromium.launch()):Promise<BrowserJob>{
+ const initial=publicJobUrl(url);let browser:Browser|undefined;
  try{browser=await launch();const context=await browser.newContext({serviceWorkers:'block',acceptDownloads:false});
-  const guard=await installJobIntakeGuard(context,initial.href);
-  page=await context.newPage();let response:import('playwright').Response|null=null;
-  try{response=await page.goto(initial.href,{waitUntil:'domcontentloaded',timeout:20000});}catch(error){failure??=intakeFailure(error);}
-  // A challenge document can be available even when navigation timed out or returned 403.
-  const available=page.url()!=='about:blank'&&await page.evaluate(()=>!!document.body?.innerText.trim()).catch(()=>false);
-  failure=guard.failure()??failure;restricted=guard.restricted();
-  if(!available)return empty(restricted?'UNSAFE_DESTINATION':failure?.category??'NAVIGATION_FAILED');
-  const observed=await readBrowserJob(page,url);const status=response?.status()??null;
-  if(['VERIFICATION_REQUIRED','POSSIBLE_VERIFICATION','SIGN_IN_REQUIRED'].includes(observed.state))return {...observed,diagnostic:diagnostic(observed.state,status)};
-  if(status===404||status===410)return {...observed,state:'POSTING_UNAVAILABLE',diagnostic:diagnostic('HTTP_ERROR',status)};
-  if(status&&status>=400)return {...observed,state:'PAGE_INACCESSIBLE',diagnostic:diagnostic('HTTP_ERROR',status)};
-  if(failure)return {...observed,state:failure.category,diagnostic:diagnostic(failure.category,status)};
-  return {...observed,diagnostic:diagnostic(observed.state,status)};
- }catch(error){failure??=intakeFailure(error);return empty(!browser?'BROWSER_UNAVAILABLE':restricted?'UNSAFE_DESTINATION':failure.category);}
+  const guard=await installJobIntakeGuard(context,initial.href);return await navigateBrowserJob(await context.newPage(),url,guard);
+ }catch(error){const failure=intakeFailure(error),state=browser?failure.category:'BROWSER_UNAVAILABLE';return {state,sourceUrl:url,postingUrl:null,title:null,company:null,text:null,location:null,method:'BROWSER_VISIBLE',missing:[],diagnostic:{stage:'NAVIGATION',category:state,code:failure.code,httpStatus:null,urlIdentity:createHash('sha256').update(initial.href).digest('hex')}};}
  finally{await browser?.close();}
 }
 

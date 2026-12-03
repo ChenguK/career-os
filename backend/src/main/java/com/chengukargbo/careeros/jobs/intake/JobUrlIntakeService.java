@@ -90,7 +90,8 @@ public class JobUrlIntakeService {
    String stable=browserIdentity(destination);var identity=new HostedPostingIdentity("GENERIC_HTML","browser",stable,destination,destination);
    var details=new OfficialJobPostingSource.Details(o.company(),"GENERIC_HTML",stable,destination,o.location(),RemoteType.UNKNOWN,null,null,null,null,null,null);
    var posting=new OfficialJobPostingSource.Posting(input.toString(),destination,o.title(),o.text(),details);
-   return transaction.execute(status->save(identity,posting));
+   var saved=transaction.execute(status->save(identity,posting));
+   return new Result(saved.state(),saved.message(),saved.job(),saved.applicationId(),saved.provider(),saved.postingUrl(),saved.sourceUrl(),saved.observedAt(),saved.missing(),saved.eligibility(),preview(o),o.diagnostic()==null?Map.of():o.diagnostic());
   }catch(RuntimeException invalid){return failure("INFORMATION_INCOMPLETE","The observed job details could not be saved safely. Review the link and add its details manually.");}
  }
  public record Approval(@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max=200) String companyName,@jakarta.validation.constraints.NotNull @jakarta.validation.Valid com.chengukargbo.careeros.jobs.dto.JobOpportunityRequest input,@jakarta.validation.constraints.AssertTrue boolean approved){}

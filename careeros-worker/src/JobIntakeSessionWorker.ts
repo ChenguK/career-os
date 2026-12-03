@@ -1,4 +1,4 @@
-import {discoverBrowserJob,installJobIntakeGuard,readBrowserJob,type BrowserJob} from './BrowserJobDiscovery.js';
+import {discoverBrowserJob,navigateBrowserJob,installJobIntakeGuard,readBrowserJob,type BrowserJob} from './BrowserJobDiscovery.js';
 import {launchEmployerBrowser} from './EmployerBrowserLaunch.js';
 import type {WorkerDependencies} from './worker.js';
 
@@ -7,10 +7,12 @@ export async function runJobIntakeSession(id:string,token:string,deps:WorkerDepe
  const session=await deps.client.intakeWorker(id,token,'heartbeat');const source=session.url;
  const first=await discoverBrowserJob(source,()=>launchEmployerBrowser(deps));
  await deps.client.intakeWorker(id,token,'observation',{observation:first});
- if(!['VERIFICATION_REQUIRED','POSSIBLE_VERIFICATION','SIGN_IN_REQUIRED'].includes(first.state))return;
+ if(!['VERIFICATION_REQUIRED','POSSIBLE_VERIFICATION','SIGN_IN_REQUIRED','PAGE_INACCESSIBLE'].includes(first.state))return;
  const browser=await launchEmployerBrowser(deps,{intakeId:id,token,pollMs});
- try{const context=await browser.newContext({serviceWorkers:'block'});let human=true;await installJobIntakeGuard(context,source,()=>human);
-  const page=await context.newPage();await page.goto(source,{waitUntil:'domcontentloaded',timeout:20000}).catch(()=>undefined);
+ try{const context=await browser.newContext({serviceWorkers:'block'});let human=true;const guard=await installJobIntakeGuard(context,source,()=>human);
+  const page=await context.newPage();const visibleObservation=await navigateBrowserJob(page,source,guard);
+  await deps.client.intakeWorker(id,token,'observation',{observation:visibleObservation});
+  if(!['VERIFICATION_REQUIRED','POSSIBLE_VERIFICATION','SIGN_IN_REQUIRED','PAGE_INACCESSIBLE'].includes(visibleObservation.state))return;
   await deps.client.intakeWorker(id,token,'visible');const started=Date.now();
   for(;;){if(Date.now()-started>30*60_000)throw new Error('Intake assistance expired');if(page.isClosed()||!browser.isConnected())throw new Error('Intake browser unavailable');
    const current=await deps.client.getIntakeSession(id);if(current.sessionId!==id||current.url!==source)throw new Error('Intake ownership changed');
@@ -22,7 +24,7 @@ export async function runJobIntakeSession(id:string,token:string,deps:WorkerDepe
     // No reload: inspect the exact applicant-assisted document and context.
     const currentUrl=new URL(page.url());if(currentUrl.protocol!=='https:'||currentUrl.origin!==new URL(source).origin)throw new Error('Intake destination changed');
     const observed:BrowserJob=await readBrowserJob(page,source);await deps.client.intakeWorker(id,token,'observation',{observation:observed});
-    if(!['VERIFICATION_REQUIRED','POSSIBLE_VERIFICATION','SIGN_IN_REQUIRED'].includes(observed.state))return;human=true;
+    if(!['VERIFICATION_REQUIRED','POSSIBLE_VERIFICATION','SIGN_IN_REQUIRED','PAGE_INACCESSIBLE'].includes(observed.state))return;human=true;
    }
    await deps.client.intakeWorker(id,token,'heartbeat');await new Promise(resolve=>setTimeout(resolve,pollMs));
   }

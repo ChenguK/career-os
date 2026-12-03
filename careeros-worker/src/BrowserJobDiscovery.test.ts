@@ -10,3 +10,7 @@ it('does not save search results as one posting',async()=>{const result=await re
 it('does not trust hidden metadata description absent from the visible page',async()=>{const result=await read(`<h1>Writer</h1><script type="application/ld+json">${JSON.stringify({'@type':'JobPosting',hiringOrganization:{name:'Fixture'},description})}</script>`);expect(result.state).toBe('INFORMATION_INCOMPLETE');});
 it.each(['http://example.com','https://localhost/jobs','https://127.0.0.1/jobs','https://user:secret@example.com','https://example.com:8080/jobs'])('rejects unsafe intake before navigation: %s',u=>expect(()=>publicJobUrl(u)).toThrow('UNSAFE_URL'));
 it.each(['127.0.0.1','10.0.0.1','169.254.169.254','172.16.0.2','192.168.1.1','100.64.0.1','::1','::ffff:127.0.0.1'])('blocks nonpublic resolved addresses: %s',a=>expect(publicJobAddress(a)).toBe(false));
+
+it('does not mistake the observed access-error heading for a job title',async()=>{expect(await read('<h1>Request Blocked</h1>')).toMatchObject({state:'PAGE_INACCESSIBLE',title:null,company:null,text:null});});
+
+it('does not retain the observed verification heading as a job title',async()=>{expect(await read('<h1>Additional Verification Required</h1>')).toMatchObject({state:'POSSIBLE_VERIFICATION',title:null});});

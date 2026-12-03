@@ -85,6 +85,14 @@ retains earlier captured fields and safe diagnostics. The existing JobForm is pr
 for correction; one approval uses canonical company/job/application services and URL
 identity deduplication. Corrections are applicant-provided, not employer verification.
 Intake sessions do not create fake applications or mutation authority.
+A visible access-error heading such as Request Blocked is not a job title or proof of
+CAPTCHA. PAGE_INACCESSIBLE may retain the same owned assistance lifecycle with an explicit
+website-access review action. Background and visible intake share navigation and error
+classification; browser-generated error documents do not count as public postings.
+Human review does not bypass the network guard or establish
+that the site will become accessible. Successful browser observations retain their captured
+facts and safe diagnostics separately from canonical records returned by deduplication.
+The former unowned intake CLI mode is removed; production intake starts with session ownership.
 
 Generic HTML and Greenhouse observation use one shared DOM collector for native controls,
 choice groups, associated labels, ARIA requiredness and observable custom dropdowns.

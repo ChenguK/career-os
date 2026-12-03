@@ -42,7 +42,7 @@ class JobUrlIntakePostgresTest {
  @Test void genericBrowserDiscoverySavesAndReusesCanonicalJobWithoutAuthority(){
   String url="https://www.indeed.com/m/viewjob?jk="+id;
   var observation=new BrowserJobReader.Observation("DISCOVERED",url,url,"Fixture Writer","Synthetic Browser "+board,"Visible verified fixture job description. ".repeat(10),"United States","BROWSER_VISIBLE",List.of());
-  var first=intake.completeObservation(url,observation,true);assertThat(first.state()).isEqualTo("JOB_ADDED");assertThat(first.provider()).isEqualTo("GENERIC_HTML");assertThat(first.job().remoteType()).isEqualTo(RemoteType.UNKNOWN);assertNoExecution(first.applicationId());
+  var first=intake.completeObservation(url,observation,true);assertThat(first.state()).isEqualTo("JOB_ADDED");assertThat(first.provider()).isEqualTo("GENERIC_HTML");assertThat(first.preview()).containsEntry("Job title","Fixture Writer").containsEntry("Employer","Synthetic Browser "+board);assertThat(first.job().remoteType()).isEqualTo(RemoteType.UNKNOWN);assertNoExecution(first.applicationId());
   var again=intake.completeObservation(url,observation,true);assertThat(again.state()).isEqualTo("EXISTING_JOB_FOUND");assertThat(again.job().id()).isEqualTo(first.job().id());verifyNoInteractions(http);
  }
  @Test void browserVerificationAndMissingIdentityRemainRecoverableWithoutSaving(){

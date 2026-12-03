@@ -19,12 +19,6 @@ export async function startWorker(
     if(!/^[a-f0-9-]{36}$/.test(id)||!token?.match(/^[a-f0-9]{64}$/))throw new Error('Intake worker identity is invalid');
     const {runJobIntakeSession}=await import('./JobIntakeSessionWorker.js');await runJobIntakeSession(id,token,dependencies??defaultDependencies(environment.CAREEROS_API_URL??DEFAULT_WORKER_API_ORIGIN));return 'completed';
   }
-  if(environment.CAREEROS_JOB_INTAKE_URL){
-    if(Object.entries(environment).some(([key,value])=>key.startsWith('CAREEROS_')&&!!value&&key!=='CAREEROS_JOB_INTAKE_URL'))throw new Error('Job intake cannot include application authority');
-    const {discoverBrowserJob}=await import('./BrowserJobDiscovery.js');
-    const result=await discoverBrowserJob(environment.CAREEROS_JOB_INTAKE_URL,dependencies?.launchBrowser);
-    console.log('CAREEROS_JOB_DISCOVERY:'+JSON.stringify(result));return 'completed';
-  }
   if(environment.CAREEROS_PUBLIC_FORM_REINSPECTION_URL){
     const allowed=new Set(['CAREEROS_PUBLIC_FORM_REINSPECTION_URL','CAREEROS_AUTOMATIC_FORM_REINSPECTION']);
     if(Object.entries(environment).some(([key,value])=>key.startsWith('CAREEROS_')&&!!value&&!allowed.has(key)))throw new Error('Public form reinspection cannot include execution authority');
