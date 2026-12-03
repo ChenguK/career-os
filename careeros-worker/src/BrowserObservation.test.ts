@@ -1,6 +1,6 @@
 import {afterAll, beforeAll, expect, it} from 'vitest';
 import {chromium, type Browser, type Page} from 'playwright';
-import {observeBrowser, inspectSharedHumanChallenge} from './BrowserObservation.js';
+import {observeBrowser, inspectSharedHumanChallenge, inspectionLoginAction, inspectionChallengeOrigin} from './BrowserObservation.js';
 import {GenericHtmlAdapter} from './adapters/GenericHtmlAdapter.js';
 import {AshbyAdapter} from './adapters/AshbyAdapter.js';
 import {GreenhouseAdapter} from './adapters/GreenhouseAdapter.js';
@@ -132,3 +132,29 @@ it.each(['initial', 'post-fill', 'post-upload', 'repeat', 'expired', 'changed', 
     } finally {await context.close();}
   },
 );
+
+// Authentication assistance must never widen read-only access to application mutations.
+it.each([
+ ['https://www.google.com/recaptcha/api2/anchor', 'https://www.google.com'],
+ ['https://assets.hcaptcha.com/captcha', 'https://assets.hcaptcha.com'],
+ ['https://challenges.cloudflare.com/turnstile/v0', 'https://challenges.cloudflare.com'],
+ ['https://www.google.com/application', null],
+ ['https://hcaptcha.com.attacker.example/captcha', null],
+ ['http://hcaptcha.com/captcha', null],
+ ['https://user:secret@hcaptcha.com/captcha', null],
+])('restricts challenge destination %s', (url, expected) => {
+ expect(inspectionChallengeOrigin(url)).toBe(expected);
+});
+it.each([
+ ['<form action="/login"><input type="password"><button>Sign in</button></form>', 'https://fixture.example/login'],
+ ['<form action="https://other.example/login"><input type="password"><button>Sign in</button></form>', null],
+ ['<form action="/login"><input type="password"><input type="file"><button>Sign in</button></form>', null],
+ ['<form action="/login"><input type="password"><textarea></textarea><button>Sign in</button></form>', null],
+ ['<form><input type="password"><button>Sign in</button><button>Log in</button></form>', null],
+])('requires one unambiguous same-origin login form: %s', async (html, expected) => {
+ await fixture(html, async page => {
+  await page.goto('https://fixture.example/');
+  await page.setContent(html);
+  expect(await inspectionLoginAction(page)).toBe(expected);
+ });
+});

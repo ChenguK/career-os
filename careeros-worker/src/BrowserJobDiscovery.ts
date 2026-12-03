@@ -1,10 +1,9 @@
 import {lookup} from 'node:dns/promises';
-import {inspectionLoginAction,inspectionChallengeOrigin} from './worker.js';
 import {createHash} from 'node:crypto';
 import {request as httpsRequest} from 'node:https';
 import {isIP} from 'node:net';
 import {chromium,type Browser,type Page,type BrowserContext} from 'playwright';
-import {observeBrowser} from './BrowserObservation.js';
+import {observeBrowser,inspectionLoginAction,inspectionChallengeOrigin} from './BrowserObservation.js';
 import {readOnlyRequestAllowed} from './providerFormInspectionWorker.js';
 
 export function publicJobUrl(value:string):URL {

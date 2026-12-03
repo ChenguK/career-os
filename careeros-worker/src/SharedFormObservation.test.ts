@@ -1,6 +1,6 @@
 import {beforeAll,afterAll,it,expect} from 'vitest';
 import {chromium,type Browser} from 'playwright';
-import {collectSharedFormObservation} from './adapters/GenericHtmlAdapter.js';
+import {collectSharedFormObservation} from './SharedFormObservation.js';
 let browser:Browser;beforeAll(async()=>{browser=await chromium.launch();});afterAll(async()=>{await browser.close();});
 it('collects partial readable controls and their exact unsupported interaction identities without mutations',async()=>{
  const page=await browser.newPage();try{await page.setContent(`<form novalidate>

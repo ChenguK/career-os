@@ -3,7 +3,8 @@ import {createHash} from 'node:crypto';
 import type {Page} from 'playwright';
 import type {AtsAdapter,AtsCapabilities,SingleFilePayload,FinalizationEvidence,SubmissionAttempt,RestorationProgress} from './AtsAdapter.js';
 import type {FormObservation,ObservedQuestionRecord,AuthorizedCapturedAnswer,MaterialRetentionObservation,ResumeUploadDiagnostic,ApprovedFieldPlanItem,FieldPreparationResult} from '../domain.js';
-import {GenericHtmlAdapter,collectSharedFormObservation} from './GenericHtmlAdapter.js';
+import {GenericHtmlAdapter} from './GenericHtmlAdapter.js';
+import {collectSharedFormObservation} from '../SharedFormObservation.js';
 
 const FORM='form:not([role="search"]):not([method="get" i]), form#application-form:not([role="search"]):has(input#first_name):has(input#last_name)';
 const ACTION='greenhouse:public-applicant-submit';
