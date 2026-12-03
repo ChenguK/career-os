@@ -54,6 +54,45 @@ presence and restricted networking remain in their existing services and worker 
 
 For setup and isolated verification commands, see the [README](../README.md).
 
+### Start, claim, inspect, execute and report
+
+1. **Applicant Start:** the tracker batch control and individual progress control call
+   the existing batch-compatible API. Explicit consent is scoped by the backend to
+   approved application data, writing policy and selected materials. A page render,
+   a refresh or a manual status update does not grant that authority.
+2. **Execution claim:** `ApplicationBatchService.claimNext` locks the ordered items,
+   checks whether an application can be claimed, checks preparation permission, and
+   issues the existing token/lease. Its private stages preserve this order. An item
+   needing assistance or having a terminal blocker does not prevent eligible peers
+   from being considered. A claimed item cannot be claimed concurrently.
+3. **Dispatch and inspection:** `ApplicationBatchProcessorService` owns process launch;
+   the existing worker entry point dispatches the requested scope. Observation records
+   form discovery and persistence without authorizing answers, files or submission.
+   A visible assistance browser uses `EmployerBrowserLaunch` and the existing controller
+   readiness boundary. Shared observation does not depend on a source-specific adapter.
+4. **Approved execution:** `PreparationExecutionBoundary` validates the approved execution
+   contract and classifies failures by the last evidenced stage. `worker.ts` coordinates
+   browser operations and result reporting. Upload and submission still require their
+   own verified capabilities and backend action checks. A read-only observation cannot
+   be promoted into mutation authority by frontend routing.
+5. **Assistance or outcome:** backend tasks and next-boundary actions determine whether
+   to pause for Needs You, continue the same owned session, require new consent, or stop.
+   The existing controller selects the view; `HumanReviewPanel` presents its backend task
+   and finalization boundary. A terminal batch or closed browser cannot clear uncertain
+   upload/submission evidence. Applied recording preserves its evidence and date.
+
+Frontend ownership is deliberately local: `ApplicationsPage` owns tracker/editor navigation
+and common listing state; `useApplicationBatchQueue` owns batch selection, previews,
+commands and bounded API polling; `ApplicationBatchIssues` presents saved batch outcomes
+with the current row action. It does not derive routing policy from error prose. The selected
+batch is derived from the collection, not held as a second copy. Late polling results from
+an old selection are ignored. `applicationPresentation` remains the pure progress mapper,
+and backend boundary/action services remain the permission authority.
+
+Route components are loaded with React lazy imports and a shared loading fallback. This
+keeps materials, questions and companion implementations out of the initial route payload
+without introducing a bundling framework or another navigation model.
+
 ## Product objective: automation first
 
 CareerOS targets approximately 50–100 eligible applications per day. This is an objective,
