@@ -82,12 +82,41 @@ For setup and isolated verification commands, see the [README](../README.md).
    upload/submission evidence. Applied recording preserves its evidence and date.
 
 Frontend ownership is deliberately local: `ApplicationsPage` owns tracker/editor navigation
-and common listing state; `useApplicationBatchQueue` owns batch selection, previews,
-commands and bounded API polling; `ApplicationBatchIssues` presents saved batch outcomes
+and filter criteria. `useTrackerResults` owns the server page response and the shared loading
+path for navigation and mutation refreshes; generations prevent late responses from replacing
+newer results. The existing last-page repair remains specific to post-mutation refreshes.
+`useApplicationBatchQueue` owns batch selection, previews, commands and bounded API polling;
+`ApplicationBatchIssues` presents saved batch outcomes
 with the current row action. It does not derive routing policy from error prose. The selected
 batch is derived from the collection, not held as a second copy. Late polling results from
 an old selection are ignored. `applicationPresentation` remains the pure progress mapper,
 and backend boundary/action services remain the permission authority.
+
+`HumanReviewPanel` presents tasks, finalization and recovery views. Its handback action calls
+`handBackOwnedBrowser` in the existing `supervisedBrowserActions` module. That function sends
+the existing command, observes only the owned application/session/preparation, checks the
+question workflow when needed and requests the existing backend reconciliation. Its result
+separates a backend transition, attachment review, unresolved evidence and cancellation.
+An attachment review requires a newer acknowledged command; saving a command alone is not
+verification. No handback path grants upload or submission authority.
+
+The panel owns an abort signal for the current task/session. Unmount or identity changes stop
+polling and suppress late responses; overlapping clicks cannot send competing handback commands.
+Cancellation does not undo a command or other durable record already accepted by the backend.
+Expired or lost revalidation remains unresolved, rather than being treated as task completion.
+
+The worker's `runApplication` entry point checks the persisted session and dispatches to
+`observePreparation` or `executeApprovedPreparation` in the same module. These are the existing
+read-only and approved-execution paths, not another coordinator. Their guard, journal,
+assistance and cleanup order is preserved. Structural provider discovery and continuous
+supervised execution retain their separate contracts.
+
+`ApplicationBatchService` retains its class-level transaction boundary and existing method-level
+read-only annotations. Its seven core dependencies use constructor injection. Late integration
+wiring, including the lazy execution collaborator, preserves the existing Spring bean graph
+and direct-construction tests; the boundary service has a lazy reference back to batch actions.
+Formatting or organizing those collaborators must not move locks or commands outside their
+existing transactions.
 
 Route components are loaded with React lazy imports and a shared loading fallback. This
 keeps materials, questions and companion implementations out of the initial route payload
