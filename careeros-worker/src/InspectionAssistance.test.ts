@@ -21,7 +21,8 @@ beforeAll(async()=>{
   const identity='<h1>Software Engineer</h1><p>Fixture Company</p>';
   const application='<form id="application"><label>Email<input id="email"></label></form>';
   response.setHeader('content-type','text/html');
-  if(request.url==='/empty')response.end(identity+'<a href="/application">Open the application</a>');
+  if(request.url==='/control')response.end(identity+'<form><label>Email<input id=email></label><label>Unmapped question<input aria-label="Unmapped question" required></label></form>');
+  else if(request.url==='/empty')response.end(identity+'<a href="/application">Open the application</a>');
   else if(request.url==='/manualpopup')response.end(identity+`<button type="button" id="manual">Apply</button><script>document.getElementById('manual').addEventListener('click',()=>window.open('/application','_blank'))</script>`);
   else if(request.url==='/blocked')response.end(identity+`<script>window.openAttempts=0;window.open=()=>{window.openAttempts++;return null}</script><button type="button" onclick="window.open('/application','_blank')">Apply</button><a href="/application">Open the application</a>`);
   else if(request.url==='/popup')response.end(identity+`<button type="button" onclick="window.open('/verification','_blank')">Apply</button>`);
@@ -36,9 +37,9 @@ beforeAll(async()=>{
 });
 afterAll(async()=>{await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));rmSync(directory,{recursive:true,force:true});});
 
-it.each(['verification','popup','login','cancel','lost','mismatch','empty','blocked','manualpopup'] as const)('retains and safely settles initial inspection assistance: %s',async mode=>{
+it.each(['verification','popup','login','cancel','lost','mismatch','empty','blocked','manualpopup','control'] as const)('retains and safely settles initial inspection assistance: %s',async mode=>{
  requests.length=0;
- const start=origin+(mode==='login'?'/login':mode==='popup'?'/popup':mode==='empty'?'/empty':mode==='blocked'?'/blocked':mode==='manualpopup'?'/manualpopup':'/verification');
+ const start=origin+(mode==='control'?'/control':mode==='login'?'/login':mode==='popup'?'/popup':mode==='empty'?'/empty':mode==='blocked'?'/blocked':mode==='manualpopup'?'/manualpopup':'/verification');
  let state:SupervisedBrowserSession['state']='WAITING_FOR_HUMAN';
  let command:SupervisedBrowserSession['command']='NONE';
  let preparationState='INITIALIZED';
@@ -50,6 +51,7 @@ it.each(['verification','popup','login','cancel','lost','mismatch','empty','bloc
   getAutomation:vi.fn(async()=>({state:'APPROVED_FOR_PREP',submissionMode:'PREPARE_ONLY'})),
   getLock:vi.fn(async()=>({lockState:'NOT_SUBMITTED'})),
   markOpening:vi.fn(async()=>{preparationState='OPENING';}),markCollectingQuestions:vi.fn(),
+  recordObservationProgress:vi.fn(),
   recordObservations:vi.fn(async()=>{preparationState='WAITING_FOR_USER';}),
   recordObservationFailure:vi.fn(async()=>{preparationState='FAILED';}),
   retainObservationAssistance:vi.fn(async()=>{state='WAITING_FOR_HUMAN';return {sessionId:'owned-inspection',taskId:204};}),
@@ -72,7 +74,14 @@ it.each(['verification','popup','login','cancel','lost','mismatch','empty','bloc
   if(mode==='lost')await browser.close();
   else if(mode==='cancel')command='CANCEL';
   else{
-   if(mode==='manualpopup'){
+   if(mode==='control'){
+    expect(client.retainObservationAssistance).toHaveBeenCalledWith(203,202,'CONTROL',undefined);
+    expect(client.recordObservationProgress.mock.calls.some(call=>JSON.stringify(call).includes('Unmapped question'))).toBe(true);
+    command='HAND_BACK';
+    await vi.waitFor(()=>expect(client.retainObservationAssistance.mock.calls).toHaveLength(2),{timeout:5000});
+    expect(client.recordObservations).not.toHaveBeenCalled();
+    await page.getByLabel('Unmapped question').evaluate(input=>input.id='verified-question');
+   }else if(mode==='manualpopup'){
     for(let attempt=2;attempt<=5;attempt++){
      command='HAND_BACK';
      await vi.waitFor(()=>expect(client.retainObservationAssistance.mock.calls).toHaveLength(attempt),{timeout:5000});
@@ -95,11 +104,12 @@ it.each(['verification','popup','login','cancel','lost','mismatch','empty','bloc
    command='HAND_BACK';
   }
   const result=await outcome;
-  if(mode==='login'||mode==='verification'||mode==='popup'||mode==='empty'||mode==='blocked'||mode==='manualpopup'){
+  if(mode==='control'||mode==='login'||mode==='verification'||mode==='popup'||mode==='empty'||mode==='blocked'||mode==='manualpopup'){
    expect(result).toBe('GENERIC_HTML');
    expect(state).toBe('ENDED');
    expect(client.completeObservationAssistance).toHaveBeenCalledExactlyOnceWith(203,202,'owned-inspection');
    expect(client.recordObservations).toHaveBeenCalledOnce();
+   if(mode==='control')expect(client.markCollectingQuestions).toHaveBeenCalledOnce();
    const questions=client.recordObservations.mock.calls[0] as unknown[];
    expect(JSON.stringify(questions)).not.toContain('synthetic-secret');
    expect(JSON.stringify(questions)).not.toContain('synthetic-user');

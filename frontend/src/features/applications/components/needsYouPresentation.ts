@@ -137,6 +137,7 @@ export function currentAssistance(kind: string | null | undefined, reason?: stri
     INSPECTION_SIGN_IN: "Sign in to the employer",
     INSPECTION_VERIFICATION: "Complete employer verification",
     INSPECTION_ASSISTANCE: "Review the employer application",
+    INSPECTION_CONTROL: "Review application question",
     PROVIDER_INTERACTION: "Review application question",
     APPLICATION_QUESTIONS: "Review application questions",
   };

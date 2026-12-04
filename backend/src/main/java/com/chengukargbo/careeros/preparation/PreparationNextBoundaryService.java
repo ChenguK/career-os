@@ -129,6 +129,9 @@ public class PreparationNextBoundaryService {
                         String.class, app);
         if (!inspections.isEmpty()) {
             String control = inspections.getFirst();
+            if (control.contains("_CONTROL_")) {
+                return "INSPECTION_CONTROL";
+            }
             if (control.contains("_SIGN_IN_")) {
                 return "INSPECTION_SIGN_IN";
             }
@@ -183,6 +186,13 @@ public class PreparationNextBoundaryService {
 
     private static Boundary providerBoundary(String kind) {
         return switch (kind) {
+            case "INSPECTION_CONTROL" ->
+                    user(
+                            kind,
+                            "MANUAL",
+                            "INSPECTION_ASSISTANCE_REQUIRED",
+                            "Needs You — Review application question",
+                            "READ_ONLY_INSPECTION");
             case "INSPECTION_ASSISTANCE" ->
                     user(
                             kind,

@@ -485,7 +485,8 @@ public class ApplicationBatchService {
                     "RETRY",
                     "Start a New Attempt",
                     null,
-                    "CareerOS couldn't read part of the employer application. No employer-changing action was recorded for this attempt, and the saved execution evidence permits a fresh preparation.",
+                    "CareerOS couldn't read part of the employer application. No employer-changing action was recorded for this attempt, and the saved execution evidence permits a fresh preparation."
+                            + observationRetries.observationRetryWarning(app),
                     true);
         }
         if (boundary.actionableUserWork()

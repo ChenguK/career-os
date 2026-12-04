@@ -412,7 +412,8 @@ public class SupervisedBrowserSessionService {
         if (interruption != null && !"POPUP_NOT_OBSERVED".equals(interruption)) {
             throw new BusinessValidationException("Unsupported inspection interruption");
         }
-        if (!Set.of("SIGN_IN", "VERIFICATION", "POSSIBLE_VERIFICATION", "PAGE").contains(kind)) {
+        if (!Set.of("SIGN_IN", "VERIFICATION", "POSSIBLE_VERIFICATION", "PAGE", "CONTROL")
+                .contains(kind)) {
             throw new BusinessValidationException("Unsupported inspection assistance");
         }
         controllerJdbc.execute("select pg_advisory_xact_lock(202, 1)");
@@ -440,6 +441,13 @@ public class SupervisedBrowserSessionService {
                             .findFirst();
             if (!Objects.equals(current.getPreparationSessionId(), preparation) || task.isEmpty()) {
                 throw new BusinessValidationException("Another browser owns this application");
+            }
+            if ("CONTROL".equals(kind)) {
+                task.get()
+                        .reviewInspectionControl(
+                                "INITIAL_OBSERVATION_CONTROL_" + preparation,
+                                controlInspectionExplanation(preparation));
+                tasks.saveAndFlush(task.get());
             }
             current.state(SupervisedBrowserSession.State.WAITING_FOR_HUMAN);
             return new InspectionReview(current.getOpaqueId(), task.get().getId());
@@ -582,7 +590,9 @@ public class SupervisedBrowserSessionService {
                         .REVIEW_REQUIRED_FIELDS;
         String explanation =
                 "Inspect the employer application. CareerOS will not fill, upload, save or submit.";
-        if (inspectionId.startsWith("INITIAL_OBSERVATION_VERIFICATION_")) {
+        if (inspectionId.startsWith("INITIAL_OBSERVATION_CONTROL_")) {
+            explanation = controlInspectionExplanation(preparationSessionId);
+        } else if (inspectionId.startsWith("INITIAL_OBSERVATION_VERIFICATION_")) {
             category =
                     com.chengukargbo.careeros.handoff.HumanActionRequest.Category
                             .COMPLETE_HUMAN_CHALLENGE;
@@ -612,6 +622,21 @@ public class SupervisedBrowserSessionService {
         task.start();
         task = tasks.saveAndFlush(task);
         return new InspectionReview(session.getOpaqueId(), task.getId());
+    }
+
+    private String controlInspectionExplanation(Long preparation) {
+        var labels =
+                controllerJdbc.queryForList(
+                        "select evidence_json::jsonb#>>'{inspection,issues,0,label}' from observation_diagnostics where session_id=? and evidence_json::jsonb->'inspection' is not null order by id desc limit 1",
+                        String.class,
+                        preparation);
+        String label =
+                labels.isEmpty() || labels.getFirst() == null
+                        ? "an unidentified form control"
+                        : labels.getFirst();
+        return "Review application question: "
+                + label
+                + ". CareerOS saved the readable parts of the form but cannot safely identify this control. Review it in the controlled browser and hand back to reinspect. Do not upload or submit. Continuing does not prove the question is resolved.";
     }
 
     private List<HumanReviewTask> inspectionTasks(SupervisedBrowserSession session) {

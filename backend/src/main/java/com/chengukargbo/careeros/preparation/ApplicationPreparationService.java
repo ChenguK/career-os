@@ -79,6 +79,30 @@ public class ApplicationPreparationService {
                         Boolean.class, app));
     }
 
+    public String observationRetryWarning(Long app) {
+        if (retryEvidence == null) {
+            return "";
+        }
+        boolean repeated =
+                Boolean.TRUE.equals(
+                        retryEvidence.queryForObject(
+                                """
+            select exists(select 1 from observation_diagnostics d join application_preparation_sessions s on s.id=d.session_id
+              where s.application_id=? and s.state='FAILED' and d.kind='PRIMARY'
+                and s.id=(select max(id) from application_preparation_sessions where application_id=s.application_id)
+                and (d.evidence_json::jsonb->'inspection' is not null and d.evidence_json::jsonb->'inspection'<>'null'::jsonb
+                  or d.evidence_json::jsonb->>'category' in ('CUSTOM_FIELD_IDENTITY_MISSING','CUSTOM_FIELD_IDENTITY_AMBIGUOUS')
+                    and exists(select 1 from observation_diagnostics p join application_preparation_sessions h on h.id=p.session_id
+                      where h.application_id=s.application_id and h.id<s.id and p.kind='PRIMARY'
+                        and p.evidence_json::jsonb->>'category'=d.evidence_json::jsonb->>'category')))
+            """,
+                                Boolean.class,
+                                app));
+        return repeated
+                ? " An earlier inspection stopped during control identification. Another attempt may encounter the same limitation; retrying does not repair it. The current website may have changed."
+                : "";
+    }
+
     /** Explains a denied fresh observation without interpreting exception-message text. */
     public String observationRetryBlocker(Long app) {
         if (retryEvidence == null) {

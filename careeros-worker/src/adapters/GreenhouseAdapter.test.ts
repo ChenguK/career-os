@@ -103,4 +103,13 @@ describe("Greenhouse application-form discovery",()=>{
     const page=await fixture(`<form id="application-form" method="get"><input id="search"></form>`);
     try{await expect(new GreenhouseAdapter().openApplicationForm(page)).rejects.toThrow("APPLICATION_FORM_NOT_FOUND");}finally{await page.close();}
   },20000);
+ it("preserves verified upload widget identities without selecting files",async()=>{
+  const page=await fixture('<form method="post"><label>Name<input id=name></label><label id=upload-label-resume>Resume/CV</label><div class=file-upload role=group aria-labelledby=upload-label-resume aria-required=true><input id=resume type=file style="display:none"></div><label id=upload-label-cover_letter>Cover letter</label><div class=file-upload role=group aria-labelledby=upload-label-cover_letter><input id=cover_letter type=file style="display:none"></div></form>');
+  try{const result=await new GreenhouseAdapter().collectObservation(page);expect(result.materialRequirements.map(m=>[m.externalFieldId,m.materialType,m.required])).toEqual([['id:resume','RESUME',true],['id:cover_letter','COVER_LETTER',false]]);expect(await page.locator('#resume').inputValue()).toBe('');}finally{await page.close();}
+ });
+ it("retains readable material requirements when provider augmentation cannot identify a widget",async()=>{
+  const page=await fixture('<form method="post"><label>Name<input id=name></label><label id=portfolio-label>Portfolio attachment</label><div class=file-upload role=group aria-labelledby=portfolio-label><input id=portfolio type=file></div></form>');
+  try{await expect(new GreenhouseAdapter().collectObservation(page)).rejects.toMatchObject({inspection:{complete:false,stage:'PROVIDER_AUGMENTATION',issues:[{cause:'UPLOAD_IDENTITY',label:'Portfolio attachment',upload:true}],controls:[{externalId:'id:name'},{externalId:'id:portfolio',answerType:'FILE'}]}});}finally{await page.close();}
+ });
+
 });

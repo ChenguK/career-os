@@ -159,7 +159,7 @@ export class CareerOsClient {
   retainObservationAssistance(
     applicationId: number,
     sessionId: number,
-    kind: "SIGN_IN" | "VERIFICATION" | "POSSIBLE_VERIFICATION" | "PAGE",
+    kind: "SIGN_IN" | "VERIFICATION" | "POSSIBLE_VERIFICATION" | "PAGE" | "CONTROL",
     interruption?: "POPUP_NOT_OBSERVED",
   ): Promise<{ sessionId: string; taskId: number }> {
     return this.call(

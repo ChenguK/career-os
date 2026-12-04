@@ -205,6 +205,22 @@ public class HumanReviewTask {
         return terminalFailureClassification;
     }
 
+    void reviewInspectionControl(String controlId, String explanation) {
+        if (state == State.RESOLVED
+                || externalControlId == null
+                || !externalControlId.startsWith(
+                        "CAREEROS_READ_ONLY_INSPECTION:INITIAL_OBSERVATION_")) {
+            throw new IllegalStateException(
+                    "Only an active initial inspection task can be refreshed");
+        }
+        category = Category.REVIEW_REQUIRED_FIELDS;
+        compactStatus = compact(category);
+        externalControlId = "CAREEROS_READ_ONLY_INSPECTION:" + controlId;
+        boundaryKey = "READ_ONLY_INSPECTION:" + controlId;
+        this.explanation = explanation;
+        updatedAt = OffsetDateTime.now();
+    }
+
     void establishIntervention(SupervisedBrowserSession session, String boundary) {
         if (supervisedBrowserSession != null
                 && !supervisedBrowserSession.getId().equals(session.getId())) {

@@ -180,6 +180,22 @@ outcome and enforces recovery and duplicate-submission boundaries.
 
 ## Shared job and form inspection
 
+Shared form collection distinguishes real controls from native validation proxies. An
+unnamed, transparent, non-focusable, accessibility-hidden input is treated as a proxy
+only when its widget contains one labelled, stably identified combobox. The real control
+keeps its employer identity and inherits the proxy's required constraint. DOM position
+is never promoted to execution identity.
+
+Missing or duplicate control identities retain bounded structural issues and readable
+questions/options in `observation_diagnostics` as an explicitly incomplete inspection.
+These partial records are not executable form snapshots and cannot authorize uploads
+or submission. Supported controls continue to be observed. Owned initial inspections
+reuse the retained browser and companion controller for focused question review;
+handback revalidates the page and recollects the form before accepting a complete
+snapshot. A safe fresh attempt remains an explicit applicant action, with a warning
+when saved evidence identifies an unresolved control-reading limitation. The warning
+does not assume the current website is unchanged.
+
 URL intake prefers a supported official posting source and otherwise uses the existing
 worker in an isolated, read-only browser mode. The fallback collects a single visible
 job title, employer, description and location when identifiable; missing facts remain

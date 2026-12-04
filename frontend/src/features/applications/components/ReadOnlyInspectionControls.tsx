@@ -123,6 +123,7 @@ export default function ReadOnlyInspectionControls({
   const possibleVerification = task.externalControlId?.includes("_POSSIBLE_VERIFICATION_");
   const verification = task.externalControlId?.includes("_VERIFICATION_");
   const signIn = task.externalControlId?.includes("_SIGN_IN_");
+  const controlIssue = task.externalControlId?.includes("_CONTROL_");
   const ready =
     session?.active &&
     session.state === "WAITING_FOR_HUMAN" &&
@@ -135,6 +136,12 @@ export default function ReadOnlyInspectionControls({
     heading = "Application needs your help";
     instructions =
       "Find or open the application in the employer browser, then continue with CareerOS. CareerOS will not enter answers, upload files, or submit during this step.";
+    if (controlIssue) {
+      heading = "Review application question";
+      instructions =
+        task.explanation ||
+        "CareerOS saved the readable parts of this form. Review the unresolved control, then return control to reinspect. Do not upload or submit.";
+    }
     if (signIn) {
       instructions =
         "Sign in in the employer browser, then continue with CareerOS. CareerOS will not enter answers, upload files, or submit during this step.";

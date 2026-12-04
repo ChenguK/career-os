@@ -19,6 +19,7 @@ import type {
   FieldPreparationResult,
 } from "../domain.js";
 import { GenericHtmlAdapter } from "./GenericHtmlAdapter.js";
+import { ObservationContractError } from "../ObservationContract.js";
 import { collectSharedFormObservation } from "../SharedFormObservation.js";
 
 const FORM =
@@ -103,33 +104,102 @@ export class GreenhouseAdapter implements AtsAdapter {
     const widgets = await this.form(page)
       .locator(".file-upload[role=group]")
       .evaluateAll((groups) =>
-        groups.map((group, displayOrder) => {
-          const key =
-            group.getAttribute("aria-labelledby") === "upload-label-resume"
-              ? "resume"
-              : group.getAttribute("aria-labelledby") === "upload-label-cover_letter"
-                ? "cover_letter"
-                : null;
-          if (!key) {
-            throw new Error("CUSTOM_FIELD_IDENTITY_MISSING");
-          }
-          return {
-            externalFieldId: `id:${key}`,
-            materialType: key === "resume" ? ("RESUME" as const) : ("COVER_LETTER" as const),
-            label: document.getElementById(`upload-label-${key}`)?.textContent?.trim() ?? key,
-            required:
-              group.getAttribute("aria-required") === "true" || group.hasAttribute("required"),
-            acceptTypes: group.querySelector("input")?.getAttribute("accept") ?? null,
-            displayOrder,
-            pageKey: "application",
-          };
-        }),
+        groups
+          .filter((group) => group.getClientRects().length > 0)
+          .map((group, displayOrder) => {
+            const key =
+              group.getAttribute("aria-labelledby") === "upload-label-resume"
+                ? "resume"
+                : group.getAttribute("aria-labelledby") === "upload-label-cover_letter"
+                  ? "cover_letter"
+                  : null;
+            if (!key) {
+              return {
+                unresolved: true as const,
+                position: displayOrder,
+                label:
+                  (
+                    group
+                      .getAttribute("aria-labelledby")
+                      ?.split(/\s+/)
+                      .map((id) => document.getElementById(id)?.textContent ?? "")
+                      .join(" ")
+                      .trim() || group.getAttribute("aria-label")
+                  )?.slice(0, 300) ?? null,
+                enabled: group.getAttribute("aria-disabled") !== "true",
+                required:
+                  group.getAttribute("aria-required") === "true" || group.hasAttribute("required"),
+              };
+            }
+            return {
+              unresolved: false as const,
+              externalFieldId: `id:${key}`,
+              materialType: key === "resume" ? ("RESUME" as const) : ("COVER_LETTER" as const),
+              label: document.getElementById(`upload-label-${key}`)?.textContent?.trim() ?? key,
+              required:
+                group.getAttribute("aria-required") === "true" || group.hasAttribute("required"),
+              acceptTypes: group.querySelector("input")?.getAttribute("accept") ?? null,
+              displayOrder,
+              pageKey: "application",
+            };
+          }),
       );
+    const unresolved = widgets.filter((w) => w.unresolved);
+    if (unresolved.length) {
+      const error = new ObservationContractError("CUSTOM_FIELD_IDENTITY_MISSING");
+      error.inspection = {
+        complete: false,
+        stage: "PROVIDER_AUGMENTATION",
+        issues: unresolved.slice(0, 200).map((w) => ({
+          cause: "UPLOAD_IDENTITY",
+          tag: "div",
+          inputType: "file",
+          role: "group",
+          label: w.label,
+          id: null,
+          name: null,
+          required: w.required,
+          visible: true,
+          enabled: w.enabled,
+          position: w.position,
+          upload: true,
+          options: [],
+        })),
+        controls: [
+          ...value.questions.map((q) => ({
+            externalId: q.externalQuestionId,
+            label: q.questionText.slice(0, 300),
+            answerType: q.answerType,
+            required: q.required,
+            options: q.options.slice(0, 50).map((o) => o.label.slice(0, 300)),
+          })),
+          ...value.materialRequirements.map((m) => ({
+            externalId: m.externalFieldId,
+            label: m.label.slice(0, 300),
+            answerType: "FILE",
+            required: m.required,
+            options: [],
+          })),
+        ].slice(0, 200),
+      };
+      throw error;
+    }
     for (const widget of widgets) {
+      if (widget.unresolved) {
+        continue;
+      }
       value.materialRequirements = value.materialRequirements.filter(
         (m) => m.externalFieldId !== widget.externalFieldId,
       );
-      value.materialRequirements.push(widget);
+      value.materialRequirements.push({
+        externalFieldId: widget.externalFieldId,
+        materialType: widget.materialType,
+        label: widget.label,
+        required: widget.required,
+        acceptTypes: widget.acceptTypes,
+        displayOrder: widget.displayOrder,
+        pageKey: widget.pageKey,
+      });
     }
 
     return {

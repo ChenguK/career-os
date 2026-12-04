@@ -726,6 +726,13 @@ async function observePreparation(
     ) {
       throw new ObservationNavigationError("DESTINATION_RESTRICTED", null);
     }
+    let collected:
+      | {
+          identity: Awaited<ReturnType<typeof observation.inspectIdentity>>;
+          observed: import("./domain.js").FormObservation;
+        }
+      | undefined;
+    let collectionStarted = false;
     for (;;) {
       try {
         const browserObservation = await observeBrowser(page, { navigationStatus });
@@ -772,6 +779,23 @@ async function observePreparation(
           }
         }
         await observation.openApplicationForm(page);
+        progress.formDiscovered = true;
+        await validateInspectionAuthority(dependencies.client, applicationId);
+        const identity = await observation.inspectIdentity(page);
+        if (!collectionStarted) {
+          await dependencies.client.markCollectingQuestions(applicationId, session.id);
+          collectionStarted = true;
+        }
+        await checkpoint(
+          observation === adapter.capabilities?.customValidationObservation
+            ? "SCHEMA_CAPTURE"
+            : "CONTROL_COLLECTION",
+        );
+        const observed = await observation.collectObservation(page, checkpoint, {
+          captureJobContext: preparation.jobContextRequired === true,
+        });
+        collected = { identity, observed };
+        delete progress.inspection;
         break;
       } catch (error) {
         if (adapter instanceof GenericHtmlAdapter) {
@@ -780,12 +804,20 @@ async function observePreparation(
             page = current;
           }
         }
+        if (error instanceof ObservationContractError && error.inspection) {
+          progress.inspection = error.inspection;
+          progress.controlCount = error.inspection.controls.length + error.inspection.issues.length;
+          await dependencies.client.recordObservationProgress?.(applicationId, session.id, {
+            ...progress,
+          });
+        }
         const challenge = await inspectionChallengeKind(page);
         const signIn = challenge === "SIGN_IN",
           verification = challenge === "VERIFICATION" || challenge === "POSSIBLE_VERIFICATION";
         const recoverable =
           signIn ||
           verification ||
+          (error instanceof ObservationContractError && !!error.inspection) ||
           (error instanceof ObservationContractError &&
             [
               "APPLICATION_FORM_NOT_FOUND",
@@ -809,13 +841,15 @@ async function observePreparation(
         retainedAssistance = await dependencies.client.retainObservationAssistance(
           applicationId,
           session.id,
-          signIn
-            ? "SIGN_IN"
-            : challenge === "POSSIBLE_VERIFICATION"
-              ? "POSSIBLE_VERIFICATION"
-              : verification
-                ? "VERIFICATION"
-                : "PAGE",
+          error instanceof ObservationContractError && error.inspection
+            ? "CONTROL"
+            : signIn
+              ? "SIGN_IN"
+              : challenge === "POSSIBLE_VERIFICATION"
+                ? "POSSIBLE_VERIFICATION"
+                : verification
+                  ? "VERIFICATION"
+                  : "PAGE",
           error instanceof Error &&
             "navigationStage" in error &&
             error.navigationStage === "POPUP_NOT_OBSERVED"
@@ -955,18 +989,10 @@ async function observePreparation(
         }
       }
     }
-    progress.formDiscovered = true;
-    await validateInspectionAuthority(dependencies.client, applicationId);
-    const identity = await observation.inspectIdentity(page);
-    await dependencies.client.markCollectingQuestions(applicationId, session.id);
-    await checkpoint(
-      observation === adapter.capabilities?.customValidationObservation
-        ? "SCHEMA_CAPTURE"
-        : "CONTROL_COLLECTION",
-    );
-    const observed = await observation.collectObservation(page, checkpoint, {
-      captureJobContext: preparation.jobContextRequired === true,
-    });
+    if (!collected) {
+      throw new ObservationContractError("APPLICATION_FORM_NOT_FOUND");
+    }
+    const { identity, observed } = collected;
     progress.controlCount = observed.questions.length + observed.materialRequirements.length;
     await checkpoint("CONTRACT_VALIDATION");
     await checkpoint("SNAPSHOT_PERSISTENCE");

@@ -21,6 +21,7 @@ export type ObservationFailureCode =
   | "APPLICATION_VERIFICATION_REQUIRED";
 export class ObservationContractError extends Error {
   readonly safeUserMessage: string;
+  inspection?: FormInspectionEvidence;
   constructor(
     readonly code: ObservationFailureCode,
     counts?: { controlCount: number; metadataCount: number; unknownRequirednessCount: number },
@@ -60,6 +61,33 @@ export class ObservationContractError extends Error {
       this.safeUserMessage += ` Observed application controls: ${Math.min(2000, Math.max(0, counts.controlCount))}; controls with explicit site metadata: ${Math.min(2000, Math.max(0, counts.metadataCount))}; unresolved requiredness controls: ${Math.min(2000, Math.max(0, counts.unknownRequirednessCount))}.`;
     }
   }
+}
+/** Read-only evidence, never an approved field plan or a complete executable snapshot. */
+export interface FormInspectionEvidence {
+  complete: false;
+  stage: "SHARED_CONTROLS" | "PROVIDER_AUGMENTATION";
+  issues: {
+    cause: "MISSING_IDENTITY" | "DUPLICATE_IDENTITY" | "UPLOAD_IDENTITY";
+    tag: string;
+    inputType: string;
+    role: string | null;
+    label: string | null;
+    id: string | null;
+    name: string | null;
+    required: boolean;
+    visible: boolean;
+    enabled: boolean;
+    position: number;
+    upload: boolean;
+    options: string[];
+  }[];
+  controls: {
+    externalId: string;
+    label: string;
+    answerType: string;
+    required: boolean;
+    options: string[];
+  }[];
 }
 export interface ContractControl {
   externalId: string;

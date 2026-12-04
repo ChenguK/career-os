@@ -101,6 +101,48 @@ public final class ObservationDiagnosticDtos {
             @NotNull @Size(max = 12) java.util.List<BrowserSignal> signals,
             @Min(0) @Max(2000) int visibleChallengeFrames) {}
 
+    public enum InspectionStage {
+        SHARED_CONTROLS,
+        PROVIDER_AUGMENTATION
+    }
+
+    public enum IssueCause {
+        MISSING_IDENTITY,
+        DUPLICATE_IDENTITY,
+        UPLOAD_IDENTITY
+    }
+
+    public record ControlIssue(
+            @NotNull IssueCause cause,
+            @NotBlank @Size(max = 30) String tag,
+            @NotBlank @Size(max = 30) String inputType,
+            @Size(max = 120) String role,
+            @Size(max = 300) String label,
+            @Size(max = 120) String id,
+            @Size(max = 120) String name,
+            boolean required,
+            boolean visible,
+            boolean enabled,
+            @Min(0) @Max(2000) int position,
+            boolean upload,
+            @NotNull @Size(max = 50) java.util.List<@Size(max = 300) String> options) {}
+
+    public record PartialControl(
+            @NotBlank @Size(max = 200) String externalId,
+            @NotNull @Size(max = 300) String label,
+            @NotBlank @Size(max = 30) String answerType,
+            boolean required,
+            @NotNull @Size(max = 50) java.util.List<@Size(max = 300) String> options) {}
+
+    /** Stored only in the diagnostic journal; cannot become an executable form snapshot. */
+    public record Inspection(
+            @AssertFalse boolean complete,
+            @NotNull InspectionStage stage,
+            @NotNull @Size(min = 1, max = 200)
+                    java.util.List<@jakarta.validation.Valid ControlIssue> issues,
+            @NotNull @Size(max = 200)
+                    java.util.List<@jakarta.validation.Valid PartialControl> controls) {}
+
     public enum ExceptionType {
         Error,
         TypeError,
@@ -141,7 +183,49 @@ public final class ObservationDiagnosticDtos {
             Boolean reportingFailed,
             Reason reason,
             @Min(100) @Max(599) Integer reportingHttpStatus,
-            @jakarta.validation.Valid BrowserEvidence browserObservation) {
+            @jakarta.validation.Valid BrowserEvidence browserObservation,
+            @jakarta.validation.Valid Inspection inspection) {
+        public Request(
+                Provider provider,
+                Phase phase,
+                Phase operation,
+                Boolean formDiscovered,
+                Boolean collectionBegan,
+                Integer controlCount,
+                Boolean normalizationBegan,
+                Boolean persistenceBegan,
+                Boolean persistenceCompleted,
+                Boolean providerMutated,
+                OffsetDateTime observedAt,
+                Category category,
+                ExceptionType exceptionType,
+                Integer httpStatus,
+                Boolean reportingFailed,
+                Reason reason,
+                Integer reportingHttpStatus,
+                BrowserEvidence browserObservation) {
+            this(
+                    provider,
+                    phase,
+                    operation,
+                    formDiscovered,
+                    collectionBegan,
+                    controlCount,
+                    normalizationBegan,
+                    persistenceBegan,
+                    persistenceCompleted,
+                    providerMutated,
+                    observedAt,
+                    category,
+                    exceptionType,
+                    httpStatus,
+                    reportingFailed,
+                    reason,
+                    reportingHttpStatus,
+                    browserObservation,
+                    null);
+        }
+
         public Request(
                 Provider provider,
                 Phase phase,
@@ -200,7 +284,8 @@ public final class ObservationDiagnosticDtos {
                     Boolean.TRUE.equals(reportingFailed),
                     reason,
                     reportingHttpStatus,
-                    browserObservation);
+                    browserObservation,
+                    inspection);
         }
     }
 
@@ -222,7 +307,49 @@ public final class ObservationDiagnosticDtos {
             boolean reportingFailed,
             Reason reason,
             @Min(100) @Max(599) Integer reportingHttpStatus,
-            @jakarta.validation.Valid BrowserEvidence browserObservation) {
+            @jakarta.validation.Valid BrowserEvidence browserObservation,
+            @jakarta.validation.Valid Inspection inspection) {
+        public Evidence(
+                Provider provider,
+                Phase phase,
+                Phase operation,
+                boolean formDiscovered,
+                boolean collectionBegan,
+                Integer controlCount,
+                boolean normalizationBegan,
+                boolean persistenceBegan,
+                boolean persistenceCompleted,
+                boolean providerMutated,
+                OffsetDateTime observedAt,
+                Category category,
+                ExceptionType exceptionType,
+                Integer httpStatus,
+                boolean reportingFailed,
+                Reason reason,
+                Integer reportingHttpStatus,
+                BrowserEvidence browserObservation) {
+            this(
+                    provider,
+                    phase,
+                    operation,
+                    formDiscovered,
+                    collectionBegan,
+                    controlCount,
+                    normalizationBegan,
+                    persistenceBegan,
+                    persistenceCompleted,
+                    providerMutated,
+                    observedAt,
+                    category,
+                    exceptionType,
+                    httpStatus,
+                    reportingFailed,
+                    reason,
+                    reportingHttpStatus,
+                    browserObservation,
+                    null);
+        }
+
         public Evidence(
                 Provider provider,
                 Phase phase,

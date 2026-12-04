@@ -371,4 +371,45 @@ class FailedObservationRetryPostgresTest {
   assertThat(preparation.canRetryObservation(app)).isFalse();
  }
 
+ @Test void partialInspectionIsDurableButCannotAuthorizeExecution()throws Exception{
+  activateOwnedInspection();
+  String evidence="""
+   {"provider":"GREENHOUSE","phase":"CONTROL_COLLECTION","operation":"CONTROL_COLLECTION",
+    "formDiscovered":true,"collectionBegan":true,"controlCount":2,"normalizationBegan":false,
+    "persistenceBegan":false,"persistenceCompleted":false,"providerMutated":false,"observedAt":"%s",
+    "inspection":{"complete":false,"stage":"SHARED_CONTROLS",
+      "issues":[{"cause":"MISSING_IDENTITY","tag":"input","inputType":"text","label":"Employment preference",
+        "required":true,"visible":true,"enabled":true,"position":1,"upload":false,"options":["Remote","Hybrid"]}],
+      "controls":[{"externalId":"id:email","label":"Email","answerType":"TEXT","required":true,"options":[]}]}}
+   """.formatted(java.time.OffsetDateTime.now());
+  mvc.perform(post("/api/applications/{app}/preparation/sessions/{session}/observation-diagnostics/progress",app,session)
+   .contentType("application/json").content(evidence)).andExpect(status().isNoContent());
+  assertThat(jdbc.queryForObject("select evidence_json::jsonb#>>'{inspection,complete}' from observation_diagnostics where session_id=? order by id desc limit 1",String.class,session)).isEqualTo("false");
+  assertThat(jdbc.queryForObject("select evidence_json::jsonb#>>'{inspection,controls,0,label}' from observation_diagnostics where session_id=? order by id desc limit 1",String.class,session)).isEqualTo("Email");
+  var retained=lifecycles.retainObservation(app,session,"CONTROL");
+  assertThat(jdbc.queryForObject("select explanation from application_human_review_tasks where id=?",String.class,retained.taskId())).contains("Employment preference");
+  assertThat(boundaries.get(app).kind()).isEqualTo("INSPECTION_CONTROL");
+  mvc.perform(post("/api/applications/{app}/preparation/sessions/{session}/observation-diagnostics/progress",app,session)
+   .contentType("application/json").content(evidence.replace("Employment preference","Another question"))).andExpect(status().isNoContent());
+  assertThat(lifecycles.retainObservation(app,session,"CONTROL")).isEqualTo(retained);
+  assertThat(jdbc.queryForObject("select explanation from application_human_review_tasks where id=?",String.class,retained.taskId())).contains("Another question").doesNotContain("Employment preference");
+
+  assertThat(jdbc.queryForObject("select count(*) from form_observation_snapshots where preparation_session_id=?",Integer.class,session)).isZero();
+  assertThat(jdbc.queryForObject("select count(*) from preparation_execution_authorizations where application_id=?",Integer.class,app)).isZero();
+  assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Integer.class,app)).isZero();
+  mvc.perform(post("/api/applications/{app}/preparation/sessions/{session}/observation-diagnostics/progress",app,session)
+   .contentType("application/json").content(evidence.replace("\"complete\":false","\"complete\":true"))).andExpect(status().isBadRequest());
+  diagnostics.workerExited(app,session,null);
+  assertThat(jdbc.queryForObject("select evidence_json::jsonb#>>'{inspection,issues,0,label}' from observation_diagnostics where session_id=? and kind='PRIMARY'",String.class,session)).isEqualTo("Another question");
+  assertThat(preparation.observationRetryWarning(app)).contains("may encounter");
+ }
+ @Test void repeatedIdentityFailuresWarnWithoutRevokingSafeRetry(){
+  jdbc.update("update observation_diagnostics set phase='CONTROL_COLLECTION',evidence_json=(?::jsonb || jsonb_build_object('formDiscovered',true,'collectionBegan',true,'category','CUSTOM_FIELD_IDENTITY_MISSING'))::text where session_id=?",PROOF,session);
+  Long older=jdbc.queryForObject("insert into application_preparation_sessions(application_id,form_target_id,state,started_at,last_progress_at,completed_at,created_at,updated_at) values(?,?,'FAILED',now()-interval '1 day',now()-interval '1 day',now()-interval '1 day',now()-interval '1 day',now()-interval '1 day') returning id",Long.class,app,target);
+  jdbc.update("insert into observation_diagnostics(session_id,kind,phase,evidence_json) select ?,'PRIMARY',phase,evidence_json from observation_diagnostics where session_id=? and kind='PRIMARY'",older,session);
+  assertThat(preparation.canRetryObservation(app)).isTrue();
+  assertThat(preparation.observationRetryWarning(app)).contains("may encounter");
+  assertThat(preparation.retryObservation(app).session().id()).isNotEqualTo(session);
+ }
+
 }

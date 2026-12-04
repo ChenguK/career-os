@@ -180,7 +180,11 @@ public class ObservationDiagnosticService {
                         Category.WORKER_EXITED,
                         ExceptionType.Unknown,
                         null,
-                        false));
+                        false,
+                        null,
+                        null,
+                        last.browserObservation(),
+                        last.inspection()));
     }
 
     @Transactional
@@ -336,7 +340,16 @@ public class ObservationDiagnosticService {
                         && !e.formDiscovered()
                         && e.category() != Category.WORKER_EXITED
                 || e.normalizationBegan() && !e.collectionBegan()
-                || e.persistenceBegan() && !e.collectionBegan()) {
+                || e.persistenceBegan() && !e.collectionBegan()
+                || e.inspection() != null
+                        && (e.inspection().complete()
+                                || !e.collectionBegan()
+                                || e.persistenceBegan()
+                                || e.inspection().issues() == null
+                                || e.inspection().issues().isEmpty()
+                                || e.inspection().issues().size() > 200
+                                || e.inspection().controls() == null
+                                || e.inspection().controls().size() > 200)) {
             throw invalid();
         }
     }

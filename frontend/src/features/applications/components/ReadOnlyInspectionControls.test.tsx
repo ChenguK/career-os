@@ -34,3 +34,15 @@ it('does not offer functional handback after a retained inspection is lost',asyn
  expect(screen.queryByRole('button',{name:'Return to employer browser'})).toBeNull();
  expect(commandSupervisedBrowserSession).not.toHaveBeenCalled();
 });
+
+it('identifies a partial-observation question and waits for verified completion after handback',async()=>{
+ const done=vi.fn();const inspection={...task,externalControlId:'CAREEROS_READ_ONLY_INSPECTION:INITIAL_OBSERVATION_CONTROL_3',explanation:'Review application question: Employment preference. Continuing does not prove it is resolved.'};
+ vi.mocked(commandSupervisedBrowserSession).mockResolvedValue({...session,state:'REVALIDATING'});
+ render(<ReadOnlyInspectionControls applicationId={9} task={inspection} onClose={vi.fn()} onResolved={done}/>);
+ expect(screen.getByRole('heading',{name:'Review application question'})).toBeVisible();
+ expect(screen.getByText(/Employment preference/)).toBeVisible();
+ const button=await screen.findByRole('button',{name:'Continue with CareerOS'});await waitFor(()=>expect(button).toBeEnabled());
+ await userEvent.click(button);expect(done).not.toHaveBeenCalled();
+ expect(commandSupervisedBrowserSession).toHaveBeenCalledExactlyOnceWith('opaque-private',9,7,'hand-back');
+ expect(screen.queryByRole('button',{name:/submit|upload/i})).toBeNull();
+});

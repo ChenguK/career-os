@@ -21,6 +21,7 @@ export interface ObservationProgress {
   providerMutated: false;
   observedAt: string;
   browserObservation?: BrowserObservation;
+  inspection?: import("./ObservationContract.js").FormInspectionEvidence;
 }
 export interface ObservationFailureEvidence extends ObservationProgress {
   category: string;
@@ -96,6 +97,9 @@ export function failureEvidence(
   const name = underlying instanceof Error ? underlying.name : "";
   return {
     ...progress,
+    ...(error instanceof ObservationContractError && error.inspection
+      ? { inspection: error.inspection }
+      : {}),
     category,
     exceptionType: ["Error", "TypeError", "TimeoutError"].includes(name)
       ? (name as ObservationFailureEvidence["exceptionType"])
