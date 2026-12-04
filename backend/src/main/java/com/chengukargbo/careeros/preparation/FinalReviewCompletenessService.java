@@ -1,9 +1,11 @@
 package com.chengukargbo.careeros.preparation;
 
-import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+
 import tools.jackson.databind.ObjectMapper;
+
+import java.util.*;
 
 /** Computes review eligibility only from durable observation evidence. */
 @Service

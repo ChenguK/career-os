@@ -1,9 +1,11 @@
 package com.chengukargbo.careeros.narratives;
 
 import com.chengukargbo.careeros.narratives.NarrativeDtos.*;
-import java.util.List;
+
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/applications/{applicationId}/narratives")

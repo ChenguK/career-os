@@ -3,8 +3,10 @@ package com.chengukargbo.careeros.preparation;
 import static com.chengukargbo.careeros.preparation.ObservationDtos.*;
 
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
-import java.util.*;
+
 import tools.jackson.databind.ObjectMapper;
+
+import java.util.*;
 
 final class CustomObservationContracts {
     private CustomObservationContracts() {}

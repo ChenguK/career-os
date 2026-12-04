@@ -1,7 +1,8 @@
 package com.chengukargbo.careeros.applications.history;
 
-import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
+
+import java.util.List;
 
 public interface ApplicationStatusHistoryRepository
         extends JpaRepository<ApplicationStatusHistory, Long> {

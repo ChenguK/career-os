@@ -7,11 +7,13 @@ import com.chengukargbo.careeros.companies.CompanyNotFoundException;
 import com.chengukargbo.careeros.companies.CompanyRepository;
 import com.chengukargbo.careeros.jobs.dto.JobOpportunityRequest;
 import com.chengukargbo.careeros.jobs.dto.JobOpportunityResponse;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Locale;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @Transactional

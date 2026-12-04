@@ -2,6 +2,7 @@ package com.chengukargbo.careeros.profile;
 
 import com.chengukargbo.careeros.jobs.RemoteType;
 import com.chengukargbo.careeros.materials.CareerMaterial;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -15,6 +16,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.Objects;

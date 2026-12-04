@@ -5,14 +5,16 @@ import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import com.chengukargbo.careeros.generation.*;
 import com.chengukargbo.careeros.humanreview.QuestionAssistanceService;
 import com.chengukargbo.careeros.profile.*;
-import java.io.*;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.util.*;
+
 import org.apache.poi.xwpf.usermodel.*;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.*;
 
 @Service
 @Transactional

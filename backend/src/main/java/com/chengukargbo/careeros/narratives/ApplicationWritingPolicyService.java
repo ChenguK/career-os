@@ -4,12 +4,14 @@ import com.chengukargbo.careeros.applications.ApplicationRepository;
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import com.chengukargbo.careeros.narratives.ApplicationWritingPolicyEvidence.*;
 import com.chengukargbo.careeros.narratives.ApplicationWritingSemantics.EmployerWritingPolicy;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.util.*;
+
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.*;
 
 interface ApplicationWritingPolicyEvidenceRepository
         extends JpaRepository<ApplicationWritingPolicyEvidence, Long> {

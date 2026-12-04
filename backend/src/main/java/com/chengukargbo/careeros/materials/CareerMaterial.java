@@ -2,7 +2,9 @@ package com.chengukargbo.careeros.materials;
 
 import com.chengukargbo.careeros.applications.Application;
 import com.chengukargbo.careeros.profile.ApplicantProfile;
+
 import jakarta.persistence.*;
+
 import java.time.OffsetDateTime;
 
 @Entity

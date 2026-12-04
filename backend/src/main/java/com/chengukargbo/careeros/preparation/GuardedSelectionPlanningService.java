@@ -3,10 +3,12 @@ package com.chengukargbo.careeros.preparation;
 import static com.chengukargbo.careeros.preparation.AtsPreparationPlanDtos.*;
 
 import com.chengukargbo.careeros.questions.*;
+
+import org.springframework.stereotype.Service;
+
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.*;
-import org.springframework.stereotype.Service;
 
 /** Provider contracts opt into exact canonical selections; unsupported controls remain blocked. */
 @Service

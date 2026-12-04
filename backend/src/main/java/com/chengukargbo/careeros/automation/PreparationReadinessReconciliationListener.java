@@ -1,6 +1,7 @@
 package com.chengukargbo.careeros.automation;
 
 import com.chengukargbo.careeros.applications.ApplicationRepository;
+
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;

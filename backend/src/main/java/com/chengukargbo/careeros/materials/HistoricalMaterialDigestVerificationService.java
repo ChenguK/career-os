@@ -3,12 +3,14 @@ package com.chengukargbo.careeros.materials;
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import com.chengukargbo.careeros.materials.HistoricalMaterialDigestDtos.*;
 import com.chengukargbo.careeros.profile.*;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HexFormat;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Explicitly binds the SHA-256 of already-stored bytes to one historical

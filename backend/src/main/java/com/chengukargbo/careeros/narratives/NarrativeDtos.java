@@ -2,6 +2,7 @@ package com.chengukargbo.careeros.narratives;
 
 import com.chengukargbo.careeros.narratives.ApplicationWritingSemantics.*;
 import com.chengukargbo.careeros.narratives.NarrativeEnums.*;
+
 import java.time.OffsetDateTime;
 import java.util.List;
 

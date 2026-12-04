@@ -2,10 +2,12 @@ package com.chengukargbo.careeros.preparation;
 
 import com.chengukargbo.careeros.automation.AutomationEnums.AtsType;
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
+
+import org.springframework.stereotype.Component;
+
 import java.net.URI;
 import java.util.Arrays;
 import java.util.Locale;
-import org.springframework.stereotype.Component;
 
 @Component
 final class AshbyMaterialUploadProviderPolicy implements MaterialUploadProviderPolicy {

@@ -7,9 +7,11 @@ import com.chengukargbo.careeros.narratives.ApplicationWritingSemantics.Response
 import com.chengukargbo.careeros.narratives.NarrativeEnums.ResponseStatus;
 import com.chengukargbo.careeros.preparation.ObservedQuestion;
 import com.chengukargbo.careeros.questions.QuestionEnums.AnswerType;
-import java.util.Locale;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Locale;
 
 /** Resolves approved application-scoped writing into exact provider controls. */
 @Service

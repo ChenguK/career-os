@@ -1,8 +1,10 @@
 package com.chengukargbo.careeros.handoff;
 
 import com.chengukargbo.careeros.handoff.HumanActionRequest.*;
-import java.util.*;
+
 import org.springframework.stereotype.Service;
+
+import java.util.*;
 
 @Service
 public class HumanActionChecklistService {

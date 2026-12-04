@@ -1,6 +1,7 @@
 package com.chengukargbo.careeros.preparation;
 
 import jakarta.persistence.*;
+
 import org.hibernate.annotations.Immutable;
 
 /** Sidecar preserves immutable legacy observation rows and their historical fingerprints. */

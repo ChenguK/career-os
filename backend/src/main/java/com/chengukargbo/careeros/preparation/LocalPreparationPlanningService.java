@@ -9,13 +9,16 @@ import com.chengukargbo.careeros.materials.*;
 import com.chengukargbo.careeros.narratives.*;
 import com.chengukargbo.careeros.profile.*;
 import com.chengukargbo.careeros.questions.QuestionEnums.AnswerType;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import tools.jackson.databind.ObjectMapper;
+
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.*;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import tools.jackson.databind.ObjectMapper;
 
 /** Local planning only. Deliberately has no worker, browser or authority dependencies. */
 @Service

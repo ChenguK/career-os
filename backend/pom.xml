@@ -118,7 +118,7 @@
 							<style>AOSP</style>
 							<reflowLongStrings>false</reflowLongStrings>
 							<formatJavadoc>false</formatJavadoc>
-							<reorderImports>false</reorderImports>
+							<reorderImports>true</reorderImports>
 						</googleJavaFormat>
 						<trimTrailingWhitespace/>
 						<endWithNewline/>

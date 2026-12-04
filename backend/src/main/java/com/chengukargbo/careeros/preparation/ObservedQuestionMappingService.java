@@ -7,11 +7,13 @@ import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import com.chengukargbo.careeros.questions.*;
 import com.chengukargbo.careeros.questions.QuestionEnums.*;
 import com.chengukargbo.careeros.questions.research.*;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
 import java.math.BigDecimal;
 import java.text.Normalizer;
 import java.util.*;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @Transactional

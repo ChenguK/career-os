@@ -2,9 +2,10 @@ package com.chengukargbo.careeros.intelligence;
 
 import static com.chengukargbo.careeros.intelligence.WritingIntelligenceProvider.*;
 
+import tools.jackson.databind.ObjectMapper;
+
 import java.util.*;
 import java.util.regex.*;
-import tools.jackson.databind.ObjectMapper;
 
 /** Allowlisted diagnostic projection. Provider free text may echo private input and is never persisted verbatim. */
 final class GroqFailureClassifier {

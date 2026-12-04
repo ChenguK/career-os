@@ -4,10 +4,13 @@ import static com.chengukargbo.careeros.intelligence.CurrentClaimValidator.Statu
 import static com.chengukargbo.careeros.intelligence.WritingIntelligenceProvider.*;
 
 import com.chengukargbo.careeros.writing.SemanticWritingReviewService.Proposal;
+
+import org.springframework.stereotype.Component;
+
+import tools.jackson.databind.ObjectMapper;
+
 import java.util.*;
 import java.util.regex.*;
-import org.springframework.stereotype.Component;
-import tools.jackson.databind.ObjectMapper;
 
 /** Bounded structured proof: predicate + target + verified parent; never a union of sentence tokens. */
 @Component

@@ -1,9 +1,10 @@
 package com.chengukargbo.careeros.evidence;
 
+import tools.jackson.databind.ObjectMapper;
+
 import java.time.*;
 import java.util.*;
 import java.util.regex.*;
-import tools.jackson.databind.ObjectMapper;
 
 /** Public capability knowledge only. Never applicant evidence or an equivalence graph. */
 public final class SkillRelationshipCatalog {

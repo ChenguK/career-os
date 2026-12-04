@@ -2,10 +2,12 @@ package com.chengukargbo.careeros.preparation;
 
 import com.chengukargbo.careeros.automation.AutomationEnums.AtsType;
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
+
+import org.springframework.stereotype.Component;
+
 import java.net.URI;
 import java.util.Objects;
 import java.util.regex.Pattern;
-import org.springframework.stereotype.Component;
 
 /** Deterministic upload boundary for the provider-owned Corporate Tools application form. */
 @Component

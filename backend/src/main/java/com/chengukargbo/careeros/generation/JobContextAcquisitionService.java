@@ -2,9 +2,11 @@ package com.chengukargbo.careeros.generation;
 
 import com.chengukargbo.careeros.applications.ApplicationRepository;
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
+
+import org.springframework.stereotype.Service;
+
 import java.net.URI;
 import java.util.*;
-import org.springframework.stereotype.Service;
 
 @Service
 public class JobContextAcquisitionService {

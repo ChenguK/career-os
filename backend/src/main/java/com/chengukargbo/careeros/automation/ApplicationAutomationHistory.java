@@ -1,7 +1,9 @@
 package com.chengukargbo.careeros.automation;
 
 import com.chengukargbo.careeros.automation.AutomationEnums.*;
+
 import jakarta.persistence.*;
+
 import java.time.OffsetDateTime;
 
 @Entity

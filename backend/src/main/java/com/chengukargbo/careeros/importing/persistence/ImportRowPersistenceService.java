@@ -14,11 +14,13 @@ import com.chengukargbo.careeros.jobs.JobOpportunityRepository;
 import com.chengukargbo.careeros.jobs.JobOpportunityService;
 import com.chengukargbo.careeros.jobs.dto.JobOpportunityRequest;
 import com.chengukargbo.careeros.jobs.dto.JobOpportunityResponse;
-import java.util.List;
+
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
 
 @Service
 public class ImportRowPersistenceService {

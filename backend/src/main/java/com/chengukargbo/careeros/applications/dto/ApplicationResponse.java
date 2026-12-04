@@ -3,6 +3,7 @@ package com.chengukargbo.careeros.applications.dto;
 import com.chengukargbo.careeros.applications.Application;
 import com.chengukargbo.careeros.applications.ApplicationStatus;
 import com.chengukargbo.careeros.jobs.JobOpportunity;
+
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 

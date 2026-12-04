@@ -2,7 +2,9 @@ package com.chengukargbo.careeros.applications;
 
 import com.chengukargbo.careeros.applications.dto.ApplicationResponse;
 import com.chengukargbo.careeros.applications.lock.ApplicationLockDtos;
+
 import jakarta.validation.constraints.NotNull;
+
 import java.time.LocalDate;
 
 public final class ManualSubmissionDtos {

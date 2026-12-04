@@ -2,6 +2,7 @@ package com.chengukargbo.careeros.importing;
 
 import com.chengukargbo.careeros.applications.ApplicationStatus;
 import com.chengukargbo.careeros.jobs.RemoteType;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;

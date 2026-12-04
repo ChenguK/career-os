@@ -1,8 +1,9 @@
 package com.chengukargbo.careeros.intelligence;
 
+import org.springframework.stereotype.Component;
+
 import java.util.*;
 import java.util.regex.*;
-import org.springframework.stereotype.Component;
 
 @Component
 public class WritingEvidenceVerifier {

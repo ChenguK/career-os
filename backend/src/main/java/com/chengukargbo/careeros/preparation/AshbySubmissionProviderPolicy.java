@@ -1,8 +1,10 @@
 package com.chengukargbo.careeros.preparation;
 
 import com.chengukargbo.careeros.automation.AutomationEnums.AtsType;
-import java.net.URI;
+
 import org.springframework.stereotype.Component;
+
+import java.net.URI;
 
 @Component
 final class AshbySubmissionProviderPolicy implements SubmissionProviderPolicy {

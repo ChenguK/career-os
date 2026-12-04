@@ -1,6 +1,7 @@
 package com.chengukargbo.careeros.companies.dto;
 
 import com.chengukargbo.careeros.companies.Company;
+
 import java.time.OffsetDateTime;
 
 public record CompanyResponse(

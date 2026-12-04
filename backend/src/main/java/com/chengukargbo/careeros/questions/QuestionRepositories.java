@@ -1,9 +1,11 @@
 package com.chengukargbo.careeros.questions;
 
 import com.chengukargbo.careeros.questions.QuestionEnums.*;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+
 import java.util.List;
 import java.util.Optional;
-import org.springframework.data.jpa.repository.JpaRepository;
 
 interface QuestionTemplateRepository extends JpaRepository<QuestionTemplate, Long> {
     List<QuestionTemplate> findByJobFamilyAndActiveTrueOrderByCanonicalQuestionKeyAsc(

@@ -2,15 +2,18 @@ package com.chengukargbo.careeros.resume;
 
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import com.chengukargbo.careeros.materials.*;
-import java.io.*;
-import java.util.*;
+
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.poi.xwpf.extractor.XWPFWordExtractor;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
 import tools.jackson.databind.ObjectMapper;
+
+import java.io.*;
+import java.util.*;
 
 @Service
 @Transactional

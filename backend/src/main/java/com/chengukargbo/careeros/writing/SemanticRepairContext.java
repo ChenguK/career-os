@@ -3,6 +3,7 @@ package com.chengukargbo.careeros.writing;
 import static com.chengukargbo.careeros.intelligence.WritingIntelligenceProvider.*;
 
 import com.chengukargbo.careeros.intelligence.CurrentClaimValidator;
+
 import java.util.*;
 
 /** Durable pre-inference constraints, serialized in the existing immutable request ledger. */

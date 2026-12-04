@@ -1,9 +1,11 @@
 package com.chengukargbo.careeros.batch;
 
 import jakarta.persistence.LockModeType;
-import java.util.*;
+
 import org.springframework.data.jpa.repository.*;
 import org.springframework.data.repository.query.Param;
+
+import java.util.*;
 
 interface ApplicationBatchItemRepository extends JpaRepository<ApplicationBatchItem, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)

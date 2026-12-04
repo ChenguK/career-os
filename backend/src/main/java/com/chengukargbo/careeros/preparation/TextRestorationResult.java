@@ -1,8 +1,10 @@
 package com.chengukargbo.careeros.preparation;
 
 import jakarta.persistence.*;
-import java.time.OffsetDateTime;
+
 import org.hibernate.annotations.Immutable;
+
+import java.time.OffsetDateTime;
 
 @Entity
 @Immutable

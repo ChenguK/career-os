@@ -1,6 +1,7 @@
 package com.chengukargbo.careeros.profile;
 
 import jakarta.persistence.*;
+
 import java.time.OffsetDateTime;
 
 @Entity

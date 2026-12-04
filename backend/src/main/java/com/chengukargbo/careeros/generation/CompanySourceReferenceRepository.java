@@ -1,7 +1,8 @@
 package com.chengukargbo.careeros.generation;
 
-import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
+
+import java.util.List;
 
 public interface CompanySourceReferenceRepository
         extends JpaRepository<CompanySourceReference, Long> {

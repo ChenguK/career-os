@@ -2,6 +2,7 @@ package com.chengukargbo.careeros.preparation;
 
 import com.chengukargbo.careeros.automation.AutomationEnums.AtsType;
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
+
 import org.springframework.stereotype.Component;
 
 @Component

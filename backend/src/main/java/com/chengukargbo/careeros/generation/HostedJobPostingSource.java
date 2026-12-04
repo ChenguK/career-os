@@ -1,15 +1,19 @@
 package com.chengukargbo.careeros.generation;
 
 import com.chengukargbo.careeros.jobs.RemoteType;
+
+import org.springframework.stereotype.Component;
+
+import tools.jackson.databind.*;
+
 import java.io.*;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.time.*;
 import java.util.*;
+
 import javax.swing.text.html.*;
 import javax.swing.text.html.parser.ParserDelegator;
-import org.springframework.stereotype.Component;
-import tools.jackson.databind.*;
 
 /** Public GET discovery only. Lever submission is deliberately not implemented. */
 @Component

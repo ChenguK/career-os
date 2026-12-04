@@ -5,11 +5,14 @@ import static com.chengukargbo.careeros.intelligence.WritingIntelligenceProvider
 import com.chengukargbo.careeros.generation.*;
 import com.chengukargbo.careeros.writing.WritingContent;
 import com.chengukargbo.careeros.writing.WritingInstructionClassifier;
-import java.util.*;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+
 import tools.jackson.databind.ObjectMapper;
+
+import java.util.*;
 
 /** Bounded, provider-neutral generation. A generated draft is never applicant fact or approval. */
 @Service

@@ -1,6 +1,7 @@
 package com.chengukargbo.careeros.importing;
 
 import com.chengukargbo.careeros.common.url.ApplicationUrlService;
+
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 

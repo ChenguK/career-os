@@ -1,8 +1,9 @@
 package com.chengukargbo.careeros.importing.persistence;
 
-import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
 
 @Service
 public class ImportBatchMetadataService {

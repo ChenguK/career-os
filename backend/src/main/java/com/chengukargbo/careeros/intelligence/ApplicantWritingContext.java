@@ -2,8 +2,9 @@ package com.chengukargbo.careeros.intelligence;
 
 import static com.chengukargbo.careeros.intelligence.WritingIntelligenceProvider.*;
 
-import java.util.*;
 import tools.jackson.databind.ObjectMapper;
+
+import java.util.*;
 
 /** Wire projection of the existing evidence packet; no retrieval, inference or persistence. */
 public record ApplicantWritingContext(

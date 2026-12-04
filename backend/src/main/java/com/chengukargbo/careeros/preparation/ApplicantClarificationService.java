@@ -6,11 +6,13 @@ import com.chengukargbo.careeros.intelligence.*;
 import com.chengukargbo.careeros.intelligence.ApplicantKnowledgeService.*;
 import com.chengukargbo.careeros.narratives.ApplicationWritingPolicyService;
 import com.chengukargbo.careeros.questions.QuestionEnums.*;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.*;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /** Clarifies applicant information inside the existing question workflow. No browser authority. */
 @Service

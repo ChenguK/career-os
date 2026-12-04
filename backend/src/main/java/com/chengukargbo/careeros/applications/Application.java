@@ -2,6 +2,7 @@ package com.chengukargbo.careeros.applications;
 
 import com.chengukargbo.careeros.jobs.JobOpportunity;
 import com.chengukargbo.careeros.materials.CareerMaterial;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -16,6 +17,7 @@ import jakarta.persistence.OneToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 

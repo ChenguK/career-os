@@ -1,9 +1,11 @@
 package com.chengukargbo.careeros.humanreview;
 
 import jakarta.persistence.*;
-import java.time.OffsetDateTime;
+
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
+
+import java.time.OffsetDateTime;
 
 @Entity
 @Table(name = "provider_finalization_observations")

@@ -15,11 +15,13 @@ import com.chengukargbo.careeros.jobs.JobOpportunityRepository;
 import com.chengukargbo.careeros.materials.CareerMaterial;
 import com.chengukargbo.careeros.materials.CareerMaterialService;
 import com.chengukargbo.careeros.materials.GeneratedCoverLetterService;
-import java.util.List;
+
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
 
 @Service
 @Transactional

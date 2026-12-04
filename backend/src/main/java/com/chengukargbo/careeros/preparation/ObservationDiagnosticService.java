@@ -3,12 +3,15 @@ package com.chengukargbo.careeros.preparation;
 import static com.chengukargbo.careeros.preparation.ObservationDiagnosticDtos.*;
 
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
-import java.time.OffsetDateTime;
-import java.util.*;
+
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
 import tools.jackson.databind.ObjectMapper;
+
+import java.time.OffsetDateTime;
+import java.util.*;
 
 @Service
 public class ObservationDiagnosticService {

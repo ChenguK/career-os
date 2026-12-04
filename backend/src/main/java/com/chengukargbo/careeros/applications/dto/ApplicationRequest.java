@@ -1,9 +1,11 @@
 package com.chengukargbo.careeros.applications.dto;
 
 import com.chengukargbo.careeros.applications.ApplicationStatus;
+
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 

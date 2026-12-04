@@ -7,6 +7,7 @@ import com.chengukargbo.careeros.automation.AutomationEnums.State;
 import com.chengukargbo.careeros.companies.Company;
 import com.chengukargbo.careeros.jobs.JobOpportunity;
 import com.chengukargbo.careeros.jobs.RemoteType;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;

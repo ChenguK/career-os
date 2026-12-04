@@ -1,8 +1,9 @@
 package com.chengukargbo.careeros.humanreview;
 
+import org.springframework.stereotype.Service;
+
 import java.util.*;
 import java.util.concurrent.*;
-import org.springframework.stereotype.Service;
 
 /** Only handles registered by the owning launcher; never broad process discovery. */
 @Service

@@ -1,10 +1,11 @@
 package com.chengukargbo.careeros.questions;
 
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HexFormat;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.stereotype.Service;
 
 /** Historical applicant context is not reusable answer authority or verified employment duration. */
 @Service

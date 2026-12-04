@@ -1,6 +1,7 @@
 package com.chengukargbo.careeros.narratives;
 
 import com.chengukargbo.careeros.profile.ApplicantProfile.NarrativePolicy;
+
 import org.springframework.stereotype.Service;
 
 @Service

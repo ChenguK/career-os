@@ -2,12 +2,14 @@ package com.chengukargbo.careeros.generation;
 
 import com.chengukargbo.careeros.applications.*;
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.*;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @Transactional

@@ -2,6 +2,11 @@ package com.chengukargbo.careeros.applications.export;
 
 import com.chengukargbo.careeros.applications.ApplicationStatus;
 import com.chengukargbo.careeros.applications.dto.ApplicationTrackerResponse;
+
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVPrinter;
+import org.springframework.stereotype.Component;
+
 import java.io.IOException;
 import java.io.StringWriter;
 import java.math.BigDecimal;
@@ -9,9 +14,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
-import org.apache.commons.csv.CSVFormat;
-import org.apache.commons.csv.CSVPrinter;
-import org.springframework.stereotype.Component;
 
 @Component
 public class ApplicationTrackerCsvSerializer {

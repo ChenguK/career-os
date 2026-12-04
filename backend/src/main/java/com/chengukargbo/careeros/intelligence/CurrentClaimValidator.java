@@ -2,10 +2,12 @@ package com.chengukargbo.careeros.intelligence;
 
 import static com.chengukargbo.careeros.intelligence.WritingIntelligenceProvider.*;
 
+import org.springframework.stereotype.Component;
+
+import tools.jackson.databind.ObjectMapper;
+
 import java.util.*;
 import java.util.regex.*;
-import org.springframework.stereotype.Component;
-import tools.jackson.databind.ObjectMapper;
 
 /** Bounded, conservative fact-frame entailment, not an exhaustive semantic proof or an LLM. */
 @Component

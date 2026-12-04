@@ -2,9 +2,11 @@ package com.chengukargbo.careeros.preparation;
 
 import com.chengukargbo.careeros.questions.QuestionContext;
 import com.chengukargbo.careeros.questions.QuestionEnums.*;
-import java.util.*;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.*;
 
 /** Shared identity and current authority contract. Resolution grants no employer mutation authority. */
 @Service

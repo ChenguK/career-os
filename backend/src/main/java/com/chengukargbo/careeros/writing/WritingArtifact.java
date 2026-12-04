@@ -1,7 +1,9 @@
 package com.chengukargbo.careeros.writing;
 
 import com.chengukargbo.careeros.materials.CareerMaterial;
+
 import jakarta.persistence.*;
+
 import java.time.OffsetDateTime;
 
 @Entity

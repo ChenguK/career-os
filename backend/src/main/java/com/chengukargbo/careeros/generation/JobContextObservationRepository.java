@@ -1,7 +1,8 @@
 package com.chengukargbo.careeros.generation;
 
-import java.util.*;
 import org.springframework.data.jpa.repository.JpaRepository;
+
+import java.util.*;
 
 public interface JobContextObservationRepository
         extends JpaRepository<JobContextObservation, Long> {

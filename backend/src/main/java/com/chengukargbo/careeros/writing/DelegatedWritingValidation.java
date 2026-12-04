@@ -3,6 +3,7 @@ package com.chengukargbo.careeros.writing;
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import com.chengukargbo.careeros.intelligence.WritingIntelligenceProvider;
 import com.chengukargbo.careeros.intelligence.WritingIntelligenceService;
+
 import java.util.*;
 
 /** Conservative additional gate for approval without personal review. Never upgrades partial citation checks. */

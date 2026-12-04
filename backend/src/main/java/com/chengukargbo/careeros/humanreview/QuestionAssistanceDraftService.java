@@ -2,6 +2,7 @@ package com.chengukargbo.careeros.humanreview;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+
 import tools.jackson.databind.ObjectMapper;
 
 /** Immutable first generated suggestion. Edited answers are stored separately by preparation. */

@@ -1,6 +1,7 @@
 package com.chengukargbo.careeros.writing;
 
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
+
 import java.util.Objects;
 
 /** No approval of an ancestor may authorize a document from its edited successor. */

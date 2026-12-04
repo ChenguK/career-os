@@ -2,7 +2,9 @@ package com.chengukargbo.careeros.applications.history;
 
 import com.chengukargbo.careeros.applications.Application;
 import com.chengukargbo.careeros.applications.ApplicationStatus;
+
 import jakarta.persistence.*;
+
 import java.time.OffsetDateTime;
 
 @Entity

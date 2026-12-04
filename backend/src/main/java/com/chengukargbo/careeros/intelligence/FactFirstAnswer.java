@@ -4,6 +4,7 @@ import static com.chengukargbo.careeros.intelligence.WritingIntelligenceProvider
 
 import com.chengukargbo.careeros.evidence.SkillRelationshipCatalog;
 import com.chengukargbo.careeros.preparation.ExperienceQuestion;
+
 import java.util.*;
 
 /** Pure projection of canonical question/evidence. No retrieval, fact storage or inference. */

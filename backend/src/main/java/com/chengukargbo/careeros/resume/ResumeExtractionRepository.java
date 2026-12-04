@@ -1,7 +1,8 @@
 package com.chengukargbo.careeros.resume;
 
-import java.util.*;
 import org.springframework.data.jpa.repository.JpaRepository;
+
+import java.util.*;
 
 public interface ResumeExtractionRepository extends JpaRepository<ResumeExtraction, Long> {
     Optional<ResumeExtraction> findFirstByCareerMaterialIdAndStatusOrderByExtractedAtDesc(

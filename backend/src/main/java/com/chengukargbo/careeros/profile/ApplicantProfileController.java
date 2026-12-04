@@ -2,7 +2,9 @@ package com.chengukargbo.careeros.profile;
 
 import com.chengukargbo.careeros.profile.dto.ApplicantProfileRequest;
 import com.chengukargbo.careeros.profile.dto.ApplicantProfileResponse;
+
 import jakarta.validation.Valid;
+
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;

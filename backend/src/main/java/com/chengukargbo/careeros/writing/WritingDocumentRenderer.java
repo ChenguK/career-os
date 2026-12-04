@@ -2,9 +2,7 @@ package com.chengukargbo.careeros.writing;
 
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import com.chengukargbo.careeros.materials.CoverLetterArtifactRenderer;
-import java.io.*;
-import java.util.*;
-import java.util.zip.*;
+
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.*;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
@@ -13,6 +11,10 @@ import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.poi.xwpf.usermodel.*;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.*;
 import org.springframework.stereotype.Component;
+
+import java.io.*;
+import java.util.*;
+import java.util.zip.*;
 
 @Component
 public class WritingDocumentRenderer {

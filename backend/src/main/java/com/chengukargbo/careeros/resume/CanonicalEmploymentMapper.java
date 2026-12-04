@@ -1,7 +1,8 @@
 package com.chengukargbo.careeros.resume;
 
-import java.util.*;
 import org.springframework.stereotype.Component;
+
+import java.util.*;
 
 @Component
 public class CanonicalEmploymentMapper {

@@ -1,6 +1,7 @@
 package com.chengukargbo.careeros.generation;
 
 import com.chengukargbo.careeros.resume.StructuredResume;
+
 import java.util.List;
 
 public record ApplicationGenerationContext(

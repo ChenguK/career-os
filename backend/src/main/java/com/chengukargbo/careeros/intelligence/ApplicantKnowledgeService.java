@@ -2,11 +2,14 @@ package com.chengukargbo.careeros.intelligence;
 
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import com.chengukargbo.careeros.profile.*;
-import java.util.*;
+
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
 import tools.jackson.databind.ObjectMapper;
+
+import java.util.*;
 
 /** Originals and interpretations are separate, append-only, applicant-scoped records. */
 @Service

@@ -3,8 +3,7 @@ package com.chengukargbo.careeros.applications.export;
 import com.chengukargbo.careeros.applications.ApplicationStatus;
 import com.chengukargbo.careeros.applications.tracker.ApplicationTrackerQuery;
 import com.chengukargbo.careeros.jobs.RemoteType;
-import java.time.LocalDate;
-import java.util.List;
+
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -14,6 +13,9 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.time.LocalDate;
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/applications/tracker/export.{format:csv|xlsx}")

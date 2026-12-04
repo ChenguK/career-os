@@ -1,9 +1,10 @@
 package com.chengukargbo.careeros.jobs.intake;
 
-import java.nio.file.Path;
-import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+
+import java.nio.file.Path;
+import java.util.List;
 
 /** Read-only mode of the existing browser worker. No application identity or credentials. */
 @Component

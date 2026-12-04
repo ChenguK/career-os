@@ -1,14 +1,16 @@
 package com.chengukargbo.careeros.preparation;
 
-import java.io.IOException;
-import java.nio.channels.FileChannel;
-import java.nio.file.*;
-import java.nio.file.attribute.PosixFilePermissions;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
+
 import tools.jackson.databind.ObjectMapper;
+
+import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.file.*;
+import java.nio.file.attribute.PosixFilePermissions;
 
 @Service
 public class ObservationFailureSpool {

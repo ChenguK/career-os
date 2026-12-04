@@ -1,10 +1,11 @@
 package com.chengukargbo.careeros.materials;
 
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
 import java.io.IOException;
 import java.security.MessageDigest;
 import java.util.HexFormat;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @Transactional(readOnly = true)

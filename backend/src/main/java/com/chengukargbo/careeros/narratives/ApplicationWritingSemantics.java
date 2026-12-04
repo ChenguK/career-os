@@ -1,7 +1,8 @@
 package com.chengukargbo.careeros.narratives;
 
-import java.util.Locale;
 import org.springframework.stereotype.Component;
+
+import java.util.Locale;
 
 /** Provider-neutral meaning, authorship, policy, and readiness for application writing. */
 public final class ApplicationWritingSemantics {

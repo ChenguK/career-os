@@ -1,8 +1,10 @@
 package com.chengukargbo.careeros.automation;
 
 import com.chengukargbo.careeros.automation.AutomationDtos.*;
-import java.util.List;
+
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/applications/{applicationId}/automation")

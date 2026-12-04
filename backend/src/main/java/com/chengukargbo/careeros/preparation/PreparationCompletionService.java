@@ -9,9 +9,11 @@ import com.chengukargbo.careeros.automation.AutomationEnums.*;
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import com.chengukargbo.careeros.preparation.FieldPreparationResult.Outcome;
 import com.chengukargbo.careeros.preparation.PreparationEnums.*;
-import java.util.*;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.*;
 
 @Service
 @Transactional

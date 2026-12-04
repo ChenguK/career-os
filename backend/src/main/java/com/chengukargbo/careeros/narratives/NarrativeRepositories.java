@@ -1,7 +1,8 @@
 package com.chengukargbo.careeros.narratives;
 
-import java.util.*;
 import org.springframework.data.jpa.repository.JpaRepository;
+
+import java.util.*;
 
 interface GeneratedApplicationResponseRepository
         extends JpaRepository<GeneratedApplicationResponse, Long> {

@@ -4,11 +4,14 @@ import static com.chengukargbo.careeros.intelligence.WritingIntelligenceProvider
 
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import com.chengukargbo.careeros.intelligence.*;
-import java.util.*;
+
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
 import tools.jackson.databind.ObjectMapper;
+
+import java.util.*;
 
 /** A focused view into the existing versioned workspace, not a second editor. */
 @Service

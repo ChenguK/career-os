@@ -8,11 +8,13 @@ import com.chengukargbo.careeros.materials.*;
 import com.chengukargbo.careeros.profile.*;
 import com.chengukargbo.careeros.resume.ResumeRouting;
 import com.chengukargbo.careeros.resume.ResumeRoutingService;
-import java.util.*;
+
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.*;
 
 /** Applicant selection over the existing application resume pointer, not a second inventory. */
 @Service

@@ -4,11 +4,13 @@ import com.chengukargbo.careeros.answers.AnswerClassification;
 import com.chengukargbo.careeros.answers.AnswerSource;
 import com.chengukargbo.careeros.answers.AnswerType;
 import com.chengukargbo.careeros.answers.ProfileAnswerField;
+
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+
 import java.math.BigDecimal;
 
 public record ApprovedAnswerRequest(

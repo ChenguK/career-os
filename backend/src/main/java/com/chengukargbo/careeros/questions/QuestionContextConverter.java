@@ -2,6 +2,7 @@ package com.chengukargbo.careeros.questions;
 
 import jakarta.persistence.AttributeConverter;
 import jakarta.persistence.Converter;
+
 import tools.jackson.databind.ObjectMapper;
 
 @Converter

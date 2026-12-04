@@ -2,9 +2,11 @@ package com.chengukargbo.careeros.companies;
 
 import com.chengukargbo.careeros.companies.dto.CompanyRequest;
 import com.chengukargbo.careeros.companies.dto.CompanyResponse;
-import java.util.List;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
 
 @Service
 @Transactional

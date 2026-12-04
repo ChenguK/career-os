@@ -1,7 +1,9 @@
 package com.chengukargbo.careeros.narratives;
 
 import com.chengukargbo.careeros.narratives.ApplicationWritingSemantics.EmployerWritingPolicy;
+
 import jakarta.persistence.*;
+
 import java.time.OffsetDateTime;
 
 /** Bounded evidence only: the instruction body is interpreted transiently and only its digest is retained. */

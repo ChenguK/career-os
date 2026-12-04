@@ -3,9 +3,11 @@ package com.chengukargbo.careeros.generation;
 import com.chengukargbo.careeros.answers.*;
 import com.chengukargbo.careeros.handoff.HumanActionRequest.Category;
 import com.chengukargbo.careeros.humanreview.HumanReviewService;
-import java.util.Locale;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Locale;
 
 /** Provider-neutral decision boundary for application questions. */
 @Service

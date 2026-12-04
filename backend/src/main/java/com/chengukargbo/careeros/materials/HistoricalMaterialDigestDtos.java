@@ -1,7 +1,9 @@
 package com.chengukargbo.careeros.materials;
 
 import com.chengukargbo.careeros.materials.CareerMaterial.MaterialType;
+
 import jakarta.validation.constraints.*;
+
 import java.time.OffsetDateTime;
 
 public final class HistoricalMaterialDigestDtos {

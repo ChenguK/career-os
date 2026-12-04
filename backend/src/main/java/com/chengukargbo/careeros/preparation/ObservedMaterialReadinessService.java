@@ -3,10 +3,12 @@ package com.chengukargbo.careeros.preparation;
 import com.chengukargbo.careeros.applications.*;
 import com.chengukargbo.careeros.materials.*;
 import com.chengukargbo.careeros.profile.*;
-import java.util.Arrays;
+
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Arrays;
 
 @Service
 @Transactional

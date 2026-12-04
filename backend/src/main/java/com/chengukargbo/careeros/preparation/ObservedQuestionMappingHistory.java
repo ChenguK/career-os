@@ -1,10 +1,13 @@
 package com.chengukargbo.careeros.preparation;
 
 import com.chengukargbo.careeros.preparation.QuestionMappingEnums.*;
+
 import jakarta.persistence.*;
+
+import org.hibernate.annotations.Immutable;
+
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
-import org.hibernate.annotations.Immutable;
 
 @Entity
 @Immutable

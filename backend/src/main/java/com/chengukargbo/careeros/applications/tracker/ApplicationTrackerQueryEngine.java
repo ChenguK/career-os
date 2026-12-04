@@ -3,13 +3,15 @@ package com.chengukargbo.careeros.applications.tracker;
 import com.chengukargbo.careeros.applications.ApplicationStatus;
 import com.chengukargbo.careeros.applications.dto.ApplicationTrackerResponse;
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
+
+import org.springframework.stereotype.Component;
+
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.function.Function;
-import org.springframework.stereotype.Component;
 
 @Component
 public class ApplicationTrackerQueryEngine {

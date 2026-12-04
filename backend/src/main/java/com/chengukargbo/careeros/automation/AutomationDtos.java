@@ -2,6 +2,7 @@ package com.chengukargbo.careeros.automation;
 
 import com.chengukargbo.careeros.automation.AutomationEnums.*;
 import com.chengukargbo.careeros.questions.QuestionReadinessService.Readiness;
+
 import java.time.OffsetDateTime;
 
 public final class AutomationDtos {

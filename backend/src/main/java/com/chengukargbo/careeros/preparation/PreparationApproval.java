@@ -1,11 +1,14 @@
 package com.chengukargbo.careeros.preparation;
 
 import com.chengukargbo.careeros.applications.Application;
+
 import jakarta.persistence.*;
+
+import org.hibernate.annotations.Immutable;
+
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
-import org.hibernate.annotations.Immutable;
 
 @Entity
 @Immutable

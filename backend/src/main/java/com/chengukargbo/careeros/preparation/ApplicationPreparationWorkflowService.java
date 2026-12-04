@@ -9,9 +9,11 @@ import com.chengukargbo.careeros.humanreview.ProviderFinalizationObservationRepo
 import com.chengukargbo.careeros.humanreview.SupervisedBrowserSessionRepository;
 import com.chengukargbo.careeros.jobs.JobOpportunity;
 import com.chengukargbo.careeros.questions.QuestionQueueService;
-import java.util.*;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.*;
 
 @Service
 @Transactional

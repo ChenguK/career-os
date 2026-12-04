@@ -2,12 +2,14 @@ package com.chengukargbo.careeros.profile.dto;
 
 import com.chengukargbo.careeros.jobs.RemoteType;
 import com.chengukargbo.careeros.profile.ApplicantProfile.NarrativePolicy;
+
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+
 import java.math.BigDecimal;
 
 public record ApplicantProfileRequest(

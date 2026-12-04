@@ -1,11 +1,14 @@
 package com.chengukargbo.careeros.generation;
 
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
+
+import org.springframework.stereotype.Component;
+
+import tools.jackson.databind.ObjectMapper;
+
 import java.net.URI;
 import java.net.http.*;
 import java.util.*;
-import org.springframework.stereotype.Component;
-import tools.jackson.databind.ObjectMapper;
 
 @Component
 public class AshbyJobPostingSource implements OfficialJobPostingSource {

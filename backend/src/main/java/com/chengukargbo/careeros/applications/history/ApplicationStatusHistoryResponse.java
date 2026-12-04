@@ -1,6 +1,7 @@
 package com.chengukargbo.careeros.applications.history;
 
 import com.chengukargbo.careeros.applications.ApplicationStatus;
+
 import java.time.OffsetDateTime;
 
 public record ApplicationStatusHistoryResponse(

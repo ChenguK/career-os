@@ -3,9 +3,11 @@ package com.chengukargbo.careeros.questions.research;
 import com.chengukargbo.careeros.questions.*;
 import com.chengukargbo.careeros.questions.QuestionDtos.TemplateResponse;
 import com.chengukargbo.careeros.questions.QuestionEnums.*;
+
+import org.springframework.stereotype.Component;
+
 import java.math.BigDecimal;
 import java.util.List;
-import org.springframework.stereotype.Component;
 
 @Component
 public class StaticCareerOSTemplates implements QuestionResearchProvider {

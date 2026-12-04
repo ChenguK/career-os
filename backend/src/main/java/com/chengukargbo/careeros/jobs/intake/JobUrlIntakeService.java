@@ -8,13 +8,15 @@ import com.chengukargbo.careeros.generation.*;
 import com.chengukargbo.careeros.jobs.*;
 import com.chengukargbo.careeros.jobs.dto.*;
 import com.chengukargbo.careeros.preparation.PreparationAuthorityService;
-import java.net.URI;
-import java.time.OffsetDateTime;
-import java.util.*;
+
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+
+import java.net.URI;
+import java.time.OffsetDateTime;
+import java.util.*;
 
 /** URL intake only: no execution, preparation, material or submission authority dependencies. */
 @Service

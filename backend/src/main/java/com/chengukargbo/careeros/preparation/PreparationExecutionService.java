@@ -8,12 +8,15 @@ import com.chengukargbo.careeros.automation.AutomationEnums.State;
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import com.chengukargbo.careeros.preparation.PreparationApprovalService.ExecutionGateException;
 import com.chengukargbo.careeros.preparation.PreparationEnums.*;
+
 import jakarta.persistence.EntityManager;
-import java.time.OffsetDateTime;
-import java.util.*;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+
+import java.time.OffsetDateTime;
+import java.util.*;
 
 @Service
 public class PreparationExecutionService {

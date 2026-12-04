@@ -5,12 +5,14 @@ import com.chengukargbo.careeros.importing.ImportAnalysisService;
 import com.chengukargbo.careeros.importing.ImportProposedAction;
 import com.chengukargbo.careeros.importing.ImportRowResult;
 import com.chengukargbo.careeros.importing.RawImportRow;
+
+import org.springframework.stereotype.Service;
+
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import org.springframework.stereotype.Service;
 
 @Service
 public class ImportPersistenceService {

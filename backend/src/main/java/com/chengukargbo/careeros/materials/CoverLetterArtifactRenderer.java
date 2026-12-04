@@ -2,14 +2,16 @@ package com.chengukargbo.careeros.materials;
 
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import com.chengukargbo.careeros.profile.ApplicantProfile;
-import java.io.*;
-import java.util.*;
+
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.*;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.*;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.springframework.stereotype.Component;
+
+import java.io.*;
+import java.util.*;
 
 @Component
 public class CoverLetterArtifactRenderer {

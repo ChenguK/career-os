@@ -1,9 +1,11 @@
 package com.chengukargbo.careeros.resume;
 
 import com.chengukargbo.careeros.resume.StructuredResume.*;
+
+import org.springframework.stereotype.Component;
+
 import java.util.*;
 import java.util.regex.*;
-import org.springframework.stereotype.Component;
 
 @Component
 public class StructuredResumeParser {

@@ -8,10 +8,12 @@ import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import com.chengukargbo.careeros.preparation.ObservedQuestion;
 import com.chengukargbo.careeros.questions.QuestionDtos.*;
 import com.chengukargbo.careeros.questions.QuestionEnums.*;
-import java.util.*;
+
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.*;
 
 @Service
 @Transactional

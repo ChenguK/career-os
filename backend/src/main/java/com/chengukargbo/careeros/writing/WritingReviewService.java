@@ -1,10 +1,12 @@
 package com.chengukargbo.careeros.writing;
 
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
-import java.util.*;
+
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.*;
 
 @Service
 @Transactional

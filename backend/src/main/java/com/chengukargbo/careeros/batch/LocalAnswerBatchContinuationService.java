@@ -1,7 +1,8 @@
 package com.chengukargbo.careeros.batch;
 
-import java.util.List;
 import org.springframework.stereotype.Service;
+
+import java.util.List;
 
 /** Continues only the batches owning the completed local work, retaining user pause policy. */
 @Service

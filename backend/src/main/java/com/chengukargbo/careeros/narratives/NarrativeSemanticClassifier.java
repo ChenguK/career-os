@@ -1,8 +1,10 @@
 package com.chengukargbo.careeros.narratives;
 
 import com.chengukargbo.careeros.narratives.NarrativeEnums.SemanticCategory;
-import java.util.Locale;
+
 import org.springframework.stereotype.Service;
+
+import java.util.Locale;
 
 @Service
 public class NarrativeSemanticClassifier {

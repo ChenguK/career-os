@@ -2,9 +2,11 @@ package com.chengukargbo.careeros.preparation;
 
 import com.chengukargbo.careeros.answers.ApprovedAnswerService;
 import com.chengukargbo.careeros.profile.*;
-import java.util.*;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.*;
 
 @Service
 @Transactional(readOnly = true)

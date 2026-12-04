@@ -1,7 +1,8 @@
 package com.chengukargbo.careeros.preparation;
 
-import java.util.*;
 import tools.jackson.databind.ObjectMapper;
+
+import java.util.*;
 
 /** Structured values are applicant decisions, never inferred from narrative evidence. */
 final class QuestionReviewValues {

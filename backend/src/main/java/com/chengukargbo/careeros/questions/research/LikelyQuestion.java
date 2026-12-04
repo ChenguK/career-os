@@ -1,6 +1,7 @@
 package com.chengukargbo.careeros.questions.research;
 
 import com.chengukargbo.careeros.questions.QuestionEnums.*;
+
 import java.math.BigDecimal;
 
 public record LikelyQuestion(

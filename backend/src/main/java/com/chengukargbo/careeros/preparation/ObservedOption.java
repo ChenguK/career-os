@@ -1,6 +1,7 @@
 package com.chengukargbo.careeros.preparation;
 
 import jakarta.persistence.*;
+
 import org.hibernate.annotations.Immutable;
 
 @Entity

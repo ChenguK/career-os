@@ -5,12 +5,15 @@ import com.chengukargbo.careeros.automation.ApplicationAutomationService;
 import com.chengukargbo.careeros.automation.AutomationEnums.State;
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import com.chengukargbo.careeros.humanreview.OwnedSupervisedWorkerRegistry;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+import tools.jackson.databind.ObjectMapper;
+
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Service;
-import tools.jackson.databind.ObjectMapper;
 
 @Service
 public class ObservationWorkerLaunchService {

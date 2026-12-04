@@ -1,7 +1,8 @@
 package com.chengukargbo.careeros.writing;
 
-import java.util.List;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/applications/{app}/writing/{content}/review")

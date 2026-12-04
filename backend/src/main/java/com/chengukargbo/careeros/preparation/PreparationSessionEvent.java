@@ -2,9 +2,12 @@ package com.chengukargbo.careeros.preparation;
 
 import com.chengukargbo.careeros.preparation.PreparationEnums.EventType;
 import com.chengukargbo.careeros.preparation.PreparationEnums.ProviderFailureCode;
+
 import jakarta.persistence.*;
-import java.time.OffsetDateTime;
+
 import org.hibernate.annotations.Immutable;
+
+import java.time.OffsetDateTime;
 
 @Entity
 @Immutable

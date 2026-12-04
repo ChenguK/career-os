@@ -1,11 +1,13 @@
 package com.chengukargbo.careeros.common.url;
 
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
+
+import org.springframework.stereotype.Service;
+
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Locale;
 import java.util.Set;
-import org.springframework.stereotype.Service;
 
 @Service
 public class ApplicationUrlService {

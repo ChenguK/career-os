@@ -1,10 +1,11 @@
 package com.chengukargbo.careeros.generation;
 
+import org.springframework.stereotype.Component;
+
 import java.net.*;
 import java.net.http.*;
 import java.time.Duration;
 import java.util.Set;
-import org.springframework.stereotype.Component;
 
 /** GET-only, fixed official hosts. Never follows a redirect or sends applicant data. */
 @Component

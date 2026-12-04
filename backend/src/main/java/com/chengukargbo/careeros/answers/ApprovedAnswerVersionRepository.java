@@ -1,7 +1,8 @@
 package com.chengukargbo.careeros.answers;
 
-import java.util.*;
 import org.springframework.data.jpa.repository.JpaRepository;
+
+import java.util.*;
 
 public interface ApprovedAnswerVersionRepository
         extends JpaRepository<ApprovedAnswerVersion, Long> {

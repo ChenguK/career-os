@@ -2,6 +2,9 @@ package com.chengukargbo.careeros.importing;
 
 import com.chengukargbo.careeros.applications.ApplicationStatus;
 import com.chengukargbo.careeros.jobs.RemoteType;
+
+import org.springframework.stereotype.Component;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -12,7 +15,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import org.springframework.stereotype.Component;
 
 @Component
 public class ImportRowNormalizer {

@@ -2,9 +2,9 @@ package com.chengukargbo.careeros.jobs;
 
 import com.chengukargbo.careeros.jobs.dto.JobOpportunityRequest;
 import com.chengukargbo.careeros.jobs.dto.JobOpportunityResponse;
+
 import jakarta.validation.Valid;
-import java.net.URI;
-import java.util.List;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -18,6 +18,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+
+import java.net.URI;
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/jobs")

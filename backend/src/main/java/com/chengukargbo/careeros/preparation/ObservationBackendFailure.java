@@ -3,6 +3,7 @@ package com.chengukargbo.careeros.preparation;
 import static com.chengukargbo.careeros.preparation.ObservationDiagnosticDtos.*;
 
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
+
 import java.sql.SQLException;
 
 final class ObservationBackendFailure {

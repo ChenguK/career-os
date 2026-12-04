@@ -6,12 +6,14 @@ import com.chengukargbo.careeros.importing.ImportProposedAction;
 import com.chengukargbo.careeros.importing.ImportRowResult;
 import com.chengukargbo.careeros.importing.csv.CsvParseResult;
 import com.chengukargbo.careeros.importing.csv.ImportPreviewResponse;
-import java.io.IOException;
-import java.util.List;
-import java.util.Locale;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
+import java.util.List;
+import java.util.Locale;
 
 @Service
 @Transactional(readOnly = true)

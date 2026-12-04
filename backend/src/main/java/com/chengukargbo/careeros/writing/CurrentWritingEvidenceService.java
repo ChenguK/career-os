@@ -5,13 +5,16 @@ import static com.chengukargbo.careeros.intelligence.WritingIntelligenceProvider
 
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import com.chengukargbo.careeros.intelligence.*;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+
+import tools.jackson.databind.ObjectMapper;
+
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.*;
 import java.util.regex.*;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.stereotype.Service;
-import tools.jackson.databind.ObjectMapper;
 
 /** Current authority projection and append-only revalidation. Never inference or a writing decision. */
 @Service

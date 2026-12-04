@@ -1,7 +1,8 @@
 package com.chengukargbo.careeros.writing;
 
-import java.util.Locale;
 import org.springframework.stereotype.Component;
+
+import java.util.Locale;
 
 @Component
 public class WritingInstructionClassifier {

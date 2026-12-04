@@ -1,9 +1,12 @@
 package com.chengukargbo.careeros.preparation;
 
 import com.chengukargbo.careeros.questions.QuestionEnums.AnswerType;
+
 import jakarta.persistence.*;
-import java.util.*;
+
 import org.hibernate.annotations.Immutable;
+
+import java.util.*;
 
 @Entity
 @Immutable

@@ -5,10 +5,12 @@ import com.chengukargbo.careeros.applications.dto.ApplicationTrackerResponse;
 import com.chengukargbo.careeros.applications.tracker.ApplicationTrackerQuery;
 import com.chengukargbo.careeros.applications.tracker.ApplicationTrackerQueryEngine;
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
-import java.time.LocalDate;
-import java.util.List;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.util.List;
 
 @Service
 @Transactional(readOnly = true)

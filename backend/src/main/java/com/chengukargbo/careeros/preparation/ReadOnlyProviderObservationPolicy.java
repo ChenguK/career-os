@@ -1,9 +1,11 @@
 package com.chengukargbo.careeros.preparation;
 
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
+
+import org.springframework.stereotype.Component;
+
 import java.net.URI;
 import java.util.List;
-import org.springframework.stereotype.Component;
 
 interface ReadOnlyProviderObservationPolicy {
     String provider();

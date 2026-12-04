@@ -2,13 +2,15 @@ package com.chengukargbo.careeros.writing;
 
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import com.chengukargbo.careeros.materials.*;
+
+import org.apache.pdfbox.Loader;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
 import java.io.*;
 import java.security.MessageDigest;
 import java.time.OffsetDateTime;
 import java.util.*;
-import org.apache.pdfbox.Loader;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /** Read-only selection projection over existing CareerMaterial and writing lineage; no second selection store. */
 @Service

@@ -3,9 +3,11 @@ package com.chengukargbo.careeros.intelligence;
 import static com.chengukargbo.careeros.intelligence.WritingIntelligenceProvider.*;
 
 import com.chengukargbo.careeros.writing.SemanticRepairContext;
+
+import tools.jackson.databind.ObjectMapper;
+
 import java.nio.charset.StandardCharsets;
 import java.util.*;
-import tools.jackson.databind.ObjectMapper;
 
 /** Rich audit contract in CareerOS; deduplicated passage facts only across the provider boundary. */
 public final class SemanticRepairProviderProjection {

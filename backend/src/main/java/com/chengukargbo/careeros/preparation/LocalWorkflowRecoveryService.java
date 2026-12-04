@@ -1,14 +1,16 @@
 package com.chengukargbo.careeros.preparation;
 
 import com.chengukargbo.careeros.materials.MaterialContentVerificationService;
-import java.security.Principal;
-import java.time.Duration;
-import java.time.Instant;
-import java.util.*;
+
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+
+import java.security.Principal;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.*;
 
 /** Repairs only local derived state. No dependency on a launcher, grant issuer or provider client. */
 @Service

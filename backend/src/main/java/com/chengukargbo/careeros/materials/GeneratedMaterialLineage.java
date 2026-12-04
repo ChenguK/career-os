@@ -2,8 +2,10 @@ package com.chengukargbo.careeros.materials;
 
 import com.chengukargbo.careeros.generation.GenerationWritingPolicy;
 import com.chengukargbo.careeros.resume.ResumeExtractionService;
-import java.util.*;
+
 import tools.jackson.databind.ObjectMapper;
+
+import java.util.*;
 
 /** Historical missing lineage is not executable evidence. Never fabricate it. */
 final class GeneratedMaterialLineage {

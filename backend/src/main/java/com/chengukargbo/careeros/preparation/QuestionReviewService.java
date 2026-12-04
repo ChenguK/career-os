@@ -3,11 +3,14 @@ package com.chengukargbo.careeros.preparation;
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import com.chengukargbo.careeros.questions.*;
 import com.chengukargbo.careeros.questions.QuestionEnums.*;
+
 import jakarta.validation.constraints.*;
-import java.util.*;
+
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.*;
 
 /** Local projection of the current observed questions. Reading never creates answers or authority. */
 @Service

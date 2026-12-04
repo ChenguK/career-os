@@ -4,6 +4,7 @@ import static com.chengukargbo.careeros.intelligence.WritingIntelligenceProvider
 
 import com.chengukargbo.careeros.intelligence.*;
 import com.chengukargbo.careeros.preparation.*;
+
 import java.util.*;
 
 /** Question-aware selection over canonical source records, not a store or prose generator. */

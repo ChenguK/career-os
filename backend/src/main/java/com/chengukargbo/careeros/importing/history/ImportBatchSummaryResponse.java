@@ -1,6 +1,7 @@
 package com.chengukargbo.careeros.importing.history;
 
 import com.chengukargbo.careeros.importing.persistence.ImportBatch;
+
 import java.time.OffsetDateTime;
 
 public record ImportBatchSummaryResponse(

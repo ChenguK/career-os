@@ -1,7 +1,8 @@
 package com.chengukargbo.careeros.writing;
 
-import java.util.*;
 import org.springframework.data.jpa.repository.JpaRepository;
+
+import java.util.*;
 
 interface WritingContentRepository extends JpaRepository<WritingContent, Long> {
     Optional<WritingContent> findByApplicationIdAndRequirementId(Long app, String requirement);

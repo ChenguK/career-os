@@ -1,7 +1,8 @@
 package com.chengukargbo.careeros.humanreview;
 
-import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
+
+import java.util.List;
 
 public interface HumanInterventionEventRepository
         extends JpaRepository<HumanInterventionEvent, Long> {

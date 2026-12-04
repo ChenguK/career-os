@@ -1,7 +1,8 @@
 package com.chengukargbo.careeros.writing;
 
-import java.util.*;
 import tools.jackson.databind.ObjectMapper;
+
+import java.util.*;
 
 /** Read-only source projection. A superseded parent is not automatically the source of a new draft. */
 public final class WritingRevisionProvenance {

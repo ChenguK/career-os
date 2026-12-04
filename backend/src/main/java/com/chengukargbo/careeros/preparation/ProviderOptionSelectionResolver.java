@@ -1,9 +1,11 @@
 package com.chengukargbo.careeros.preparation;
 
-import java.util.List;
 import org.springframework.stereotype.Service;
+
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+
+import java.util.List;
 
 /** Converts approved semantic answers into exact provider-owned option authority before approval. */
 @Service

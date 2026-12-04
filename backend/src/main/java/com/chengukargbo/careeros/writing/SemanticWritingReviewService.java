@@ -3,12 +3,15 @@ package com.chengukargbo.careeros.writing;
 import static com.chengukargbo.careeros.intelligence.WritingIntelligenceProvider.*;
 
 import com.chengukargbo.careeros.intelligence.*;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+
+import tools.jackson.databind.ObjectMapper;
+
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.*;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.stereotype.Service;
-import tools.jackson.databind.ObjectMapper;
 
 /** Explicit inference only. Writes proposals and audit evidence, never writing or authority. */
 @Service

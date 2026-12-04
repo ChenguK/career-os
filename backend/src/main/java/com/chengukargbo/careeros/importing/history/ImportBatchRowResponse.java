@@ -2,6 +2,7 @@ package com.chengukargbo.careeros.importing.history;
 
 import com.chengukargbo.careeros.importing.persistence.ImportBatchRow;
 import com.chengukargbo.careeros.importing.persistence.ImportRowOutcomeStatus;
+
 import java.util.Arrays;
 import java.util.List;
 

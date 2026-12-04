@@ -3,6 +3,7 @@ package com.chengukargbo.careeros.profile.dto;
 import com.chengukargbo.careeros.jobs.RemoteType;
 import com.chengukargbo.careeros.profile.ApplicantProfile;
 import com.chengukargbo.careeros.profile.ApplicantProfile.NarrativePolicy;
+
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 

@@ -1,7 +1,8 @@
 package com.chengukargbo.careeros.intelligence;
 
-import java.util.Map;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/applications/{applicationId}/writing-intelligence")

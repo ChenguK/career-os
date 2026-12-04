@@ -1,6 +1,7 @@
 package com.chengukargbo.careeros.applications.lock;
 
 import jakarta.persistence.*;
+
 import java.time.OffsetDateTime;
 
 @Entity

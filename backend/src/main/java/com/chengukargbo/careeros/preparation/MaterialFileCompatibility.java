@@ -2,6 +2,7 @@ package com.chengukargbo.careeros.preparation;
 
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import com.chengukargbo.careeros.materials.CareerMaterial;
+
 import java.util.*;
 
 final class MaterialFileCompatibility {

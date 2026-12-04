@@ -1,7 +1,9 @@
 package com.chengukargbo.careeros.humanreview;
 
 import com.chengukargbo.careeros.handoff.HumanActionRequest.Category;
+
 import jakarta.persistence.*;
+
 import java.time.OffsetDateTime;
 
 @Entity

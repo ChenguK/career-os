@@ -4,16 +4,19 @@ import com.chengukargbo.careeros.applications.*;
 import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import com.chengukargbo.careeros.preparation.LocalPreparationPlanRepository;
 import com.chengukargbo.careeros.profile.*;
-import java.io.*;
-import java.security.MessageDigest;
-import java.time.OffsetDateTime;
-import java.util.*;
+
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
+
 import tools.jackson.databind.ObjectMapper;
+
+import java.io.*;
+import java.security.MessageDigest;
+import java.time.OffsetDateTime;
+import java.util.*;
 
 @Service
 @Transactional

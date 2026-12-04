@@ -2,6 +2,7 @@ package com.chengukargbo.careeros.applications.tracker;
 
 import com.chengukargbo.careeros.applications.ApplicationStatus;
 import com.chengukargbo.careeros.jobs.RemoteType;
+
 import java.time.LocalDate;
 import java.util.List;
 

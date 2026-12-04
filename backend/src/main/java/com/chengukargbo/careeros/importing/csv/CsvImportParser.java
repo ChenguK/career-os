@@ -5,6 +5,13 @@ import com.chengukargbo.careeros.importing.HeaderMappingResult;
 import com.chengukargbo.careeros.importing.ImportHeaderMapper;
 import com.chengukargbo.careeros.importing.ImportIssue;
 import com.chengukargbo.careeros.importing.RawImportRow;
+
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVParser;
+import org.apache.commons.csv.CSVRecord;
+import org.apache.commons.csv.DuplicateHeaderMode;
+import org.springframework.stereotype.Component;
+
 import java.io.IOException;
 import java.io.StringReader;
 import java.io.UncheckedIOException;
@@ -18,11 +25,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.apache.commons.csv.CSVFormat;
-import org.apache.commons.csv.CSVParser;
-import org.apache.commons.csv.CSVRecord;
-import org.apache.commons.csv.DuplicateHeaderMode;
-import org.springframework.stereotype.Component;
 
 @Component
 public class CsvImportParser {

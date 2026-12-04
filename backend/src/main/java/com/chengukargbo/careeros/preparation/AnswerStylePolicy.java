@@ -2,6 +2,7 @@ package com.chengukargbo.careeros.preparation;
 
 import com.chengukargbo.careeros.intelligence.AnswerStyle;
 import com.chengukargbo.careeros.questions.QuestionEnums.AnswerType;
+
 import java.util.*;
 
 /** Shared local drafting policy; does not grant employer-field execution permission. */

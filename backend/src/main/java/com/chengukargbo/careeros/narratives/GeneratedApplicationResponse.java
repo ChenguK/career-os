@@ -4,7 +4,9 @@ import com.chengukargbo.careeros.applications.Application;
 import com.chengukargbo.careeros.narratives.ApplicationWritingSemantics.*;
 import com.chengukargbo.careeros.narratives.NarrativeEnums.ResponseStatus;
 import com.chengukargbo.careeros.narratives.NarrativeEnums.SemanticCategory;
+
 import jakarta.persistence.*;
+
 import java.time.OffsetDateTime;
 
 @Entity

@@ -1,10 +1,11 @@
 package com.chengukargbo.careeros.materials;
 
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
 import java.io.*;
 import java.nio.file.*;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Component;
 
 @Component
 public class LocalCareerMaterialStorage implements CareerMaterialStorage {

@@ -4,9 +4,11 @@ import static com.chengukargbo.careeros.intelligence.CurrentClaimValidator.Statu
 import static com.chengukargbo.careeros.intelligence.WritingIntelligenceProvider.Evidence;
 
 import com.chengukargbo.careeros.writing.SemanticWritingReviewService.Proposal;
+
+import org.springframework.stereotype.Component;
+
 import java.util.*;
 import java.util.regex.Pattern;
-import org.springframework.stereotype.Component;
 
 /** Deletion only. Never generates prose, substitutes predicates, or upgrades its own proof. */
 @Component
