@@ -901,7 +901,7 @@ describe("ApplicationsPage", () => {
     expect(screen.queryByRole("heading", {
       name: "Edit Platform Engineer",
     })).not.toBeInTheDocument();
-    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(await screen.findByRole("table")).toBeInTheDocument();
   });
 
   it("ignores non-allow-listed handoff actions and keeps normal tracker behavior", async () => {

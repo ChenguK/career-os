@@ -65,12 +65,13 @@ public class PreparationNextBoundaryService {
                 boundary.kind(),
                 boundary.compactReason(),
                 boundary.resultCode(),
-                boundary.safeReason(),
+                "RETRY".equals(action.kind()) ? action.reason() : boundary.safeReason(),
                 boundary.owner(),
                 boundary.actionableUserWork()
                         && !"START".equals(action.kind())
-                        && !"CONTINUE".equals(action.kind()),
-                boundary.compactStatus(),
+                        && !"CONTINUE".equals(action.kind())
+                        && !"RETRY".equals(action.kind()),
+                "RETRY".equals(action.kind()) ? "Preparation stopped" : boundary.compactStatus(),
                 boundary.controllerType(),
                 boundary.batchPolicy(),
                 action);

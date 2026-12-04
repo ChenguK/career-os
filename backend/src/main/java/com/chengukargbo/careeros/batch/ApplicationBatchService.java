@@ -344,6 +344,10 @@ public class ApplicationBatchService {
                                                         .contains(e.getEventType()));
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    @org.springframework.context.annotation.Lazy
+    private com.chengukargbo.careeros.preparation.ApplicationPreparationService observationRetries;
+
     public record ApplicantAction(
             String kind, String label, Long batchId, String reason, boolean freshAuthorization) {}
 
@@ -476,6 +480,14 @@ public class ApplicationBatchService {
                     "CareerOS could not identify one verified application destination. Review the direct link for this employer and position.",
                     false);
         }
+        if (observationRetries != null && observationRetries.canRetryObservation(app)) {
+            return new ApplicantAction(
+                    "RETRY",
+                    "Start a New Attempt",
+                    null,
+                    "CareerOS couldn't read part of the employer application. No employer-changing action was recorded for this attempt, and the saved execution evidence permits a fresh preparation.",
+                    true);
+        }
         if (boundary.actionableUserWork()
                 && !Set.of(
                                 "PREPARATION_AUTHORITY",
@@ -492,20 +504,6 @@ public class ApplicationBatchService {
         if (trackingJdbc != null
                 && Boolean.TRUE.equals(
                         trackingJdbc.queryForObject(
-                                "select exists(select 1 from observation_diagnostics d join application_preparation_sessions s on s.id=d.session_id where s.application_id=? and s.id=(select max(id) from application_preparation_sessions where application_id=?) and s.state='FAILED' and d.kind='PRIMARY' and d.evidence_json::jsonb->>'category'='CUSTOM_VALIDATION_UNSUPPORTED' and d.evidence_json::jsonb->>'providerMutated'='false')",
-                                Boolean.class,
-                                app,
-                                app))) {
-            return new ApplicantAction(
-                    "NONE",
-                    "Preparation stopped",
-                    null,
-                    "CareerOS found the application form but could not safely read one of its controls. Your saved information is intact. Use Retry This Application if available; otherwise the saved control evidence needs review before another attempt.",
-                    false);
-        }
-        if (trackingJdbc != null
-                && Boolean.TRUE.equals(
-                        trackingJdbc.queryForObject(
                                 "select coalesce((select state='FAILED' from application_preparation_sessions where application_id=? order by id desc limit 1),false)",
                                 Boolean.class,
                                 app))) {
@@ -513,7 +511,9 @@ public class ApplicationBatchService {
                     "NONE",
                     "Needs attention",
                     null,
-                    "The previous preparation stopped. Use an available safe retry or ask support to review its saved evidence before repeating employer actions.",
+                    observationRetries == null
+                            ? "Saved retry evidence is unavailable. Support must check this attempt before employer actions are repeated."
+                            : observationRetries.observationRetryBlocker(app),
                     false);
         }
         return new ApplicantAction(

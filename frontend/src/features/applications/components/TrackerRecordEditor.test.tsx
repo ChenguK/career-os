@@ -144,3 +144,13 @@ it("renews expired scope only on an explicit click and resumes the same batch",a
  renderEditor();await userEvent.click(await screen.findByRole('button',{name:'Start This Application'}));
  expect(batchAction).toHaveBeenCalledWith(202,'resume',true);expect(createApplicationBatch).not.toHaveBeenCalled();
 });
+
+it("uses the authoritative fresh-attempt action instead of the old stopped projection",async()=>{
+  vi.mocked(getApplicationTrackerRow).mockResolvedValue({...row,status:"SAVED",applicationDate:null,nextBoundary:{kind:"PREPARATION",action:{kind:"RETRY",label:"Start a New Attempt",batchId:null,reason:"Saved evidence permits a fresh preparation.",freshAuthorization:true}}} as never);
+  vi.mocked(getApplicationPreparation).mockResolvedValue({session:{id:42,state:"FAILED"},observationRetryAvailable:true} as never);
+  renderEditor();
+  expect(await screen.findByRole("button",{name:"Start a New Attempt"})).toBeVisible();
+  expect(screen.getByText("Saved evidence permits a fresh preparation.")).toBeVisible();
+  expect(screen.queryByRole("button",{name:"Start This Application"})).toBeNull();
+  expect(screen.queryByRole("button",{name:"Review Needs You"})).toBeNull();
+ });

@@ -1,5 +1,5 @@
 import {apiRequest} from "../../../shared/api/apiClient";
-import {act,render,screen} from "@testing-library/react";
+import {act,render,screen,waitFor} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {MemoryRouter} from "react-router-dom";
 import {beforeEach,describe,expect,it,vi,afterEach} from "vitest";
@@ -96,5 +96,5 @@ it('retains an explicit inspection recovery step instead of replacing it with a 
  vi.mocked(getHumanReviewTasks).mockResolvedValue([{...localTask,externalControlId:'CAREEROS_READ_ONLY_INSPECTION:INITIAL_OBSERVATION_VERIFICATION_2907',state:'IN_PROGRESS'}] as never);
  vi.mocked(getNeedsYouPacket).mockResolvedValue({applicationId:2517,company:'Fixture company',role:'Writer',items:[],nextBoundary:{action:{kind:'START'}},continuation:{state:'PREPARATION_NOT_STARTED'}} as never);
  render(<MemoryRouter initialEntries={['/human-review-controller?applicationId=2517&taskId=165']}><HumanReviewControllerPage/></MemoryRouter>);
- expect(await screen.findByText('Existing inspection recovery controls')).toBeVisible();expect(screen.queryByRole('button',{name:'Start This Application'})).toBeNull();
+ await waitFor(()=>expect(screen.getByText('Existing inspection recovery controls')).toBeVisible());expect(screen.queryByRole('button',{name:'Start This Application'})).toBeNull();
 });

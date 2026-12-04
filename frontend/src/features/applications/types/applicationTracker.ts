@@ -3,6 +3,7 @@ export interface ApplicationAction {
     | "EDIT_LINK"
     | "EDIT_MATERIALS"
     | "START"
+    | "RETRY"
     | "CONTINUE"
     | "PROGRESS"
     | "REVIEW"

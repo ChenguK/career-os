@@ -256,6 +256,7 @@ export default function ApplicationProgress({
     progress.label !== "Preparation failed" &&
     !eligibilityConflict &&
     activity.preparation?.observationRetryAvailable &&
+    (!current.nextBoundary?.action || current.nextBoundary.action.kind === "RETRY") &&
     !activity.batch &&
     !activity.execution &&
     !activity.upload &&

@@ -30,8 +30,8 @@ public class ApplicationPreparationService {
     @org.springframework.beans.factory.annotation.Autowired
     private org.springframework.jdbc.core.JdbcTemplate retryEvidence;
 
-    // A failed discovery is retryable only with explicit non-mutation evidence and no execution
-    // history.
+    // Read-only diagnostics must agree with durable ownership and mutation ledgers.
+    // An issued authorization alone does not establish that an interaction began.
     public boolean canRetryObservation(Long app) {
         if (retryEvidence == null) {
             return false;
@@ -47,23 +47,65 @@ public class ApplicationPreparationService {
               and a.application_date is null and l.lock_state='NOT_SUBMITTED' and au.state not in ('NOT_APPROVED','BLOCKED')
               and not exists(select 1 from tracked_entry_removals r where r.job_opportunity_id=a.job_opportunity_id)
               and s.id=(select id from application_preparation_sessions where application_id=a.id order by created_at desc,id desc limit 1)
-              and exists(select 1 from observation_diagnostics d where d.session_id=s.id and d.kind='PRIMARY' and (d.phase='FORM_DISCOVERY' or d.phase='CONTROL_COLLECTION' and d.evidence_json::jsonb->>'category'='CUSTOM_VALIDATION_UNSUPPORTED')
+              and exists(select 1 from observation_diagnostics d where d.session_id=s.id and d.kind='PRIMARY' and (d.phase='FORM_DISCOVERY' or d.phase='CONTROL_COLLECTION')
                 and d.evidence_json::jsonb @> '{"providerMutated":false,"normalizationBegan":false,"persistenceBegan":false,"persistenceCompleted":false}'::jsonb and (d.phase='CONTROL_COLLECTION' or d.evidence_json::jsonb @> '{"formDiscovered":false,"collectionBegan":false}'::jsonb))
+              and not exists(select 1 from observation_diagnostics x join application_preparation_sessions h on h.id=x.session_id
+                where h.application_id=a.id and (x.evidence_json::jsonb->>'providerMutated'='true'
+                  or x.evidence_json::jsonb->>'normalizationBegan'='true'
+                  or x.evidence_json::jsonb->>'persistenceBegan'='true'
+                  or x.evidence_json::jsonb->>'persistenceCompleted'='true'))
               and not exists(select 1 from form_observation_snapshots x where x.preparation_session_id=s.id)
-              and not exists(select 1 from preparation_execution_authorizations x where x.application_id=a.id)
+              and not exists(select 1 from preparation_execution_authorizations x where x.application_id=a.id
+                and (x.begun_at is not null or x.legacy_authorization or x.legacy_execution_evidence))
+              and not exists(select 1 from preparation_execution_attempts x where x.application_id=a.id)
+              and not exists(select 1 from text_restoration_authorizations x where x.application_id=a.id and x.consumed_at is not null)
+              and not exists(select 1 from human_intervention_recovery_dispatch_attempts x
+                join human_intervention_recovery_operations r on r.id=x.recovery_operation_id where r.application_id=a.id)
               and not exists(select 1 from application_execution_operations x where x.application_id=a.id)
               and not exists(select 1 from provider_upload_operations x where x.application_id=a.id)
-              and not exists(select 1 from material_upload_authorizations x where x.application_id=a.id)
-              and not exists(select 1 from submission_authorizations x where x.application_id=a.id)
-              and not exists(select 1 from supervised_browser_sessions x where x.application_id=a.id)
+              and not exists(select 1 from material_upload_authorizations x where x.application_id=a.id and x.consumed_at is not null)
+              and not exists(select 1 from submission_authorizations x where x.application_id=a.id and x.consumed_at is not null)
+              and not exists(select 1 from supervised_browser_sessions x where x.application_id=a.id
+                and (x.ended_at is null or x.human_intervention_recovery_operation_id is not null
+                  or x.human_intervention_recovery_dispatch_attempt_id is not null
+                  or not exists(select 1 from application_human_review_tasks t where t.supervised_browser_session_id=x.id
+                    and t.external_control_id like 'CAREEROS_READ_ONLY_INSPECTION:INITIAL_OBSERVATION_%')))
               and not exists(select 1 from application_preparation_sessions x where x.application_id=a.id and
                 (x.state<>'FAILED' or exists(select 1 from form_observation_snapshots z where z.preparation_session_id=x.id)
-                  or not exists(select 1 from observation_diagnostics z where z.session_id=x.id and z.kind='PRIMARY' and (z.phase='FORM_DISCOVERY' or z.phase='CONTROL_COLLECTION' and z.evidence_json::jsonb->>'category'='CUSTOM_VALIDATION_UNSUPPORTED')
+                  or not exists(select 1 from observation_diagnostics z where z.session_id=x.id and z.kind='PRIMARY' and (z.phase='FORM_DISCOVERY' or z.phase='CONTROL_COLLECTION')
                     and z.evidence_json::jsonb @> '{"providerMutated":false,"normalizationBegan":false,"persistenceBegan":false,"persistenceCompleted":false}'::jsonb and (z.phase='CONTROL_COLLECTION' or z.evidence_json::jsonb @> '{"formDiscovered":false,"collectionBegan":false}'::jsonb))))
               and not exists(select 1 from application_batch_items x where x.application_id=a.id and x.state not in ('COMPLETED','SUBMITTED','SKIPPED','BLOCKED','FAILED')))
             """,
-                        Boolean.class,
-                        app));
+                        Boolean.class, app));
+    }
+
+    /** Explains a denied fresh observation without interpreting exception-message text. */
+    public String observationRetryBlocker(Long app) {
+        if (retryEvidence == null) {
+            return "Saved execution evidence is unavailable. Support must check this attempt before employer actions are repeated.";
+        }
+        return retryEvidence.queryForObject(
+                """
+                select case
+                  when a.status not in ('SAVED','PREPARING') or a.application_date is not null
+                    then 'This application already has a recorded outcome. Review its application history.'
+                  when exists(select 1 from supervised_browser_sessions x where x.application_id=a.id and x.ended_at is null)
+                    then 'An existing browser session still owns this application. Continue or end that session before starting another attempt.'
+                  when exists(select 1 from application_execution_operations x where x.application_id=a.id)
+                    or exists(select 1 from provider_upload_operations x where x.application_id=a.id)
+                    or exists(select 1 from submission_authorizations x where x.application_id=a.id and x.consumed_at is not null)
+                    then 'An earlier employer action requires an outcome check. Review the saved execution or upload outcome before starting another attempt.'
+                  when exists(select 1 from preparation_execution_authorizations x where x.application_id=a.id and (x.begun_at is not null or x.legacy_authorization or x.legacy_execution_evidence))
+                    or exists(select 1 from preparation_execution_attempts x where x.application_id=a.id)
+                    or exists(select 1 from human_intervention_recovery_dispatch_attempts x join human_intervention_recovery_operations r on r.id=x.recovery_operation_id where r.application_id=a.id)
+                    then 'A previous worker dispatch or employer interaction has not been established as safe to repeat. Support must review its saved journal.'
+                  when exists(select 1 from application_batch_items x where x.application_id=a.id and x.state not in ('COMPLETED','SUBMITTED','SKIPPED','BLOCKED','FAILED'))
+                    then 'An existing application run still owns this work. Review that run before starting another attempt.'
+                  else 'The saved inspection and historical records do not establish a read-only stopping point. Support must review the missing or conflicting evidence before another attempt.'
+                end from applications a where a.id=?
+                """,
+                String.class,
+                app);
     }
 
     public Response retryObservation(Long app) {

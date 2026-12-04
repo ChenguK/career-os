@@ -318,4 +318,57 @@ class FailedObservationRetryPostgresTest {
  @Test void activeBatchOwnershipCannotBeBypassed(){Long batch=jdbc.queryForObject("insert into automation_batches(status,human_availability_mode,created_at,updated_at) values('RUNNING','ASK_EACH_TIME',now(),now()) returning id",Long.class);jdbc.update("insert into application_batch_items(batch_id,application_id,queue_order,state,updated_at) values(?,?,1,'RUNNING',now())",batch,app);assertThat(preparation.canRetryObservation(app)).isFalse();}
  @Test void blockedPreparationCannotGrantRetry(){jdbc.update("update application_automation set state='BLOCKED' where application_id=?",app);assertThat(preparation.canRetryObservation(app)).isFalse();}
  @Test void appliedApplicationCannotGrantRetry(){jdbc.update("update applications set status='APPLIED',application_date=current_date where id=?",app);assertThat(preparation.canRetryObservation(app)).isFalse();}
+ @ParameterizedTest @ValueSource(strings={"CUSTOM_FIELD_IDENTITY_MISSING","CUSTOM_VALIDATION_UNSUPPORTED","OTHER_READ_ONLY_CONTROL_FAILURE"})
+ void collectionRetryUsesPhaseEvidenceInsteadOfAnErrorAllowlist(String category){
+  jdbc.update("update observation_diagnostics set phase='CONTROL_COLLECTION',evidence_json=(?::jsonb || jsonb_build_object('formDiscovered',true,'collectionBegan',true,'category',?))::text where session_id=?",PROOF,category,session);
+  assertThat(preparation.canRetryObservation(app)).isTrue();
+  var boundary=org.mockito.Mockito.mock(PreparationNextBoundaryService.Boundary.class);
+  org.mockito.Mockito.when(boundary.kind()).thenReturn("PREPARATION");
+  assertThat(batches.applicantAction(app,boundary).kind()).isEqualTo("RETRY");
+  assertThat(boundaries.get(app).action().kind()).isEqualTo("RETRY");
+  var next=preparation.retryObservation(app);
+  assertThat(next.session().id()).isNotEqualTo(session);
+  assertThat(jdbc.queryForObject("select state from application_preparation_sessions where id=?",String.class,session)).isEqualTo("FAILED");
+  assertThat(jdbc.queryForObject("select count(*) from form_observation_snapshots where preparation_session_id=?",Integer.class,next.session().id())).isZero();
+  assertThatThrownBy(()->preparation.retryObservation(app)).hasMessageContaining("safe retry");
+ }
+ @ParameterizedTest @ValueSource(strings={"AUTHORIZED","REFUSED"})
+ void modernUnconsumedAuthorizationIsNotMutationEvidence(String result){
+  jdbc.update("insert into preparation_execution_authorizations(application_id,session_id,requested_approval_id,requested_plan_hash,result,occurred_at,expires_at,legacy_authorization,legacy_execution_evidence) values(?,?,1,repeat('a',64),?,now(),now()+interval '1 hour',false,false)",app,session,result);
+  assertThat(preparation.canRetryObservation(app)).isTrue();
+  jdbc.update("update preparation_execution_authorizations set legacy_execution_evidence=true where application_id=?",app);
+  assertThat(preparation.canRetryObservation(app)).isFalse();
+ }
+
+ @Test void endedReadOnlyBrowserDoesNotOwnFreshPreparation(){
+  var browser=browsers.createInspection(app,session,"INITIAL_OBSERVATION_VERIFICATION_"+session);
+  entities.flush();
+  assertThat(preparation.canRetryObservation(app)).isFalse();
+  browsers.terminal(browser.sessionId(),"FAILED","INSPECTION_ASSISTANCE_STOPPED","Fixture inspection ended without employer changes");
+  entities.flush();
+  assertThat(preparation.canRetryObservation(app)).isTrue();
+  assertThat(jdbc.queryForObject("select count(*) from supervised_browser_sessions where opaque_id=?",Integer.class,browser.sessionId())).isEqualTo(1);
+ }
+ @Test void consumedModernAuthorityStillBlocksRetry(){
+  jdbc.update("insert into preparation_execution_authorizations(application_id,session_id,requested_approval_id,requested_plan_hash,result,occurred_at,expires_at,begun_at,legacy_authorization,legacy_execution_evidence) values(?,?,1,repeat('a',64),'AUTHORIZED',now(),now()+interval '1 hour',now(),false,false)",app,session);
+  assertThat(preparation.canRetryObservation(app)).isFalse();
+ }
+
+ @ParameterizedTest @ValueSource(strings={"AUTHORIZED","DISPATCHED","INDETERMINATE","CONFIRMED"})
+ void uploadJournalNeverBecomesFreshObservationAuthority(String state){
+  Long snapshot=jdbc.queryForObject("insert into form_observation_snapshots(form_target_id,preparation_session_id,sequence_number,snapshot_fingerprint,observed_at,created_at) values(?,?,1,repeat('a',64),now(),now()) returning id",Long.class,target,session);
+  Long approval=jdbc.queryForObject("insert into preparation_approvals(application_id,session_id,snapshot_id,snapshot_fingerprint,schema_version,plan_hash,version_number,approval_source,approved_at,created_at) values(?,?,?,repeat('a',64),'1',repeat('b',64),1,'USER',now(),now()) returning id",Long.class,app,session,snapshot);
+  var operation=java.util.UUID.randomUUID();
+  jdbc.update("insert into provider_upload_operations(id,application_id,preparation_approval_id,scope_hash,scope_json,state,expires_at,safe_message) values(?,?,?,repeat('c',64),'{}',?,now()+interval '1 hour','Fixture upload evidence')",operation,app,approval,state);
+  assertThat(preparation.canRetryObservation(app)).isFalse();
+  assertThat(preparation.observationRetryBlocker(app)).contains("outcome check");
+  assertThatThrownBy(()->preparation.retryObservation(app)).hasMessageContaining("safe retry");
+  assertThat(jdbc.queryForObject("select state from provider_upload_operations where id=?",String.class,operation)).isEqualTo(state);
+ }
+
+ @Test void contradictoryProgressCannotBeOverriddenByAFailureFlag(){
+  jdbc.update("insert into observation_diagnostics(session_id,kind,phase,evidence_json) values(?,'PROGRESS','FORM_DISCOVERY',?)",session,PROOF.replace("\"providerMutated\":false","\"providerMutated\":true"));
+  assertThat(preparation.canRetryObservation(app)).isFalse();
+ }
+
 }
