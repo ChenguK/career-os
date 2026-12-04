@@ -135,6 +135,36 @@ git diff --check
   Full execution consent remains bounded to its approved application scope; uploads and
   submission retain distinct technical checks and single-use protections.
 
+## Source formatting
+
+Production TypeScript and TSX use the shared root Prettier configuration: two spaces,
+semicolons, double quotes and a 100-column target. Both packages pin the same development-only
+formatter version. ESLint also requires braces around production control-flow bodies.
+
+```sh
+npm --prefix frontend run format
+npm --prefix frontend run format:check
+npm --prefix frontend run lint
+npm --prefix careeros-worker run format
+npm --prefix careeros-worker run format:check
+npm --prefix careeros-worker run lint
+```
+
+Java uses Spotless with pinned Google Java Format in four-space AOSP style. Long-string
+reflow is disabled so formatting does not rewrite SQL or message construction. Checkstyle's
+single `NeedBraces` rule checks conditional and loop bodies; add missing braces before
+formatting. These tools are development commands, not application runtime dependencies:
+
+```sh
+(cd backend && ./mvnw spotless:apply)
+(cd backend && ./mvnw spotless:check checkstyle:check)
+```
+
+Formatting targets `frontend/src`, worker production TypeScript and `backend/src/main/java`.
+Tests, worker fixtures, migrations, dependencies and build output are excluded from this pass.
+Formatting checks complement lint and regression tests; they do not establish real-employer
+compatibility. Keep logic changes separate from mechanical formatting commits.
+
 ## Architecture references
 
 - [ATS provider architecture](docs/provider-architecture.md)

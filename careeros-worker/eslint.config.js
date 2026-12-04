@@ -6,4 +6,9 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   { languageOptions: { globals: { console: "readonly", process: "readonly", fetch: "readonly" } } },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["**/*.test.ts", "**/*.test.tsx", "src/fixtures/**"],
+    rules: { curly: ["error", "all"] },
+  },
 );
