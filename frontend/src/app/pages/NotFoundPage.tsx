@@ -5,13 +5,9 @@ export default function NotFoundPage() {
     <main className="not-found-page">
       <h1>Page not found</h1>
 
-      <p>
-        The Career OS page you requested does not exist.
-      </p>
+      <p>The Career OS page you requested does not exist.</p>
 
-      <Link to="/dashboard">
-        Return to Dashboard
-    </Link>
+      <Link to="/dashboard">Return to Dashboard</Link>
     </main>
   );
 }

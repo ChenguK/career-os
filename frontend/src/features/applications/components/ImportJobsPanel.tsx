@@ -1,9 +1,6 @@
 import { useState } from "react";
 
-import {
-  persistCsvImport,
-  previewCsvImport,
-} from "../api/applicationsApi";
+import { persistCsvImport, previewCsvImport } from "../api/applicationsApi";
 import type {
   CanonicalImportRow,
   ImportPersistenceResponse,
@@ -49,10 +46,14 @@ function displaySalary(row: ImportPreviewRow): string {
 
 function issues(row: ImportPreviewRow): string[] {
   const all = [...row.errors, ...row.warnings];
-  const visible = row.proposedAction === "SKIP_DUPLICATE"
-    ? all.filter((issue) => issue.field !== "position_title"
-      || !issue.message.toLowerCase().includes("match another job"))
-    : all;
+  const visible =
+    row.proposedAction === "SKIP_DUPLICATE"
+      ? all.filter(
+          (issue) =>
+            issue.field !== "position_title" ||
+            !issue.message.toLowerCase().includes("match another job"),
+        )
+      : all;
   return visible.map((issue) => issue.message);
 }
 
@@ -62,9 +63,7 @@ function safeWebUrl(value: string | null): string | null {
   }
   try {
     const url = new URL(value);
-    return url.protocol === "http:" || url.protocol === "https:"
-      ? value
-      : null;
+    return url.protocol === "http:" || url.protocol === "https:" ? value : null;
   } catch {
     return null;
   }
@@ -81,18 +80,14 @@ function canonicalFields(values: CanonicalImportRow): Record<string, string> {
   );
 }
 
-export default function ImportJobsPanel({
-  onClose,
-  onImportComplete,
-}: ImportJobsPanelProps) {
+export default function ImportJobsPanel({ onClose, onImportComplete }: ImportJobsPanelProps) {
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<ImportPreviewResponse | null>(null);
   const [selectedRows, setSelectedRows] = useState<Set<number>>(new Set());
   const [isLoading, setIsLoading] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [error, setError] = useState("");
-  const [batchResult, setBatchResult] =
-    useState<ImportPersistenceResponse | null>(null);
+  const [batchResult, setBatchResult] = useState<ImportPersistenceResponse | null>(null);
   const [fileInputKey, setFileInputKey] = useState(0);
   const [showHistory, setShowHistory] = useState(false);
 
@@ -113,11 +108,9 @@ export default function ImportJobsPanel({
       const result = await previewCsvImport(file);
       setPreview(result);
       setBatchResult(null);
-      setSelectedRows(new Set(
-        result.rows
-          .filter((row) => row.selectable)
-          .map((row) => row.rowNumber),
-      ));
+      setSelectedRows(
+        new Set(result.rows.filter((row) => row.selectable).map((row) => row.rowNumber)),
+      );
     } catch (caughtError) {
       setPreview(null);
       setSelectedRows(new Set());
@@ -240,9 +233,7 @@ export default function ImportJobsPanel({
 
       {file && (
         <p>
-          Selected: {file.name} ({file.name.toLowerCase().endsWith(".xlsx")
-            ? "XLSX"
-            : "CSV"})
+          Selected: {file.name} ({file.name.toLowerCase().endsWith(".xlsx") ? "XLSX" : "CSV"})
         </p>
       )}
 
@@ -268,16 +259,27 @@ export default function ImportJobsPanel({
             <table className="tracker-table import-preview-table">
               <thead>
                 <tr>
-                  <th>Row</th><th>Company</th><th>Position Title</th>
-                  <th>Status</th><th>Priority</th><th>Match Score</th>
-                  <th>Location</th><th>Work Arrangement</th><th>Salary</th>
-                  <th>Application URL</th><th>Result</th><th>Issues</th>
+                  <th>Row</th>
+                  <th>Company</th>
+                  <th>Position Title</th>
+                  <th>Status</th>
+                  <th>Priority</th>
+                  <th>Match Score</th>
+                  <th>Location</th>
+                  <th>Work Arrangement</th>
+                  <th>Salary</th>
+                  <th>Application URL</th>
+                  <th>Result</th>
+                  <th>Issues</th>
                   <th>Select</th>
                 </tr>
               </thead>
               <tbody>
                 {preview.rows.map((row) => (
-                  <tr key={row.rowNumber} className={`import-result--${row.proposedAction.toLowerCase()}`}>
+                  <tr
+                    key={row.rowNumber}
+                    className={`import-result--${row.proposedAction.toLowerCase()}`}
+                  >
                     <td>{row.rowNumber}</td>
                     <td>{row.values.companyName ?? "—"}</td>
                     <td>{row.values.positionTitle ?? "—"}</td>
@@ -289,16 +291,28 @@ export default function ImportJobsPanel({
                     <td>{displaySalary(row)}</td>
                     <td>
                       {safeWebUrl(row.values.applicationUrl) ? (
-                        <a href={safeWebUrl(row.values.applicationUrl) ?? undefined} target="_blank" rel="noreferrer">
+                        <a
+                          href={safeWebUrl(row.values.applicationUrl) ?? undefined}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
                           Open
                         </a>
-                      ) : (row.values.applicationUrl ?? "—")}
+                      ) : (
+                        (row.values.applicationUrl ?? "—")
+                      )}
                     </td>
                     <td>{RESULT_LABELS[row.proposedAction]}</td>
                     <td>
                       {issues(row).length > 0 ? (
-                        <ul>{issues(row).map((issue) => <li key={issue}>{issue}</li>)}</ul>
-                      ) : "—"}
+                        <ul>
+                          {issues(row).map((issue) => (
+                            <li key={issue}>{issue}</li>
+                          ))}
+                        </ul>
+                      ) : (
+                        "—"
+                      )}
                     </td>
                     <td>
                       <input
@@ -320,9 +334,7 @@ export default function ImportJobsPanel({
             disabled={selectedRows.size === 0 || isImporting || Boolean(batchResult)}
             onClick={handleImportSelected}
           >
-            {isImporting
-              ? "Importing selected…"
-              : `Import Selected (${selectedRows.size})`}
+            {isImporting ? "Importing selected…" : `Import Selected (${selectedRows.size})`}
           </button>
 
           {batchResult && (
@@ -336,8 +348,9 @@ export default function ImportJobsPanel({
                 <span>{batchResult.failed} Failed</span>
               </div>
               {batchResult.rows
-                .filter((row) => row.status.startsWith("FAILED")
-                  || row.status === "SKIPPED_DUPLICATE")
+                .filter(
+                  (row) => row.status.startsWith("FAILED") || row.status === "SKIPPED_DUPLICATE",
+                )
                 .map((row) => (
                   <p key={row.rowNumber}>
                     Row {row.rowNumber}: {[...row.errors, ...row.warnings].join("; ")}

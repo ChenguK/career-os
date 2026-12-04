@@ -1,15 +1,8 @@
-import {
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { getApplications, getApplicationTracker } from "../../applications/api/applicationsApi";
-import type {
-  Application,
-  ApplicationStatus,
-} from "../../applications/types/application";
+import type { Application, ApplicationStatus } from "../../applications/types/application";
 import { getCompanies } from "../../companies/api/companiesApi";
 import type { Company } from "../../companies/types/company";
 import { getJobs } from "../../jobs/api/jobsApi";
@@ -25,12 +18,7 @@ interface UpcomingInterview {
   dateTime: string;
 }
 
-const terminalStatuses: ApplicationStatus[] = [
-  "OFFER",
-  "REJECTED",
-  "WITHDRAWN",
-  "CLOSED",
-];
+const terminalStatuses: ApplicationStatus[] = ["OFFER", "REJECTED", "WITHDRAWN", "CLOSED"];
 
 const activeInterviewStatuses: ApplicationStatus[] = [
   "PHONE_SCREEN",
@@ -68,9 +56,7 @@ function formatDate(value: string): string {
     month: "short",
     day: "numeric",
     year: "numeric",
-  }).format(
-    new Date(year, month - 1, day),
-  );
+  }).format(new Date(year, month - 1, day));
 }
 
 function formatDateTime(value: string): string {
@@ -84,16 +70,29 @@ function formatDateTime(value: string): string {
 }
 
 export default function DashboardPage() {
-  const [needsYouCount,setNeedsYouCount]=useState<number|null>(null);
-  useEffect(()=>{let active=true;void getApplicationTracker({needsMe:true,size:1}).then(page=>{if(active)setNeedsYouCount(page.totalRows);}).catch(()=>{if(active)setNeedsYouCount(null);});return()=>{active=false;};},[]);
-  const [applications, setApplications] =
-    useState<Application[]>([]);
+  const [needsYouCount, setNeedsYouCount] = useState<number | null>(null);
+  useEffect(() => {
+    let active = true;
+    void getApplicationTracker({ needsMe: true, size: 1 })
+      .then((page) => {
+        if (active) {
+          setNeedsYouCount(page.totalRows);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setNeedsYouCount(null);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+  const [applications, setApplications] = useState<Application[]>([]);
 
-  const [jobs, setJobs] =
-    useState<JobOpportunity[]>([]);
+  const [jobs, setJobs] = useState<JobOpportunity[]>([]);
 
-  const [companies, setCompanies] =
-    useState<Company[]>([]);
+  const [companies, setCompanies] = useState<Company[]>([]);
 
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
@@ -106,11 +105,7 @@ export default function DashboardPage() {
       setError("");
 
       try {
-        const [
-          applicationResults,
-          jobResults,
-          companyResults,
-        ] = await Promise.all([
+        const [applicationResults, jobResults, companyResults] = await Promise.all([
           getApplications(),
           getJobs(),
           getCompanies(),
@@ -147,63 +142,38 @@ export default function DashboardPage() {
 
   const activeInterviews = useMemo(
     () =>
-      applications.filter((application) =>
-        activeInterviewStatuses.includes(
-          application.status,
-        ),
-      ).length,
+      applications.filter((application) => activeInterviewStatuses.includes(application.status))
+        .length,
     [applications],
   );
 
   const offers = useMemo(
-    () =>
-      applications.filter(
-        (application) =>
-          application.status === "OFFER",
-      ).length,
+    () => applications.filter((application) => application.status === "OFFER").length,
     [applications],
   );
 
   const highPriorityJobs = useMemo(
-    () =>
-      jobs.filter(
-        (job) =>
-          job.priority === 1 ||
-          job.priority === 2,
-      ).length,
+    () => jobs.filter((job) => job.priority === 1 || job.priority === 2).length,
     [jobs],
   );
 
   const unappliedHighPriorityJobs = useMemo(() => {
-  const appliedJobIds = new Set(
-    applications.map(
-      (application) => application.jobOpportunityId,
-    ),
-  );
+    const appliedJobIds = new Set(applications.map((application) => application.jobOpportunityId));
 
-  return jobs.filter(
-    (job) =>
-      (job.priority === 1 || job.priority === 2) &&
-      !appliedJobIds.has(job.id),
+    return jobs.filter(
+      (job) => (job.priority === 1 || job.priority === 2) && !appliedJobIds.has(job.id),
     );
-    }, [applications, jobs]);
+  }, [applications, jobs]);
 
   const dreamCompanies = useMemo(
-    () =>
-      companies.filter(
-        (company) => company.dreamCompany,
-      ).length,
+    () => companies.filter((company) => company.dreamCompany).length,
     [companies],
   );
 
   const preparingApplications = useMemo(
-  () =>
-    applications.filter(
-      (application) =>
-        application.status === "PREPARING",
-    ),
+    () => applications.filter((application) => application.status === "PREPARING"),
     [applications],
-    );
+  );
 
   const followUpsDue = useMemo(
     () =>
@@ -213,20 +183,14 @@ export default function DashboardPage() {
             return false;
           }
 
-          if (
-            terminalStatuses.includes(
-              application.status,
-            )
-          ) {
+          if (terminalStatuses.includes(application.status)) {
             return false;
           }
 
           return application.followUpDate <= today;
         })
         .sort((first, second) =>
-          (first.followUpDate ?? "").localeCompare(
-            second.followUpDate ?? "",
-          ),
+          (first.followUpDate ?? "").localeCompare(second.followUpDate ?? ""),
         ),
     [applications, today],
   );
@@ -275,24 +239,19 @@ export default function DashboardPage() {
     });
 
     return results.sort(
-      (first, second) =>
-        new Date(first.dateTime).getTime() -
-        new Date(second.dateTime).getTime(),
+      (first, second) => new Date(first.dateTime).getTime() - new Date(second.dateTime).getTime(),
     );
   }, [applications]);
 
   const actionCount =
-        followUpsDue.length +
-        preparingApplications.length +
-        upcomingInterviews.length +
-        unappliedHighPriorityJobs.length;
-
+    followUpsDue.length +
+    preparingApplications.length +
+    upcomingInterviews.length +
+    unappliedHighPriorityJobs.length;
 
   const statusCounts = useMemo(() => {
     const counts = Object.fromEntries(
-      Object.keys(statusLabels).map(
-        (status) => [status, 0],
-      ),
+      Object.keys(statusLabels).map((status) => [status, 0]),
     ) as Record<ApplicationStatus, number>;
 
     applications.forEach((application) => {
@@ -323,17 +282,21 @@ export default function DashboardPage() {
       <header>
         <p>Career OS</p>
         <h1>Dashboard</h1>
-        <p>
-          Your job search at a glance and the next
-          actions that need your attention.
-        </p>
+        <p>Your job search at a glance and the next actions that need your attention.</p>
       </header>
 
-      <section
-        className="dashboard-stats"
-        aria-label="Career summary"
-      >
-        <article className="dashboard-stat needs-you-tile"><Link to="/applications?needsYou=true">Needs You</Link><strong>{needsYouCount??"—"}</strong><span>{needsYouCount===0?"You're all caught up. No applications currently need your action.":needsYouCount===null?"Attention count unavailable. Open tracker to retry.":`${needsYouCount} application${needsYouCount===1?"":"s"} waiting for your attention`}</span></article>
+      <section className="dashboard-stats" aria-label="Career summary">
+        <article className="dashboard-stat needs-you-tile">
+          <Link to="/applications?needsYou=true">Needs You</Link>
+          <strong>{needsYouCount ?? "—"}</strong>
+          <span>
+            {needsYouCount === 0
+              ? "You're all caught up. No applications currently need your action."
+              : needsYouCount === null
+                ? "Attention count unavailable. Open tracker to retry."
+                : `${needsYouCount} application${needsYouCount === 1 ? "" : "s"} waiting for your attention`}
+          </span>
+        </article>
         <article className="dashboard-stat">
           <span>Applications</span>
           <strong>{applications.length}</strong>
@@ -366,163 +329,124 @@ export default function DashboardPage() {
       </section>
 
       <section aria-labelledby="todays-actions-heading">
-  <h2 id="todays-actions-heading">
-    Today's Actions
-  </h2>
-
-  <p>
-    {actionCount === 0
-      ? "You're caught up."
-      : `${actionCount} action${
-          actionCount === 1 ? "" : "s"
-        } need attention.`}
-  </p>
-
-  <div className="dashboard-list">
-    {followUpsDue.map((application) => (
-      <article
-        className="dashboard-item"
-        key={`follow-up-${application.id}`}
-      >
-        <h3>Follow up</h3>
-
-        <p>{application.positionTitle}</p>
-
-        {application.companyName && (
-          <p>{application.companyName}</p>
-        )}
+        <h2 id="todays-actions-heading">Today's Actions</h2>
 
         <p>
-          Due{" "}
-          {formatDate(
-            application.followUpDate!,
-          )}
+          {actionCount === 0
+            ? "You're caught up."
+            : `${actionCount} action${actionCount === 1 ? "" : "s"} need attention.`}
         </p>
-        <Link
-          to="/applications"
-          state={dashboardHandoffState({
-            action: "FOLLOW_UP",
-            jobOpportunityId: application.jobOpportunityId,
-            applicationId: application.id,
-          })}
-        >
-          Open follow-up
-        </Link>
-      </article>
-    ))}
 
-    {preparingApplications.map((application) => (
-      <article
-        className="dashboard-item"
-        key={`preparing-${application.id}`}
-      >
-        <h3>Finish application</h3>
+        <div className="dashboard-list">
+          {followUpsDue.map((application) => (
+            <article className="dashboard-item" key={`follow-up-${application.id}`}>
+              <h3>Follow up</h3>
 
-        <p>{application.positionTitle}</p>
+              <p>{application.positionTitle}</p>
 
-        {application.companyName && (
-          <p>{application.companyName}</p>
-        )}
-        <Link
-          to="/applications"
-          state={dashboardHandoffState({
-            action: "FINISH_APPLICATION",
-            jobOpportunityId: application.jobOpportunityId,
-            applicationId: application.id,
-          })}
-        >
-          Finish application
-        </Link>
-      </article>
-    ))}
+              {application.companyName && <p>{application.companyName}</p>}
 
-    {upcomingInterviews.map((interview) => (
-      <article
-        className="dashboard-item"
-        key={`interview-${interview.applicationId}-${interview.type}`}
-      >
-        <h3>Prepare for {interview.type}</h3>
+              <p>Due {formatDate(application.followUpDate!)}</p>
+              <Link
+                to="/applications"
+                state={dashboardHandoffState({
+                  action: "FOLLOW_UP",
+                  jobOpportunityId: application.jobOpportunityId,
+                  applicationId: application.id,
+                })}
+              >
+                Open follow-up
+              </Link>
+            </article>
+          ))}
 
-        <p>{interview.positionTitle}</p>
+          {preparingApplications.map((application) => (
+            <article className="dashboard-item" key={`preparing-${application.id}`}>
+              <h3>Finish application</h3>
 
-        {interview.companyName && (
-          <p>{interview.companyName}</p>
-        )}
+              <p>{application.positionTitle}</p>
 
-        <p>
-          {formatDateTime(interview.dateTime)}
-        </p>
-        <Link
-          to="/applications"
-          state={dashboardHandoffState({
-            action: "PREPARE_INTERVIEW",
-            jobOpportunityId: interview.jobOpportunityId,
-            applicationId: interview.applicationId,
-          })}
-        >
-          Prepare for interview
-        </Link>
-      </article>
-    ))}
+              {application.companyName && <p>{application.companyName}</p>}
+              <Link
+                to="/applications"
+                state={dashboardHandoffState({
+                  action: "FINISH_APPLICATION",
+                  jobOpportunityId: application.jobOpportunityId,
+                  applicationId: application.id,
+                })}
+              >
+                Finish application
+              </Link>
+            </article>
+          ))}
 
-    {unappliedHighPriorityJobs.map((job) => (
-      <article
-        className="dashboard-item"
-        key={`job-${job.id}`}
-      >
-        <h3>Apply to priority job</h3>
+          {upcomingInterviews.map((interview) => (
+            <article
+              className="dashboard-item"
+              key={`interview-${interview.applicationId}-${interview.type}`}
+            >
+              <h3>Prepare for {interview.type}</h3>
 
-        <p>{job.positionTitle}</p>
+              <p>{interview.positionTitle}</p>
 
-        {job.companyName && (
-          <p>{job.companyName}</p>
-        )}
+              {interview.companyName && <p>{interview.companyName}</p>}
 
-        <p>Priority {job.priority}</p>
-        <Link
-          to="/applications"
-          state={dashboardHandoffState({
-            action: "APPLY",
-            jobOpportunityId: job.id,
-          })}
-        >
-          Start application
-        </Link>
-      </article>
-        ))}
-    </div>
-    </section>
+              <p>{formatDateTime(interview.dateTime)}</p>
+              <Link
+                to="/applications"
+                state={dashboardHandoffState({
+                  action: "PREPARE_INTERVIEW",
+                  jobOpportunityId: interview.jobOpportunityId,
+                  applicationId: interview.applicationId,
+                })}
+              >
+                Prepare for interview
+              </Link>
+            </article>
+          ))}
+
+          {unappliedHighPriorityJobs.map((job) => (
+            <article className="dashboard-item" key={`job-${job.id}`}>
+              <h3>Apply to priority job</h3>
+
+              <p>{job.positionTitle}</p>
+
+              {job.companyName && <p>{job.companyName}</p>}
+
+              <p>Priority {job.priority}</p>
+              <Link
+                to="/applications"
+                state={dashboardHandoffState({
+                  action: "APPLY",
+                  jobOpportunityId: job.id,
+                })}
+              >
+                Start application
+              </Link>
+            </article>
+          ))}
+        </div>
+      </section>
 
       <section aria-labelledby="needs-attention-heading">
-        <h2 id="needs-attention-heading">
-          Needs Attention
-        </h2>
+        <h2 id="needs-attention-heading">Needs Attention</h2>
 
         {followUpsDue.length === 0 ? (
           <p>No application follow-ups are due.</p>
         ) : (
           <div className="dashboard-list">
             {followUpsDue.map((application) => (
-              <article
-                className="dashboard-item"
-                key={application.id}
-              >
+              <article className="dashboard-item" key={application.id}>
                 <h3>{application.positionTitle}</h3>
 
-                {application.companyName && (
-                  <p>{application.companyName}</p>
-                )}
+                {application.companyName && <p>{application.companyName}</p>}
 
                 <p>
-                  <strong>Follow up:</strong>{" "}
-                  {formatDate(
-                    application.followUpDate!,
-                  )}
+                  <strong>Follow up:</strong> {formatDate(application.followUpDate!)}
                 </p>
 
                 <p>
-                  <strong>Status:</strong>{" "}
-                  {statusLabels[application.status]}
+                  <strong>Status:</strong> {statusLabels[application.status]}
                 </p>
               </article>
             ))}
@@ -530,12 +454,8 @@ export default function DashboardPage() {
         )}
       </section>
 
-      <section
-        aria-labelledby="upcoming-interviews-heading"
-      >
-        <h2 id="upcoming-interviews-heading">
-          Upcoming Interviews
-        </h2>
+      <section aria-labelledby="upcoming-interviews-heading">
+        <h2 id="upcoming-interviews-heading">Upcoming Interviews</h2>
 
         {upcomingInterviews.length === 0 ? (
           <p>No upcoming interviews are scheduled.</p>
@@ -548,13 +468,10 @@ export default function DashboardPage() {
               >
                 <h3>{interview.positionTitle}</h3>
 
-                {interview.companyName && (
-                  <p>{interview.companyName}</p>
-                )}
+                {interview.companyName && <p>{interview.companyName}</p>}
 
                 <p>
-                  <strong>{interview.type}:</strong>{" "}
-                  {formatDateTime(interview.dateTime)}
+                  <strong>{interview.type}:</strong> {formatDateTime(interview.dateTime)}
                 </p>
               </article>
             ))}
@@ -563,25 +480,17 @@ export default function DashboardPage() {
       </section>
 
       <section aria-labelledby="pipeline-heading">
-        <h2 id="pipeline-heading">
-          Hiring Pipeline
-        </h2>
+        <h2 id="pipeline-heading">Hiring Pipeline</h2>
 
         <div className="pipeline-grid">
-          {(
-            Object.entries(statusLabels) as [
-              ApplicationStatus,
-              string,
-            ][]
-          ).map(([status, label]) => (
-            <article
-              className="pipeline-item"
-              key={status}
-            >
-              <span>{label}</span>
-              <strong>{statusCounts[status]}</strong>
-            </article>
-          ))}
+          {(Object.entries(statusLabels) as [ApplicationStatus, string][]).map(
+            ([status, label]) => (
+              <article className="pipeline-item" key={status}>
+                <span>{label}</span>
+                <strong>{statusCounts[status]}</strong>
+              </article>
+            ),
+          )}
         </div>
       </section>
     </main>

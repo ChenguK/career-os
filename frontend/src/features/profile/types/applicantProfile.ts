@@ -30,7 +30,8 @@ export interface ApplicantProfile {
   updatedAt: string | null;
 }
 
-export type NarrativePolicy = "ALWAYS_WHEN_AVAILABLE" | "ONLY_WHEN_PROVIDER_REQUIRED" | "ASK_ME" | "NEVER";
+export type NarrativePolicy =
+  "ALWAYS_WHEN_AVAILABLE" | "ONLY_WHEN_PROVIDER_REQUIRED" | "ASK_ME" | "NEVER";
 
 export interface ApplicantProfileInput {
   firstName: string;
@@ -78,9 +79,7 @@ export const emptyApplicantProfileInput: ApplicantProfileInput = {
   narrativePolicy: "ASK_ME",
 };
 
-export function profileToInput(
-  profile: ApplicantProfile,
-): ApplicantProfileInput {
+export function profileToInput(profile: ApplicantProfile): ApplicantProfileInput {
   return {
     firstName: profile.firstName ?? "",
     lastName: profile.lastName ?? "",

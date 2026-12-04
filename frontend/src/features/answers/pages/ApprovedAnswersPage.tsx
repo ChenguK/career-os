@@ -9,27 +9,22 @@ import {
   updateApprovedAnswer,
 } from "../api/approvedAnswersApi";
 import ApprovedAnswerForm from "../components/ApprovedAnswerForm";
-import type {
-  ApprovedAnswer,
-  ApprovedAnswerInput,
-} from "../types/approvedAnswer";
-import {
-  answerToInput,
-  emptyApprovedAnswerInput,
-} from "../types/approvedAnswer";
+import type { ApprovedAnswer, ApprovedAnswerInput } from "../types/approvedAnswer";
+import { answerToInput, emptyApprovedAnswerInput } from "../types/approvedAnswer";
 
 function displayValue(answer: ApprovedAnswer): string {
-  const text = answer.answerSource === "APPLICANT_PROFILE"
-    ? answer.resolvedTextValue
-    : answer.textValue;
-  const bool = answer.answerSource === "APPLICANT_PROFILE"
-    ? answer.resolvedBooleanValue
-    : answer.booleanValue;
-  const number = answer.answerSource === "APPLICANT_PROFILE"
-    ? answer.resolvedNumberValue
-    : answer.numberValue;
-  if (text !== null) return text;
-  if (bool !== null) return bool ? "Yes" : "No";
+  const text =
+    answer.answerSource === "APPLICANT_PROFILE" ? answer.resolvedTextValue : answer.textValue;
+  const bool =
+    answer.answerSource === "APPLICANT_PROFILE" ? answer.resolvedBooleanValue : answer.booleanValue;
+  const number =
+    answer.answerSource === "APPLICANT_PROFILE" ? answer.resolvedNumberValue : answer.numberValue;
+  if (text !== null) {
+    return text;
+  }
+  if (bool !== null) {
+    return bool ? "Yes" : "No";
+  }
   if (number !== null) {
     return answer.resolvedCurrency
       ? `${number.toLocaleString()} ${answer.resolvedCurrency}`
@@ -49,13 +44,28 @@ export default function ApprovedAnswersPage() {
   useEffect(() => {
     let cancelled = false;
     getApprovedAnswers()
-      .then((result) => { if (!cancelled) setAnswers(result); })
-      .catch((caughtError: unknown) => {
-        if (!cancelled) setError(caughtError instanceof Error
-          ? caughtError.message : "Approved answers could not be loaded.");
+      .then((result) => {
+        if (!cancelled) {
+          setAnswers(result);
+        }
       })
-      .finally(() => { if (!cancelled) setIsLoading(false); });
-    return () => { cancelled = true; };
+      .catch((caughtError: unknown) => {
+        if (!cancelled) {
+          setError(
+            caughtError instanceof Error
+              ? caughtError.message
+              : "Approved answers could not be loaded.",
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const editing = useMemo(
@@ -64,9 +74,11 @@ export default function ApprovedAnswersPage() {
   );
 
   function replace(updated: ApprovedAnswer) {
-    setAnswers((current) => current
-      .map((answer) => answer.id === updated.id ? updated : answer)
-      .sort((a, b) => a.canonicalKey.localeCompare(b.canonicalKey)));
+    setAnswers((current) =>
+      current
+        .map((answer) => (answer.id === updated.id ? updated : answer))
+        .sort((a, b) => a.canonicalKey.localeCompare(b.canonicalKey)),
+    );
   }
 
   async function save(input: ApprovedAnswerInput) {
@@ -78,8 +90,9 @@ export default function ApprovedAnswersPage() {
       setMessage("Answer saved. Semantic changes require explicit re-approval.");
     } else {
       const created = await createApprovedAnswer(input);
-      setAnswers((current) => [...current, created]
-        .sort((a, b) => a.canonicalKey.localeCompare(b.canonicalKey)));
+      setAnswers((current) =>
+        [...current, created].sort((a, b) => a.canonicalKey.localeCompare(b.canonicalKey)),
+      );
       setMessage("Answer saved. Approve it explicitly when ready.");
     }
   }
@@ -92,27 +105,32 @@ export default function ApprovedAnswersPage() {
       if (action === "delete") {
         await deleteApprovedAnswer(id);
         setAnswers((current) => current.filter((answer) => answer.id !== id));
-        if (editingId === id) setEditingId(null);
+        if (editingId === id) {
+          setEditingId(null);
+        }
         setMessage("Approved answer deleted.");
       } else {
-        const updated = action === "approve"
-          ? await approveAnswer(id)
-          : await revokeAnswer(id);
+        const updated = action === "approve" ? await approveAnswer(id) : await revokeAnswer(id);
         replace(updated);
-        setMessage(action === "approve"
-          ? "Answer explicitly approved."
-          : "Answer approval revoked.");
+        setMessage(
+          action === "approve" ? "Answer explicitly approved." : "Answer approval revoked.",
+        );
       }
     } catch (caughtError) {
-      setError(caughtError instanceof Error
-        ? caughtError.message : "The answer could not be updated.");
+      setError(
+        caughtError instanceof Error ? caughtError.message : "The answer could not be updated.",
+      );
     } finally {
       setBusyId(null);
     }
   }
 
   if (isLoading) {
-    return <main className="approved-answers-page"><p>Loading approved answers...</p></main>;
+    return (
+      <main className="approved-answers-page">
+        <p>Loading approved answers...</p>
+      </main>
+    );
   }
 
   return (
@@ -121,8 +139,8 @@ export default function ApprovedAnswersPage() {
         <p>Career OS</p>
         <h1>Approved Answers</h1>
         <p>
-          Remember answers you have explicitly reviewed. CareerOS does not use
-          these answers in applications automatically.
+          Remember answers you have explicitly reviewed. CareerOS does not use these answers in
+          applications automatically.
         </p>
       </header>
       {error && <p role="alert">{error}</p>}
@@ -151,31 +169,61 @@ export default function ApprovedAnswersPage() {
                   </div>
                   <strong>{answer.classification.replaceAll("_", " ")}</strong>
                 </div>
-                <p><strong>Answer:</strong> {displayValue(answer)}</p>
+                <p>
+                  <strong>Answer:</strong> {displayValue(answer)}
+                </p>
                 <p>
                   {answer.userApproved ? "User approved" : "Not approved"}
                   {answer.effectiveReusable && " · Ready for future reuse"}
                 </p>
                 {answer.answerSource === "APPLICANT_PROFILE" && !answer.authorityAvailable && (
                   <p className="answer-authority-warning">
-                    The Applicant Profile is unverified or this value is unknown.
-                    This answer is not safe for reuse.
+                    The Applicant Profile is unverified or this value is unknown. This answer is not
+                    safe for reuse.
                   </p>
                 )}
-                {answer.notes && <p><strong>Notes:</strong> {answer.notes}</p>}
+                {answer.notes && (
+                  <p>
+                    <strong>Notes:</strong> {answer.notes}
+                  </p>
+                )}
                 <div className="approved-answer-actions">
-                  <button type="button" onClick={() => setEditingId(answer.id)}
-                    disabled={busyId !== null}>Edit</button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingId(answer.id)}
+                    disabled={busyId !== null}
+                  >
+                    Edit
+                  </button>
                   {answer.userApproved ? (
-                    <button type="button" onClick={() => void act(answer.id, "revoke")}
-                      disabled={busyId !== null}>Revoke approval</button>
+                    <button
+                      type="button"
+                      onClick={() => void act(answer.id, "revoke")}
+                      disabled={busyId !== null}
+                    >
+                      Revoke approval
+                    </button>
                   ) : (
-                    <button type="button" onClick={() => void act(answer.id, "approve")}
-                      disabled={busyId !== null || answer.classification === "UNKNOWN"
-                        || !answer.authorityAvailable}>Approve</button>
+                    <button
+                      type="button"
+                      onClick={() => void act(answer.id, "approve")}
+                      disabled={
+                        busyId !== null ||
+                        answer.classification === "UNKNOWN" ||
+                        !answer.authorityAvailable
+                      }
+                    >
+                      Approve
+                    </button>
                   )}
-                  <button type="button" className="destructive-action" onClick={() => void act(answer.id, "delete")}
-                    disabled={busyId !== null}>Delete</button>
+                  <button
+                    type="button"
+                    className="destructive-action"
+                    onClick={() => void act(answer.id, "delete")}
+                    disabled={busyId !== null}
+                  >
+                    Delete
+                  </button>
                 </div>
               </article>
             ))}

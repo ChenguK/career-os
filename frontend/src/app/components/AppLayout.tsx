@@ -1,8 +1,4 @@
-import {
-  NavLink,
-  Outlet,
-  useLocation,
-} from "react-router-dom";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useState } from "react";
 import CareerOSBrand from "./CareerOSBrand";
 
@@ -16,44 +12,23 @@ export default function AppLayout() {
 
   return (
     <>
-      <nav
-        className="app-navigation"
-        aria-label="Main navigation"
-      >
-        <NavLink to="/dashboard" aria-label="CareerOS home"><CareerOSBrand/></NavLink>
-        <NavLink
-            to="/dashboard"
-            className={({ isActive }) =>
-                isActive ? "active" : undefined
-            }
-            >
-            Dashboard
+      <nav className="app-navigation" aria-label="Main navigation">
+        <NavLink to="/dashboard" aria-label="CareerOS home">
+          <CareerOSBrand />
+        </NavLink>
+        <NavLink to="/dashboard" className={({ isActive }) => (isActive ? "active" : undefined)}>
+          Dashboard
         </NavLink>
 
-        <NavLink
-          to="/applications"
-          className={({ isActive }) =>
-            isActive ? "active" : undefined
-          }
-        >
+        <NavLink to="/applications" className={({ isActive }) => (isActive ? "active" : undefined)}>
           Applications
         </NavLink>
 
-        <NavLink
-          to="/jobs"
-          className={({ isActive }) =>
-            isActive ? "active" : undefined
-          }
-        >
+        <NavLink to="/jobs" className={({ isActive }) => (isActive ? "active" : undefined)}>
           Jobs
         </NavLink>
 
-        <NavLink
-          to="/companies"
-          className={({ isActive }) =>
-            isActive ? "active" : undefined
-          }
-        >
+        <NavLink to="/companies" className={({ isActive }) => (isActive ? "active" : undefined)}>
           Companies
         </NavLink>
 
@@ -63,7 +38,9 @@ export default function AppLayout() {
           onMouseLeave={() => setProfileMenuOpen(false)}
           onFocus={() => setProfileMenuOpen(true)}
           onBlur={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget)) closeProfileMenu();
+            if (!event.currentTarget.contains(event.relatedTarget)) {
+              closeProfileMenu();
+            }
           }}
           onKeyDown={(event) => {
             if (event.key === "Escape") {
@@ -74,7 +51,11 @@ export default function AppLayout() {
         >
           <button
             type="button"
-            className={location.pathname === "/profile" || location.pathname === "/materials" ? "active" : undefined}
+            className={
+              location.pathname === "/profile" || location.pathname === "/materials"
+                ? "active"
+                : undefined
+            }
             aria-haspopup="menu"
             aria-expanded={profileMenuOpen}
             onClick={() => setProfileMenuOpen(true)}
@@ -83,13 +64,19 @@ export default function AppLayout() {
           </button>
           {profileMenuOpen && (
             <div className="app-navigation__menu" role="menu">
-              <NavLink to="/profile" role="menuitem" onClick={closeProfileMenu}>Profile</NavLink>
-              <NavLink to="/materials" role="menuitem" onClick={closeProfileMenu}>Materials</NavLink>
+              <NavLink to="/profile" role="menuitem" onClick={closeProfileMenu}>
+                Profile
+              </NavLink>
+              <NavLink to="/materials" role="menuitem" onClick={closeProfileMenu}>
+                Materials
+              </NavLink>
             </div>
           )}
         </div>
 
-        <NavLink to="/questions" className={({ isActive }) => isActive ? "active" : undefined}>Questions &amp; Answers</NavLink>
+        <NavLink to="/questions" className={({ isActive }) => (isActive ? "active" : undefined)}>
+          Questions &amp; Answers
+        </NavLink>
       </nav>
 
       <Outlet />

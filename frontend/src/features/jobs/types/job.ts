@@ -1,8 +1,4 @@
-export type RemoteType =
-  | "REMOTE"
-  | "HYBRID"
-  | "ONSITE"
-  | "UNKNOWN";
+export type RemoteType = "REMOTE" | "HYBRID" | "ONSITE" | "UNKNOWN";
 
 export interface JobOpportunity {
   id: number;

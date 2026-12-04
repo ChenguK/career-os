@@ -1,24 +1,11 @@
-import {
-  type ChangeEvent,
-  useCallback,
-  useEffect,
-  useState,
-} from "react";
+import { type ChangeEvent, useCallback, useEffect, useState } from "react";
 
-import {
-  createCompany,
-  deleteCompany,
-  getCompanies,
-  updateCompany,
-} from "../api/companiesApi";
+import { createCompany, deleteCompany, getCompanies, updateCompany } from "../api/companiesApi";
 import CompanyForm from "../components/CompanyForm";
 import { emptyCompanyInput } from "../types/companyFormDefaults";
 import CompanyList from "../components/CompanyList";
 import { useDebouncedValue } from "../../../shared/hooks/useDebouncedValue";
-import type {
-  Company,
-  CompanyInput,
-} from "../types/company";
+import type { Company, CompanyInput } from "../types/company";
 
 function companyToInput(company: Company): CompanyInput {
   return {
@@ -39,11 +26,8 @@ function companyToInput(company: Company): CompanyInput {
 
 export default function CompaniesPage() {
   const [companies, setCompanies] = useState<Company[]>([]);
-  const [editingCompany, setEditingCompany] =
-    useState<Company | null>(null);
-  const [deletingId, setDeletingId] = useState<number | null>(
-    null,
-  );
+  const [editingCompany, setEditingCompany] = useState<Company | null>(null);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
   const [search, setSearch] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
@@ -60,9 +44,7 @@ export default function CompaniesPage() {
       setCompanies(results);
     } catch (caughtError) {
       setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "Companies could not be loaded.",
+        caughtError instanceof Error ? caughtError.message : "Companies could not be loaded.",
       );
     } finally {
       setIsLoading(false);
@@ -70,43 +52,39 @@ export default function CompaniesPage() {
   }, []);
 
   useEffect(() => {
-  let isCancelled = false;
+    let isCancelled = false;
 
-  async function fetchCompanies() {
-    setIsLoading(true);
-    setError("");
+    async function fetchCompanies() {
+      setIsLoading(true);
+      setError("");
 
-    try {
-      const results = await getCompanies(debouncedSearch);
+      try {
+        const results = await getCompanies(debouncedSearch);
 
-      if (!isCancelled) {
-        setCompanies(results);
-      }
-    } catch (caughtError) {
-      if (!isCancelled) {
-        setError(
-          caughtError instanceof Error
-            ? caughtError.message
-            : "Companies could not be loaded.",
-        );
-      }
-    } finally {
-      if (!isCancelled) {
-        setIsLoading(false);
+        if (!isCancelled) {
+          setCompanies(results);
+        }
+      } catch (caughtError) {
+        if (!isCancelled) {
+          setError(
+            caughtError instanceof Error ? caughtError.message : "Companies could not be loaded.",
+          );
+        }
+      } finally {
+        if (!isCancelled) {
+          setIsLoading(false);
+        }
       }
     }
-  }
 
-  void fetchCompanies();
+    void fetchCompanies();
 
     return () => {
       isCancelled = true;
     };
   }, [debouncedSearch]);
 
-  async function handleCreate(
-    input: CompanyInput,
-  ): Promise<Company> {
+  async function handleCreate(input: CompanyInput): Promise<Company> {
     const company = await createCompany(input);
 
     setSearch("");
@@ -116,17 +94,12 @@ export default function CompaniesPage() {
     return company;
   }
 
-  async function handleUpdate(
-    input: CompanyInput,
-  ): Promise<Company> {
+  async function handleUpdate(input: CompanyInput): Promise<Company> {
     if (!editingCompany) {
       throw new Error("No company has been selected for editing.");
     }
 
-    const company = await updateCompany(
-      editingCompany.id,
-      input,
-    );
+    const company = await updateCompany(editingCompany.id, input);
 
     setEditingCompany(null);
     setMessage(`${company.name} was updated.`);
@@ -136,9 +109,7 @@ export default function CompaniesPage() {
   }
 
   async function handleDelete(company: Company) {
-    const confirmed = window.confirm(
-      `Delete ${company.name}? This action cannot be undone.`,
-    );
+    const confirmed = window.confirm(`Delete ${company.name}? This action cannot be undone.`);
 
     if (!confirmed) {
       return;
@@ -159,9 +130,7 @@ export default function CompaniesPage() {
       await loadCompanies(search);
     } catch (caughtError) {
       setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "The company could not be deleted.",
+        caughtError instanceof Error ? caughtError.message : "The company could not be deleted.",
       );
     } finally {
       setDeletingId(null);
@@ -188,29 +157,26 @@ export default function CompaniesPage() {
       <header>
         <p>Career OS</p>
         <h1>Company Playbook</h1>
-        <p>
-          Research companies, save career information, and prepare
-          for future opportunities.
-        </p>
+        <p>Research companies, save career information, and prepare for future opportunities.</p>
       </header>
 
       {editingCompany ? (
         <CompanyForm
-            key={`edit-${editingCompany.id}`}
-            heading={`Edit ${editingCompany.name}`}
-            submitLabel="Save changes"
-            initialValues={companyToInput(editingCompany)}
-            onSubmit={handleUpdate}
-            onCancel={() => setEditingCompany(null)}
-            />
+          key={`edit-${editingCompany.id}`}
+          heading={`Edit ${editingCompany.name}`}
+          submitLabel="Save changes"
+          initialValues={companyToInput(editingCompany)}
+          onSubmit={handleUpdate}
+          onCancel={() => setEditingCompany(null)}
+        />
       ) : (
         <CompanyForm
-            key="create-company"
-            heading="Add company"
-            submitLabel="Add company"
-            initialValues={emptyCompanyInput}
-            onSubmit={handleCreate}
-            />
+          key="create-company"
+          heading="Add company"
+          submitLabel="Add company"
+          initialValues={emptyCompanyInput}
+          onSubmit={handleCreate}
+        />
       )}
 
       {message && (

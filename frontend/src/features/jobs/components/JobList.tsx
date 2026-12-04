@@ -19,9 +19,7 @@ function formatSalary(job: JobOpportunity): string | null {
   });
 
   if (job.salaryMin !== null && job.salaryMax !== null) {
-    return `${formatter.format(job.salaryMin)}–${formatter.format(
-      job.salaryMax,
-    )}`;
+    return `${formatter.format(job.salaryMin)}–${formatter.format(job.salaryMax)}`;
   }
 
   if (job.salaryMin !== null) {
@@ -31,12 +29,7 @@ function formatSalary(job: JobOpportunity): string | null {
   return `Up to ${formatter.format(job.salaryMax ?? 0)}`;
 }
 
-export default function JobList({ 
-    jobs, 
-    deletingId, 
-    onEdit, 
-    onDelete 
-}: JobListProps) {
+export default function JobList({ jobs, deletingId, onEdit, onDelete }: JobListProps) {
   if (jobs.length === 0) {
     return <p>No jobs found.</p>;
   }
@@ -58,15 +51,12 @@ export default function JobList({
                   {job.companyName && <p>{job.companyName}</p>}
                 </div>
 
-                <span className="job-card__priority">
-                  Priority {job.priority}
-                </span>
+                <span className="job-card__priority">Priority {job.priority}</span>
               </div>
 
               <div className="job-card__details">
                 <p>
-                  <strong>Work arrangement:</strong>{" "}
-                  {job.remoteType}
+                  <strong>Work arrangement:</strong> {job.remoteType}
                 </p>
 
                 {job.location && (
@@ -77,8 +67,7 @@ export default function JobList({
 
                 {job.employmentType && (
                   <p>
-                    <strong>Employment:</strong>{" "}
-                    {job.employmentType}
+                    <strong>Employment:</strong> {job.employmentType}
                   </p>
                 )}
 
@@ -96,34 +85,24 @@ export default function JobList({
               </div>
 
               {job.applicationUrl && (
-                <a
-                  href={job.applicationUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                >
+                <a href={job.applicationUrl} target="_blank" rel="noreferrer">
                   View application
                 </a>
-                
               )}
               <div className="job-card__actions">
-                <button
-                    type="button"
-                    onClick={() => onEdit(job)}
-                >
-                    Edit
+                <button type="button" onClick={() => onEdit(job)}>
+                  Edit
                 </button>
 
                 <button
-                    type="button"
-                    className="destructive-action"
-                    disabled={deletingId === job.id}
-                    onClick={() => void onDelete(job)}
+                  type="button"
+                  className="destructive-action"
+                  disabled={deletingId === job.id}
+                  onClick={() => void onDelete(job)}
                 >
-                    {deletingId === job.id
-                    ? "Deleting..."
-                    : "Delete"}
+                  {deletingId === job.id ? "Deleting..." : "Delete"}
                 </button>
-                </div>
+              </div>
             </article>
           );
         })}

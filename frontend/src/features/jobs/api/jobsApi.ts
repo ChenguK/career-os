@@ -1,22 +1,13 @@
 import { apiRequest } from "../../../shared/api/apiClient";
-import type {
-  JobOpportunity,
-  JobOpportunityInput,
-} from "../types/job";
+import type { JobOpportunity, JobOpportunityInput } from "../types/job";
 
-export function getJobs(
-  search = "",
-): Promise<JobOpportunity[]> {
-  const query = search.trim()
-    ? `?search=${encodeURIComponent(search.trim())}`
-    : "";
+export function getJobs(search = ""): Promise<JobOpportunity[]> {
+  const query = search.trim() ? `?search=${encodeURIComponent(search.trim())}` : "";
 
   return apiRequest<JobOpportunity[]>(`/api/jobs${query}`);
 }
 
-export function createJob(
-  input: JobOpportunityInput,
-): Promise<JobOpportunity> {
+export function createJob(input: JobOpportunityInput): Promise<JobOpportunity> {
   return apiRequest<JobOpportunity>("/api/jobs", {
     method: "POST",
     headers: {
@@ -26,10 +17,7 @@ export function createJob(
   });
 }
 
-export function updateJob(
-  id: number,
-  input: JobOpportunityInput,
-): Promise<JobOpportunity> {
+export function updateJob(id: number, input: JobOpportunityInput): Promise<JobOpportunity> {
   return apiRequest<JobOpportunity>(`/api/jobs/${id}`, {
     method: "PUT",
     headers: {

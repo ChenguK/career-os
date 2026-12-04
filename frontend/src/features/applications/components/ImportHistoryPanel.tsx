@@ -1,9 +1,6 @@
 import { useEffect, useState } from "react";
 
-import {
-  getImportBatch,
-  getImportHistory,
-} from "../api/applicationsApi";
+import { getImportBatch, getImportHistory } from "../api/applicationsApi";
 import type {
   ImportBatchDetail,
   ImportBatchSummary,
@@ -24,16 +21,11 @@ const OUTCOME_LABELS: Record<ImportRowOutcomeStatus, string> = {
 };
 
 function completedAt(batch: ImportBatchSummary): string {
-  return batch.completedAt
-    ? new Date(batch.completedAt).toLocaleString()
-    : "Not completed";
+  return batch.completedAt ? new Date(batch.completedAt).toLocaleString() : "Not completed";
 }
 
-export default function ImportHistoryPanel({
-  onBackToImport,
-}: ImportHistoryPanelProps) {
-  const [history, setHistory] =
-    useState<ImportHistoryPage<ImportBatchSummary> | null>(null);
+export default function ImportHistoryPanel({ onBackToImport }: ImportHistoryPanelProps) {
+  const [history, setHistory] = useState<ImportHistoryPage<ImportBatchSummary> | null>(null);
   const [historyPage, setHistoryPage] = useState(0);
   const [detail, setDetail] = useState<ImportBatchDetail | null>(null);
   const [detailPage, setDetailPage] = useState(0);
@@ -50,18 +42,25 @@ export default function ImportHistoryPanel({
       setHistoryError("");
       try {
         const result = await getImportHistory(historyPage, 25);
-        if (!cancelled) setHistory(result);
+        if (!cancelled) {
+          setHistory(result);
+        }
       } catch (error) {
         if (!cancelled) {
-          setHistoryError(error instanceof Error
-            ? error.message : "Import history could not be loaded.");
+          setHistoryError(
+            error instanceof Error ? error.message : "Import history could not be loaded.",
+          );
         }
       } finally {
-        if (!cancelled) setIsHistoryLoading(false);
+        if (!cancelled) {
+          setIsHistoryLoading(false);
+        }
       }
     }
     void load();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [historyPage]);
 
   async function openBatch(batchId: number, page = 0) {
@@ -72,8 +71,9 @@ export default function ImportHistoryPanel({
     try {
       setDetail(await getImportBatch(batchId, page, 25));
     } catch (error) {
-      setDetailError(error instanceof Error
-        ? error.message : "Import batch details could not be loaded.");
+      setDetailError(
+        error instanceof Error ? error.message : "Import batch details could not be loaded.",
+      );
     } finally {
       setIsDetailLoading(false);
     }
@@ -82,47 +82,71 @@ export default function ImportHistoryPanel({
   if (detail) {
     return (
       <section aria-labelledby="import-detail-title">
-        <button type="button" onClick={() => {
-          setDetail(null);
-          setSelectedBatchId(null);
-          setDetailError("");
-        }}>
+        <button
+          type="button"
+          onClick={() => {
+            setDetail(null);
+            setSelectedBatchId(null);
+            setDetailError("");
+          }}
+        >
           Back to Import History
         </button>
         <h3 id="import-detail-title">{detail.batch.filename}</h3>
-        <p>Batch #{detail.batch.batchId} · {completedAt(detail.batch)}</p>
+        <p>
+          Batch #{detail.batch.batchId} · {completedAt(detail.batch)}
+        </p>
         <div className="tracker-table-wrap">
           <table className="tracker-table">
-            <thead><tr>
-              <th>CSV Row</th><th>Outcome</th><th>Identifiers</th><th>Issues</th>
-            </tr></thead>
-            <tbody>{detail.rows.content.map((row) => (
-              <tr key={row.rowNumber}>
-                <td>{row.rowNumber}</td>
-                <td>{OUTCOME_LABELS[row.outcome]}</td>
-                <td>
-                  {row.companyId ? `Company #${row.companyId} ` : ""}
-                  {row.jobOpportunityId ? `Job #${row.jobOpportunityId} ` : ""}
-                  {row.applicationId ? `Application #${row.applicationId}` : ""}
-                  {row.duplicateJobOpportunityId
-                    ? `Duplicate Job #${row.duplicateJobOpportunityId}` : ""}
-                  {!row.companyId && !row.jobOpportunityId
-                    && !row.applicationId && !row.duplicateJobOpportunityId ? "—" : ""}
-                </td>
-                <td>{[...row.warnings, ...row.errors].join("; ") || "—"}</td>
+            <thead>
+              <tr>
+                <th>CSV Row</th>
+                <th>Outcome</th>
+                <th>Identifiers</th>
+                <th>Issues</th>
               </tr>
-            ))}</tbody>
+            </thead>
+            <tbody>
+              {detail.rows.content.map((row) => (
+                <tr key={row.rowNumber}>
+                  <td>{row.rowNumber}</td>
+                  <td>{OUTCOME_LABELS[row.outcome]}</td>
+                  <td>
+                    {row.companyId ? `Company #${row.companyId} ` : ""}
+                    {row.jobOpportunityId ? `Job #${row.jobOpportunityId} ` : ""}
+                    {row.applicationId ? `Application #${row.applicationId}` : ""}
+                    {row.duplicateJobOpportunityId
+                      ? `Duplicate Job #${row.duplicateJobOpportunityId}`
+                      : ""}
+                    {!row.companyId &&
+                    !row.jobOpportunityId &&
+                    !row.applicationId &&
+                    !row.duplicateJobOpportunityId
+                      ? "—"
+                      : ""}
+                  </td>
+                  <td>{[...row.warnings, ...row.errors].join("; ") || "—"}</td>
+                </tr>
+              ))}
+            </tbody>
           </table>
         </div>
         <nav className="tracker-pagination" aria-label="Import batch row pagination">
-          <button type="button" disabled={detailPage === 0 || isDetailLoading}
-            onClick={() => void openBatch(detail.batch.batchId, detailPage - 1)}>
+          <button
+            type="button"
+            disabled={detailPage === 0 || isDetailLoading}
+            onClick={() => void openBatch(detail.batch.batchId, detailPage - 1)}
+          >
             Previous
           </button>
-          <span>Page {detail.rows.page + 1} of {Math.max(1, detail.rows.totalPages)}</span>
-          <button type="button"
+          <span>
+            Page {detail.rows.page + 1} of {Math.max(1, detail.rows.totalPages)}
+          </span>
+          <button
+            type="button"
             disabled={detailPage + 1 >= detail.rows.totalPages || isDetailLoading}
-            onClick={() => void openBatch(detail.batch.batchId, detailPage + 1)}>
+            onClick={() => void openBatch(detail.batch.batchId, detailPage + 1)}
+          >
             Next
           </button>
         </nav>
@@ -132,7 +156,9 @@ export default function ImportHistoryPanel({
 
   return (
     <section aria-labelledby="import-history-title">
-      <button type="button" onClick={onBackToImport}>Back to Import Jobs</button>
+      <button type="button" onClick={onBackToImport}>
+        Back to Import Jobs
+      </button>
       <h3 id="import-history-title">Import History</h3>
       {isHistoryLoading && <p>Loading import history…</p>}
       {historyError && <p role="alert">{historyError}</p>}
@@ -157,11 +183,23 @@ export default function ImportHistoryPanel({
             ))}
           </div>
           <nav className="tracker-pagination" aria-label="Import history pagination">
-            <button type="button" disabled={history.page === 0}
-              onClick={() => setHistoryPage((page) => page - 1)}>Previous</button>
-            <span>Page {history.page + 1} of {Math.max(1, history.totalPages)}</span>
-            <button type="button" disabled={history.page + 1 >= history.totalPages}
-              onClick={() => setHistoryPage((page) => page + 1)}>Next</button>
+            <button
+              type="button"
+              disabled={history.page === 0}
+              onClick={() => setHistoryPage((page) => page - 1)}
+            >
+              Previous
+            </button>
+            <span>
+              Page {history.page + 1} of {Math.max(1, history.totalPages)}
+            </span>
+            <button
+              type="button"
+              disabled={history.page + 1 >= history.totalPages}
+              onClick={() => setHistoryPage((page) => page + 1)}
+            >
+              Next
+            </button>
           </nav>
         </>
       )}

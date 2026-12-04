@@ -3,20 +3,21 @@ import { Link } from "react-router-dom";
 import { PROFILE_MATERIAL_DISPLAY_LIMIT } from "../constants/careerMaterials";
 import type { CareerMaterial } from "../types/careerMaterial";
 
-export default function CareerMaterialsSummary({
-  materials,
-}: {
-  materials: CareerMaterial[];
-}) {
+export default function CareerMaterialsSummary({ materials }: { materials: CareerMaterial[] }) {
   const displayedMaterials = materials.slice(0, PROFILE_MATERIAL_DISPLAY_LIMIT);
   const isCrowded = materials.length > PROFILE_MATERIAL_DISPLAY_LIMIT;
 
   return (
-    <section className="career-materials-summary" aria-labelledby="career-materials-summary-heading">
+    <section
+      className="career-materials-summary"
+      aria-labelledby="career-materials-summary-heading"
+    >
       <div className="career-materials-summary__heading">
         <div>
           <h2 id="career-materials-summary-heading">Career Materials</h2>
-          <p>{materials.length} Career {materials.length === 1 ? "Material" : "Materials"}</p>
+          <p>
+            {materials.length} Career {materials.length === 1 ? "Material" : "Materials"}
+          </p>
         </div>
         <div className="career-materials-summary__actions">
           <Link to="/materials#upload">Upload Resume</Link>

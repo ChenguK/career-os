@@ -1,22 +1,13 @@
-import {useTrackerResults} from "../hooks/useTrackerResults";
+import { useTrackerResults } from "../hooks/useTrackerResults";
 import ApplicationBatchIssues from "../components/ApplicationBatchIssues";
-import type {ApplicationActionOutcome} from "../components/needsYouPresentation";
-import {registerCareerOSMainWindow} from "../components/needsYouPresentation";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import type { ApplicationActionOutcome } from "../components/needsYouPresentation";
+import { registerCareerOSMainWindow } from "../components/needsYouPresentation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { getJobs } from "../../jobs/api/jobsApi";
 import { updateJob } from "../../jobs/api/jobsApi";
-import type {
-  JobOpportunity,
-  JobOpportunityInput,
-} from "../../jobs/types/job";
+import type { JobOpportunity, JobOpportunityInput } from "../../jobs/types/job";
 import { getCompanies } from "../../companies/api/companiesApi";
 import type { Company } from "../../companies/types/company";
 import {
@@ -38,18 +29,11 @@ import ManualSubmissionDialog from "../components/ManualSubmissionDialog";
 import ImportJobsPanel from "../components/ImportJobsPanel";
 import AddJobByUrl from "../components/AddJobByUrl";
 import TrackerRecordEditor from "../components/TrackerRecordEditor";
-import type {
-  Application,
-  ApplicationInput,
-  ApplicationStatus,
-} from "../types/application";
+import type { Application, ApplicationInput, ApplicationStatus } from "../types/application";
 import type { ApplicationTrackerRow } from "../types/applicationTracker";
 import { emptyApplicationInput } from "../types/applicationFormDefaults";
 import { useDebouncedValue } from "../../../shared/hooks/useDebouncedValue";
-import type {
-  ApplicationTrackerQuery,
-  ApplicationTrackerSort,
-} from "../types/applicationTracker";
+import type { ApplicationTrackerQuery, ApplicationTrackerSort } from "../types/applicationTracker";
 import type { RemoteType } from "../../jobs/types/job";
 import { readDashboardHandoff } from "../types/dashboardHandoff";
 import type { TrackerEditorFocus } from "../components/TrackerRecordEditor";
@@ -58,22 +42,20 @@ import type { CareerMaterial } from "../../profile/types/careerMaterial";
 
 import CompactBatchControl from "../components/CompactBatchControl";
 import NeedsYouQueue from "../components/NeedsYouQueue";
-import {presentNeedsYouTask,presentExecutionActivity} from "../components/needsYouPresentation";
-import {batchAction} from "../api/applicationBatchesApi";
-import {useApplicationBatchQueue} from "../hooks/useApplicationBatchQueue";
+import { presentNeedsYouTask, presentExecutionActivity } from "../components/needsYouPresentation";
+import { batchAction } from "../api/applicationBatchesApi";
+import { useApplicationBatchQueue } from "../hooks/useApplicationBatchQueue";
 
 export default function ApplicationsPage() {
-  useEffect(()=>registerCareerOSMainWindow(),[]);
+  useEffect(() => registerCareerOSMainWindow(), []);
   const location = useLocation();
   const navigate = useNavigate();
   const handledHandoffState = useRef<unknown>(null);
-  const [applications, setApplications] = useState<
-    Application[]
-  >([]);
+  const [applications, setApplications] = useState<Application[]>([]);
 
   const [jobs, setJobs] = useState<JobOpportunity[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
-  const [resumeMaterials,setResumeMaterials]=useState<CareerMaterial[]>([]);
+  const [resumeMaterials, setResumeMaterials] = useState<CareerMaterial[]>([]);
   const [trackerPage, setTrackerPage] = useState(0);
 
   const [search, setSearch] = useState("");
@@ -83,25 +65,31 @@ export default function ApplicationsPage() {
   const [remoteTypeFilter, setRemoteTypeFilter] = useState("");
   const [companyFilter, setCompanyFilter] = useState("");
   const needsMe = new URLSearchParams(location.search).get("needsYou") === "true";
-  function setNeedsMe(value:boolean){const params=new URLSearchParams(location.search);if(value)params.set("needsYou","true");else params.delete("needsYou");navigate({pathname:location.pathname,search:params.toString()},{replace:true,state:location.state});}
-  const [humanReviewRevision,setHumanReviewRevision]=useState(0);
-  const [sortField, setSortField] =
-    useState<ApplicationTrackerSort>("priority");
-  const [sortDirection, setSortDirection] =
-    useState<"asc" | "desc">("asc");
+  function setNeedsMe(value: boolean) {
+    const params = new URLSearchParams(location.search);
+    if (value) {
+      params.set("needsYou", "true");
+    } else {
+      params.delete("needsYou");
+    }
+    navigate(
+      { pathname: location.pathname, search: params.toString() },
+      { replace: true, state: location.state },
+    );
+  }
+  const [humanReviewRevision, setHumanReviewRevision] = useState(0);
+  const [sortField, setSortField] = useState<ApplicationTrackerSort>("priority");
+  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
 
-  const [editingRecord, setEditingRecord] =
-    useState<ApplicationTrackerRow | null>(null);
-  const [manualSubmissionRow, setManualSubmissionRow] =
-    useState<ApplicationTrackerRow | null>(null);
-  const [creatingForJobId, setCreatingForJobId] =
-    useState<number | null>(null);
-  const [editorFocus, setEditorFocus] =
-    useState<TrackerEditorFocus | undefined>();
+  const [editingRecord, setEditingRecord] = useState<ApplicationTrackerRow | null>(null);
+  const [manualSubmissionRow, setManualSubmissionRow] = useState<ApplicationTrackerRow | null>(
+    null,
+  );
+  const [creatingForJobId, setCreatingForJobId] = useState<number | null>(null);
+  const [editorFocus, setEditorFocus] = useState<TrackerEditorFocus | undefined>();
   const [handoffMessage, setHandoffMessage] = useState("");
 
-  const [deletingId, setDeletingId] =
-    useState<number | null>(null);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
 
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
@@ -109,58 +97,112 @@ export default function ApplicationsPage() {
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [exporting, setExporting] = useState<string | null>(null);
   const [exportError, setExportError] = useState("");
-  const [queueOpen,setQueueOpen]=useState(false);
-  const {selectedBatchIds, setSelectedBatchIds, activeBatch, setActiveBatch, batches,
-    batchBusy, busyApplicationIds, selectedForBatch, batchSelectionKey, batchPreview,
-    startBatch, controlBatch} = useApplicationBatchQueue(setError, setMessage);
-  function handoffFailure(message:string,fallbackUrl?:string):ApplicationActionOutcome{setHandoffMessage(message);return {kind:"FAILED",message,fallbackUrl};}
+  const [queueOpen, setQueueOpen] = useState(false);
+  const {
+    selectedBatchIds,
+    setSelectedBatchIds,
+    activeBatch,
+    setActiveBatch,
+    batches,
+    batchBusy,
+    busyApplicationIds,
+    selectedForBatch,
+    batchSelectionKey,
+    batchPreview,
+    startBatch,
+    controlBatch,
+  } = useApplicationBatchQueue(setError, setMessage);
+  function handoffFailure(message: string, fallbackUrl?: string): ApplicationActionOutcome {
+    setHandoffMessage(message);
+    return { kind: "FAILED", message, fallbackUrl };
+  }
   function focusReviewEditor(row: ApplicationTrackerRow) {
     window.requestAnimationFrame(() => {
       const heading = document.getElementById("tracker-record-editor-heading");
-      heading?.focus(); heading?.scrollIntoView({block: "start"});
-      if (row.nextBoundary?.kind === "JOB_CONTEXT")
+      heading?.focus();
+      heading?.scrollIntoView({ block: "start" });
+      if (row.nextBoundary?.kind === "JOB_CONTEXT") {
         document.querySelector<HTMLTextAreaElement>('textarea[name="jobDescription"]')?.focus();
-      if (row.nextBoundary?.kind === "APPLICATION_LINK")
+      }
+      if (row.nextBoundary?.kind === "APPLICATION_LINK") {
         document.querySelector<HTMLInputElement>('input[name="applicationUrl"]')?.focus();
+      }
     });
   }
-  async function openNeedsYou(applicationId: number, boundaryKind?: string, jobId?: number): Promise<ApplicationActionOutcome> {
+  async function openNeedsYou(
+    applicationId: number,
+    boundaryKind?: string,
+    jobId?: number,
+  ): Promise<ApplicationActionOutcome> {
     try {
-      const application = applications.find(value => value.id === applicationId);
-      const visible = trackerRows.find(row => row.applicationId === applicationId);
+      const application = applications.find((value) => value.id === applicationId);
+      const visible = trackerRows.find((row) => row.applicationId === applicationId);
       const editorKinds = ["APPLICATION_LINK", "JOB_CONTEXT", "ELIGIBILITY"];
-      const editorRequested = [...editorKinds, "MATERIAL", "RESUME_SELECTION"].includes(boundaryKind ?? "")
-        || editorKinds.includes(visible?.nextBoundary?.kind ?? "");
+      const editorRequested =
+        [...editorKinds, "MATERIAL", "RESUME_SELECTION"].includes(boundaryKind ?? "") ||
+        editorKinds.includes(visible?.nextBoundary?.kind ?? "");
       if ((application || jobId) && editorRequested) {
         const row = await getApplicationTrackerRow(jobId ?? application!.jobOpportunityId);
-        const materialSelection = row.nextBoundary?.resultCode === "RESUME_SELECTION_REQUIRED"
-          || row.nextBoundary?.action?.kind === "EDIT_MATERIALS";
+        const materialSelection =
+          row.nextBoundary?.resultCode === "RESUME_SELECTION_REQUIRED" ||
+          row.nextBoundary?.action?.kind === "EDIT_MATERIALS";
         if (editorKinds.includes(row.nextBoundary?.kind ?? "") || materialSelection) {
           handleEdit(row);
-          if (materialSelection) setEditorFocus("RESUME_SELECTION");
+          if (materialSelection) {
+            setEditorFocus("RESUME_SELECTION");
+          }
           focusReviewEditor(row);
-          return {kind: "INLINE_EDITOR", message: row.nextBoundary?.kind === "APPLICATION_LINK"
-            ? "Application link editor opened." : row.nextBoundary?.resultCode === "RESUME_SELECTION_REQUIRED"
-            ? "Résumé selector opened." : "Application details editor opened."};
+          return {
+            kind: "INLINE_EDITOR",
+            message:
+              row.nextBoundary?.kind === "APPLICATION_LINK"
+                ? "Application link editor opened."
+                : row.nextBoundary?.resultCode === "RESUME_SELECTION_REQUIRED"
+                  ? "Résumé selector opened."
+                  : "Application details editor opened.",
+          };
         }
       }
-      const executionKinds = ["APPLICATION_EXECUTION", "PREPARATION_AUTHORITY", "PROVIDER_AUTHORITY"];
-      if (executionKinds.includes(boundaryKind ?? "") || executionKinds.includes(visible?.nextBoundary?.kind ?? "")) {
-        if (!presentExecutionActivity(applicationId, "USER_CLICK"))
-          return handoffFailure("Needs You could not open. Allow popups for CareerOS or open the current task in a tab.",
-            `/human-review-controller?applicationId=${applicationId}&activity=preparation`);
-        return {kind: "COMPANION"};
+      const executionKinds = [
+        "APPLICATION_EXECUTION",
+        "PREPARATION_AUTHORITY",
+        "PROVIDER_AUTHORITY",
+      ];
+      if (
+        executionKinds.includes(boundaryKind ?? "") ||
+        executionKinds.includes(visible?.nextBoundary?.kind ?? "")
+      ) {
+        if (!presentExecutionActivity(applicationId, "USER_CLICK")) {
+          return handoffFailure(
+            "Needs You could not open. Allow popups for CareerOS or open the current task in a tab.",
+            `/human-review-controller?applicationId=${applicationId}&activity=preparation`,
+          );
+        }
+        return { kind: "COMPANION" };
       }
-      const current = (await getHumanReviewTasks(applicationId)).filter(task => task.state !== "RESOLVED");
-      const matching = current.findLast(task => task.taskKind &&
-        (task.taskKind === boundaryKind || task.taskKind === visible?.nextBoundary?.controllerType));
-      const task = matching ?? await reconcileHumanReviewQueue(applicationId) ?? current.at(-1);
-      if (!task) return handoffFailure("There is no current applicant task for this application. CareerOS checks saved progress automatically and shows available retry or recovery actions.");
+      const current = (await getHumanReviewTasks(applicationId)).filter(
+        (task) => task.state !== "RESOLVED",
+      );
+      const matching = current.findLast(
+        (task) =>
+          task.taskKind &&
+          (task.taskKind === boundaryKind ||
+            task.taskKind === visible?.nextBoundary?.controllerType),
+      );
+      const task = matching ?? (await reconcileHumanReviewQueue(applicationId)) ?? current.at(-1);
+      if (!task) {
+        return handoffFailure(
+          "There is no current applicant task for this application. CareerOS checks saved progress automatically and shows available retry or recovery actions.",
+        );
+      }
       const controller = presentNeedsYouTask(task, "USER_CLICK");
-      if (!controller || controller.closed)
-        return handoffFailure("Needs You could not open. Allow popups for CareerOS or open the current task in a tab.",
-          `/human-review-controller?applicationId=${applicationId}&taskId=${task.id}`);
-      return {kind: "COMPANION"};
+      if (!controller || controller.closed) {
+        return handoffFailure(
+          "Needs You could not open. Allow popups for CareerOS or open the current task in a tab.",
+          `/human-review-controller?applicationId=${applicationId}&taskId=${task.id}`,
+        );
+      }
+      return { kind: "COMPANION" };
     } catch (error) {
       console.error("Needs You task could not be opened", error);
       return handoffFailure("CareerOS couldn't open this task. Nothing was submitted.");
@@ -176,9 +218,7 @@ export default function ApplicationsPage() {
       setApplications(results);
     } catch (caughtError) {
       setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "Applications could not be loaded.",
+        caughtError instanceof Error ? caughtError.message : "Applications could not be loaded.",
       );
     } finally {
       setIsLoading(false);
@@ -190,11 +230,7 @@ export default function ApplicationsPage() {
       const results = await getJobs();
       setJobs(results);
     } catch (caughtError) {
-      setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "Jobs could not be loaded.",
-      );
+      setError(caughtError instanceof Error ? caughtError.message : "Jobs could not be loaded.");
     }
   }, []);
 
@@ -203,14 +239,23 @@ export default function ApplicationsPage() {
       setCompanies(await getCompanies());
     } catch (caughtError) {
       setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "Companies could not be loaded.",
+        caughtError instanceof Error ? caughtError.message : "Companies could not be loaded.",
       );
     }
   }, []);
 
-  useEffect(()=>{const receive=(event:MessageEvent)=>{if(event.origin===window.location.origin&&event.data?.type==="CAREEROS_HUMAN_REVIEW_UPDATED")setHumanReviewRevision(value=>value+1);};window.addEventListener("message",receive);return()=>window.removeEventListener("message",receive);},[]);
+  useEffect(() => {
+    const receive = (event: MessageEvent) => {
+      if (
+        event.origin === window.location.origin &&
+        event.data?.type === "CAREEROS_HUMAN_REVIEW_UPDATED"
+      ) {
+        setHumanReviewRevision((value) => value + 1);
+      }
+    };
+    window.addEventListener("message", receive);
+    return () => window.removeEventListener("message", receive);
+  }, []);
 
   useEffect(() => {
     let isCancelled = false;
@@ -220,13 +265,9 @@ export default function ApplicationsPage() {
       setError("");
 
       try {
-        const [applicationResults, jobResults, companyResults, materialResults] =
-          await Promise.all([
-            getApplications(),
-            getJobs(),
-            getCompanies(),
-            getCareerMaterials().catch(()=>[]),
-          ]);
+        const [applicationResults, jobResults, companyResults, materialResults] = await Promise.all(
+          [getApplications(), getJobs(), getCompanies(), getCareerMaterials().catch(() => [])],
+        );
 
         if (!isCancelled) {
           setApplications(applicationResults);
@@ -259,11 +300,7 @@ export default function ApplicationsPage() {
   const availableJobs = useMemo(
     () =>
       jobs.filter(
-        (job) =>
-          !applications.some(
-            (application) =>
-              application.jobOpportunityId === job.id,
-          ),
+        (job) => !applications.some((application) => application.jobOpportunityId === job.id),
       ),
     [applications, jobs],
   );
@@ -277,26 +314,16 @@ export default function ApplicationsPage() {
       }
     });
 
-    return [...companies.entries()].sort((first, second) =>
-      first[1].localeCompare(second[1]),
-    );
+    return [...companies.entries()].sort((first, second) => first[1].localeCompare(second[1]));
   }, [jobs]);
 
   const trackerQuery = useMemo<ApplicationTrackerQuery>(
     () => ({
       search: debouncedSearch,
-      statuses: statusFilter
-        ? [statusFilter as ApplicationStatus]
-        : undefined,
-      priorities: priorityFilter
-        ? [Number(priorityFilter)]
-        : undefined,
-      remoteTypes: remoteTypeFilter
-        ? [remoteTypeFilter as RemoteType]
-        : undefined,
-      companyId: companyFilter
-        ? Number(companyFilter)
-        : undefined,
+      statuses: statusFilter ? [statusFilter as ApplicationStatus] : undefined,
+      priorities: priorityFilter ? [Number(priorityFilter)] : undefined,
+      remoteTypes: remoteTypeFilter ? [remoteTypeFilter as RemoteType] : undefined,
+      companyId: companyFilter ? Number(companyFilter) : undefined,
       sort: sortField,
       direction: sortDirection,
       page: trackerPage,
@@ -316,8 +343,14 @@ export default function ApplicationsPage() {
     ],
   );
 
-  const {trackerRows, trackerTotalRows, trackerTotalPages, isTrackerLoading,
-    loadTracker, setTrackerRows} = useTrackerResults(trackerQuery, humanReviewRevision, setTrackerPage, setError);
+  const {
+    trackerRows,
+    trackerTotalRows,
+    trackerTotalPages,
+    isTrackerLoading,
+    loadTracker,
+    setTrackerRows,
+  } = useTrackerResults(trackerQuery, humanReviewRevision, setTrackerPage, setError);
 
   const hasActiveCriteria = Boolean(
     search.trim() ||
@@ -332,10 +365,7 @@ export default function ApplicationsPage() {
 
   useEffect(() => {
     const handoff = readDashboardHandoff(location.state);
-    if (
-      !handoff ||
-      handledHandoffState.current === location.state
-    ) {
+    if (!handoff || handledHandoffState.current === location.state) {
       return;
     }
     const request = handoff;
@@ -346,17 +376,12 @@ export default function ApplicationsPage() {
       setHandoffMessage("");
 
       try {
-        const row = await getApplicationTrackerRow(
-          request.jobOpportunityId,
-        );
+        const row = await getApplicationTrackerRow(request.jobOpportunityId);
         if (isCancelled) {
           return;
         }
 
-        if (
-          request.applicationId !== undefined &&
-          row.applicationId !== request.applicationId
-        ) {
+        if (request.applicationId !== undefined && row.applicationId !== request.applicationId) {
           setHandoffMessage(
             "This Dashboard action references an application that no longer exists. The normal tracker is still available below.",
           );
@@ -378,11 +403,12 @@ export default function ApplicationsPage() {
           return;
         }
 
-        const focus: TrackerEditorFocus = request.action === "FOLLOW_UP"
-          ? "FOLLOW_UP"
-          : request.action === "PREPARE_INTERVIEW"
-            ? "INTERVIEW_PREPARATION"
-            : "APPLICATION_DETAILS";
+        const focus: TrackerEditorFocus =
+          request.action === "FOLLOW_UP"
+            ? "FOLLOW_UP"
+            : request.action === "PREPARE_INTERVIEW"
+              ? "INTERVIEW_PREPARATION"
+              : "APPLICATION_DETAILS";
         setCreatingForJobId(null);
         setEditingRecord(row);
         setEditorFocus(focus);
@@ -424,57 +450,45 @@ export default function ApplicationsPage() {
     setTrackerPage(0);
   }
 
-  async function handleCreate(
-    input: ApplicationInput,
-  ): Promise<Application> {
-    const application =
-      await createApplication(input);
+  async function handleCreate(input: ApplicationInput): Promise<Application> {
+    const application = await createApplication(input);
 
-    setMessage(
-      `${application.positionTitle} application was added.`,
-    );
+    setMessage(`${application.positionTitle} application was added.`);
     setCreatingForJobId(null);
 
-    await Promise.all([
-      loadApplications(),
-      loadJobs(),
-      loadTracker(trackerQuery),
-    ]);
+    await Promise.all([loadApplications(), loadJobs(), loadTracker(trackerQuery)]);
 
     return application;
   }
 
-  async function handleApplicationUpdate(
-    input: ApplicationInput,
-  ): Promise<Application> {
+  async function handleApplicationUpdate(input: ApplicationInput): Promise<Application> {
     if (editingRecord?.applicationId == null) {
-      throw new Error(
-        "No application has been selected for editing.",
-      );
+      throw new Error("No application has been selected for editing.");
     }
 
-    const application = await updateApplication(
-      editingRecord.applicationId,
-      input,
-    );
+    const application = await updateApplication(editingRecord.applicationId, input);
 
-    await Promise.all([
-      loadApplications(),
-      loadTracker(trackerQuery),
-    ]);
+    await Promise.all([loadApplications(), loadTracker(trackerQuery)]);
 
     setEditingRecord(await getApplicationTrackerRow(editingRecord.jobOpportunityId));
     return application;
   }
 
-  async function handleMarkApplied(applicationDate: string,notes?:string) {
+  async function handleMarkApplied(applicationDate: string, notes?: string) {
     if (manualSubmissionRow?.applicationId == null) {
       throw new Error("No application has been selected.");
     }
-    if(notes)await markApplicationApplied(manualSubmissionRow.applicationId, applicationDate,notes);else await markApplicationApplied(manualSubmissionRow.applicationId, applicationDate);
+    if (notes) {
+      await markApplicationApplied(manualSubmissionRow.applicationId, applicationDate, notes);
+    } else {
+      await markApplicationApplied(manualSubmissionRow.applicationId, applicationDate);
+    }
     const refreshedRow = await getApplicationTrackerRow(manualSubmissionRow.jobOpportunityId);
-    setTrackerRows((current) => current.map((row) =>
-      row.jobOpportunityId === refreshedRow.jobOpportunityId ? refreshedRow : row));
+    setTrackerRows((current) =>
+      current.map((row) =>
+        row.jobOpportunityId === refreshedRow.jobOpportunityId ? refreshedRow : row,
+      ),
+    );
     if (editingRecord?.jobOpportunityId === refreshedRow.jobOpportunityId) {
       setEditingRecord(refreshedRow);
     }
@@ -483,58 +497,67 @@ export default function ApplicationsPage() {
     await Promise.all([loadApplications(), loadTracker(trackerQuery)]);
   }
 
-  async function handleJobUpdate(
-    input: JobOpportunityInput,
-  ): Promise<JobOpportunity> {
+  async function handleJobUpdate(input: JobOpportunityInput): Promise<JobOpportunity> {
     if (!editingRecord) {
       throw new Error("No tracker record has been selected for editing.");
     }
 
     const job = await updateJob(editingRecord.jobOpportunityId, input);
-    if(input.applicationUrl&&activeBatch?.state==="PAUSED"&&!activeBatch.pauseRequested&&activeBatch.items.some(item=>item.applicationId===editingRecord.applicationId&&item.resultCode==="APPLICATION_URL_REQUIRED")){setActiveBatch(await batchAction(activeBatch.id,"resume",false));setMessage("Application link saved. CareerOS resumed the existing batch preparation checkpoint.");}
-    await Promise.all([
-      loadJobs(),
-      loadCompanies(),
-      loadTracker(trackerQuery),
-    ]);
+    if (
+      input.applicationUrl &&
+      activeBatch?.state === "PAUSED" &&
+      !activeBatch.pauseRequested &&
+      activeBatch.items.some(
+        (item) =>
+          item.applicationId === editingRecord.applicationId &&
+          item.resultCode === "APPLICATION_URL_REQUIRED",
+      )
+    ) {
+      setActiveBatch(await batchAction(activeBatch.id, "resume", false));
+      setMessage(
+        "Application link saved. CareerOS resumed the existing batch preparation checkpoint.",
+      );
+    }
+    await Promise.all([loadJobs(), loadCompanies(), loadTracker(trackerQuery)]);
     setEditingRecord(await getApplicationTrackerRow(editingRecord.jobOpportunityId));
     return job;
   }
 
-  async function handleDelete(row: ApplicationTrackerRow, alreadyConfirmed=false) {
-
-    const confirmed = alreadyConfirmed || window.confirm(
-      `Remove ${row.positionTitle} from active tracking? Its job, company, documents and application history will be retained.`,
-    );
+  async function handleDelete(row: ApplicationTrackerRow, alreadyConfirmed = false) {
+    const confirmed =
+      alreadyConfirmed ||
+      window.confirm(
+        `Remove ${row.positionTitle} from active tracking? Its job, company, documents and application history will be retained.`,
+      );
 
     if (!confirmed) {
       return;
     }
 
-    setDeletingId(row.applicationId??-row.jobOpportunityId);
+    setDeletingId(row.applicationId ?? -row.jobOpportunityId);
     setError("");
     setMessage("");
 
     try {
-      if(row.applicationId!==null)await deleteApplication(row.applicationId);else await removeTrackedJob(row.jobOpportunityId);
-      setTrackerRows(current=>current.filter(entry=>entry.jobOpportunityId!==row.jobOpportunityId));
-      setSelectedBatchIds(current=>new Set([...current].filter(id=>id!==row.applicationId)));
+      if (row.applicationId !== null) {
+        await deleteApplication(row.applicationId);
+      } else {
+        await removeTrackedJob(row.jobOpportunityId);
+      }
+      setTrackerRows((current) =>
+        current.filter((entry) => entry.jobOpportunityId !== row.jobOpportunityId),
+      );
+      setSelectedBatchIds(
+        (current) => new Set([...current].filter((id) => id !== row.applicationId)),
+      );
 
-      if (
-        editingRecord?.jobOpportunityId === row.jobOpportunityId
-      ) {
+      if (editingRecord?.jobOpportunityId === row.jobOpportunityId) {
         setEditingRecord(null);
       }
 
-      setMessage(
-        `${row.positionTitle} was removed from active tracking. Its history is retained.`,
-      );
+      setMessage(`${row.positionTitle} was removed from active tracking. Its history is retained.`);
 
-      await Promise.all([
-        loadApplications(),
-        loadJobs(),
-        loadTracker(trackerQuery),
-      ]);
+      await Promise.all([loadApplications(), loadJobs(), loadTracker(trackerQuery)]);
     } catch (caughtError) {
       setError(
         caughtError instanceof Error
@@ -546,19 +569,45 @@ export default function ApplicationsPage() {
     }
   }
 
-  const recoveredApplication=useRef<number|null>(null);
-  useEffect(()=>{
-    const id=Number(new URLSearchParams(location.search).get("reviewApplication"));
-    const visible=trackerRows.find(value=>value.applicationId===id);
-    const application=applications.find(value=>value.id===id);
-    if(!Number.isSafeInteger(id)||id<=0||!visible&&!application||recoveredApplication.current===id)return;
-    recoveredApplication.current=id;
-    void (visible?Promise.resolve(visible):getApplicationTrackerRow(application!.jobOpportunityId)).then(row=>{
-      if(recoveredApplication.current!==id)return;
-      setEditingRecord(row);setCreatingForJobId(null);setIsImportOpen(false);setMessage("");setError("");setEditorFocus(undefined);
-      window.requestAnimationFrame(()=>document.getElementById("tracker-record-editor-heading")?.scrollIntoView?.({block:"start"}));
-    }).catch(()=>setError("CareerOS could not open this application's recovery step. Reopen its recovery link to try again."));
-  },[location.search,trackerRows,applications]);
+  const recoveredApplication = useRef<number | null>(null);
+  useEffect(() => {
+    const id = Number(new URLSearchParams(location.search).get("reviewApplication"));
+    const visible = trackerRows.find((value) => value.applicationId === id);
+    const application = applications.find((value) => value.id === id);
+    if (
+      !Number.isSafeInteger(id) ||
+      id <= 0 ||
+      (!visible && !application) ||
+      recoveredApplication.current === id
+    ) {
+      return;
+    }
+    recoveredApplication.current = id;
+    void (
+      visible ? Promise.resolve(visible) : getApplicationTrackerRow(application!.jobOpportunityId)
+    )
+      .then((row) => {
+        if (recoveredApplication.current !== id) {
+          return;
+        }
+        setEditingRecord(row);
+        setCreatingForJobId(null);
+        setIsImportOpen(false);
+        setMessage("");
+        setError("");
+        setEditorFocus(undefined);
+        window.requestAnimationFrame(() =>
+          document
+            .getElementById("tracker-record-editor-heading")
+            ?.scrollIntoView?.({ block: "start" }),
+        );
+      })
+      .catch(() =>
+        setError(
+          "CareerOS could not open this application's recovery step. Reopen its recovery link to try again.",
+        ),
+      );
+  }, [location.search, trackerRows, applications]);
 
   function handleEdit(row: ApplicationTrackerRow) {
     setEditingRecord(row);
@@ -587,10 +636,7 @@ export default function ApplicationsPage() {
     });
   }
 
-  async function handleExport(
-    mode: "CURRENT_VIEW" | "ALL",
-    format: "csv" | "xlsx",
-  ) {
+  async function handleExport(mode: "CURRENT_VIEW" | "ALL", format: "csv" | "xlsx") {
     if (exporting) {
       return;
     }
@@ -599,12 +645,9 @@ export default function ApplicationsPage() {
     setExporting(operation);
     setExportError("");
     try {
-      const download = await (format === "xlsx"
-        ? exportApplicationTrackerXlsx
-        : exportApplicationTrackerCsv)(
-        mode,
-        mode === "CURRENT_VIEW" ? trackerQuery : {},
-      );
+      const download = await (
+        format === "xlsx" ? exportApplicationTrackerXlsx : exportApplicationTrackerCsv
+      )(mode, mode === "CURRENT_VIEW" ? trackerQuery : {});
       const url = URL.createObjectURL(download.blob);
       const link = document.createElement("a");
       link.href = url;
@@ -613,9 +656,7 @@ export default function ApplicationsPage() {
       URL.revokeObjectURL(url);
     } catch (caughtError) {
       setExportError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "Applications could not be exported.",
+        caughtError instanceof Error ? caughtError.message : "Applications could not be exported.",
       );
     } finally {
       setExporting(null);
@@ -628,8 +669,8 @@ export default function ApplicationsPage() {
         <p>Career OS</p>
         <h1>Application Tracker</h1>
         <p>
-          Track application status, follow-ups, recruiter
-          information, résumé strategy, and interview progress.
+          Track application status, follow-ups, recruiter information, résumé strategy, and
+          interview progress.
         </p>
         <button
           type="button"
@@ -648,52 +689,58 @@ export default function ApplicationsPage() {
             disabled={exporting !== null}
             onClick={() => handleExport("CURRENT_VIEW", "csv")}
           >
-            {exporting === "CURRENT_VIEW-csv"
-              ? "Exporting…"
-              : "Current View (.csv)"}
+            {exporting === "CURRENT_VIEW-csv" ? "Exporting…" : "Current View (.csv)"}
           </button>{" "}
           <button
             type="button"
             disabled={exporting !== null}
             onClick={() => handleExport("ALL", "csv")}
           >
-            {exporting === "ALL-csv"
-              ? "Exporting…"
-              : "All Applications (.csv)"}
-          </button>
-          {" "}
+            {exporting === "ALL-csv" ? "Exporting…" : "All Applications (.csv)"}
+          </button>{" "}
           <button
             type="button"
             disabled={exporting !== null}
             onClick={() => handleExport("CURRENT_VIEW", "xlsx")}
           >
-            {exporting === "CURRENT_VIEW-xlsx"
-              ? "Exporting…"
-              : "Current View (.xlsx)"}
+            {exporting === "CURRENT_VIEW-xlsx" ? "Exporting…" : "Current View (.xlsx)"}
           </button>{" "}
           <button
             type="button"
             disabled={exporting !== null}
             onClick={() => handleExport("ALL", "xlsx")}
           >
-            {exporting === "ALL-xlsx"
-              ? "Exporting…"
-              : "All Applications (.xlsx)"}
+            {exporting === "ALL-xlsx" ? "Exporting…" : "All Applications (.xlsx)"}
           </button>
         </div>
         {exportError && <p role="alert">{exportError}</p>}
       </header>
 
-      <AddJobByUrl onSaved={()=>Promise.all([loadTracker(trackerQuery),loadApplications(),loadJobs(),loadCompanies()]).then(()=>undefined)} onOpen={async jobId=>{setEditingRecord(await getApplicationTrackerRow(jobId));setCreatingForJobId(null);}}/>
-      {isImportOpen && (
-        <ImportJobsPanel
-          onClose={() => setIsImportOpen(false)}
-          onImportComplete={() => Promise.all([
+      <AddJobByUrl
+        onSaved={() =>
+          Promise.all([
             loadTracker(trackerQuery),
             loadApplications(),
             loadJobs(),
             loadCompanies(),
-          ]).then(() => undefined)}
+          ]).then(() => undefined)
+        }
+        onOpen={async (jobId) => {
+          setEditingRecord(await getApplicationTrackerRow(jobId));
+          setCreatingForJobId(null);
+        }}
+      />
+      {isImportOpen && (
+        <ImportJobsPanel
+          onClose={() => setIsImportOpen(false)}
+          onImportComplete={() =>
+            Promise.all([
+              loadTracker(trackerQuery),
+              loadApplications(),
+              loadJobs(),
+              loadCompanies(),
+            ]).then(() => undefined)
+          }
         />
       )}
 
@@ -707,9 +754,17 @@ export default function ApplicationsPage() {
           onSaveApplication={handleApplicationUpdate}
           onAddApplication={handleAddApplication}
           onMarkApplied={setManualSubmissionRow}
-          onRefresh={async()=>{const next=await getApplicationTrackerRow(editingRecord.jobOpportunityId);setEditingRecord(next);setTrackerRows(current=>current.map(row=>row.jobOpportunityId===next.jobOpportunityId?next:row));}}
-          onReview={kind=>openNeedsYou(editingRecord.applicationId!,kind,editingRecord.jobOpportunityId)}
-          onRemove={confirmed=>void handleDelete(editingRecord,confirmed)}
+          onRefresh={async () => {
+            const next = await getApplicationTrackerRow(editingRecord.jobOpportunityId);
+            setEditingRecord(next);
+            setTrackerRows((current) =>
+              current.map((row) => (row.jobOpportunityId === next.jobOpportunityId ? next : row)),
+            );
+          }}
+          onReview={(kind) =>
+            openNeedsYou(editingRecord.applicationId!, kind, editingRecord.jobOpportunityId)
+          }
+          onRemove={(confirmed) => void handleDelete(editingRecord, confirmed)}
           onClose={() => {
             setEditingRecord(null);
             setEditorFocus(undefined);
@@ -727,38 +782,36 @@ export default function ApplicationsPage() {
           initialValues={{
             ...emptyApplicationInput,
             jobOpportunityId: creatingForJobId,
-            resumeMaterialId: resumeMaterials.find(material=>material.profileDefault&&material.active)?.id??null,
+            resumeMaterialId:
+              resumeMaterials.find((material) => material.profileDefault && material.active)?.id ??
+              null,
           }}
           onSubmit={handleCreate}
-          initialFocusField={
-            creatingForJobId === null ? undefined : "jobOpportunityId"
-          }
+          initialFocusField={creatingForJobId === null ? undefined : "jobOpportunityId"}
         />
       )}
 
       {handoffMessage && <p role="alert">{handoffMessage}</p>}
 
       {message && (
-        <p
-          className="status-message"
-          role="status"
-        >
+        <p className="status-message" role="status">
           {message}
         </p>
       )}
 
-      {queueOpen&&!editingRecord&&<NeedsYouQueue onReview={(id,kind,jobId)=>void openNeedsYou(id,kind,jobId)} onClose={()=>{setQueueOpen(false);setHumanReviewRevision(v=>v+1);}}/>}
-
-      {jobs.length === 0 && !isLoading && (
-        <p>
-          Add a job before creating an application.
-        </p>
+      {queueOpen && !editingRecord && (
+        <NeedsYouQueue
+          onReview={(id, kind, jobId) => void openNeedsYou(id, kind, jobId)}
+          onClose={() => {
+            setQueueOpen(false);
+            setHumanReviewRevision((v) => v + 1);
+          }}
+        />
       )}
 
-      <section
-        className="tracker-controls"
-        aria-labelledby="tracker-controls-heading"
-      >
+      {jobs.length === 0 && !isLoading && <p>Add a job before creating an application.</p>}
+
+      <section className="tracker-controls" aria-labelledby="tracker-controls-heading">
         <h2 id="tracker-controls-heading">Tracker view</h2>
 
         <div className="tracker-controls__grid">
@@ -851,16 +904,24 @@ export default function ApplicationsPage() {
             </select>
           </label>
 
-          <label className="checkbox-field"><input type="checkbox" checked={needsMe} onChange={event=>{setNeedsMe(event.target.checked);resetPage();}}/>Needs You</label>
+          <label className="checkbox-field">
+            <input
+              type="checkbox"
+              checked={needsMe}
+              onChange={(event) => {
+                setNeedsMe(event.target.checked);
+                resetPage();
+              }}
+            />
+            Needs You
+          </label>
 
           <label>
             Sort by
             <select
               value={sortField}
               onChange={(event) => {
-                setSortField(
-                  event.target.value as ApplicationTrackerSort,
-                );
+                setSortField(event.target.value as ApplicationTrackerSort);
                 resetPage();
               }}
             >
@@ -885,9 +946,7 @@ export default function ApplicationsPage() {
             <select
               value={sortDirection}
               onChange={(event) => {
-                setSortDirection(
-                  event.target.value as "asc" | "desc",
-                );
+                setSortDirection(event.target.value as "asc" | "desc");
                 resetPage();
               }}
             >
@@ -900,33 +959,83 @@ export default function ApplicationsPage() {
         <button type="button" onClick={clearFilters}>
           Clear filters
         </button>
-        {!editingRecord&&batchSelectionKey&&batchPreview?.key===batchSelectionKey&&Boolean(batchPreview.preview.resumes?.length)&&
-          <ul aria-label="Batch résumé choices">{batchPreview.preview.resumes?.map(resume=>
-            <li key={resume.applicationId}>{resume.position && <strong>{resume.position} · </strong>}
-              {resume.proposed ? "Proposed résumé: " : "Selected résumé: "}{resume.filename}
-            </li>)}</ul>}
-        {!editingRecord&&batchSelectionKey&&batchPreview?.key===batchSelectionKey&&Boolean(batchPreview.preview.issues?.length)&&
-          <ul aria-label="Selected applications needing attention">{batchPreview.preview.issues?.map(issue=>
-            <li key={issue.applicationId}><strong>{issue.position??"Application"}</strong><ul>{issue.reasons.map(reason=><li key={reason}>{reason}</li>)}</ul></li>
-          )}</ul>}
-        {!editingRecord&&<CompactBatchControl batch={activeBatch} batches={batches} onSelect={setActiveBatch} onAction={action=>void controlBatch(action)} onQueue={()=>{setQueueOpen(true);window.requestAnimationFrame(()=>{const heading=document.getElementById("needs-you-queue-heading");heading?.focus();heading?.scrollIntoView({block:"start"});});}} onStart={()=>void startBatch()} startDisabled={!selectedForBatch.length||batchBusy} selected={selectedForBatch.length}/>}
-        {!editingRecord && <ApplicationBatchIssues batch={activeBatch} applications={applications}
-          jobs={jobs} rows={trackerRows} onError={setError} onRemove={handleDelete}
-          onReview={row => {handleEdit(row); if (row.nextBoundary?.action?.kind === "EDIT_MATERIALS") setEditorFocus("RESUME_SELECTION");}}/>}
-
-
+        {!editingRecord &&
+          batchSelectionKey &&
+          batchPreview?.key === batchSelectionKey &&
+          Boolean(batchPreview.preview.resumes?.length) && (
+            <ul aria-label="Batch résumé choices">
+              {batchPreview.preview.resumes?.map((resume) => (
+                <li key={resume.applicationId}>
+                  {resume.position && <strong>{resume.position} · </strong>}
+                  {resume.proposed ? "Proposed résumé: " : "Selected résumé: "}
+                  {resume.filename}
+                </li>
+              ))}
+            </ul>
+          )}
+        {!editingRecord &&
+          batchSelectionKey &&
+          batchPreview?.key === batchSelectionKey &&
+          Boolean(batchPreview.preview.issues?.length) && (
+            <ul aria-label="Selected applications needing attention">
+              {batchPreview.preview.issues?.map((issue) => (
+                <li key={issue.applicationId}>
+                  <strong>{issue.position ?? "Application"}</strong>
+                  <ul>
+                    {issue.reasons.map((reason) => (
+                      <li key={reason}>{reason}</li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+          )}
+        {!editingRecord && (
+          <CompactBatchControl
+            batch={activeBatch}
+            batches={batches}
+            onSelect={setActiveBatch}
+            onAction={(action) => void controlBatch(action)}
+            onQueue={() => {
+              setQueueOpen(true);
+              window.requestAnimationFrame(() => {
+                const heading = document.getElementById("needs-you-queue-heading");
+                heading?.focus();
+                heading?.scrollIntoView({ block: "start" });
+              });
+            }}
+            onStart={() => void startBatch()}
+            startDisabled={!selectedForBatch.length || batchBusy}
+            selected={selectedForBatch.length}
+          />
+        )}
+        {!editingRecord && (
+          <ApplicationBatchIssues
+            batch={activeBatch}
+            applications={applications}
+            jobs={jobs}
+            rows={trackerRows}
+            onError={setError}
+            onRemove={handleDelete}
+            onReview={(row) => {
+              handleEdit(row);
+              if (row.nextBoundary?.action?.kind === "EDIT_MATERIALS") {
+                setEditorFocus("RESUME_SELECTION");
+              }
+            }}
+          />
+        )}
       </section>
 
-
-
-      {(isLoading || isTrackerLoading) && (
-        <p>Loading applications...</p>
-      )}
+      {(isLoading || isTrackerLoading) && <p>Loading applications...</p>}
 
       {error && <p role="alert">{error}</p>}
 
-      {!isLoading && !isTrackerLoading && !error &&
-        trackerRows.length === 0 && hasActiveCriteria && (
+      {!isLoading &&
+        !isTrackerLoading &&
+        !error &&
+        trackerRows.length === 0 &&
+        hasActiveCriteria && (
           <section aria-label="Filtered tracker results">
             <p>No records match the current filters.</p>
             <button type="button" onClick={clearFilters}>
@@ -935,61 +1044,59 @@ export default function ApplicationsPage() {
           </section>
         )}
 
-      {!isLoading && !isTrackerLoading && !error &&
+      {!isLoading &&
+        !isTrackerLoading &&
+        !error &&
         !(trackerRows.length === 0 && hasActiveCriteria) && (
-        <ApplicationList
-          rows={trackerRows}
-          busyApplicationIds={busyApplicationIds}
-          deletingId={deletingId}
-          onEdit={handleEdit}
-          onDelete={handleDelete}
-          onAddApplication={handleAddApplication}
-          onMarkApplied={setManualSubmissionRow}
-          onHumanReview={row=>void openNeedsYou(row.applicationId!,row.nextBoundary?.kind,row.jobOpportunityId)}
-          selectedIds={selectedBatchIds}
-          onSelectionChange={setSelectedBatchIds}
+          <ApplicationList
+            rows={trackerRows}
+            busyApplicationIds={busyApplicationIds}
+            deletingId={deletingId}
+            onEdit={handleEdit}
+            onDelete={handleDelete}
+            onAddApplication={handleAddApplication}
+            onMarkApplied={setManualSubmissionRow}
+            onHumanReview={(row) =>
+              void openNeedsYou(row.applicationId!, row.nextBoundary?.kind, row.jobOpportunityId)
+            }
+            selectedIds={selectedBatchIds}
+            onSelectionChange={setSelectedBatchIds}
+          />
+        )}
+
+      {manualSubmissionRow && (
+        <ManualSubmissionDialog
+          row={manualSubmissionRow}
+          onCancel={() => setManualSubmissionRow(null)}
+          onConfirm={handleMarkApplied}
         />
       )}
 
-      {manualSubmissionRow && <ManualSubmissionDialog
-        row={manualSubmissionRow}
-        onCancel={() => setManualSubmissionRow(null)}
-        onConfirm={handleMarkApplied}
-      />}
-
-      {!isLoading && !isTrackerLoading && !error &&
-        trackerTotalRows > 0 && (
-          <nav
-            className="tracker-pagination"
-            aria-label="Tracker pagination"
+      {!isLoading && !isTrackerLoading && !error && trackerTotalRows > 0 && (
+        <nav className="tracker-pagination" aria-label="Tracker pagination">
+          <button
+            type="button"
+            disabled={trackerPage === 0}
+            onClick={() => setTrackerPage((current) => Math.max(0, current - 1))}
           >
-            <button
-              type="button"
-              disabled={trackerPage === 0}
-              onClick={() =>
-                setTrackerPage((current) => Math.max(0, current - 1))
-              }
-            >
-              Previous
-            </button>
-            <span>
-              Page {trackerPage + 1} of {trackerTotalPages}
-            </span>
-            <span>
-              {trackerTotalRows} result
-              {trackerTotalRows === 1 ? "" : "s"}
-            </span>
-            <button
-              type="button"
-              disabled={trackerPage + 1 >= trackerTotalPages}
-              onClick={() =>
-                setTrackerPage((current) => current + 1)
-              }
-            >
-              Next
-            </button>
-          </nav>
-        )}
+            Previous
+          </button>
+          <span>
+            Page {trackerPage + 1} of {trackerTotalPages}
+          </span>
+          <span>
+            {trackerTotalRows} result
+            {trackerTotalRows === 1 ? "" : "s"}
+          </span>
+          <button
+            type="button"
+            disabled={trackerPage + 1 >= trackerTotalPages}
+            onClick={() => setTrackerPage((current) => current + 1)}
+          >
+            Next
+          </button>
+        </nav>
+      )}
     </main>
   );
 }

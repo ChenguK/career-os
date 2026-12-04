@@ -1,13 +1,6 @@
-import {
-  type ChangeEvent,
-  type FormEvent,
-  useState,
-} from "react";
+import { type ChangeEvent, type FormEvent, useState } from "react";
 
-import type {
-  Company,
-  CompanyInput,
-} from "../types/company";
+import type { Company, CompanyInput } from "../types/company";
 import { emptyCompanyInput } from "../types/companyFormDefaults";
 
 interface CompanyFormProps {
@@ -29,15 +22,10 @@ export default function CompanyForm({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState("");
 
-  function handleChange(
-    event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
-  ) {
+  function handleChange(event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) {
     const { name, value, type } = event.target;
 
-    const nextValue =
-      type === "checkbox"
-        ? (event.target as HTMLInputElement).checked
-        : value;
+    const nextValue = type === "checkbox" ? (event.target as HTMLInputElement).checked : value;
 
     setForm((current) => ({
       ...current,
@@ -59,9 +47,7 @@ export default function CompanyForm({
       }
     } catch (caughtError) {
       setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "The company could not be saved.",
+        caughtError instanceof Error ? caughtError.message : "The company could not be saved.",
       );
     } finally {
       setIsSubmitting(false);
@@ -75,43 +61,22 @@ export default function CompanyForm({
       <form className="company-form" onSubmit={handleSubmit}>
         <label>
           Company name
-          <input
-            name="name"
-            value={form.name}
-            onChange={handleChange}
-            required
-            maxLength={200}
-          />
+          <input name="name" value={form.name} onChange={handleChange} required maxLength={200} />
         </label>
 
         <label>
           Website
-          <input
-            name="websiteUrl"
-            type="url"
-            value={form.websiteUrl}
-            onChange={handleChange}
-          />
+          <input name="websiteUrl" type="url" value={form.websiteUrl} onChange={handleChange} />
         </label>
 
         <label>
           Careers page
-          <input
-            name="careersUrl"
-            type="url"
-            value={form.careersUrl}
-            onChange={handleChange}
-          />
+          <input name="careersUrl" type="url" value={form.careersUrl} onChange={handleChange} />
         </label>
 
         <label>
           Industry
-          <input
-            name="industry"
-            value={form.industry}
-            onChange={handleChange}
-            maxLength={150}
-          />
+          <input name="industry" value={form.industry} onChange={handleChange} maxLength={150} />
         </label>
 
         <label>
@@ -126,56 +91,32 @@ export default function CompanyForm({
 
         <label>
           Mission
-          <textarea
-            name="mission"
-            value={form.mission}
-            onChange={handleChange}
-          />
+          <textarea name="mission" value={form.mission} onChange={handleChange} />
         </label>
 
         <label>
           Products
-          <textarea
-            name="products"
-            value={form.products}
-            onChange={handleChange}
-          />
+          <textarea name="products" value={form.products} onChange={handleChange} />
         </label>
 
         <label>
           Tech stack
-          <textarea
-            name="techStack"
-            value={form.techStack}
-            onChange={handleChange}
-          />
+          <textarea name="techStack" value={form.techStack} onChange={handleChange} />
         </label>
 
         <label>
           Remote policy
-          <textarea
-            name="remotePolicy"
-            value={form.remotePolicy}
-            onChange={handleChange}
-          />
+          <textarea name="remotePolicy" value={form.remotePolicy} onChange={handleChange} />
         </label>
 
         <label>
           Salary notes
-          <textarea
-            name="salaryNotes"
-            value={form.salaryNotes}
-            onChange={handleChange}
-          />
+          <textarea name="salaryNotes" value={form.salaryNotes} onChange={handleChange} />
         </label>
 
         <label>
           General notes
-          <textarea
-            name="generalNotes"
-            value={form.generalNotes}
-            onChange={handleChange}
-          />
+          <textarea name="generalNotes" value={form.generalNotes} onChange={handleChange} />
         </label>
 
         <label className="checkbox-field">
@@ -196,11 +137,7 @@ export default function CompanyForm({
           </button>
 
           {onCancel && (
-            <button
-              type="button"
-              onClick={onCancel}
-              disabled={isSubmitting}
-            >
+            <button type="button" onClick={onCancel} disabled={isSubmitting}>
               Cancel
             </button>
           )}

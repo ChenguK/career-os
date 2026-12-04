@@ -1,6 +1,12 @@
 export interface CareerMaterial {
   fileAvailable?: boolean;
-  routing?: {primaryFamily:string|null; additionalFamilies:string[]; specialties:string[]; titles:string[]; current:boolean}|null;
+  routing?: {
+    primaryFamily: string | null;
+    additionalFamilies: string[];
+    specialties: string[];
+    titles: string[];
+    current: boolean;
+  } | null;
   id: number;
   applicantProfileId: number;
   materialType: "RESUME";

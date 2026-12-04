@@ -14,9 +14,11 @@ export default function CareerMaterialsPage() {
       setError("");
       setMaterials(await getCareerMaterials());
     } catch (caughtError) {
-      setError(caughtError instanceof Error
-        ? caughtError.message
-        : "Career materials could not be loaded.");
+      setError(
+        caughtError instanceof Error
+          ? caughtError.message
+          : "Career materials could not be loaded.",
+      );
     } finally {
       setIsLoading(false);
     }
@@ -27,19 +29,27 @@ export default function CareerMaterialsPage() {
     async function load() {
       try {
         const result = await getCareerMaterials();
-        if (!isCancelled) setMaterials(result);
+        if (!isCancelled) {
+          setMaterials(result);
+        }
       } catch (caughtError) {
         if (!isCancelled) {
-          setError(caughtError instanceof Error
-            ? caughtError.message
-            : "Career materials could not be loaded.");
+          setError(
+            caughtError instanceof Error
+              ? caughtError.message
+              : "Career materials could not be loaded.",
+          );
         }
       } finally {
-        if (!isCancelled) setIsLoading(false);
+        if (!isCancelled) {
+          setIsLoading(false);
+        }
       }
     }
     void load();
-    return () => { isCancelled = true; };
+    return () => {
+      isCancelled = true;
+    };
   }, []);
 
   return (
@@ -48,12 +58,14 @@ export default function CareerMaterialsPage() {
         <p>Applicant Profile</p>
         <h1>Career Materials</h1>
         <p>
-          Manage reusable materials owned by your applicant profile. Resume files
-          remain in CareerOS and are not uploaded to an ATS from this page.
+          Manage reusable materials owned by your applicant profile. Resume files remain in CareerOS
+          and are not uploaded to an ATS from this page.
         </p>
       </header>
 
-      {isLoading ? <p>Loading career materials...</p> : (
+      {isLoading ? (
+        <p>Loading career materials...</p>
+      ) : (
         <>
           {error && <p role="alert">{error}</p>}
           <CareerMaterialsSection materials={materials} onChange={loadMaterials} />

@@ -1,15 +1,7 @@
-import {
-  useEffect,
-  type ChangeEvent,
-  type SyntheticEvent,
-  useState,
-} from "react";
+import { useEffect, type ChangeEvent, type SyntheticEvent, useState } from "react";
 
 import type { Company } from "../../companies/types/company";
-import type {
-  JobOpportunity,
-  JobOpportunityInput,
-} from "../types/job";
+import type { JobOpportunity, JobOpportunityInput } from "../types/job";
 import { emptyJobInput } from "../types/jobFormDefaults";
 
 interface JobFormProps {
@@ -17,13 +9,12 @@ interface JobFormProps {
   submitLabel: string;
   companies: Company[];
   initialValues?: JobOpportunityInput;
-  onSubmit: (
-    input: JobOpportunityInput,
-  ) => Promise<JobOpportunity>;
+  onSubmit: (input: JobOpportunityInput) => Promise<JobOpportunity>;
   onCancel?: () => void;
   compact?: boolean;
-  companyName?:string;onCompanyNameChange?:(name:string)=>void;
-  onDirtyChange?: (dirty:boolean)=>void;
+  companyName?: string;
+  onCompanyNameChange?: (name: string) => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 export default function JobForm({
@@ -32,19 +23,22 @@ export default function JobForm({
   companies,
   initialValues = emptyJobInput,
   onSubmit,
-  onCancel, compact=false, onDirtyChange,companyName,onCompanyNameChange,
+  onCancel,
+  compact = false,
+  onDirtyChange,
+  companyName,
+  onCompanyNameChange,
 }: JobFormProps) {
-  const [form, setForm] =
-    useState<JobOpportunityInput>(initialValues);
-  const [baseline,setBaseline]=useState(JSON.stringify(initialValues));
-  useEffect(()=>{onDirtyChange?.(JSON.stringify(form)!==baseline);},[form,baseline,onDirtyChange]);
+  const [form, setForm] = useState<JobOpportunityInput>(initialValues);
+  const [baseline, setBaseline] = useState(JSON.stringify(initialValues));
+  useEffect(() => {
+    onDirtyChange?.(JSON.stringify(form) !== baseline);
+  }, [form, baseline, onDirtyChange]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState("");
 
   function handleTextChange(
-    event: ChangeEvent<
-      HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
-    >,
+    event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>,
   ) {
     const { name, value } = event.target;
 
@@ -54,9 +48,7 @@ export default function JobForm({
     }));
   }
 
-  function handleCompanyChange(
-    event: ChangeEvent<HTMLSelectElement>,
-  ) {
+  function handleCompanyChange(event: ChangeEvent<HTMLSelectElement>) {
     const value = event.target.value;
 
     setForm((current) => ({
@@ -65,9 +57,7 @@ export default function JobForm({
     }));
   }
 
-  function handleNumberChange(
-    event: ChangeEvent<HTMLInputElement>,
-  ) {
+  function handleNumberChange(event: ChangeEvent<HTMLInputElement>) {
     const { name, value } = event.target;
 
     setForm((current) => ({
@@ -76,9 +66,7 @@ export default function JobForm({
     }));
   }
 
-  async function handleSubmit(
-    event: SyntheticEvent<HTMLFormElement, SubmitEvent>,
-  ) {
+  async function handleSubmit(event: SyntheticEvent<HTMLFormElement, SubmitEvent>) {
     event.preventDefault();
 
     setError("");
@@ -92,11 +80,7 @@ export default function JobForm({
         setForm(emptyJobInput);
       }
     } catch (caughtError) {
-      setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "The job could not be saved.",
-      );
+      setError(caughtError instanceof Error ? caughtError.message : "The job could not be saved.");
     } finally {
       setIsSubmitting(false);
     }
@@ -109,19 +93,26 @@ export default function JobForm({
       <form className="job-form" onSubmit={handleSubmit}>
         <label>
           Company
-          {onCompanyNameChange?<input aria-label="Company" name="companyName" required maxLength={200} value={companyName??''} onChange={e=>onCompanyNameChange(e.target.value)}/>:<select
-            name="companyId"
-            value={form.companyId ?? ""}
-            onChange={handleCompanyChange}
-          >
-            <option value="">No linked company</option>
+          {onCompanyNameChange ? (
+            <input
+              aria-label="Company"
+              name="companyName"
+              required
+              maxLength={200}
+              value={companyName ?? ""}
+              onChange={(e) => onCompanyNameChange(e.target.value)}
+            />
+          ) : (
+            <select name="companyId" value={form.companyId ?? ""} onChange={handleCompanyChange}>
+              <option value="">No linked company</option>
 
-            {companies.map((company) => (
-              <option key={company.id} value={company.id}>
-                {company.name}
-              </option>
-            ))}
-          </select>}
+              {companies.map((company) => (
+                <option key={company.id} value={company.id}>
+                  {company.name}
+                </option>
+              ))}
+            </select>
+          )}
         </label>
 
         <label>
@@ -157,11 +148,7 @@ export default function JobForm({
 
         <label>
           Work arrangement
-          <select
-            name="remoteType"
-            value={form.remoteType}
-            onChange={handleTextChange}
-          >
+          <select name="remoteType" value={form.remoteType} onChange={handleTextChange}>
             <option value="UNKNOWN">Unknown</option>
             <option value="REMOTE">Remote</option>
             <option value="HYBRID">Hybrid</option>
@@ -219,11 +206,7 @@ export default function JobForm({
 
         <label>
           Salary notes
-          <textarea
-            name="salaryNotes"
-            value={form.salaryNotes}
-            onChange={handleTextChange}
-          />
+          <textarea name="salaryNotes" value={form.salaryNotes} onChange={handleTextChange} />
         </label>
 
         <label>
@@ -238,84 +221,74 @@ export default function JobForm({
 
         <label>
           Job description
-          <textarea
-            name="jobDescription"
-            value={form.jobDescription}
-            onChange={handleTextChange}
-          />
+          <textarea name="jobDescription" value={form.jobDescription} onChange={handleTextChange} />
         </label>
-        <details open={!compact}><summary>Additional job details</summary>
-        <label>
-          Source
-          <input
-            name="source"
-            value={form.source}
-            onChange={handleTextChange}
-            placeholder="Company site, LinkedIn, referral..."
-            maxLength={150}
-          />
-        </label>
-
-        <div className="job-form__row">
+        <details open={!compact}>
+          <summary>Additional job details</summary>
           <label>
-            Date posted
+            Source
             <input
-              name="datePosted"
-              type="date"
-              value={form.datePosted}
+              name="source"
+              value={form.source}
               onChange={handleTextChange}
+              placeholder="Company site, LinkedIn, referral..."
+              maxLength={150}
             />
           </label>
+
+          <div className="job-form__row">
+            <label>
+              Date posted
+              <input
+                name="datePosted"
+                type="date"
+                value={form.datePosted}
+                onChange={handleTextChange}
+              />
+            </label>
+
+            <label>
+              Closing date
+              <input
+                name="closingDate"
+                type="date"
+                value={form.closingDate}
+                onChange={handleTextChange}
+              />
+            </label>
+          </div>
+
+          <div className="job-form__row">
+            <label>
+              Priority
+              <input
+                name="priority"
+                type="number"
+                min="1"
+                max="5"
+                value={form.priority ?? ""}
+                onChange={handleNumberChange}
+              />
+            </label>
+
+            <label>
+              Match score
+              <input
+                name="matchScore"
+                type="number"
+                min="0"
+                max="10"
+                step="0.1"
+                value={form.matchScore ?? ""}
+                onChange={handleNumberChange}
+              />
+            </label>
+          </div>
 
           <label>
-            Closing date
-            <input
-              name="closingDate"
-              type="date"
-              value={form.closingDate}
-              onChange={handleTextChange}
-            />
+            Notes
+            <textarea name="notes" value={form.notes} onChange={handleTextChange} />
           </label>
-        </div>
-
-        <div className="job-form__row">
-          <label>
-            Priority
-            <input
-              name="priority"
-              type="number"
-              min="1"
-              max="5"
-              value={form.priority ?? ""}
-              onChange={handleNumberChange}
-            />
-          </label>
-
-          <label>
-            Match score
-            <input
-              name="matchScore"
-              type="number"
-              min="0"
-              max="10"
-              step="0.1"
-              value={form.matchScore ?? ""}
-              onChange={handleNumberChange}
-            />
-          </label>
-        </div>
-
-
-
-        <label>
-          Notes
-          <textarea
-            name="notes"
-            value={form.notes}
-            onChange={handleTextChange}
-          />
-        </label>
-
         </details>
         {error && <p role="alert">{error}</p>}
 
@@ -325,11 +298,7 @@ export default function JobForm({
           </button>
 
           {onCancel && (
-            <button
-              type="button"
-              onClick={onCancel}
-              disabled={isSubmitting}
-            >
+            <button type="button" onClick={onCancel} disabled={isSubmitting}>
               Cancel
             </button>
           )}

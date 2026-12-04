@@ -1,22 +1,13 @@
 import { apiRequest } from "../../../shared/api/apiClient";
-import type {
-  Company,
-  CompanyInput,
-} from "../types/company";
+import type { Company, CompanyInput } from "../types/company";
 
-export function getCompanies(
-  search = "",
-): Promise<Company[]> {
-  const query = search.trim()
-    ? `?search=${encodeURIComponent(search.trim())}`
-    : "";
+export function getCompanies(search = ""): Promise<Company[]> {
+  const query = search.trim() ? `?search=${encodeURIComponent(search.trim())}` : "";
 
   return apiRequest<Company[]>(`/api/companies${query}`);
 }
 
-export function createCompany(
-  input: CompanyInput,
-): Promise<Company> {
+export function createCompany(input: CompanyInput): Promise<Company> {
   return apiRequest<Company>("/api/companies", {
     method: "POST",
     headers: {
@@ -26,10 +17,7 @@ export function createCompany(
   });
 }
 
-export function updateCompany(
-  id: number,
-  input: CompanyInput,
-): Promise<Company> {
+export function updateCompany(id: number, input: CompanyInput): Promise<Company> {
   return apiRequest<Company>(`/api/companies/${id}`, {
     method: "PUT",
     headers: {

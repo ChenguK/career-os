@@ -1,26 +1,13 @@
-import {
-  type ChangeEvent,
-  useCallback,
-  useEffect,
-  useState,
-} from "react";
+import { type ChangeEvent, useCallback, useEffect, useState } from "react";
 
 import { getCompanies } from "../../companies/api/companiesApi";
 import type { Company } from "../../companies/types/company";
-import {
-  createJob,
-  deleteJob,
-  getJobs,
-  updateJob,
-} from "../api/jobsApi";
+import { createJob, deleteJob, getJobs, updateJob } from "../api/jobsApi";
 import { emptyJobInput } from "../types/jobFormDefaults";
 import JobForm from "../components/JobForm";
 import JobList from "../components/JobList";
 import { useDebouncedValue } from "../../../shared/hooks/useDebouncedValue";
-import type {
-  JobOpportunity,
-  JobOpportunityInput,
-} from "../types/job";
+import type { JobOpportunity, JobOpportunityInput } from "../types/job";
 
 export default function JobsPage() {
   const [jobs, setJobs] = useState<JobOpportunity[]>([]);
@@ -41,11 +28,7 @@ export default function JobsPage() {
       const results = await getJobs(searchTerm);
       setJobs(results);
     } catch (caughtError) {
-      setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "Jobs could not be loaded.",
-      );
+      setError(caughtError instanceof Error ? caughtError.message : "Jobs could not be loaded.");
     } finally {
       setIsLoading(false);
     }
@@ -60,43 +43,39 @@ export default function JobsPage() {
   }, []);
 
   useEffect(() => {
-  let isCancelled = false;
+    let isCancelled = false;
 
-  async function fetchJobs() {
-    setIsLoading(true);
-    setError("");
+    async function fetchJobs() {
+      setIsLoading(true);
+      setError("");
 
-    try {
-      const results = await getJobs(debouncedSearch);
+      try {
+        const results = await getJobs(debouncedSearch);
 
-      if (!isCancelled) {
-        setJobs(results);
-      }
-    } catch (caughtError) {
-      if (!isCancelled) {
-        setError(
-          caughtError instanceof Error
-            ? caughtError.message
-            : "Jobs could not be loaded.",
-        );
-      }
-    } finally {
-      if (!isCancelled) {
-        setIsLoading(false);
+        if (!isCancelled) {
+          setJobs(results);
+        }
+      } catch (caughtError) {
+        if (!isCancelled) {
+          setError(
+            caughtError instanceof Error ? caughtError.message : "Jobs could not be loaded.",
+          );
+        }
+      } finally {
+        if (!isCancelled) {
+          setIsLoading(false);
+        }
       }
     }
-  }
 
-  void fetchJobs();
+    void fetchJobs();
 
     return () => {
       isCancelled = true;
     };
   }, [debouncedSearch]);
 
-  async function handleCreate(
-    input: JobOpportunityInput,
-  ): Promise<JobOpportunity> {
+  async function handleCreate(input: JobOpportunityInput): Promise<JobOpportunity> {
     const job = await createJob(input);
 
     setSearch("");
@@ -110,91 +89,81 @@ export default function JobsPage() {
     setSearch(event.target.value);
   }
 
-  function jobToInput(
-  job: JobOpportunity,
-    ): JobOpportunityInput {
+  function jobToInput(job: JobOpportunity): JobOpportunityInput {
     return {
-        companyId: job.companyId,
-        positionTitle: job.positionTitle,
-        department: job.department ?? "",
-        location: job.location ?? "",
-        remoteType: job.remoteType,
-        employmentType: job.employmentType ?? "",
-        salaryMin: job.salaryMin,
-        salaryMax: job.salaryMax,
-        salaryCurrency: job.salaryCurrency,
-        salaryNotes: job.salaryNotes ?? "",
-        applicationUrl: job.applicationUrl ?? "",
-        source: job.source ?? "",
-        datePosted: job.datePosted ?? "",
-        closingDate: job.closingDate ?? "",
-        priority: job.priority,
-        matchScore: job.matchScore,
-        jobDescription: job.jobDescription ?? "",
-        notes: job.notes ?? "",
+      companyId: job.companyId,
+      positionTitle: job.positionTitle,
+      department: job.department ?? "",
+      location: job.location ?? "",
+      remoteType: job.remoteType,
+      employmentType: job.employmentType ?? "",
+      salaryMin: job.salaryMin,
+      salaryMax: job.salaryMax,
+      salaryCurrency: job.salaryCurrency,
+      salaryNotes: job.salaryNotes ?? "",
+      applicationUrl: job.applicationUrl ?? "",
+      source: job.source ?? "",
+      datePosted: job.datePosted ?? "",
+      closingDate: job.closingDate ?? "",
+      priority: job.priority,
+      matchScore: job.matchScore,
+      jobDescription: job.jobDescription ?? "",
+      notes: job.notes ?? "",
     };
+  }
+  async function handleUpdate(input: JobOpportunityInput): Promise<JobOpportunity> {
+    if (!editingJob) {
+      throw new Error("No job has been selected for editing.");
     }
-    async function handleUpdate(
-        input: JobOpportunityInput,
-        ): Promise<JobOpportunity> {
-        if (!editingJob) {
-            throw new Error(
-            "No job has been selected for editing.",
-            );
-        }
 
-        const job = await updateJob(editingJob.id, input);
+    const job = await updateJob(editingJob.id, input);
 
+    setEditingJob(null);
+    setMessage(`${job.positionTitle} was updated.`);
+    await loadJobs(search);
+
+    return job;
+  }
+
+  async function handleDelete(job: JobOpportunity) {
+    const confirmed = window.confirm(`Delete ${job.positionTitle}? This action cannot be undone.`);
+
+    if (!confirmed) {
+      return;
+    }
+
+    setDeletingId(job.id);
+    setError("");
+    setMessage("");
+
+    try {
+      await deleteJob(job.id);
+
+      if (editingJob?.id === job.id) {
         setEditingJob(null);
-        setMessage(`${job.positionTitle} was updated.`);
-        await loadJobs(search);
+      }
 
-        return job;
-        }
+      setMessage(`${job.positionTitle} was deleted.`);
+      await loadJobs(search);
+    } catch (caughtError) {
+      setError(
+        caughtError instanceof Error ? caughtError.message : "The job could not be deleted.",
+      );
+    } finally {
+      setDeletingId(null);
+    }
+  }
 
-    async function handleDelete(job: JobOpportunity) {
-        const confirmed = window.confirm(
-            `Delete ${job.positionTitle}? This action cannot be undone.`,
-        );
+  function handleEdit(job: JobOpportunity) {
+    setEditingJob(job);
+    setMessage("");
+    setError("");
 
-        if (!confirmed) {
-            return;
-        }
-
-        setDeletingId(job.id);
-        setError("");
-        setMessage("");
-
-        try {
-            await deleteJob(job.id);
-
-            if (editingJob?.id === job.id) {
-            setEditingJob(null);
-            }
-
-            setMessage(`${job.positionTitle} was deleted.`);
-            await loadJobs(search);
-        } catch (caughtError) {
-            setError(
-            caughtError instanceof Error
-                ? caughtError.message
-                : "The job could not be deleted.",
-            );
-        } finally {
-            setDeletingId(null);
-        }
-        }
-
-        function handleEdit(job: JobOpportunity) {
-            setEditingJob(job);
-            setMessage("");
-            setError("");
-
-            window.scrollTo({
-                top: 0,
-                behavior: "smooth",
-            });
-            }
+    window.scrollTo({
+      top: 0,
+      behavior: "smooth",
+    });
+  }
 
   return (
     <main className="jobs-page">
@@ -202,31 +171,31 @@ export default function JobsPage() {
         <p>Career OS</p>
         <h1>Job Tracker</h1>
         <p>
-          Save opportunities, prioritize applications, and track
-          the roles that best match your goals.
+          Save opportunities, prioritize applications, and track the roles that best match your
+          goals.
         </p>
       </header>
 
       {editingJob ? (
         <JobForm
-            key={`edit-job-${editingJob.id}`}
-            heading={`Edit ${editingJob.positionTitle}`}
-            submitLabel="Save changes"
-            companies={companies}
-            initialValues={jobToInput(editingJob)}
-            onSubmit={handleUpdate}
-            onCancel={() => setEditingJob(null)}
+          key={`edit-job-${editingJob.id}`}
+          heading={`Edit ${editingJob.positionTitle}`}
+          submitLabel="Save changes"
+          companies={companies}
+          initialValues={jobToInput(editingJob)}
+          onSubmit={handleUpdate}
+          onCancel={() => setEditingJob(null)}
         />
-        ) : (
+      ) : (
         <JobForm
-            key="create-job"
-            heading="Add job"
-            submitLabel="Add job"
-            companies={companies}
-            initialValues={emptyJobInput}
-            onSubmit={handleCreate}
+          key="create-job"
+          heading="Add job"
+          submitLabel="Add job"
+          companies={companies}
+          initialValues={emptyJobInput}
+          onSubmit={handleCreate}
         />
-        )}
+      )}
 
       {message && (
         <p className="status-message" role="status">
@@ -252,13 +221,9 @@ export default function JobsPage() {
 
       {error && <p role="alert">{error}</p>}
 
-      {!isLoading && !error && 
-        <JobList
-            jobs={jobs}
-            deletingId={deletingId}
-            onEdit={handleEdit}
-            onDelete={handleDelete}
-            />}
+      {!isLoading && !error && (
+        <JobList jobs={jobs} deletingId={deletingId} onEdit={handleEdit} onDelete={handleDelete} />
+      )}
     </main>
   );
 }

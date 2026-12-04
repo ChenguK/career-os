@@ -5,8 +5,7 @@ export const dashboardHandoffActions = [
   "PREPARE_INTERVIEW",
 ] as const;
 
-export type DashboardHandoffAction =
-  (typeof dashboardHandoffActions)[number];
+export type DashboardHandoffAction = (typeof dashboardHandoffActions)[number];
 
 export interface DashboardHandoff {
   action: DashboardHandoffAction;
@@ -18,21 +17,16 @@ export interface DashboardHandoffLocationState {
   dashboardHandoff: DashboardHandoff;
 }
 
-export function dashboardHandoffState(
-  handoff: DashboardHandoff,
-): DashboardHandoffLocationState {
+export function dashboardHandoffState(handoff: DashboardHandoff): DashboardHandoffLocationState {
   return { dashboardHandoff: handoff };
 }
 
-export function readDashboardHandoff(
-  state: unknown,
-): DashboardHandoff | null {
+export function readDashboardHandoff(state: unknown): DashboardHandoff | null {
   if (typeof state !== "object" || state === null) {
     return null;
   }
 
-  const candidate = (state as Record<string, unknown>)
-    .dashboardHandoff;
+  const candidate = (state as Record<string, unknown>).dashboardHandoff;
   if (typeof candidate !== "object" || candidate === null) {
     return null;
   }
@@ -44,9 +38,7 @@ export function readDashboardHandoff(
 
   if (
     typeof action !== "string" ||
-    !dashboardHandoffActions.includes(
-      action as DashboardHandoffAction,
-    ) ||
+    !dashboardHandoffActions.includes(action as DashboardHandoffAction) ||
     !isPositiveInteger(jobOpportunityId) ||
     (applicationId !== undefined && !isPositiveInteger(applicationId))
   ) {
@@ -61,6 +53,5 @@ export function readDashboardHandoff(
 }
 
 function isPositiveInteger(value: unknown): value is number {
-  return typeof value === "number" &&
-    Number.isInteger(value) && value > 0;
+  return typeof value === "number" && Number.isInteger(value) && value > 0;
 }

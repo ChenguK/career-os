@@ -1,11 +1,7 @@
 import type { ApplicationStatus } from "./application";
 import type { RemoteType } from "../../jobs/types/job";
 
-export type ImportProposedAction =
-  | "CREATE"
-  | "REVIEW_WARNING"
-  | "SKIP_DUPLICATE"
-  | "INVALID";
+export type ImportProposedAction = "CREATE" | "REVIEW_WARNING" | "SKIP_DUPLICATE" | "INVALID";
 
 export interface ImportIssue {
   field: string;

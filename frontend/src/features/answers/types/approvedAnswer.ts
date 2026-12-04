@@ -1,14 +1,7 @@
 export type AnswerType = "TEXT" | "BOOLEAN" | "NUMBER";
-export type AnswerClassification =
-  | "VERIFIED_REUSABLE"
-  | "CONTEXTUAL"
-  | "SENSITIVE"
-  | "UNKNOWN";
+export type AnswerClassification = "VERIFIED_REUSABLE" | "CONTEXTUAL" | "SENSITIVE" | "UNKNOWN";
 export type AnswerSource = "MANUAL" | "APPLICANT_PROFILE";
-export type ProfileAnswerField =
-  | "WILLING_TO_RELOCATE"
-  | "WILLING_TO_TRAVEL"
-  | "MINIMUM_SALARY";
+export type ProfileAnswerField = "WILLING_TO_RELOCATE" | "WILLING_TO_TRAVEL" | "MINIMUM_SALARY";
 
 export interface ApprovedAnswer {
   id: number;

@@ -7,12 +7,7 @@ interface CompanyListProps {
   onDelete: (company: Company) => Promise<void>;
 }
 
-export default function CompanyList({
-  companies,
-  deletingId,
-  onEdit,
-  onDelete,
-}: CompanyListProps) {
+export default function CompanyList({ companies, deletingId, onEdit, onDelete }: CompanyListProps) {
   if (companies.length === 0) {
     return <p>No companies found.</p>;
   }
@@ -27,11 +22,7 @@ export default function CompanyList({
             <div className="company-card__heading">
               <h3>{company.name}</h3>
 
-              {company.dreamCompany && (
-                <span className="company-card__badge">
-                  Dream company
-                </span>
-              )}
+              {company.dreamCompany && <span className="company-card__badge">Dream company</span>}
             </div>
 
             {company.industry && <p>{company.industry}</p>}
@@ -44,38 +35,26 @@ export default function CompanyList({
 
             {company.remotePolicy && (
               <p>
-                <strong>Remote policy:</strong>{" "}
-                {company.remotePolicy}
+                <strong>Remote policy:</strong> {company.remotePolicy}
               </p>
             )}
 
             <div className="company-card__links">
               {company.websiteUrl && (
-                <a
-                  href={company.websiteUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                >
+                <a href={company.websiteUrl} target="_blank" rel="noreferrer">
                   Website
                 </a>
               )}
 
               {company.careersUrl && (
-                <a
-                  href={company.careersUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                >
+                <a href={company.careersUrl} target="_blank" rel="noreferrer">
                   Careers
                 </a>
               )}
             </div>
 
             <div className="company-card__actions">
-              <button
-                type="button"
-                onClick={() => onEdit(company)}
-              >
+              <button type="button" onClick={() => onEdit(company)}>
                 Edit
               </button>
 
@@ -85,9 +64,7 @@ export default function CompanyList({
                 disabled={deletingId === company.id}
                 onClick={() => void onDelete(company)}
               >
-                {deletingId === company.id
-                  ? "Deleting..."
-                  : "Delete"}
+                {deletingId === company.id ? "Deleting..." : "Delete"}
               </button>
             </div>
           </article>

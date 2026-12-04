@@ -1,4 +1,19 @@
-export interface ApplicationAction {kind:"EDIT_LINK"|"EDIT_MATERIALS"|"START"|"CONTINUE"|"PROGRESS"|"REVIEW"|"CHECK_STATUS"|"NOT_ELIGIBLE"|"NONE";label:string;batchId:number|null;reason:string;freshAuthorization:boolean}
+export interface ApplicationAction {
+  kind:
+    | "EDIT_LINK"
+    | "EDIT_MATERIALS"
+    | "START"
+    | "CONTINUE"
+    | "PROGRESS"
+    | "REVIEW"
+    | "CHECK_STATUS"
+    | "NOT_ELIGIBLE"
+    | "NONE";
+  label: string;
+  batchId: number | null;
+  reason: string;
+  freshAuthorization: boolean;
+}
 import type { RemoteType } from "../../jobs/types/job";
 import type { ApplicationStatus } from "./application";
 
@@ -50,14 +65,31 @@ export interface ApplicationTrackerRow {
   importedAt?: string | null;
   applicationCreatedAt: string | null;
   applicationUpdatedAt: string | null;
-  automationState?: "NOT_APPROVED" | "APPROVED_FOR_PREP" | "NEEDS_ANSWERS" |
-    "READY_FOR_REVIEW" | "APPROVED_TO_SUBMIT" | "SUBMITTED" | "BLOCKED" | null;
+  automationState?:
+    | "NOT_APPROVED"
+    | "APPROVED_FOR_PREP"
+    | "NEEDS_ANSWERS"
+    | "READY_FOR_REVIEW"
+    | "APPROVED_TO_SUBMIT"
+    | "SUBMITTED"
+    | "BLOCKED"
+    | null;
   statusDate?: string | null;
   lockState?: "NOT_SUBMITTED" | "SUBMITTED" | "ARCHIVED" | "TESTING" | null;
   humanReviewStatus?: "CAPTCHA" | "QUESTION" | "REVIEW" | "MANUAL" | null;
   humanReviewDetail?: string | null;
   pendingHumanReviewCount?: number;
-  nextBoundary?: {action?:ApplicationAction;kind:string;owner:string;actionableUserWork:boolean;compactStatus:string;controllerType:string|null;batchPolicy:string;resultCode:string;safeReason?:string} | null;
+  nextBoundary?: {
+    action?: ApplicationAction;
+    kind: string;
+    owner: string;
+    actionableUserWork: boolean;
+    compactStatus: string;
+    controllerType: string | null;
+    batchPolicy: string;
+    resultCode: string;
+    safeReason?: string;
+  } | null;
 }
 
 export type ApplicationTrackerSort =

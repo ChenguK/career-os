@@ -1,22 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 
-import {
-  getApplicantProfile,
-  saveApplicantProfile,
-} from "../api/applicantProfileApi";
+import { getApplicantProfile, saveApplicantProfile } from "../api/applicantProfileApi";
 import ApplicantProfileForm from "../components/ApplicantProfileForm";
 import ApplicantKnowledgePanel from "../components/ApplicantKnowledgePanel";
-import type {
-  ApplicantProfile,
-  ApplicantProfileInput,
-} from "../types/applicantProfile";
+import type { ApplicantProfile, ApplicantProfileInput } from "../types/applicantProfile";
 import { getCareerMaterials } from "../api/careerMaterialsApi";
 import type { CareerMaterial } from "../types/careerMaterial";
 import CareerMaterialsSummary from "../components/CareerMaterialsSummary";
-import {
-  emptyApplicantProfileInput,
-  profileToInput,
-} from "../types/applicantProfile";
+import { emptyApplicantProfileInput, profileToInput } from "../types/applicantProfile";
 
 function formatDateTime(value: string): string {
   return new Intl.DateTimeFormat("en-US", {
@@ -30,7 +21,7 @@ export default function ApplicantProfilePage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const [materials,setMaterials]=useState<CareerMaterial[]>([]);
+  const [materials, setMaterials] = useState<CareerMaterial[]>([]);
 
   useEffect(() => {
     let isCancelled = false;
@@ -39,13 +30,17 @@ export default function ApplicantProfilePage() {
         const result = await getApplicantProfile();
         if (!isCancelled) {
           setProfile(result);
-          if(result.exists) setMaterials(await getCareerMaterials());
+          if (result.exists) {
+            setMaterials(await getCareerMaterials());
+          }
         }
       } catch (caughtError) {
         if (!isCancelled) {
-          setError(caughtError instanceof Error
-            ? caughtError.message
-            : "Applicant profile could not be loaded.");
+          setError(
+            caughtError instanceof Error
+              ? caughtError.message
+              : "Applicant profile could not be loaded.",
+          );
         }
       } finally {
         if (!isCancelled) {
@@ -54,13 +49,13 @@ export default function ApplicantProfilePage() {
       }
     }
     void load();
-    return () => { isCancelled = true; };
+    return () => {
+      isCancelled = true;
+    };
   }, []);
 
   const initialValues = useMemo(
-    () => profile?.exists
-      ? profileToInput(profile)
-      : emptyApplicantProfileInput,
+    () => (profile?.exists ? profileToInput(profile) : emptyApplicantProfileInput),
     [profile],
   );
 
@@ -74,9 +69,11 @@ export default function ApplicantProfilePage() {
   }
 
   if (isLoading) {
-    return <main className="applicant-profile-page">
-      <p>Loading applicant profile...</p>
-    </main>;
+    return (
+      <main className="applicant-profile-page">
+        <p>Loading applicant profile...</p>
+      </main>
+    );
   }
 
   return (
@@ -85,32 +82,29 @@ export default function ApplicantProfilePage() {
         <p>Career OS</p>
         <h1>Applicant Profile</h1>
         <p>
-          Maintain the information CareerOS may use as verified application
-          defaults. Profile changes do not alter existing applications.
+          Maintain the information CareerOS may use as verified application defaults. Profile
+          changes do not alter existing applications.
         </p>
       </header>
 
       {error && <p role="alert">{error}</p>}
 
-      {!profile?.exists && !error && (
-        <p>No applicant profile has been saved yet.</p>
-      )}
+      {!profile?.exists && !error && <p>No applicant profile has been saved yet.</p>}
 
       {profile?.exists && (
-        <section className="profile-verification"
-          aria-labelledby="profile-verification-heading">
+        <section className="profile-verification" aria-labelledby="profile-verification-heading">
           <h2 id="profile-verification-heading">Verification</h2>
           {profile.verified && profile.lastVerifiedAt ? (
-            <p role="status">
-              Verified {formatDateTime(profile.lastVerifiedAt)}
-            </p>
+            <p role="status">Verified {formatDateTime(profile.lastVerifiedAt)}</p>
           ) : (
             <p>
-              Not verified. Review every value before marking this profile
-              safe for future autofill.
+              Not verified. Review every value before marking this profile safe for future autofill.
             </p>
           )}
-          <p>Saving confirms these values are accurate and authorizes CareerOS to use the exact saved version.</p>
+          <p>
+            Saving confirms these values are accurate and authorizes CareerOS to use the exact saved
+            version.
+          </p>
         </section>
       )}
 
@@ -125,7 +119,11 @@ export default function ApplicantProfilePage() {
       {profile?.exists && <CareerMaterialsSummary materials={materials} />}
       {profile?.exists && <ApplicantKnowledgePanel />}
 
-      {message && <p className="status-message" role="status">{message}</p>}
+      {message && (
+        <p className="status-message" role="status">
+          {message}
+        </p>
+      )}
     </main>
   );
 }
