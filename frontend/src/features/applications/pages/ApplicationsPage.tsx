@@ -27,7 +27,9 @@ import ApplicationForm from "../components/ApplicationForm";
 import ApplicationList from "../components/ApplicationList";
 import ManualSubmissionDialog from "../components/ManualSubmissionDialog";
 import ImportJobsPanel from "../components/ImportJobsPanel";
-import AddJobByUrl from "../components/AddJobByUrl";
+import AddApplicationDrawer, {
+  type AddApplicationDrawerHandle,
+} from "../components/AddApplicationDrawer";
 import TrackerRecordEditor from "../components/TrackerRecordEditor";
 import type { Application, ApplicationInput, ApplicationStatus } from "../types/application";
 import type { ApplicationTrackerRow } from "../types/applicationTracker";
@@ -85,6 +87,7 @@ export default function ApplicationsPage() {
   const [manualSubmissionRow, setManualSubmissionRow] = useState<ApplicationTrackerRow | null>(
     null,
   );
+  const addApplicationDrawer = useRef<AddApplicationDrawerHandle>(null);
   const [creatingForJobId, setCreatingForJobId] = useState<number | null>(null);
   const [editorFocus, setEditorFocus] = useState<TrackerEditorFocus | undefined>();
   const [handoffMessage, setHandoffMessage] = useState("");
@@ -454,6 +457,7 @@ export default function ApplicationsPage() {
     const application = await createApplication(input);
 
     setMessage(`${application.positionTitle} application was added.`);
+    addApplicationDrawer.current?.close();
     setCreatingForJobId(null);
 
     await Promise.all([loadApplications(), loadJobs(), loadTracker(trackerQuery)]);
@@ -626,6 +630,7 @@ export default function ApplicationsPage() {
   function handleAddApplication(jobOpportunityId: number) {
     setEditingRecord(null);
     setCreatingForJobId(jobOpportunityId);
+    addApplicationDrawer.current?.openManual();
     setMessage("");
     setError("");
     setEditorFocus(undefined);
@@ -672,6 +677,52 @@ export default function ApplicationsPage() {
           Track application status, follow-ups, recruiter information, résumé strategy, and
           interview progress.
         </p>
+        <AddApplicationDrawer
+          ref={addApplicationDrawer}
+          manualContent={
+            creatingForJobId !== null ? (
+              <ApplicationForm
+                key={`create-application-${creatingForJobId ?? "new"}`}
+                heading="Application details"
+                submitLabel="Save to Tracker"
+                jobs={availableJobs}
+                resumeMaterials={resumeMaterials}
+                initialValues={{
+                  ...emptyApplicationInput,
+                  jobOpportunityId: creatingForJobId,
+                  resumeMaterialId:
+                    resumeMaterials.find((material) => material.profileDefault && material.active)
+                      ?.id ?? null,
+                }}
+                onSubmit={handleCreate}
+                onCancel={() => addApplicationDrawer.current?.close()}
+                initialFocusField="jobOpportunityId"
+              />
+            ) : undefined
+          }
+          onSaved={async (result) => {
+            setCreatingForJobId(null);
+            const title = result.job?.positionTitle ?? "";
+            setSearch(title);
+            setStatusFilter("");
+            setPriorityFilter("");
+            setRemoteTypeFilter("");
+            setCompanyFilter("");
+            setNeedsMe(false);
+            setTrackerPage(0);
+            setMessage(
+              result.state === "EXISTING_JOB_FOUND"
+                ? "Already in Tracker."
+                : "Application saved to Tracker.",
+            );
+            await Promise.all([
+              loadTracker({ search: title, page: 0 }),
+              loadApplications(),
+              loadJobs(),
+              loadCompanies(),
+            ]);
+          }}
+        />
         <button
           type="button"
           onClick={() => {
@@ -716,20 +767,6 @@ export default function ApplicationsPage() {
         {exportError && <p role="alert">{exportError}</p>}
       </header>
 
-      <AddJobByUrl
-        onSaved={() =>
-          Promise.all([
-            loadTracker(trackerQuery),
-            loadApplications(),
-            loadJobs(),
-            loadCompanies(),
-          ]).then(() => undefined)
-        }
-        onOpen={async (jobId) => {
-          setEditingRecord(await getApplicationTrackerRow(jobId));
-          setCreatingForJobId(null);
-        }}
-      />
       {isImportOpen && (
         <ImportJobsPanel
           onClose={() => setIsImportOpen(false)}
@@ -772,24 +809,7 @@ export default function ApplicationsPage() {
           initialFocus={editorFocus}
           resumeMaterials={resumeMaterials}
         />
-      ) : (
-        <ApplicationForm
-          key={`create-application-${creatingForJobId ?? "new"}`}
-          heading="Add application"
-          submitLabel="Add application"
-          jobs={availableJobs}
-          resumeMaterials={resumeMaterials}
-          initialValues={{
-            ...emptyApplicationInput,
-            jobOpportunityId: creatingForJobId,
-            resumeMaterialId:
-              resumeMaterials.find((material) => material.profileDefault && material.active)?.id ??
-              null,
-          }}
-          onSubmit={handleCreate}
-          initialFocusField={creatingForJobId === null ? undefined : "jobOpportunityId"}
-        />
-      )}
+      ) : null}
 
       {handoffMessage && <p role="alert">{handoffMessage}</p>}
 

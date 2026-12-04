@@ -70,6 +70,13 @@ public class JobContextObservation {
         boundedContextJson = j;
     }
 
+    public JobContextObservation(Long a, String f, String s, String j, OffsetDateTime capturedAt) {
+        this(a, f, s, j);
+        if (capturedAt != null) {
+            observedAt = capturedAt;
+        }
+    }
+
     public String getSourceFingerprint() {
         return sourceFingerprint;
     }

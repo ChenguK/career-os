@@ -2081,11 +2081,27 @@ and submission policy.
 
 ### URL-only job intake
 
-The tracker’s Add Job by URL action calls `/api/jobs/url-intake`. The shared
+The tracker’s Add Application drawer offers Paste Details, Paste URL and Enter
+Manually. Paste URL calls `/api/jobs/url-intake` with `collectOnly`; the existing
+intake session retains the capture until local completeness checks finish. The shared
 `OfficialJobPostingSource` port supplies read-only discovery before an application
 exists. Ashby uses its existing official-posting source; hosted Greenhouse and
 Lever provide public posting adapters through that same port. This does not add
 Lever application execution or grant preparation/submission authority.
+
+Paste Details uses a conservative local text parser, retains the full original text
+and source link, and treats the result as applicant-provided information. It does not
+certify employer identity or applicant eligibility. Manual entry reuses the existing
+Job form; contextual entry for an existing job reuses the Application form in the
+same drawer. Both save through the existing canonical intake/application services.
+No additional persistence model or browser engine is involved.
+
+Complete extraction saves without another review screen. Missing employer, title,
+description, salary or work arrangement produces only the unresolved questions.
+Not listed compensation remains null; its units remain in compensation notes when
+provided. Not specified work arrangement remains UNKNOWN. A restricted or ended
+browser capture offers Paste Details with its original URL and captured values retained.
+Opening, switching or closing the drawer does not create an application.
 
 Discovery uses GET-only official endpoints on a fixed hostname allowlist, public
 DNS-address checks, HTTPS certificate verification, time/response-size bounds and
@@ -2098,6 +2114,10 @@ retryable applicant result; no placeholder job is fabricated.
 Provider job identity unifies posting/application suffixes, tracking queries, and
 Greenhouse hosted aliases. A short transaction serializes matching URL intake and
 reuses canonical Job/Application services. New records start Saved/Not Approved.
+Date Applied remains blank. Confident duplicates reveal the existing record without
+overwriting it; ambiguous matches require a focused choice. An applicant may explicitly
+identify a different text-only opportunity without inventing a URL. Matching URL saves
+share the same transaction claim across pasted and official-source requests.
 Existing application statuses, documents, authorization and applicant corrections
 are preserved. Reobserved official text is appended through the existing context
 observation store without triggering execution or reopening historical work.
@@ -2114,6 +2134,9 @@ certification of applicant eligibility.
 
 The existing editor remains the correction workspace. Official source text,
 URL, timestamp and fingerprint remain separate from applicant corrections.
+An unchanged deferred official capture retains its original source and observation
+timestamp. Corrections use applicant-reviewed provenance instead of being represented
+as independently observed employer data.
 Duplicate intake preserves existing canonical values rather than overwriting
 applicant information with a new extraction. Controlled headed tracker tests use
 real canonical services with isolated public-source responses for all three

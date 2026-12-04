@@ -21,6 +21,8 @@ import java.util.*;
 /** URL intake only: no execution, preparation, material or submission authority dependencies. */
 @Service
 public class JobUrlIntakeService {
+    public record Candidate(JobOpportunityResponse job, Long applicationId, String status) {}
+
     public record Result(
             String state,
             String message,
@@ -33,7 +35,73 @@ public class JobUrlIntakeService {
             List<String> missing,
             PreparationAuthorityService.Constraint eligibility,
             Map<String, String> preview,
-            Map<String, Object> diagnostic) {
+            Map<String, Object> diagnostic,
+            List<Candidate> candidates,
+            OfficialJobPostingSource.Posting officialPosting) {
+        public Result {
+            candidates = candidates == null ? List.of() : List.copyOf(candidates);
+        }
+
+        public Result(
+                String state,
+                String message,
+                JobOpportunityResponse job,
+                Long applicationId,
+                String provider,
+                String postingUrl,
+                String sourceUrl,
+                OffsetDateTime observedAt,
+                List<String> missing,
+                PreparationAuthorityService.Constraint eligibility,
+                Map<String, String> preview,
+                Map<String, Object> diagnostic,
+                List<Candidate> candidates) {
+            this(
+                    state,
+                    message,
+                    job,
+                    applicationId,
+                    provider,
+                    postingUrl,
+                    sourceUrl,
+                    observedAt,
+                    missing,
+                    eligibility,
+                    preview,
+                    diagnostic,
+                    candidates,
+                    null);
+        }
+
+        public Result(
+                String state,
+                String message,
+                JobOpportunityResponse job,
+                Long applicationId,
+                String provider,
+                String postingUrl,
+                String sourceUrl,
+                OffsetDateTime observedAt,
+                List<String> missing,
+                PreparationAuthorityService.Constraint eligibility,
+                Map<String, String> preview,
+                Map<String, Object> diagnostic) {
+            this(
+                    state,
+                    message,
+                    job,
+                    applicationId,
+                    provider,
+                    postingUrl,
+                    sourceUrl,
+                    observedAt,
+                    missing,
+                    eligibility,
+                    preview,
+                    diagnostic,
+                    List.of());
+        }
+
         public Result(
                 String state,
                 String message,
@@ -90,6 +158,186 @@ public class JobUrlIntakeService {
     @org.springframework.beans.factory.annotation.Autowired
     @org.springframework.context.annotation.Lazy
     private com.chengukargbo.careeros.humanreview.JobIntakeSessionService intakeSessions;
+
+    public Object collect(String input) {
+        URI uri = URI.create(urls.normalize(input));
+        if (!"https".equals(uri.getScheme()) || uri.getPort() != -1) {
+            return failure("UNSAFE_URL", "Enter a public HTTPS job link.");
+        }
+        var stable = browserIdentity(uri.toString());
+        var matches =
+                jobs.findAll().stream()
+                        .filter(
+                                j -> {
+                                    try {
+                                        return stable.equals(
+                                                browserIdentity(j.getApplicationUrl()));
+                                    } catch (RuntimeException invalid) {
+                                        return false;
+                                    }
+                                })
+                        .toList();
+        if (matches.size() == 1) {
+            var app = applications.findByJobOpportunityId(matches.getFirst().getId()).orElse(null);
+            if (app != null) {
+                return new Result(
+                        "EXISTING_JOB_FOUND",
+                        "Already in Tracker.",
+                        jobService.findById(matches.getFirst().getId()),
+                        app.getId(),
+                        HostedPostingIdentity.from(uri)
+                                .map(HostedPostingIdentity::provider)
+                                .orElse("GENERIC_HTML"),
+                        matches.getFirst().getApplicationUrl(),
+                        uri.toString(),
+                        null,
+                        List.of(),
+                        eligibility.constraint(app.getId()));
+            }
+        }
+        if (matches.size() > 1) {
+            return ambiguous(matches);
+        }
+        var identity = HostedPostingIdentity.from(uri).orElse(null);
+        var source = sources.stream().filter(v -> v.supports(uri)).findFirst().orElse(null);
+        if (identity == null || source == null) {
+            return intakeSessions.start(input, true);
+        }
+        try {
+            var posting = source.discover(uri);
+            validate(identity, posting);
+            var d = posting.details();
+            Map<String, String> preview = new LinkedHashMap<>();
+            preview.put("Job title", posting.title());
+            preview.put("Description", posting.text());
+            preview.put("Application URL", d.applicationUrl());
+            if (d.company() != null) {
+                preview.put("Employer", d.company());
+            }
+            if (d.location() != null) {
+                preview.put("Location", d.location());
+            }
+            if (d.arrangement() != null) {
+                preview.put("Work arrangement", d.arrangement().name());
+            }
+            if (d.employmentType() != null) {
+                preview.put("Employment type", d.employmentType());
+            }
+            if (d.salaryMin() != null || d.salaryMax() != null) {
+                preview.put(
+                        "Salary",
+                        Objects.toString(d.currency(), "")
+                                + " "
+                                + Objects.toString(
+                                        d.salaryMin(), Objects.toString(d.salaryMax(), ""))
+                                + " – "
+                                + Objects.toString(
+                                        d.salaryMax(), Objects.toString(d.salaryMin(), ""))
+                                + " "
+                                + Objects.toString(d.salaryNotes(), ""));
+                if (d.salaryMin() != null) {
+                    preview.put("Salary min", d.salaryMin().toPlainString());
+                }
+                if (d.salaryMax() != null) {
+                    preview.put("Salary max", d.salaryMax().toPlainString());
+                }
+                if (d.currency() != null) {
+                    preview.put("Currency", d.currency());
+                }
+                preview.put("Salary notes", Objects.toString(d.salaryNotes(), ""));
+            }
+            var result =
+                    new Result(
+                            "REVIEW_REQUIRED",
+                            "Application details extracted.",
+                            null,
+                            null,
+                            identity.provider(),
+                            posting.postingUrl(),
+                            posting.sourceUrl(),
+                            OffsetDateTime.now(),
+                            List.of(),
+                            null,
+                            Map.copyOf(preview),
+                            Map.of(),
+                            List.of(),
+                            posting);
+            return intakeSessions.collected(uri.toString(), result);
+        } catch (PublicPostingHttp.PostingUnavailable absent) {
+            return failure("POSTING_UNAVAILABLE", "This posting is no longer publicly available.");
+        } catch (RuntimeException unavailable) {
+            return failure(
+                    "INFORMATION_INCOMPLETE",
+                    "We couldn't read this page. You can paste the job description instead. Your original link is saved.");
+        }
+    }
+
+    public static Result deferred(Result result) {
+        Map<String, Object> diagnostic =
+                new LinkedHashMap<>(result.diagnostic() == null ? Map.of() : result.diagnostic());
+        diagnostic.put("localSaveDeferred", true);
+        return new Result(
+                result.state(),
+                result.message(),
+                result.job(),
+                result.applicationId(),
+                result.provider(),
+                result.postingUrl(),
+                result.sourceUrl(),
+                result.observedAt(),
+                result.missing(),
+                result.eligibility(),
+                result.preview(),
+                Map.copyOf(diagnostic),
+                result.candidates(),
+                result.officialPosting());
+    }
+
+    public record DetailsRequest(
+            @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max = 200)
+                    String companyName,
+            @jakarta.validation.Valid @jakarta.validation.constraints.NotNull
+                    JobOpportunityRequest input,
+            Boolean distinctOpportunity) {
+        public DetailsRequest(String companyName, JobOpportunityRequest input) {
+            this(companyName, input, false);
+        }
+    }
+
+    public Result saveDetails(DetailsRequest request) {
+        var v = request.input();
+        String url = urls.normalize(v.applicationUrl());
+        String id =
+                url == null || url.isBlank()
+                        ? "text:"
+                                + request.companyName().trim().toLowerCase(Locale.ROOT)
+                                + ":"
+                                + v.positionTitle().trim().toLowerCase(Locale.ROOT)
+                        : browserIdentity(url);
+        var identity = new HostedPostingIdentity("APPLICANT_REVIEWED", "details", id, url, url);
+        var details =
+                new OfficialJobPostingSource.Details(
+                        request.companyName().trim(),
+                        identity.provider(),
+                        id,
+                        url,
+                        v.location(),
+                        v.remoteType() == null ? RemoteType.UNKNOWN : v.remoteType(),
+                        v.employmentType(),
+                        v.salaryMin(),
+                        v.salaryMax(),
+                        v.salaryCurrency(),
+                        v.salaryNotes(),
+                        v.datePosted());
+        return transaction.execute(
+                status ->
+                        save(
+                                identity,
+                                new OfficialJobPostingSource.Posting(
+                                        url, url, v.positionTitle(), v.jobDescription(), details),
+                                v,
+                                Boolean.TRUE.equals(request.distinctOpportunity())));
+    }
 
     public Object start(String input) {
         String normalized;
@@ -355,7 +603,8 @@ public class JobUrlIntakeService {
                     saved.missing(),
                     saved.eligibility(),
                     preview(o),
-                    o.diagnostic() == null ? Map.of() : o.diagnostic());
+                    o.diagnostic() == null ? Map.of() : o.diagnostic(),
+                    saved.candidates());
         } catch (RuntimeException invalid) {
             return failure(
                     "INFORMATION_INCOMPLETE",
@@ -406,6 +655,41 @@ public class JobUrlIntakeService {
                                 new OfficialJobPostingSource.Posting(
                                         source, url, v.positionTitle(), v.jobDescription(), d),
                                 v));
+    }
+
+    public Result approveCaptured(String source, Approval approval, Result captured) {
+        var p = captured.officialPosting();
+        var v = approval.input();
+        if (p != null
+                && approval.approved()
+                && Objects.equals(approval.companyName(), p.details().company())
+                && Objects.equals(v.positionTitle(), p.title())
+                && Objects.equals(v.jobDescription(), p.text())
+                && Objects.equals(
+                        urls.normalize(v.applicationUrl()),
+                        urls.normalize(p.details().applicationUrl()))
+                && Objects.equals(blank(v.location()), blank(p.details().location()))
+                && v.remoteType() == p.details().arrangement()
+                && Objects.equals(blank(v.employmentType()), blank(p.details().employmentType()))
+                && Objects.equals(blank(v.salaryNotes()), blank(p.details().salaryNotes()))
+                && amountEqual(v.salaryMin(), p.details().salaryMin())
+                && amountEqual(v.salaryMax(), p.details().salaryMax())
+                && (v.salaryMin() == null && v.salaryMax() == null
+                        || Objects.equals(v.salaryCurrency(), p.details().currency()))) {
+            var identity = HostedPostingIdentity.from(URI.create(p.postingUrl())).orElseThrow();
+            validate(identity, p);
+            return transaction.execute(
+                    status -> save(identity, p, v, false, captured.observedAt()));
+        }
+        return approve(source, approval);
+    }
+
+    private boolean amountEqual(java.math.BigDecimal a, java.math.BigDecimal b) {
+        return a == null ? b == null : b != null && a.compareTo(b) == 0;
+    }
+
+    private String blank(String value) {
+        return value == null ? "" : value.trim();
     }
 
     private Map<String, String> preview(BrowserJobReader.Observation o) {
@@ -478,6 +762,40 @@ public class JobUrlIntakeService {
         }
     }
 
+    private Result ambiguous(List<JobOpportunity> matches) {
+        var candidates =
+                matches.stream()
+                        .map(
+                                j -> {
+                                    var app =
+                                            applications
+                                                    .findByJobOpportunityId(j.getId())
+                                                    .orElse(null);
+                                    return app == null
+                                            ? null
+                                            : new Candidate(
+                                                    jobService.findById(j.getId()),
+                                                    app.getId(),
+                                                    app.getStatus().name());
+                                })
+                        .filter(Objects::nonNull)
+                        .toList();
+        return new Result(
+                "AMBIGUOUS_DUPLICATE",
+                "Choose the matching saved application, or identify this as a different opportunity.",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                List.of(),
+                null,
+                Map.of(),
+                Map.of(),
+                candidates);
+    }
+
     private Result save(HostedPostingIdentity identity, OfficialJobPostingSource.Posting p) {
         return save(identity, p, null);
     }
@@ -486,15 +804,42 @@ public class JobUrlIntakeService {
             HostedPostingIdentity identity,
             OfficialJobPostingSource.Posting p,
             JobOpportunityRequest approved) {
+        return save(identity, p, approved, false);
+    }
+
+    private Result save(
+            HostedPostingIdentity identity,
+            OfficialJobPostingSource.Posting p,
+            JobOpportunityRequest approved,
+            boolean distinct) {
+        return save(identity, p, approved, distinct, null);
+    }
+
+    private Result save(
+            HostedPostingIdentity identity,
+            OfficialJobPostingSource.Posting p,
+            JobOpportunityRequest approved,
+            boolean distinct,
+            OffsetDateTime capturedAt) {
         jdbc.queryForObject(
                 "select pg_advisory_xact_lock(hashtextextended(?,0))",
                 Object.class,
-                identity.key());
+                p.details().applicationUrl() == null || p.details().applicationUrl().isBlank()
+                        ? identity.key()
+                        : browserIdentity(p.details().applicationUrl()));
         var existing =
                 jobs.findAll().stream()
                         .filter(
                                 j -> {
                                     try {
+                                        if (identity.id().startsWith("text:")) {
+                                            return j.getCompany() != null
+                                                    && j.getCompany()
+                                                            .getName()
+                                                            .equalsIgnoreCase(p.details().company())
+                                                    && j.getPositionTitle()
+                                                            .equalsIgnoreCase(p.title());
+                                        }
                                         return !Set.of("ASHBY", "GREENHOUSE", "LEVER")
                                                         .contains(identity.provider())
                                                 ? browserIdentity(j.getApplicationUrl())
@@ -508,10 +853,32 @@ public class JobUrlIntakeService {
                                     }
                                 })
                         .toList();
+        if (identity.id().startsWith("text:") && !existing.isEmpty()) {
+            var exact =
+                    existing.stream()
+                            .filter(
+                                    j ->
+                                            Objects.equals(
+                                                            Objects.toString(
+                                                                            j.getJobDescription(),
+                                                                            "")
+                                                                    .replaceAll("\\s+", " ")
+                                                                    .trim(),
+                                                            Objects.toString(p.text(), "")
+                                                                    .replaceAll("\\s+", " ")
+                                                                    .trim())
+                                                    && Objects.equals(
+                                                            blank(j.getLocation()),
+                                                            blank(p.details().location())))
+                            .toList();
+            if (exact.size() == 1 || distinct) {
+                existing = exact;
+            } else {
+                return ambiguous(existing);
+            }
+        }
         if (existing.size() > 1) {
-            return failure(
-                    "INFORMATION_INCOMPLETE",
-                    "Several saved records match this posting. Review those records before adding another.");
+            return ambiguous(existing);
         }
         boolean reused = !existing.isEmpty();
         JobOpportunityResponse job;
@@ -563,7 +930,19 @@ public class JobUrlIntakeService {
                                     !Set.of("ASHBY", "GREENHOUSE", "LEVER")
                                                     .contains(identity.provider())
                                             ? (identity.provider().equals("APPLICANT_REVIEWED")
-                                                    ? "Applicant-reviewed URL intake"
+                                                    ? (approved != null
+                                                                    && "Applicant-pasted posting"
+                                                                            .equals(
+                                                                                    approved
+                                                                                            .source())
+                                                            ? "Applicant-pasted posting"
+                                                            : approved != null
+                                                                            && "Applicant-entered details"
+                                                                                    .equals(
+                                                                                            approved
+                                                                                                    .source())
+                                                                    ? "Applicant-entered details"
+                                                                    : "Applicant-reviewed URL intake")
                                                     : "Browser-observed public posting")
                                             : "Official " + identity.provider() + " posting",
                                     d.datePosted(),
@@ -609,10 +988,10 @@ public class JobUrlIntakeService {
                     app.getId(),
                     com.chengukargbo.careeros.automation.AutomationEnums.AtsType.valueOf(
                             identity.provider()));
-            contexts.recordOfficial(app.getId(), p);
+            contexts.recordOfficial(app.getId(), p, true, capturedAt);
             assessment = eligibility.evaluate(app.getId());
         } else {
-            contexts.recordOfficial(app.getId(), p, false);
+            contexts.recordOfficial(app.getId(), p, false, capturedAt);
             assessment = eligibility.constraint(app.getId());
         } // Preserve all application state, corrections and historical evidence on duplicate
         // intake.

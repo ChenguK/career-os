@@ -675,7 +675,7 @@ describe("ApplicationsPage", () => {
     });
   });
 
-  it("preselects the correct job for a job-only row", async () => {
+  it("opens the same Add Application drawer with the correct job for a job-only row", async () => {
     const user = userEvent.setup();
     render(<ApplicationsPage />);
 
@@ -685,6 +685,8 @@ describe("ApplicationsPage", () => {
       }),
     );
 
+    expect(screen.getByRole("dialog", { name: "Add Application" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save to Tracker" })).toBeVisible();
     await waitFor(() => {
       expect(screen.getByLabelText("Job opportunity"))
         .toHaveValue("2");

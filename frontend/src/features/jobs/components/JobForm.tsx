@@ -1,4 +1,4 @@
-import { useEffect, type ChangeEvent, type SyntheticEvent, useState } from "react";
+import { useEffect, useId, type ChangeEvent, type SyntheticEvent, useState } from "react";
 
 import type { Company } from "../../companies/types/company";
 import type { JobOpportunity, JobOpportunityInput } from "../types/job";
@@ -29,6 +29,7 @@ export default function JobForm({
   companyName,
   onCompanyNameChange,
 }: JobFormProps) {
+  const headingId = useId();
   const [form, setForm] = useState<JobOpportunityInput>(initialValues);
   const [baseline, setBaseline] = useState(JSON.stringify(initialValues));
   useEffect(() => {
@@ -87,8 +88,8 @@ export default function JobForm({
   }
 
   return (
-    <section aria-labelledby={`${heading}-heading`}>
-      <h2 id={`${heading}-heading`}>{heading}</h2>
+    <section aria-labelledby={headingId}>
+      <h2 id={headingId}>{heading}</h2>
 
       <form className="job-form" onSubmit={handleSubmit}>
         <label>

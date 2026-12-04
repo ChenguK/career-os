@@ -58,7 +58,24 @@ public class JobIntakeSessionService {
         transaction = new TransactionTemplate(manager);
     }
 
+    /** Durable official capture in the existing intake journal; no browser or application is created. */
+    public Status collected(String url, JobUrlIntakeService.Result result) {
+        var token = new byte[32];
+        new SecureRandom().nextBytes(token);
+        var session = SupervisedBrowserSession.intake(url, hash(HexFormat.of().formatHex(token)));
+        session.intakeResult(json.writeValueAsString(JobUrlIntakeService.deferred(result)));
+        session.terminal(
+                SupervisedBrowserSession.State.ENDED,
+                "INTAKE_OBSERVED",
+                "Official posting read; local application save is pending.");
+        return view(sessions.saveAndFlush(session));
+    }
+
     public Status start(String input) {
+        return start(input, false);
+    }
+
+    public Status start(String input, boolean collectOnly) {
         String url = urls.normalize(input);
         if (url == null || !url.startsWith("https:")) {
             throw new BusinessValidationException("A public HTTPS posting link is required");
@@ -70,7 +87,27 @@ public class JobIntakeSessionService {
                         String.class,
                         url);
         if (!existing.isEmpty()) {
-            return view(require(existing.getFirst()));
+            var retained = require(existing.getFirst());
+            if (collectOnly) {
+                var previous = view(retained).result();
+                if (previous == null) {
+                    previous =
+                            new JobUrlIntakeService.Result(
+                                    "READING",
+                                    "Reading application details…",
+                                    null,
+                                    null,
+                                    null,
+                                    url,
+                                    url,
+                                    null,
+                                    List.of(),
+                                    null);
+                }
+                retained.intakeResult(
+                        json.writeValueAsString(JobUrlIntakeService.deferred(previous)));
+            }
+            return view(retained);
         }
         long retained = sessions.countRetainedInspections();
         if (retained >= 3) {
@@ -81,6 +118,22 @@ public class JobIntakeSessionService {
         new SecureRandom().nextBytes(bytes);
         String token = HexFormat.of().formatHex(bytes);
         var session = sessions.saveAndFlush(SupervisedBrowserSession.intake(url, hash(token)));
+        if (collectOnly) {
+            session.intakeResult(
+                    json.writeValueAsString(
+                            JobUrlIntakeService.deferred(
+                                    new JobUrlIntakeService.Result(
+                                            "READING",
+                                            "Reading application details…",
+                                            null,
+                                            null,
+                                            null,
+                                            url,
+                                            url,
+                                            null,
+                                            List.of(),
+                                            null))));
+        }
         String id = session.getOpaqueId();
         Long key = session.getId();
         TransactionSynchronizationManager.registerSynchronization(
@@ -216,8 +269,17 @@ public class JobIntakeSessionService {
                         id,
                         observation.state(),
                         observation.diagnostic());
+        var previous = view(s).result();
+        boolean deferred =
+                previous != null
+                        && previous.diagnostic() != null
+                        && Boolean.TRUE.equals(previous.diagnostic().get("localSaveDeferred"));
         var result =
-                intake.completeObservation(s.getIntakeUrl(), observation, !s.intakeLaunchClaimed());
+                intake.completeObservation(
+                        s.getIntakeUrl(), observation, !deferred && !s.intakeLaunchClaimed());
+        if (deferred) {
+            result = JobUrlIntakeService.deferred(result);
+        }
         s.intakeResult(json.writeValueAsString(result));
         if (assistance) {
             s.state(
@@ -243,7 +305,7 @@ public class JobIntakeSessionService {
         if (previous.job() != null) {
             return view(s);
         }
-        var saved = intake.approve(s.getIntakeUrl(), approval);
+        var saved = intake.approveCaptured(s.getIntakeUrl(), approval, previous);
         s.intakeResult(
                 json.writeValueAsString(
                         new JobUrlIntakeService.Result(
@@ -258,7 +320,12 @@ public class JobIntakeSessionService {
                                 saved.missing(),
                                 saved.eligibility(),
                                 previous.preview(),
-                                previous.diagnostic())));
+                                previous.diagnostic(),
+                                saved.candidates(),
+                                previous.officialPosting())));
+        if (saved.job() == null) {
+            return view(s);
+        }
         s.terminal(
                 SupervisedBrowserSession.State.ENDED,
                 "INTAKE_APPROVED",

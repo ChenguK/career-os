@@ -37,6 +37,14 @@ public class ApplicationGenerationContextService {
             Long applicationId,
             OfficialJobPostingSource.Posting source,
             boolean evaluateEligibility) {
+        return recordOfficial(applicationId, source, evaluateEligibility, null);
+    }
+
+    public JobContextObservation recordOfficial(
+            Long applicationId,
+            OfficialJobPostingSource.Posting source,
+            boolean evaluateEligibility,
+            java.time.OffsetDateTime capturedAt) {
         var app =
                 applications
                         .findById(applicationId)
@@ -54,7 +62,8 @@ public class ApplicationGenerationContextService {
                             applicationId,
                             fingerprint,
                             "1.1",
-                            json.writeValueAsString(bounded(app, source.text())));
+                            json.writeValueAsString(bounded(app, source.text())),
+                            capturedAt);
             value.officialSource(source);
             var saved = observations.saveAndFlush(value);
             if (evaluateEligibility && eligibility != null) {

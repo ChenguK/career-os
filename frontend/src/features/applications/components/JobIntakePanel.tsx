@@ -1,8 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { apiRequest } from "../../../shared/api/apiClient";
-import JobForm from "../../jobs/components/JobForm";
-import { emptyJobInput } from "../../jobs/types/jobFormDefaults";
-import type { JobOpportunityInput } from "../../jobs/types/job";
 import { presentIntakeActivity } from "./needsYouPresentation";
 import type { UrlIntakeResult } from "./AddJobByUrl";
 export interface IntakeStatus {
@@ -22,15 +19,22 @@ export default function JobIntakePanel({
   id,
   companion = false,
   onSaved,
+  onFallback,
+  onCaptured,
+  collectionOnly = false,
 }: {
   id: string;
   companion?: boolean;
   onSaved?: () => Promise<void>;
+  onFallback?: () => void;
+  onCaptured?: (result: UrlIntakeResult) => void;
+  collectionOnly?: boolean;
 }) {
   const [session, setSession] = useState<IntakeStatus | null>(null),
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
   const saved = useRef(false);
+  const captured = useRef("");
   const path = `/api/jobs/url-intake/sessions/${id}`;
   useEffect(() => {
     let live = true,
@@ -48,6 +52,11 @@ export default function JobIntakePanel({
         if (live) {
           setSession(next);
           setError("");
+          const signature = JSON.stringify(next.result?.preview);
+          if (next.result && signature && signature !== captured.current) {
+            captured.current = signature;
+            onCaptured?.(next.result);
+          }
           if (next.result?.job && !saved.current) {
             saved.current = true;
             await onSaved?.();
@@ -71,7 +80,7 @@ export default function JobIntakePanel({
       live = false;
       clearInterval(timer);
     };
-  }, [path, companion, onSaved]);
+  }, [path, companion, onSaved, onCaptured]);
   async function command(value: string) {
     try {
       setSession(await apiRequest<IntakeStatus>(`${path}/commands/${value}`, { method: "POST" }));
@@ -87,6 +96,12 @@ export default function JobIntakePanel({
     }
   }
   const result = session?.result;
+  const deferred = collectionOnly || result?.diagnostic?.localSaveDeferred;
+  const capturedDetails =
+    result?.state === "REVIEW_REQUIRED" ||
+    (result?.state === "INFORMATION_INCOMPLETE" &&
+      result.preview &&
+      Object.keys(result.preview).length > 0);
   const access = result?.state === "PAGE_INACCESSIBLE";
   const possible = result?.state === "POSSIBLE_VERIFICATION";
   const verification = result?.state === "VERIFICATION_REQUIRED" || possible,
@@ -97,7 +112,7 @@ export default function JobIntakePanel({
     session.state === "WAITING_FOR_HUMAN" &&
     session.command === "NONE";
   return (
-    <section aria-label="Job URL intake">
+    <section aria-label="Application URL intake">
       <h2>
         {access
           ? "Review website access"
@@ -107,11 +122,11 @@ export default function JobIntakePanel({
               ? "Complete employer verification"
               : signIn
                 ? "Sign in to read the posting"
-                : "Job intake"}
+                : "Application intake"}
       </h2>
       <p role="status">
         {result?.job
-          ? "Job saved to your tracker."
+          ? "Application saved to Tracker."
           : ((session?.state === "FAILED" || session?.state === "CANCELLED"
               ? session.message
               : result?.message) ??
@@ -174,35 +189,53 @@ export default function JobIntakePanel({
           </button>
         </>
       )}
-      {!session?.active && !result?.job && session && (
-        <>
-          <p>
-            The inspection browser is no longer active. You can review the captured details below or
-            start a new intake from CareerOS.
-          </p>
-          {!result?.preview || !Object.keys(result.preview).length ? (
-            <a href="/applications" target="careeros-main">
-              Return to job intake
-            </a>
-          ) : null}
-        </>
+      {deferred && capturedDetails && (
+        <p>
+          Application details captured.{" "}
+          <a
+            href={`/applications?addApplication=url&intakeId=${encodeURIComponent(id)}`}
+            target="careeros-main"
+          >
+            Return to Add Application
+          </a>
+        </p>
       )}
-      {result?.preview &&
-        Object.keys(result.preview).length > 0 &&
-        !result.job &&
-        !session?.active && (
-          <IntakeReview
-            key={result.observedAt ?? id}
-            id={id}
-            result={result}
-            source={session?.url ?? ""}
-            onSaved={async (next) => {
-              setSession(next);
-              saved.current = true;
-              await onSaved?.();
-            }}
-          />
+      {deferred &&
+        !result?.job &&
+        (verification ||
+          signIn ||
+          access ||
+          (session && !session.active && !capturedDetails) ||
+          session?.state === "FAILED" ||
+          session?.state === "CANCELLED") && (
+          <section>
+            <h3>We couldn't read this page.</h3>
+            <p>You can paste the job description instead. Your original link is saved.</p>
+            {onFallback ? (
+              <button type="button" onClick={onFallback}>
+                Paste Details
+              </button>
+            ) : (
+              <a
+                href={`/applications?addApplication=url&method=details&intakeId=${encodeURIComponent(id)}`}
+                target="careeros-main"
+              >
+                Paste Details
+              </a>
+            )}
+          </section>
         )}
+      {!deferred && !session?.active && !result?.job && session && (
+        <p>
+          Saved intake details remain available.{" "}
+          <a
+            href={`/applications?addApplication=url&intakeId=${encodeURIComponent(id)}`}
+            target="careeros-main"
+          >
+            Return to Add Application
+          </a>
+        </p>
+      )}
       {result?.job && (
         <p>
           {result.job.companyName} — {result.job.positionTitle}
@@ -211,60 +244,5 @@ export default function JobIntakePanel({
       {notice && session?.active && <p role="status">{notice}</p>}
       {error && <p role="alert">{error}</p>}
     </section>
-  );
-}
-function IntakeReview({
-  id,
-  result,
-  source,
-  onSaved,
-}: {
-  id: string;
-  result: UrlIntakeResult;
-  source: string;
-  onSaved: (value: IntakeStatus) => Promise<void>;
-}) {
-  const p = result.preview ?? {};
-  const [company, setCompany] = useState(p.Employer ?? "");
-  const initial: JobOpportunityInput = {
-    ...emptyJobInput,
-    positionTitle: p["Job title"] ?? "",
-    location: p.Location ?? "",
-    jobDescription: p.Description ?? "",
-    applicationUrl: result.postingUrl ?? source,
-    source: "Applicant-reviewed URL intake",
-  };
-  return (
-    <>
-      <p>
-        Review the captured details and correct anything missing or uncertain. Your corrections will
-        be recorded as applicant-provided information.
-      </p>
-      {result.missing.length > 0 && <p>Needs review: {result.missing.join(", ")}</p>}
-      <JobForm
-        heading="Review Job Details"
-        submitLabel="Approve and Save Job"
-        compact
-        companies={[]}
-        initialValues={initial}
-        companyName={company}
-        onCompanyNameChange={setCompany}
-        onSubmit={async (input) => {
-          const next = await apiRequest<IntakeStatus>(
-            `/api/jobs/url-intake/sessions/${id}/approve`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ companyName: company, input, approved: true }),
-            },
-          );
-          if (!next.result?.job) {
-            throw new Error(next.result?.message ?? "The job could not be saved.");
-          }
-          await onSaved(next);
-          return next.result.job;
-        }}
-      />
-    </>
   );
 }

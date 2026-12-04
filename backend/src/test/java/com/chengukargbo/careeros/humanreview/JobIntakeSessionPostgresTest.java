@@ -44,4 +44,11 @@ class JobIntakeSessionPostgresTest {
  }
  @Test void repeatedStartResumesAnActiveIntakeWithoutLaunchingAgain(){assertThat(service.start(source).sessionId()).isEqualTo(id);org.mockito.Mockito.verifyNoInteractions(reader);}
  @Test void validApplicationSessionCannotBeBorrowedAsIntake(){assertThatThrownBy(()->service.get(UUID.randomUUID().toString())).hasMessageContaining("not found");assertThatThrownBy(()->service.observation(id,token,new BrowserJobReader.Observation("DISCOVERED","https://foreign.example/job",source,"Other",null,null,null,"BROWSER_VISIBLE",List.of()))).hasMessageContaining("identity changed");}
+ @Test void collectionOnlySessionPreservesObservedDraftWithoutAutomaticCanonicalSave(){
+  var session=repository.findAll().stream().filter(v->id.equals(v.getOpaqueId())).findFirst().orElseThrow();
+  var marker=JobUrlIntakeService.deferred(new JobUrlIntakeService.Result("READING","Reading",null,null,null,source,source,null,List.of(),null));
+  session.intakeResult(new tools.jackson.databind.ObjectMapper().writeValueAsString(marker));repository.saveAndFlush(session);
+  var result=service.observation(id,token,observation("DISCOVERED","Known employer"));
+  assertThat(result.active()).isFalse();assertThat(result.result().state()).isEqualTo("REVIEW_REQUIRED");assertThat(result.result().job()).isNull();assertThat(result.result().preview()).containsEntry("Employer","Known employer");assertThat(result.result().diagnostic()).containsEntry("localSaveDeferred",true);assertThat(jdbc.queryForObject("select count(*) from applications",Long.class)).isEqualTo(apps);
+ }
 }

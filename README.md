@@ -29,6 +29,12 @@ persisted evidence. Individual and batch execution use the same execution archit
 See the [source ownership map](docs/provider-architecture.md#source-ownership-and-dependencies)
 for the relevant services and modules.
 
+The tracker’s **Add Application** drawer accepts **Paste Details**, **Paste URL** and
+**Enter Manually**. Complete extracted details save directly; unresolved details appear
+as focused questions. These actions save a local, unsubmitted application and grant no
+employer execution authority. See [application intake](docs/provider-architecture.md#url-only-job-intake)
+for provenance, duplicate handling and restricted-page recovery.
+
 ## Local setup
 
 Prerequisites: Node.js 22 LTS, Java 21, Docker with Compose, and npm. The disposable database

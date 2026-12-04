@@ -56,7 +56,7 @@ class JobUrlIntakePostgresTest {
   try{
    var root=Path.of(System.getProperty("user.dir")).toAbsolutePath().getParent();
    var process=new ProcessBuilder(System.getenv().getOrDefault("CAREEROS_WORKER_NODE","node"),root.resolve("scripts/url-intake-journey.mjs").toString(),Integer.toString(port),board,id).directory(root.toFile()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
-   assertThat(process.waitFor(180,java.util.concurrent.TimeUnit.SECONDS)).isTrue();var output=new String(process.getInputStream().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);assertThat(process.exitValue()).as(output).isZero();assertThat(output).contains("VERIFIED_URL_INTAKE_UI");
+   assertThat(process.waitFor(180,java.util.concurrent.TimeUnit.SECONDS)).isTrue();var output=new String(process.getInputStream().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);assertThat(process.exitValue()).as(output).isZero();assertThat(output).contains("VERIFIED_URL_INTAKE_UI");System.out.println(output);
    var owned=jdbc.queryForList("select a.id from applications a join job_opportunities j on j.id=a.job_opportunity_id join companies c on c.id=j.company_id where c.name=?",Long.class,"Synthetic 193 "+board);assertThat(owned).hasSize(3);owned.forEach(this::assertNoExecution);
   }finally{
    // Only this fixture's exact employer is eligible for cleanup; never delete shared test or user records.
@@ -65,4 +65,47 @@ class JobUrlIntakePostgresTest {
   }
  }
  void assertNoExecution(Long app){for(String table:List.of("application_execution_operations","provider_upload_operations","preparation_execution_authorizations","submission_authorizations","application_preparation_sessions","career_materials"))assertThat(jdbc.queryForObject("select count(*) from "+table+" where application_id=?",Integer.class,app)).as(table).isZero();assertThat(jdbc.queryForObject("select state from application_automation where application_id=?",String.class,app)).isEqualTo("NOT_APPROVED");}
+ @Test void optionalIntakeFlagsPreserveExistingRequestContracts()throws Exception{
+  var request=json.readValue("{\"url\":\"https://fixture.example/job\"}",JobUrlIntakeController.Request.class);assertThat(request.collectOnly()).isNull();
+  var payload=json.writeValueAsString(pasted("Applicant supplied details",null));var tree=(tools.jackson.databind.node.ObjectNode)json.readTree(payload);tree.remove("distinctOpportunity");var details=json.treeToValue(tree,JobUrlIntakeService.DetailsRequest.class);assertThat(details.distinctOpportunity()).isNull();assertThat(intake.saveDetails(details).state()).isEqualTo("JOB_ADDED");
+ }
+ @Test void collectingOfficialDetailsDoesNotSaveBeforeMissingAnswersAreResolved(){
+  long before=jdbc.queryForObject("select count(*) from applications",Long.class);var capture=(com.chengukargbo.careeros.humanreview.JobIntakeSessionService.Status)intake.collect(lever());var result=capture.result();
+  assertThat(result.state()).isEqualTo("REVIEW_REQUIRED");assertThat(result.preview()).containsKeys("Employer","Job title","Description","Work arrangement");assertThat(result.job()).isNull();assertThat(result.officialPosting()).isNotNull();assertThat(capture.active()).isFalse();assertThat(jdbc.queryForObject("select count(*) from applications",Long.class)).isEqualTo(before);
+ }
+ JobUrlIntakeService.DetailsRequest pasted(String description,String url){return new JobUrlIntakeService.DetailsRequest("Pasted "+board,new com.chengukargbo.careeros.jobs.dto.JobOpportunityRequest(null,"Technical Writer",null,"United States",RemoteType.UNKNOWN,"Contract",null,null,"USD",null,url,"Applicant-pasted posting",null,null,(short)3,null,description,"Original posting supplied by applicant"));}
+ @Test void pastedAndManualDetailsReuseCanonicalSaveWithoutDateOrAuthority(){
+  var first=intake.saveDetails(pasted("Original copied responsibilities and qualifications",null));assertThat(first.state()).isEqualTo("JOB_ADDED");assertThat(first.job().source()).isEqualTo("Applicant-pasted posting");assertThat(first.job().salaryMin()).isNull();assertThat(jdbc.queryForObject("select status from applications where id=?",String.class,first.applicationId())).isEqualTo("SAVED");assertThat(jdbc.queryForObject("select application_date from applications where id=?",java.sql.Date.class,first.applicationId())).isNull();assertNoExecution(first.applicationId());
+  assertThat(intake.saveDetails(pasted("Original copied responsibilities and qualifications",null)).applicationId()).isEqualTo(first.applicationId());
+  assertThat(intake.saveDetails(pasted("Different opportunity with the same employer and title",null)).state()).isEqualTo("AMBIGUOUS_DUPLICATE");
+  var distinct=intake.saveDetails(pasted("Different opportunity with the same employer and title","https://fixture.example/distinct/"+board));assertThat(distinct.applicationId()).isNotEqualTo(first.applicationId());assertNoExecution(distinct.applicationId());
+ }
+ @Test void pastedUrlDuplicateNeverOverwritesAppliedOutcomeOrApplicantCorrections(){
+  var request=pasted("Applicant copied source","https://fixture.example/"+board);var first=intake.saveDetails(request);
+  jdbc.update("update applications set status='APPLIED',application_date=date '2026-01-02' where id=?",first.applicationId());String before=jdbc.queryForObject("select md5(to_jsonb(a)::text) from applications a where id=?",String.class,first.applicationId());
+  var reused=intake.saveDetails(pasted("New copied text must not overwrite the existing application","https://fixture.example/"+board));assertThat(reused.applicationId()).isEqualTo(first.applicationId());assertThat(reused.job().jobDescription()).isEqualTo("Applicant copied source");assertThat(jdbc.queryForObject("select md5(to_jsonb(a)::text) from applications a where id=?",String.class,first.applicationId())).isEqualTo(before);
+ }
+ @Test void confidentUrlDuplicateReturnsExistingRecordWithoutAnotherInspectionOrQuestion(){var saved=intake.add(lever());clearInvocations(http);var reused=(JobUrlIntakeService.Result)intake.collect(lever()+"/apply?utm_source=test");assertThat(reused.state()).isEqualTo("EXISTING_JOB_FOUND");assertThat(reused.applicationId()).isEqualTo(saved.applicationId());verifyNoInteractions(http);assertNoExecution(saved.applicationId());}
+ @Autowired com.chengukargbo.careeros.humanreview.JobIntakeSessionService sessions;
+ @Test void capturedOfficialProvenanceSurvivesOneLocalSaveWithoutExecution(){
+  var capture=(com.chengukargbo.careeros.humanreview.JobIntakeSessionService.Status)intake.collect(lever());var original=capture.result();var dated=new JobUrlIntakeService.Result(original.state(),original.message(),original.job(),original.applicationId(),original.provider(),original.postingUrl(),original.sourceUrl(),original.observedAt().minusHours(2),original.missing(),original.eligibility(),original.preview(),original.diagnostic(),original.candidates(),original.officialPosting());capture=sessions.collected(lever(),dated);var p=capture.result().officialPosting();var d=p.details();
+  var input=new com.chengukargbo.careeros.jobs.dto.JobOpportunityRequest(null,p.title(),null,d.location(),d.arrangement(),d.employmentType(),d.salaryMin(),d.salaryMax(),"USD",d.salaryNotes(),d.applicationUrl(),"Applicant-reviewed URL intake",null,null,(short)3,null,p.text(),null);
+  var saved=sessions.approve(capture.sessionId(),new JobUrlIntakeService.Approval(d.company(),input,true)).result();
+  assertThat(saved.job().source()).isEqualTo("Official LEVER posting");assertThat(jdbc.queryForObject("select count(*) from job_context_observations where application_id=?",Integer.class,saved.applicationId())).isEqualTo(1);assertThat(sessions.get(capture.sessionId()).result().officialPosting()).isEqualTo(p);var observed=jdbc.queryForObject("select observed_at from job_context_observations where application_id=?",java.time.OffsetDateTime.class,saved.applicationId());assertThat(observed.toInstant()).isCloseTo(dated.observedAt().toInstant(),within(2,java.time.temporal.ChronoUnit.MILLIS));assertNoExecution(saved.applicationId());
+ }
+ @Test void pastedAndOfficialRequestsShareOneCanonicalUrlClaim()throws Exception {
+  org.springframework.test.context.transaction.TestTransaction.flagForCommit();org.springframework.test.context.transaction.TestTransaction.end();
+  try(var executor=java.util.concurrent.Executors.newFixedThreadPool(2)) {
+   var barrier=new java.util.concurrent.CyclicBarrier(2);
+   var pasted=executor.submit(()->{barrier.await();return intake.saveDetails(pasted("Applicant-provided description",lever()+"/apply"));});
+   var official=executor.submit(()->{barrier.await();return intake.add(lever());});
+   var first=pasted.get(20,java.util.concurrent.TimeUnit.SECONDS);var second=official.get(20,java.util.concurrent.TimeUnit.SECONDS);
+   assertThat(first.applicationId()).isEqualTo(second.applicationId());assertThat(jdbc.queryForObject("select count(*) from job_opportunities where application_url in (?,?)",Integer.class,lever(),lever()+"/apply")).isEqualTo(1);assertNoExecution(first.applicationId());
+  } finally { org.springframework.test.context.transaction.TestTransaction.start(); }
+ }
+ @Test void explicitDistinctPostingNeedsNoInventedUrlAndIsIdempotent(){
+  var original=intake.saveDetails(pasted("Original opportunity",null));var different=pasted("Different opportunity with a different description",null);
+  assertThat(intake.saveDetails(different).state()).isEqualTo("AMBIGUOUS_DUPLICATE");
+  var request=new JobUrlIntakeService.DetailsRequest(different.companyName(),different.input(),true);var saved=intake.saveDetails(request);assertThat(saved.applicationId()).isNotEqualTo(original.applicationId());assertThat(saved.job().applicationUrl()).isNull();assertThat(intake.saveDetails(request).applicationId()).isEqualTo(saved.applicationId());assertNoExecution(saved.applicationId());
+ }
 }
