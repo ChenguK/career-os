@@ -22,7 +22,8 @@ public class ResumeRoutingController {
     }
 
     @PutMapping
-    public ResumeRouting.Profile save(@PathVariable Long id, @RequestBody ResumeRouting.Profile request) {
+    public ResumeRouting.Profile save(
+            @PathVariable Long id, @RequestBody ResumeRouting.Profile request) {
         return routing.save(id, request);
     }
 }

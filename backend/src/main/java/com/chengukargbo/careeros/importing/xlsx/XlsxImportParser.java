@@ -1,5 +1,11 @@
 package com.chengukargbo.careeros.importing.xlsx;
 
+import com.chengukargbo.careeros.common.exception.BusinessValidationException;
+import com.chengukargbo.careeros.importing.HeaderMappingResult;
+import com.chengukargbo.careeros.importing.ImportHeaderMapper;
+import com.chengukargbo.careeros.importing.ImportIssue;
+import com.chengukargbo.careeros.importing.RawImportRow;
+import com.chengukargbo.careeros.importing.csv.CsvParseResult;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -11,7 +17,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-
 import org.apache.poi.EncryptedDocumentException;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
@@ -21,13 +26,6 @@ import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
 import org.springframework.stereotype.Component;
-
-import com.chengukargbo.careeros.common.exception.BusinessValidationException;
-import com.chengukargbo.careeros.importing.HeaderMappingResult;
-import com.chengukargbo.careeros.importing.ImportHeaderMapper;
-import com.chengukargbo.careeros.importing.ImportIssue;
-import com.chengukargbo.careeros.importing.RawImportRow;
-import com.chengukargbo.careeros.importing.csv.CsvParseResult;
 
 @Component
 public class XlsxImportParser {
@@ -51,9 +49,7 @@ public class XlsxImportParser {
             throw validation("XLSX file exceeds the 5 MB limit");
         }
 
-        try (Workbook workbook = WorkbookFactory.create(
-            new ByteArrayInputStream(bytes)
-        )) {
+        try (Workbook workbook = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
             if (workbook.getNumberOfSheets() > MAX_SHEETS) {
                 throw validation("XLSX workbook exceeds the 20 sheet limit");
             }
@@ -81,9 +77,7 @@ public class XlsxImportParser {
             }
             HeaderMappingResult mapped = validateHeaders(headers);
             if (!mapped.fields().containsKey("position_title")) {
-                throw validation(
-                    "XLSX must include a position_title or Job Title header"
-                );
+                throw validation("XLSX must include a position_title or Job Title header");
             }
 
             List<RawImportRow> rows = new ArrayList<>();
@@ -96,9 +90,7 @@ public class XlsxImportParser {
                     throw validation("XLSX exceeds the 5000 row limit");
                 }
                 if (lastMeaningfulCell(row) > columns) {
-                    throw validation(
-                        "XLSX row " + (index + 1) + " has unexpected extra columns"
-                    );
+                    throw validation("XLSX row " + (index + 1) + " has unexpected extra columns");
                 }
                 Map<String, String> fields = new LinkedHashMap<>();
                 for (int column = 0; column < columns; column++) {
@@ -113,10 +105,11 @@ public class XlsxImportParser {
             List<ImportIssue> warnings = new ArrayList<>(mapped.warnings());
             long populatedSheets = visibleDataSheetCount(workbook);
             if (populatedSheets > 1) {
-                warnings.add(new ImportIssue(
-                    "worksheet",
-                    "Multiple populated worksheets found; using " + sheet.getSheetName()
-                ));
+                warnings.add(
+                        new ImportIssue(
+                                "worksheet",
+                                "Multiple populated worksheets found; using "
+                                        + sheet.getSheetName()));
             }
             return new CsvParseResult(rows, warnings);
         } catch (BusinessValidationException exception) {
@@ -131,8 +124,8 @@ public class XlsxImportParser {
     private Sheet firstVisibleDataSheet(Workbook workbook) {
         for (int index = 0; index < workbook.getNumberOfSheets(); index++) {
             if (!workbook.isSheetHidden(index)
-                && !workbook.isSheetVeryHidden(index)
-                && firstNonEmptyRow(workbook.getSheetAt(index)) >= 0) {
+                    && !workbook.isSheetVeryHidden(index)
+                    && firstNonEmptyRow(workbook.getSheetAt(index)) >= 0) {
                 return workbook.getSheetAt(index);
             }
         }
@@ -143,8 +136,8 @@ public class XlsxImportParser {
         long count = 0;
         for (int index = 0; index < workbook.getNumberOfSheets(); index++) {
             if (!workbook.isSheetHidden(index)
-                && !workbook.isSheetVeryHidden(index)
-                && firstNonEmptyRow(workbook.getSheetAt(index)) >= 0) {
+                    && !workbook.isSheetVeryHidden(index)
+                    && firstNonEmptyRow(workbook.getSheetAt(index)) >= 0) {
                 count++;
             }
         }
@@ -198,16 +191,17 @@ public class XlsxImportParser {
         if (cell == null || cell.getCellType() == CellType.BLANK) {
             return "";
         }
-        CellType type = cell.getCellType() == CellType.FORMULA
-            ? cell.getCachedFormulaResultType()
-            : cell.getCellType();
+        CellType type =
+                cell.getCellType() == CellType.FORMULA
+                        ? cell.getCachedFormulaResultType()
+                        : cell.getCellType();
         return switch (type) {
             case STRING -> cell.getStringCellValue();
             case BOOLEAN -> Boolean.toString(cell.getBooleanCellValue());
             case NUMERIC -> numericText(cell);
-            case ERROR -> throw validation(
-                "XLSX contains a formula or cell error at " + cell.getAddress()
-            );
+            case ERROR ->
+                    throw validation(
+                            "XLSX contains a formula or cell error at " + cell.getAddress());
             case BLANK, _NONE -> "";
             default -> "";
         };
@@ -218,9 +212,7 @@ public class XlsxImportParser {
             LocalDate date = cell.getLocalDateTimeCellValue().toLocalDate();
             return date.format(DateTimeFormatter.ISO_LOCAL_DATE);
         }
-        return BigDecimal.valueOf(cell.getNumericCellValue())
-            .stripTrailingZeros()
-            .toPlainString();
+        return BigDecimal.valueOf(cell.getNumericCellValue()).stripTrailingZeros().toPlainString();
     }
 
     private BusinessValidationException validation(String message) {

@@ -1,16 +1,22 @@
 package com.chengukargbo.careeros.humanreview;
 
+import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
-import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 
 @Component
 class HumanInterventionRecoveryLineageResolver {
     private final JdbcTemplate jdbc;
-    HumanInterventionRecoveryLineageResolver(JdbcTemplate jdbc){this.jdbc=jdbc;}
-    HumanInterventionRecoveryOperation.Lineage resolve(Long applicationId,Long taskId){
-        var rows=jdbc.queryForList("""
+
+    HumanInterventionRecoveryLineageResolver(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    HumanInterventionRecoveryOperation.Lineage resolve(Long applicationId, Long taskId) {
+        var rows =
+                jdbc.queryForList(
+                        """
             select t.application_id,t.preparation_session_id,t.id task_id,t.supervised_browser_session_id lifecycle_id,
                    a.id approval_id,a.snapshot_id,a.snapshot_fingerprint,a.version_number,p.id plan_id,a.plan_hash,
                    (select r.id from material_verification_recovery_assessments r
@@ -21,14 +27,32 @@ class HumanInterventionRecoveryLineageResolver {
               join approved_field_plans p on p.session_id=t.preparation_session_id
              where t.id=? and t.application_id=?
                and not exists(select 1 from preparation_approvals newer where newer.application_id=a.application_id and newer.version_number>a.version_number)
-            """,taskId,applicationId);
-        if(rows.size()!=1)throw new BusinessValidationException("Authoritative recovery lineage is unavailable or ambiguous");
-        Map<String,Object> r=rows.getFirst();
-        return new HumanInterventionRecoveryOperation.Lineage(n(r,"application_id"),n(r,"preparation_session_id"),n(r,"task_id"),n(r,"lifecycle_id"),
-            nullable(r,"recovery_assessment_id"),n(r,"snapshot_id"),(String)r.get("snapshot_fingerprint"),n(r,"approval_id"),((Number)r.get("version_number")).intValue(),n(r,"plan_id"),(String)r.get("plan_hash"));
+            """,
+                        taskId,
+                        applicationId);
+        if (rows.size() != 1) {
+            throw new BusinessValidationException(
+                    "Authoritative recovery lineage is unavailable or ambiguous");
+        }
+        Map<String, Object> r = rows.getFirst();
+        return new HumanInterventionRecoveryOperation.Lineage(
+                n(r, "application_id"),
+                n(r, "preparation_session_id"),
+                n(r, "task_id"),
+                n(r, "lifecycle_id"),
+                nullable(r, "recovery_assessment_id"),
+                n(r, "snapshot_id"),
+                (String) r.get("snapshot_fingerprint"),
+                n(r, "approval_id"),
+                ((Number) r.get("version_number")).intValue(),
+                n(r, "plan_id"),
+                (String) r.get("plan_hash"));
     }
-    boolean executionStateValid(HumanInterventionRecoveryOperation.Lineage l){
-        Boolean valid=jdbc.queryForObject("""
+
+    boolean executionStateValid(HumanInterventionRecoveryOperation.Lineage l) {
+        Boolean valid =
+                jdbc.queryForObject(
+                        """
             select exists(
               select 1 from applications a
               join application_locks k on k.application_id=a.id
@@ -42,11 +66,20 @@ class HumanInterventionRecoveryLineageResolver {
                and not exists(select 1 from supervised_browser_sessions live where live.application_id=a.id and live.ended_at is null)
                and not exists(select 1 from submission_authorizations sa where sa.application_id=a.id and sa.submission_authorized=true)
                and not exists(select 1 from submission_attempt_results sr where sr.application_id=a.id)
-            )""",Boolean.class,l.sessionId(),l.lifecycleId(),l.taskId(),l.applicationId());
+            )""",
+                        Boolean.class,
+                        l.sessionId(),
+                        l.lifecycleId(),
+                        l.taskId(),
+                        l.applicationId());
         return Boolean.TRUE.equals(valid);
     }
-    boolean executionStateValidForDispatch(HumanInterventionRecoveryOperation.Lineage l,Long operationId){
-        Boolean valid=jdbc.queryForObject("""
+
+    boolean executionStateValidForDispatch(
+            HumanInterventionRecoveryOperation.Lineage l, Long operationId) {
+        Boolean valid =
+                jdbc.queryForObject(
+                        """
             select exists(
               select 1 from applications a
               join application_locks k on k.application_id=a.id
@@ -59,11 +92,21 @@ class HumanInterventionRecoveryLineageResolver {
                and not exists(select 1 from supervised_browser_sessions live where live.application_id=a.id and live.ended_at is null and live.human_intervention_recovery_operation_id is distinct from ?)
                and not exists(select 1 from submission_authorizations sa where sa.application_id=a.id and sa.submission_authorized=true)
                and not exists(select 1 from submission_attempt_results sr where sr.application_id=a.id)
-            )""",Boolean.class,l.sessionId(),l.lifecycleId(),l.taskId(),l.applicationId(),operationId);
+            )""",
+                        Boolean.class,
+                        l.sessionId(),
+                        l.lifecycleId(),
+                        l.taskId(),
+                        l.applicationId(),
+                        operationId);
         return Boolean.TRUE.equals(valid);
     }
-    boolean completedReviewStateValid(HumanInterventionRecoveryOperation.Lineage l,Long operationId){
-        Boolean valid=jdbc.queryForObject("""
+
+    boolean completedReviewStateValid(
+            HumanInterventionRecoveryOperation.Lineage l, Long operationId) {
+        Boolean valid =
+                jdbc.queryForObject(
+                        """
             select exists(
               select 1 from applications a
               join application_locks k on k.application_id=a.id
@@ -82,18 +125,37 @@ class HumanInterventionRecoveryLineageResolver {
                and not exists(select 1 from submission_authorizations sa where sa.application_id=a.id and sa.submission_authorized=true)
                and not exists(select 1 from submission_attempt_results sr where sr.application_id=a.id)
                and not exists(select 1 from application_status_history h where h.application_id=a.id and h.new_status in ('APPLIED','SUBMITTED'))
-            )""",Boolean.class,l.sessionId(),l.lifecycleId(),l.taskId(),l.applicationId(),operationId,operationId);
+            )""",
+                        Boolean.class,
+                        l.sessionId(),
+                        l.lifecycleId(),
+                        l.taskId(),
+                        l.applicationId(),
+                        operationId,
+                        operationId);
         return Boolean.TRUE.equals(valid);
     }
-    HumanInterventionRecoveryOperation.AcceptedAttachmentEvidence acceptedAttachmentEvidence(HumanInterventionRecoveryOperation.Lineage l){
-        return acceptedAttachmentEvidence(l,null);
+
+    HumanInterventionRecoveryOperation.AcceptedAttachmentEvidence acceptedAttachmentEvidence(
+            HumanInterventionRecoveryOperation.Lineage l) {
+        return acceptedAttachmentEvidence(l, null);
     }
-    HumanInterventionRecoveryOperation.AcceptedAttachmentEvidence acceptedAttachmentEvidenceForDispatch(HumanInterventionRecoveryOperation.Lineage l,Long operationId){
-        if(operationId==null)throw new IllegalArgumentException("Recovery operation identity is required");
-        return acceptedAttachmentEvidence(l,operationId);
+
+    HumanInterventionRecoveryOperation.AcceptedAttachmentEvidence
+            acceptedAttachmentEvidenceForDispatch(
+                    HumanInterventionRecoveryOperation.Lineage l, Long operationId) {
+        if (operationId == null) {
+            throw new IllegalArgumentException("Recovery operation identity is required");
+        }
+        return acceptedAttachmentEvidence(l, operationId);
     }
-    private HumanInterventionRecoveryOperation.AcceptedAttachmentEvidence acceptedAttachmentEvidence(HumanInterventionRecoveryOperation.Lineage l,Long operationId){
-        var rows=jdbc.queryForList("""
+
+    private HumanInterventionRecoveryOperation.AcceptedAttachmentEvidence
+            acceptedAttachmentEvidence(
+                    HumanInterventionRecoveryOperation.Lineage l, Long operationId) {
+        var rows =
+                jdbc.queryForList(
+                        """
             select pred.id predecessor_operation_id,d.id predecessor_dispatch_id,
                    ma.career_material_id material_id,ma.id material_authorization_id,
                    r.id upload_result_id,v.id provider_verification_id
@@ -119,10 +181,37 @@ class HumanInterventionRecoveryLineageResolver {
                  and (cast(? as bigint) is null or live.human_intervention_recovery_operation_id is distinct from cast(? as bigint)))
                and not exists(select 1 from submission_authorizations sa where sa.application_id=t.application_id and sa.submission_authorized=true)
                and not exists(select 1 from submission_attempt_results sr where sr.application_id=t.application_id)
-            """,l.taskId(),l.applicationId(),l.sessionId(),l.lifecycleId(),operationId,operationId);
-        if(rows.size()!=1)throw new BusinessValidationException("Accepted-attachment recovery evidence is unavailable or ambiguous");
-        var r=rows.getFirst();return new HumanInterventionRecoveryOperation.AcceptedAttachmentEvidence(n(r,"predecessor_operation_id"),n(r,"predecessor_dispatch_id"),n(r,"material_id"),n(r,"material_authorization_id"),n(r,"upload_result_id"),n(r,"provider_verification_id"));
+            """,
+                        l.taskId(),
+                        l.applicationId(),
+                        l.sessionId(),
+                        l.lifecycleId(),
+                        operationId,
+                        operationId);
+        if (rows.size() != 1) {
+            throw new BusinessValidationException(
+                    "Accepted-attachment recovery evidence is unavailable or ambiguous");
+        }
+        var r = rows.getFirst();
+        return new HumanInterventionRecoveryOperation.AcceptedAttachmentEvidence(
+                n(r, "predecessor_operation_id"),
+                n(r, "predecessor_dispatch_id"),
+                n(r, "material_id"),
+                n(r, "material_authorization_id"),
+                n(r, "upload_result_id"),
+                n(r, "provider_verification_id"));
     }
-    private static Long n(Map<String,Object> r,String k){Object v=r.get(k);if(v==null)throw new BusinessValidationException("Recovery lineage is incomplete: "+k);return ((Number)v).longValue();}
-    private static Long nullable(Map<String,Object> r,String k){Object v=r.get(k);return v==null?null:((Number)v).longValue();}
+
+    private static Long n(Map<String, Object> r, String k) {
+        Object v = r.get(k);
+        if (v == null) {
+            throw new BusinessValidationException("Recovery lineage is incomplete: " + k);
+        }
+        return ((Number) v).longValue();
+    }
+
+    private static Long nullable(Map<String, Object> r, String k) {
+        Object v = r.get(k);
+        return v == null ? null : ((Number) v).longValue();
+    }
 }

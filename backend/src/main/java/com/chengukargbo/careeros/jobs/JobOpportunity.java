@@ -1,11 +1,6 @@
 package com.chengukargbo.careeros.jobs;
 
-import java.math.BigDecimal;
-import java.time.LocalDate;
-import java.time.OffsetDateTime;
-
 import com.chengukargbo.careeros.companies.Company;
-
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -19,6 +14,9 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
 
 @Entity
 @Table(name = "job_opportunities")
@@ -93,29 +91,27 @@ public class JobOpportunity {
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
 
-    protected JobOpportunity() {
-    }
+    protected JobOpportunity() {}
 
     public JobOpportunity(
-        Company company,
-        String positionTitle,
-        String department,
-        String location,
-        RemoteType remoteType,
-        String employmentType,
-        BigDecimal salaryMin,
-        BigDecimal salaryMax,
-        String salaryCurrency,
-        String salaryNotes,
-        String applicationUrl,
-        String source,
-        LocalDate datePosted,
-        LocalDate closingDate,
-        short priority,
-        BigDecimal matchScore,
-        String jobDescription,
-        String notes
-    ) {
+            Company company,
+            String positionTitle,
+            String department,
+            String location,
+            RemoteType remoteType,
+            String employmentType,
+            BigDecimal salaryMin,
+            BigDecimal salaryMax,
+            String salaryCurrency,
+            String salaryNotes,
+            String applicationUrl,
+            String source,
+            LocalDate datePosted,
+            LocalDate closingDate,
+            short priority,
+            BigDecimal matchScore,
+            String jobDescription,
+            String notes) {
         this.company = company;
         this.positionTitle = positionTitle;
         this.department = department;
@@ -135,26 +131,26 @@ public class JobOpportunity {
         this.jobDescription = jobDescription;
         this.notes = notes;
     }
+
     public void update(
-    Company company,
-    String positionTitle,
-    String department,
-    String location,
-    RemoteType remoteType,
-    String employmentType,
-    BigDecimal salaryMin,
-    BigDecimal salaryMax,
-    String salaryCurrency,
-    String salaryNotes,
-    String applicationUrl,
-    String source,
-    LocalDate datePosted,
-    LocalDate closingDate,
-    short priority,
-    BigDecimal matchScore,
-    String jobDescription,
-    String notes
-    ) {
+            Company company,
+            String positionTitle,
+            String department,
+            String location,
+            RemoteType remoteType,
+            String employmentType,
+            BigDecimal salaryMin,
+            BigDecimal salaryMax,
+            String salaryCurrency,
+            String salaryNotes,
+            String applicationUrl,
+            String source,
+            LocalDate datePosted,
+            LocalDate closingDate,
+            short priority,
+            BigDecimal matchScore,
+            String jobDescription,
+            String notes) {
         this.company = company;
         this.positionTitle = positionTitle;
         this.department = department;

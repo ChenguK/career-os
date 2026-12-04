@@ -1,15 +1,14 @@
 package com.chengukargbo.careeros.companies;
 
-import java.time.OffsetDateTime;
-
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
-import jakarta.persistence.Table;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
+import jakarta.persistence.Table;
+import java.time.OffsetDateTime;
 
 @Entity
 @Table(name = "companies")
@@ -62,38 +61,37 @@ public class Company {
     private OffsetDateTime updatedAt;
 
     public void update(
-    String name,
-    String websiteUrl,
-    String careersUrl,
-    String industry,
-    String companyType,
-    String mission,
-    String products,
-    String techStack,
-    String remotePolicy,
-    String salaryNotes,
-    String generalNotes,
-    boolean dreamCompany
-) {
-    this.name = name;
-    this.websiteUrl = websiteUrl;
-    this.careersUrl = careersUrl;
-    this.industry = industry;
-    this.companyType = companyType;
-    this.mission = mission;
-    this.products = products;
-    this.techStack = techStack;
-    this.remotePolicy = remotePolicy;
-    this.salaryNotes = salaryNotes;
-    this.generalNotes = generalNotes;
-    this.dreamCompany = dreamCompany;
-}
+            String name,
+            String websiteUrl,
+            String careersUrl,
+            String industry,
+            String companyType,
+            String mission,
+            String products,
+            String techStack,
+            String remotePolicy,
+            String salaryNotes,
+            String generalNotes,
+            boolean dreamCompany) {
+        this.name = name;
+        this.websiteUrl = websiteUrl;
+        this.careersUrl = careersUrl;
+        this.industry = industry;
+        this.companyType = companyType;
+        this.mission = mission;
+        this.products = products;
+        this.techStack = techStack;
+        this.remotePolicy = remotePolicy;
+        this.salaryNotes = salaryNotes;
+        this.generalNotes = generalNotes;
+        this.dreamCompany = dreamCompany;
+    }
 
     @PrePersist
     void onCreate() {
-    OffsetDateTime now = OffsetDateTime.now();
-    createdAt = now;
-    updatedAt = now;
+        OffsetDateTime now = OffsetDateTime.now();
+        createdAt = now;
+        updatedAt = now;
     }
 
     @PreUpdate
@@ -101,23 +99,21 @@ public class Company {
         updatedAt = OffsetDateTime.now();
     }
 
-    protected Company() {
-    }
+    protected Company() {}
 
     public Company(
-        String name,
-        String websiteUrl,
-        String careersUrl,
-        String industry,
-        String companyType,
-        String mission,
-        String products,
-        String techStack,
-        String remotePolicy,
-        String salaryNotes,
-        String generalNotes,
-        boolean dreamCompany
-    ) {
+            String name,
+            String websiteUrl,
+            String careersUrl,
+            String industry,
+            String companyType,
+            String mission,
+            String products,
+            String techStack,
+            String remotePolicy,
+            String salaryNotes,
+            String generalNotes,
+            boolean dreamCompany) {
         this.name = name;
         this.websiteUrl = websiteUrl;
         this.careersUrl = careersUrl;

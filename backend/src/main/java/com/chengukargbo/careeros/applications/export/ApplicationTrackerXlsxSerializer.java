@@ -1,5 +1,7 @@
 package com.chengukargbo.careeros.applications.export;
 
+import com.chengukargbo.careeros.applications.ApplicationStatus;
+import com.chengukargbo.careeros.applications.dto.ApplicationTrackerResponse;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -7,7 +9,6 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
-
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
 import org.apache.poi.ss.usermodel.FillPatternType;
@@ -21,15 +22,12 @@ import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.stereotype.Component;
 
-import com.chengukargbo.careeros.applications.ApplicationStatus;
-import com.chengukargbo.careeros.applications.dto.ApplicationTrackerResponse;
-
 @Component
 public class ApplicationTrackerXlsxSerializer {
 
     public byte[] serialize(List<ApplicationTrackerResponse> rows) {
         try (Workbook workbook = new XSSFWorkbook();
-             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Applications");
             CellStyle headerStyle = headerStyle(workbook);
             CellStyle dateStyle = dateStyle(workbook);
@@ -46,10 +44,12 @@ public class ApplicationTrackerXlsxSerializer {
             }
 
             sheet.createFreezePane(0, 1);
-            sheet.setAutoFilter(new CellRangeAddress(
-                0, Math.max(rows.size(), 1), 0,
-                ApplicationTrackerCsvSerializer.HEADERS.length - 1
-            ));
+            sheet.setAutoFilter(
+                    new CellRangeAddress(
+                            0,
+                            Math.max(rows.size(), 1),
+                            0,
+                            ApplicationTrackerCsvSerializer.HEADERS.length - 1));
             setWidths(sheet);
             workbook.write(output);
             return output.toByteArray();
@@ -59,11 +59,10 @@ public class ApplicationTrackerXlsxSerializer {
     }
 
     private void writeRow(
-        Row target,
-        ApplicationTrackerResponse row,
-        CellStyle dateStyle,
-        CellStyle wrappedStyle
-    ) {
+            Row target,
+            ApplicationTrackerResponse row,
+            CellStyle dateStyle,
+            CellStyle wrappedStyle) {
         int cell = 0;
         number(target, cell++, row.jobOpportunityId());
         number(target, cell++, row.companyId());
@@ -88,9 +87,7 @@ public class ApplicationTrackerXlsxSerializer {
         text(target, cell++, datetime(row.jobCreatedAt()));
         text(target, cell++, datetime(row.jobUpdatedAt()));
         number(target, cell++, row.applicationId());
-        text(target, cell++, name(
-            row.status() == null ? ApplicationStatus.SAVED : row.status()
-        ));
+        text(target, cell++, name(row.status() == null ? ApplicationStatus.SAVED : row.status()));
         text(target, cell++, row.resumeVersion());
         bool(target, cell++, row.coverLetterNeeded());
         text(target, cell++, row.portfolioLink());
@@ -157,9 +154,7 @@ public class ApplicationTrackerXlsxSerializer {
     }
 
     private String datetime(OffsetDateTime value) {
-        return value == null
-            ? null
-            : value.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME);
+        return value == null ? null : value.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME);
     }
 
     private CellStyle headerStyle(Workbook workbook) {
@@ -175,8 +170,8 @@ public class ApplicationTrackerXlsxSerializer {
 
     private CellStyle dateStyle(Workbook workbook) {
         CellStyle style = workbook.createCellStyle();
-        style.setDataFormat(workbook.getCreationHelper()
-            .createDataFormat().getFormat("yyyy-mm-dd"));
+        style.setDataFormat(
+                workbook.getCreationHelper().createDataFormat().getFormat("yyyy-mm-dd"));
         return style;
     }
 
@@ -188,11 +183,12 @@ public class ApplicationTrackerXlsxSerializer {
 
     private void setWidths(Sheet sheet) {
         for (int index = 0; index < ApplicationTrackerCsvSerializer.HEADERS.length; index++) {
-            int width = switch (index) {
-                case 18, 19, 28, 29, 30, 40 -> 50;
-                case 12, 26, 27 -> 40;
-                default -> 20;
-            };
+            int width =
+                    switch (index) {
+                        case 18, 19, 28, 29, 30, 40 -> 50;
+                        case 12, 26, 27 -> 40;
+                        default -> 20;
+                    };
             sheet.setColumnWidth(index, width * 256);
         }
     }

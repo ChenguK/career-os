@@ -6,17 +6,37 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/applications/{applicationId}/needs-you")
 public class NeedsYouPacketController {
     private final NeedsYouPacketService service;
-    public NeedsYouPacketController(NeedsYouPacketService service){this.service=service;}
-    @GetMapping public NeedsYouPacketService.Packet current(@PathVariable Long applicationId){return service.current(applicationId);}
+
+    public NeedsYouPacketController(NeedsYouPacketService service) {
+        this.service = service;
+    }
+
+    @GetMapping
+    public NeedsYouPacketService.Packet current(@PathVariable Long applicationId) {
+        return service.current(applicationId);
+    }
+
     @PostMapping("/open")
-    public NeedsYouPacketService.Packet open(@PathVariable Long applicationId){
+    public NeedsYouPacketService.Packet open(@PathVariable Long applicationId) {
         return service.open(applicationId);
     }
-    @PostMapping("/reconcile") public NeedsYouPacketService.Packet reconcile(@PathVariable Long applicationId){return service.reconcile(applicationId);}
-    @PostMapping("/submit") public NeedsYouPacketService.Packet submit(@PathVariable Long applicationId,@RequestBody NeedsYouPacketService.Submit request){return service.submit(applicationId,request);}
+
+    @PostMapping("/reconcile")
+    public NeedsYouPacketService.Packet reconcile(@PathVariable Long applicationId) {
+        return service.reconcile(applicationId);
+    }
+
+    @PostMapping("/submit")
+    public NeedsYouPacketService.Packet submit(
+            @PathVariable Long applicationId, @RequestBody NeedsYouPacketService.Submit request) {
+        return service.submit(applicationId, request);
+    }
+
     public record CoverLetterChoice(boolean skip) {}
-    @PostMapping("/cover-letter") public NeedsYouPacketService.CoverLetterChoice coverLetter(
-        @PathVariable Long applicationId,@RequestBody CoverLetterChoice choice){
-        return service.chooseCoverLetter(applicationId,choice.skip());
+
+    @PostMapping("/cover-letter")
+    public NeedsYouPacketService.CoverLetterChoice coverLetter(
+            @PathVariable Long applicationId, @RequestBody CoverLetterChoice choice) {
+        return service.chooseCoverLetter(applicationId, choice.skip());
     }
 }

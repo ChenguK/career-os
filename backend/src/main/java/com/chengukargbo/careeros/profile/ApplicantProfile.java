@@ -1,32 +1,33 @@
 package com.chengukargbo.careeros.profile;
 
-import java.math.BigDecimal;
-import java.time.OffsetDateTime;
-import java.util.Objects;
-
 import com.chengukargbo.careeros.jobs.RemoteType;
 import com.chengukargbo.careeros.materials.CareerMaterial;
-
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
-import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.util.Objects;
 
 @Entity
 @Table(name = "applicant_profiles")
 public class ApplicantProfile {
 
     public enum NarrativePolicy {
-        ALWAYS_WHEN_AVAILABLE, ONLY_WHEN_PROVIDER_REQUIRED, ASK_ME, NEVER
+        ALWAYS_WHEN_AVAILABLE,
+        ONLY_WHEN_PROVIDER_REQUIRED,
+        ASK_ME,
+        NEVER
     }
 
     // V1 has one local owner. A future authenticated owner ID replaces this
@@ -118,99 +119,205 @@ public class ApplicantProfile {
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
 
-    protected ApplicantProfile() {
-    }
+    protected ApplicantProfile() {}
 
-    public ApplicantProfile(String firstName,String lastName,String preferredName,String email,String phone,
-        String city,String stateRegion,String country,String postalCode,String portfolioUrl,String githubUrl,
-        String linkedinUrl,String defaultResumeVersion,RemoteType preferredWorkArrangement,BigDecimal minimumSalary,
-        String salaryCurrency,Boolean willingToRelocate,Boolean willingToTravel) {
-        this(firstName,lastName,preferredName,email,phone,city,stateRegion,country,postalCode,portfolioUrl,githubUrl,
-            linkedinUrl,defaultResumeVersion,preferredWorkArrangement,minimumSalary,salaryCurrency,willingToRelocate,
-            willingToTravel,null,NarrativePolicy.ASK_ME);
+    public ApplicantProfile(
+            String firstName,
+            String lastName,
+            String preferredName,
+            String email,
+            String phone,
+            String city,
+            String stateRegion,
+            String country,
+            String postalCode,
+            String portfolioUrl,
+            String githubUrl,
+            String linkedinUrl,
+            String defaultResumeVersion,
+            RemoteType preferredWorkArrangement,
+            BigDecimal minimumSalary,
+            String salaryCurrency,
+            Boolean willingToRelocate,
+            Boolean willingToTravel) {
+        this(
+                firstName,
+                lastName,
+                preferredName,
+                email,
+                phone,
+                city,
+                stateRegion,
+                country,
+                postalCode,
+                portfolioUrl,
+                githubUrl,
+                linkedinUrl,
+                defaultResumeVersion,
+                preferredWorkArrangement,
+                minimumSalary,
+                salaryCurrency,
+                willingToRelocate,
+                willingToTravel,
+                null,
+                NarrativePolicy.ASK_ME);
     }
 
     public ApplicantProfile(
-        String firstName,
-        String lastName,
-        String preferredName,
-        String email,
-        String phone,
-        String city,
-        String stateRegion,
-        String country,
-        String postalCode,
-        String portfolioUrl,
-        String githubUrl,
-        String linkedinUrl,
-        String defaultResumeVersion,
-        RemoteType preferredWorkArrangement,
-        BigDecimal minimumSalary,
-        String salaryCurrency,
-        Boolean willingToRelocate,
-        Boolean willingToTravel,
-        String coverLetterInstructions,
-        NarrativePolicy narrativePolicy
-    ) {
+            String firstName,
+            String lastName,
+            String preferredName,
+            String email,
+            String phone,
+            String city,
+            String stateRegion,
+            String country,
+            String postalCode,
+            String portfolioUrl,
+            String githubUrl,
+            String linkedinUrl,
+            String defaultResumeVersion,
+            RemoteType preferredWorkArrangement,
+            BigDecimal minimumSalary,
+            String salaryCurrency,
+            Boolean willingToRelocate,
+            Boolean willingToTravel,
+            String coverLetterInstructions,
+            NarrativePolicy narrativePolicy) {
         profileKey = PRIMARY_PROFILE_KEY;
         apply(
-            firstName, lastName, preferredName, email, phone, city,
-            stateRegion, country, postalCode, portfolioUrl, githubUrl,
-            linkedinUrl, defaultResumeVersion, preferredWorkArrangement,
-            minimumSalary, salaryCurrency, willingToRelocate,
-            willingToTravel, coverLetterInstructions, narrativePolicy
-        );
+                firstName,
+                lastName,
+                preferredName,
+                email,
+                phone,
+                city,
+                stateRegion,
+                country,
+                postalCode,
+                portfolioUrl,
+                githubUrl,
+                linkedinUrl,
+                defaultResumeVersion,
+                preferredWorkArrangement,
+                minimumSalary,
+                salaryCurrency,
+                willingToRelocate,
+                willingToTravel,
+                coverLetterInstructions,
+                narrativePolicy);
     }
 
     public void update(
-        String firstName,
-        String lastName,
-        String preferredName,
-        String email,
-        String phone,
-        String city,
-        String stateRegion,
-        String country,
-        String postalCode,
-        String portfolioUrl,
-        String githubUrl,
-        String linkedinUrl,
-        String defaultResumeVersion,
-        RemoteType preferredWorkArrangement,
-        BigDecimal minimumSalary,
-        String salaryCurrency,
-        Boolean willingToRelocate,
-        Boolean willingToTravel,
-        String coverLetterInstructions,
-        NarrativePolicy narrativePolicy
-    ) {
-        boolean changed = !sameValues(
-            firstName, lastName, preferredName, email, phone, city,
-            stateRegion, country, postalCode, portfolioUrl, githubUrl,
-            linkedinUrl, defaultResumeVersion, preferredWorkArrangement,
-            minimumSalary, salaryCurrency, willingToRelocate,
-            willingToTravel, coverLetterInstructions, narrativePolicy
-        );
+            String firstName,
+            String lastName,
+            String preferredName,
+            String email,
+            String phone,
+            String city,
+            String stateRegion,
+            String country,
+            String postalCode,
+            String portfolioUrl,
+            String githubUrl,
+            String linkedinUrl,
+            String defaultResumeVersion,
+            RemoteType preferredWorkArrangement,
+            BigDecimal minimumSalary,
+            String salaryCurrency,
+            Boolean willingToRelocate,
+            Boolean willingToTravel,
+            String coverLetterInstructions,
+            NarrativePolicy narrativePolicy) {
+        boolean changed =
+                !sameValues(
+                        firstName,
+                        lastName,
+                        preferredName,
+                        email,
+                        phone,
+                        city,
+                        stateRegion,
+                        country,
+                        postalCode,
+                        portfolioUrl,
+                        githubUrl,
+                        linkedinUrl,
+                        defaultResumeVersion,
+                        preferredWorkArrangement,
+                        minimumSalary,
+                        salaryCurrency,
+                        willingToRelocate,
+                        willingToTravel,
+                        coverLetterInstructions,
+                        narrativePolicy);
         apply(
-            firstName, lastName, preferredName, email, phone, city,
-            stateRegion, country, postalCode, portfolioUrl, githubUrl,
-            linkedinUrl, defaultResumeVersion, preferredWorkArrangement,
-            minimumSalary, salaryCurrency, willingToRelocate,
-            willingToTravel, coverLetterInstructions, narrativePolicy
-        );
+                firstName,
+                lastName,
+                preferredName,
+                email,
+                phone,
+                city,
+                stateRegion,
+                country,
+                postalCode,
+                portfolioUrl,
+                githubUrl,
+                linkedinUrl,
+                defaultResumeVersion,
+                preferredWorkArrangement,
+                minimumSalary,
+                salaryCurrency,
+                willingToRelocate,
+                willingToTravel,
+                coverLetterInstructions,
+                narrativePolicy);
         if (changed) {
             verified = false;
             lastVerifiedAt = null;
         }
     }
 
-    public void update(String firstName,String lastName,String preferredName,String email,String phone,
-        String city,String stateRegion,String country,String postalCode,String portfolioUrl,String githubUrl,
-        String linkedinUrl,String defaultResumeVersion,RemoteType preferredWorkArrangement,BigDecimal minimumSalary,
-        String salaryCurrency,Boolean willingToRelocate,Boolean willingToTravel) {
-        update(firstName,lastName,preferredName,email,phone,city,stateRegion,country,postalCode,portfolioUrl,githubUrl,
-            linkedinUrl,defaultResumeVersion,preferredWorkArrangement,minimumSalary,salaryCurrency,willingToRelocate,
-            willingToTravel,coverLetterInstructions,narrativePolicy);
+    public void update(
+            String firstName,
+            String lastName,
+            String preferredName,
+            String email,
+            String phone,
+            String city,
+            String stateRegion,
+            String country,
+            String postalCode,
+            String portfolioUrl,
+            String githubUrl,
+            String linkedinUrl,
+            String defaultResumeVersion,
+            RemoteType preferredWorkArrangement,
+            BigDecimal minimumSalary,
+            String salaryCurrency,
+            Boolean willingToRelocate,
+            Boolean willingToTravel) {
+        update(
+                firstName,
+                lastName,
+                preferredName,
+                email,
+                phone,
+                city,
+                stateRegion,
+                country,
+                postalCode,
+                portfolioUrl,
+                githubUrl,
+                linkedinUrl,
+                defaultResumeVersion,
+                preferredWorkArrangement,
+                minimumSalary,
+                salaryCurrency,
+                willingToRelocate,
+                willingToTravel,
+                coverLetterInstructions,
+                narrativePolicy);
     }
 
     public void verify() {
@@ -223,15 +330,26 @@ public class ApplicantProfile {
     }
 
     private void apply(
-        String firstName, String lastName, String preferredName, String email,
-        String phone, String city, String stateRegion, String country,
-        String postalCode, String portfolioUrl, String githubUrl,
-        String linkedinUrl, String defaultResumeVersion,
-        RemoteType preferredWorkArrangement, BigDecimal minimumSalary,
-        String salaryCurrency, Boolean willingToRelocate,
-        Boolean willingToTravel, String coverLetterInstructions,
-        NarrativePolicy narrativePolicy
-    ) {
+            String firstName,
+            String lastName,
+            String preferredName,
+            String email,
+            String phone,
+            String city,
+            String stateRegion,
+            String country,
+            String postalCode,
+            String portfolioUrl,
+            String githubUrl,
+            String linkedinUrl,
+            String defaultResumeVersion,
+            RemoteType preferredWorkArrangement,
+            BigDecimal minimumSalary,
+            String salaryCurrency,
+            Boolean willingToRelocate,
+            Boolean willingToTravel,
+            String coverLetterInstructions,
+            NarrativePolicy narrativePolicy) {
         this.firstName = firstName;
         this.lastName = lastName;
         this.preferredName = preferredName;
@@ -255,35 +373,46 @@ public class ApplicantProfile {
     }
 
     private boolean sameValues(
-        String firstName, String lastName, String preferredName, String email,
-        String phone, String city, String stateRegion, String country,
-        String postalCode, String portfolioUrl, String githubUrl,
-        String linkedinUrl, String defaultResumeVersion,
-        RemoteType preferredWorkArrangement, BigDecimal minimumSalary,
-        String salaryCurrency, Boolean willingToRelocate,
-        Boolean willingToTravel, String coverLetterInstructions,
-        NarrativePolicy narrativePolicy
-    ) {
+            String firstName,
+            String lastName,
+            String preferredName,
+            String email,
+            String phone,
+            String city,
+            String stateRegion,
+            String country,
+            String postalCode,
+            String portfolioUrl,
+            String githubUrl,
+            String linkedinUrl,
+            String defaultResumeVersion,
+            RemoteType preferredWorkArrangement,
+            BigDecimal minimumSalary,
+            String salaryCurrency,
+            Boolean willingToRelocate,
+            Boolean willingToTravel,
+            String coverLetterInstructions,
+            NarrativePolicy narrativePolicy) {
         return Objects.equals(this.firstName, firstName)
-            && Objects.equals(this.lastName, lastName)
-            && Objects.equals(this.preferredName, preferredName)
-            && Objects.equals(this.email, email)
-            && Objects.equals(this.phone, phone)
-            && Objects.equals(this.city, city)
-            && Objects.equals(this.stateRegion, stateRegion)
-            && Objects.equals(this.country, country)
-            && Objects.equals(this.postalCode, postalCode)
-            && Objects.equals(this.portfolioUrl, portfolioUrl)
-            && Objects.equals(this.githubUrl, githubUrl)
-            && Objects.equals(this.linkedinUrl, linkedinUrl)
-            && Objects.equals(this.defaultResumeVersion, defaultResumeVersion)
-            && this.preferredWorkArrangement == preferredWorkArrangement
-            && sameDecimal(this.minimumSalary, minimumSalary)
-            && Objects.equals(this.salaryCurrency, salaryCurrency)
-            && Objects.equals(this.willingToRelocate, willingToRelocate)
-            && Objects.equals(this.willingToTravel, willingToTravel)
-            && Objects.equals(this.coverLetterInstructions, coverLetterInstructions)
-            && this.narrativePolicy == narrativePolicy;
+                && Objects.equals(this.lastName, lastName)
+                && Objects.equals(this.preferredName, preferredName)
+                && Objects.equals(this.email, email)
+                && Objects.equals(this.phone, phone)
+                && Objects.equals(this.city, city)
+                && Objects.equals(this.stateRegion, stateRegion)
+                && Objects.equals(this.country, country)
+                && Objects.equals(this.postalCode, postalCode)
+                && Objects.equals(this.portfolioUrl, portfolioUrl)
+                && Objects.equals(this.githubUrl, githubUrl)
+                && Objects.equals(this.linkedinUrl, linkedinUrl)
+                && Objects.equals(this.defaultResumeVersion, defaultResumeVersion)
+                && this.preferredWorkArrangement == preferredWorkArrangement
+                && sameDecimal(this.minimumSalary, minimumSalary)
+                && Objects.equals(this.salaryCurrency, salaryCurrency)
+                && Objects.equals(this.willingToRelocate, willingToRelocate)
+                && Objects.equals(this.willingToTravel, willingToTravel)
+                && Objects.equals(this.coverLetterInstructions, coverLetterInstructions)
+                && this.narrativePolicy == narrativePolicy;
     }
 
     private boolean sameDecimal(BigDecimal first, BigDecimal second) {
@@ -305,32 +434,107 @@ public class ApplicantProfile {
         updatedAt = OffsetDateTime.now();
     }
 
-    public Long getId() { return id; }
-    public String getFirstName() { return firstName; }
-    public String getLastName() { return lastName; }
-    public String getPreferredName() { return preferredName; }
-    public String getEmail() { return email; }
-    public String getPhone() { return phone; }
-    public String getCity() { return city; }
-    public String getStateRegion() { return stateRegion; }
-    public String getCountry() { return country; }
-    public String getPostalCode() { return postalCode; }
-    public String getPortfolioUrl() { return portfolioUrl; }
-    public String getGithubUrl() { return githubUrl; }
-    public String getLinkedinUrl() { return linkedinUrl; }
-    public String getDefaultResumeVersion() { return defaultResumeVersion; }
-    public String getCoverLetterInstructions() { return coverLetterInstructions; }
-    public NarrativePolicy getNarrativePolicy() { return narrativePolicy; }
-    public CareerMaterial getDefaultResumeMaterial() { return defaultResumeMaterial; }
+    public Long getId() {
+        return id;
+    }
+
+    public String getFirstName() {
+        return firstName;
+    }
+
+    public String getLastName() {
+        return lastName;
+    }
+
+    public String getPreferredName() {
+        return preferredName;
+    }
+
+    public String getEmail() {
+        return email;
+    }
+
+    public String getPhone() {
+        return phone;
+    }
+
+    public String getCity() {
+        return city;
+    }
+
+    public String getStateRegion() {
+        return stateRegion;
+    }
+
+    public String getCountry() {
+        return country;
+    }
+
+    public String getPostalCode() {
+        return postalCode;
+    }
+
+    public String getPortfolioUrl() {
+        return portfolioUrl;
+    }
+
+    public String getGithubUrl() {
+        return githubUrl;
+    }
+
+    public String getLinkedinUrl() {
+        return linkedinUrl;
+    }
+
+    public String getDefaultResumeVersion() {
+        return defaultResumeVersion;
+    }
+
+    public String getCoverLetterInstructions() {
+        return coverLetterInstructions;
+    }
+
+    public NarrativePolicy getNarrativePolicy() {
+        return narrativePolicy;
+    }
+
+    public CareerMaterial getDefaultResumeMaterial() {
+        return defaultResumeMaterial;
+    }
+
     public RemoteType getPreferredWorkArrangement() {
         return preferredWorkArrangement;
     }
-    public BigDecimal getMinimumSalary() { return minimumSalary; }
-    public String getSalaryCurrency() { return salaryCurrency; }
-    public Boolean getWillingToRelocate() { return willingToRelocate; }
-    public Boolean getWillingToTravel() { return willingToTravel; }
-    public boolean isVerified() { return verified; }
-    public OffsetDateTime getLastVerifiedAt() { return lastVerifiedAt; }
-    public OffsetDateTime getCreatedAt() { return createdAt; }
-    public OffsetDateTime getUpdatedAt() { return updatedAt; }
+
+    public BigDecimal getMinimumSalary() {
+        return minimumSalary;
+    }
+
+    public String getSalaryCurrency() {
+        return salaryCurrency;
+    }
+
+    public Boolean getWillingToRelocate() {
+        return willingToRelocate;
+    }
+
+    public Boolean getWillingToTravel() {
+        return willingToTravel;
+    }
+
+    public boolean isVerified() {
+        return verified;
+    }
+
+    public OffsetDateTime getLastVerifiedAt() {
+        return lastVerifiedAt;
+    }
+
+    public OffsetDateTime getCreatedAt() {
+        return createdAt;
+    }
+
+    public OffsetDateTime getUpdatedAt() {
+        return updatedAt;
+    }
 }

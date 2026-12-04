@@ -2,7 +2,6 @@ package com.chengukargbo.careeros.health;
 
 import java.time.Instant;
 import java.util.Map;
-
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -14,11 +13,11 @@ public class HealthController {
 
     @GetMapping
     public ResponseEntity<Map<String, Object>> getHealth() {
-        Map<String, Object> response = Map.of(
-            "status", "UP",
-            "application", "Career OS API",
-            "timestamp", Instant.now().toString()
-        );
+        Map<String, Object> response =
+                Map.of(
+                        "status", "UP",
+                        "application", "Career OS API",
+                        "timestamp", Instant.now().toString());
 
         return ResponseEntity.ok(response);
     }

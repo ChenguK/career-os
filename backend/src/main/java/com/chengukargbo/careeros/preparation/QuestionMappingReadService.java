@@ -1,9 +1,8 @@
 package com.chengukargbo.careeros.preparation;
 
+import com.chengukargbo.careeros.preparation.QuestionMappingEnums.MappingState;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
-import com.chengukargbo.careeros.preparation.QuestionMappingEnums.MappingState;
 
 @Service
 @Transactional(readOnly = true)
@@ -19,8 +18,8 @@ public class QuestionMappingReadService {
             return null;
         }
         return mappings.findByFormTargetApplicationIdAndExternalQuestionId(
-            applicationId, externalQuestionId)
-            .map(ObservedQuestionMapping::getMappingState)
-            .orElse(MappingState.UNCONFIRMED);
+                        applicationId, externalQuestionId)
+                .map(ObservedQuestionMapping::getMappingState)
+                .orElse(MappingState.UNCONFIRMED);
     }
 }

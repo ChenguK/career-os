@@ -1,15 +1,21 @@
 package com.chengukargbo.careeros.preparation;
 
-import org.springframework.stereotype.Service;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
 
 /** Stable ownership and employer/requisition correlation survives local attempt/task replacement. */
 @Service
 public class HistoricalExecutionInheritanceService {
- private final JdbcTemplate jdbc;
- public HistoricalExecutionInheritanceService(JdbcTemplate jdbc){this.jdbc=jdbc;}
- public boolean blocked(Long app){
-  return Boolean.TRUE.equals(jdbc.queryForObject("""
+    private final JdbcTemplate jdbc;
+
+    public HistoricalExecutionInheritanceService(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public boolean blocked(Long app) {
+        return Boolean.TRUE.equals(
+                jdbc.queryForObject(
+                        """
    select exists(
     select 1 from applications a join job_opportunities job on job.id=a.job_opportunity_id
     join applications b on b.id<>a.id join job_opportunities other on other.id=b.job_opportunity_id
@@ -23,6 +29,11 @@ public class HistoricalExecutionInheritanceService {
      or exists(select 1 from provider_upload_operations o where o.application_id=b.id and (o.state='CONFIRMED' or %s))
      or exists(select 1 from application_execution_operations r where r.application_id=b.id and r.state not in ('CHANGES_REQUIRED','REVOKED','RECONCILED_NO_APPLICATION_CHANGE')))
    )
-   """.formatted(com.chengukargbo.careeros.reconciliation.HistoricalReconciliationService.unresolved("o")),Boolean.class,app));
- }
+   """
+                                .formatted(
+                                        com.chengukargbo.careeros.reconciliation
+                                                .HistoricalReconciliationService.unresolved("o")),
+                        Boolean.class,
+                        app));
+    }
 }

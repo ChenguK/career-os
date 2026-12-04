@@ -1,8 +1,10 @@
 package com.chengukargbo.careeros.applications;
 
+import com.chengukargbo.careeros.applications.dto.ApplicationRequest;
+import com.chengukargbo.careeros.applications.dto.ApplicationResponse;
+import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.List;
-
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -16,11 +18,6 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
-import com.chengukargbo.careeros.applications.dto.ApplicationRequest;
-import com.chengukargbo.careeros.applications.dto.ApplicationResponse;
-
-import jakarta.validation.Valid;
-
 @RestController
 @RequestMapping("/api/applications")
 public class ApplicationController {
@@ -29,25 +26,22 @@ public class ApplicationController {
     private final ManualSubmissionService manualSubmissionService;
 
     public ApplicationController(
-        ApplicationService applicationService,
-        ManualSubmissionService manualSubmissionService
-    ) {
+            ApplicationService applicationService,
+            ManualSubmissionService manualSubmissionService) {
         this.applicationService = applicationService;
         this.manualSubmissionService = manualSubmissionService;
     }
 
     @PostMapping
     public ResponseEntity<ApplicationResponse> create(
-        @Valid @RequestBody ApplicationRequest request
-    ) {
-        ApplicationResponse response =
-            applicationService.create(request);
+            @Valid @RequestBody ApplicationRequest request) {
+        ApplicationResponse response = applicationService.create(request);
 
-        URI location = ServletUriComponentsBuilder
-            .fromCurrentRequest()
-            .path("/{id}")
-            .buildAndExpand(response.id())
-            .toUri();
+        URI location =
+                ServletUriComponentsBuilder.fromCurrentRequest()
+                        .path("/{id}")
+                        .buildAndExpand(response.id())
+                        .toUri();
 
         return ResponseEntity.created(location).body(response);
     }
@@ -58,26 +52,23 @@ public class ApplicationController {
     }
 
     @GetMapping("/{id}")
-    public ApplicationResponse findById(
-        @PathVariable Long id
-    ) {
+    public ApplicationResponse findById(@PathVariable Long id) {
         return applicationService.findById(id);
     }
 
     @PutMapping("/{id}")
     public ApplicationResponse update(
-        @PathVariable Long id,
-        @Valid @RequestBody ApplicationRequest request
-    ) {
+            @PathVariable Long id, @Valid @RequestBody ApplicationRequest request) {
         return applicationService.update(id, request);
     }
 
     @PostMapping("/{id}/mark-applied")
     public ManualSubmissionDtos.Response markApplied(
-        @PathVariable Long id,
-        @Valid @RequestBody ManualSubmissionDtos.Request request
-    ) {
-        return request.notes()==null?manualSubmissionService.markApplied(id,request.applicationDate()):manualSubmissionService.markApplied(id, request.applicationDate(),request.notes());
+            @PathVariable Long id, @Valid @RequestBody ManualSubmissionDtos.Request request) {
+        return request.notes() == null
+                ? manualSubmissionService.markApplied(id, request.applicationDate())
+                : manualSubmissionService.markApplied(
+                        id, request.applicationDate(), request.notes());
     }
 
     @DeleteMapping("/{id}")

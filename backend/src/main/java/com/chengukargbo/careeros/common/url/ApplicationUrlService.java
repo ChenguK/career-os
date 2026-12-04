@@ -1,20 +1,17 @@
 package com.chengukargbo.careeros.common.url;
 
+import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Locale;
 import java.util.Set;
-
 import org.springframework.stereotype.Service;
-
-import com.chengukargbo.careeros.common.exception.BusinessValidationException;
 
 @Service
 public class ApplicationUrlService {
 
-    private static final Set<String> LOCAL_NAMES = Set.of(
-        "localhost", "localhost.localdomain", "ip6-localhost"
-    );
+    private static final Set<String> LOCAL_NAMES =
+            Set.of("localhost", "localhost.localdomain", "ip6-localhost");
 
     public String normalize(String value) {
         if (value == null || value.isBlank()) {
@@ -27,14 +24,11 @@ public class ApplicationUrlService {
             }
             String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
             if (!scheme.equals("http") && !scheme.equals("https")) {
-                throw new BusinessValidationException(
-                    "Application URL must use HTTP or HTTPS"
-                );
+                throw new BusinessValidationException("Application URL must use HTTP or HTTPS");
             }
             if (uri.getUserInfo() != null) {
                 throw new BusinessValidationException(
-                    "Application URL must not contain embedded credentials"
-                );
+                        "Application URL must not contain embedded credentials");
             }
             String host = uri.getHost().toLowerCase(Locale.ROOT);
             if (host.startsWith("[") && host.endsWith("]")) {
@@ -42,14 +36,18 @@ public class ApplicationUrlService {
             }
             rejectPrivateHost(host);
             int port = uri.getPort();
-            if ((scheme.equals("http") && port == 80)
-                || (scheme.equals("https") && port == 443)) {
+            if ((scheme.equals("http") && port == 80) || (scheme.equals("https") && port == 443)) {
                 port = -1;
             }
             return new URI(
-                scheme, null, host, port, emptyPath(uri.getRawPath()),
-                uri.getRawQuery(), null
-            ).toASCIIString();
+                            scheme,
+                            null,
+                            host,
+                            port,
+                            emptyPath(uri.getRawPath()),
+                            uri.getRawQuery(),
+                            null)
+                    .toASCIIString();
         } catch (URISyntaxException exception) {
             throw invalid();
         }
@@ -65,15 +63,20 @@ public class ApplicationUrlService {
     }
 
     private void rejectPrivateHost(String host) {
-        if (LOCAL_NAMES.contains(host) || host.endsWith(".localhost")
-            || host.equals("0.0.0.0") || host.equals("::")
-            || host.equals("::1") || privateIpv4(host)
-            || host.startsWith("fc") || host.startsWith("fd")
-            || host.startsWith("fe8") || host.startsWith("fe9")
-            || host.startsWith("fea") || host.startsWith("feb")) {
+        if (LOCAL_NAMES.contains(host)
+                || host.endsWith(".localhost")
+                || host.equals("0.0.0.0")
+                || host.equals("::")
+                || host.equals("::1")
+                || privateIpv4(host)
+                || host.startsWith("fc")
+                || host.startsWith("fd")
+                || host.startsWith("fe8")
+                || host.startsWith("fe9")
+                || host.startsWith("fea")
+                || host.startsWith("feb")) {
             throw new BusinessValidationException(
-                "Application URL must use a public network address"
-            );
+                    "Application URL must use a public network address");
         }
     }
 
@@ -85,12 +88,14 @@ public class ApplicationUrlService {
         try {
             int first = Integer.parseInt(parts[0]);
             int second = Integer.parseInt(parts[1]);
-            return first == 10 || first == 127 || first == 0
-                || (first == 169 && second == 254)
-                || (first == 172 && second >= 16 && second <= 31)
-                || (first == 192 && second == 168)
-                || (first == 100 && second >= 64 && second <= 127)
-                || first >= 224;
+            return first == 10
+                    || first == 127
+                    || first == 0
+                    || (first == 169 && second == 254)
+                    || (first == 172 && second >= 16 && second <= 31)
+                    || (first == 192 && second == 168)
+                    || (first == 100 && second >= 64 && second <= 127)
+                    || first >= 224;
         } catch (NumberFormatException exception) {
             return false;
         }
@@ -102,7 +107,6 @@ public class ApplicationUrlService {
 
     private BusinessValidationException invalid() {
         return new BusinessValidationException(
-            "Application URL must be a valid public HTTP or HTTPS URL"
-        );
+                "Application URL must be a valid public HTTP or HTTPS URL");
     }
 }

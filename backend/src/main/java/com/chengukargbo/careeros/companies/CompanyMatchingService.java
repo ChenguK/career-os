@@ -2,7 +2,6 @@ package com.chengukargbo.careeros.companies;
 
 import java.util.Locale;
 import java.util.Optional;
-
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,9 +25,7 @@ public class CompanyMatchingService {
 
     public String normalizeForComparison(String companyName) {
         String displayName = trimToNull(companyName);
-        return displayName == null
-            ? null
-            : displayName.toLowerCase(Locale.ROOT);
+        return displayName == null ? null : displayName.toLowerCase(Locale.ROOT);
     }
 
     private String trimToNull(String value) {

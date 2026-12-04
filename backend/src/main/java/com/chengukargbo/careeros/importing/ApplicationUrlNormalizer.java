@@ -1,9 +1,8 @@
 package com.chengukargbo.careeros.importing;
 
-import org.springframework.stereotype.Component;
-import org.springframework.beans.factory.annotation.Autowired;
-
 import com.chengukargbo.careeros.common.url.ApplicationUrlService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Component;
 
 @Component
 public class ApplicationUrlNormalizer {

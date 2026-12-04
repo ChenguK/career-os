@@ -1,12 +1,10 @@
 package com.chengukargbo.careeros.companies;
 
-import java.util.List;
-
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
 import com.chengukargbo.careeros.companies.dto.CompanyRequest;
 import com.chengukargbo.careeros.companies.dto.CompanyResponse;
+import java.util.List;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @Transactional
@@ -19,20 +17,20 @@ public class CompanyService {
     }
 
     public CompanyResponse create(CompanyRequest request) {
-        Company company = new Company(
-            request.name().trim(),
-            normalize(request.websiteUrl()),
-            normalize(request.careersUrl()),
-            normalize(request.industry()),
-            normalize(request.companyType()),
-            normalize(request.mission()),
-            normalize(request.products()),
-            normalize(request.techStack()),
-            normalize(request.remotePolicy()),
-            normalize(request.salaryNotes()),
-            normalize(request.generalNotes()),
-            request.dreamCompany()
-        );
+        Company company =
+                new Company(
+                        request.name().trim(),
+                        normalize(request.websiteUrl()),
+                        normalize(request.careersUrl()),
+                        normalize(request.industry()),
+                        normalize(request.companyType()),
+                        normalize(request.mission()),
+                        normalize(request.products()),
+                        normalize(request.techStack()),
+                        normalize(request.remotePolicy()),
+                        normalize(request.salaryNotes()),
+                        normalize(request.generalNotes()),
+                        request.dreamCompany());
 
         Company savedCompany = companyRepository.save(company);
 
@@ -40,26 +38,25 @@ public class CompanyService {
     }
 
     public CompanyResponse update(Long id, CompanyRequest request) {
-    Company company = findEntityById(id);
+        Company company = findEntityById(id);
 
-    company.update(
-        request.name().trim(),
-        normalize(request.websiteUrl()),
-        normalize(request.careersUrl()),
-        normalize(request.industry()),
-        normalize(request.companyType()),
-        normalize(request.mission()),
-        normalize(request.products()),
-        normalize(request.techStack()),
-        normalize(request.remotePolicy()),
-        normalize(request.salaryNotes()),
-        normalize(request.generalNotes()),
-        request.dreamCompany()
-    );
+        company.update(
+                request.name().trim(),
+                normalize(request.websiteUrl()),
+                normalize(request.careersUrl()),
+                normalize(request.industry()),
+                normalize(request.companyType()),
+                normalize(request.mission()),
+                normalize(request.products()),
+                normalize(request.techStack()),
+                normalize(request.remotePolicy()),
+                normalize(request.salaryNotes()),
+                normalize(request.generalNotes()),
+                request.dreamCompany());
 
-    Company updatedCompany = companyRepository.saveAndFlush(company);
+        Company updatedCompany = companyRepository.saveAndFlush(company);
 
-    return CompanyResponse.from(updatedCompany);
+        return CompanyResponse.from(updatedCompany);
     }
 
     public void delete(Long id) {
@@ -76,23 +73,19 @@ public class CompanyService {
         }
 
         return companyRepository
-            .findByNameContainingIgnoreCaseOrderByNameAsc(normalizedSearch)
-            .stream()
-            .map(CompanyResponse::from)
-            .toList();
+                .findByNameContainingIgnoreCaseOrderByNameAsc(normalizedSearch)
+                .stream()
+                .map(CompanyResponse::from)
+                .toList();
     }
 
     private Company findEntityById(Long id) {
-        return companyRepository.findById(id)
-            .orElseThrow(() -> new CompanyNotFoundException(id));
+        return companyRepository.findById(id).orElseThrow(() -> new CompanyNotFoundException(id));
     }
 
     @Transactional(readOnly = true)
     public List<CompanyResponse> findAll() {
-        return companyRepository.findAll()
-            .stream()
-            .map(CompanyResponse::from)
-            .toList();
+        return companyRepository.findAll().stream().map(CompanyResponse::from).toList();
     }
 
     @Transactional(readOnly = true)

@@ -1,9 +1,5 @@
 package com.chengukargbo.careeros.answers;
 
-import java.math.BigDecimal;
-import java.time.OffsetDateTime;
-import java.util.Objects;
-
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -14,6 +10,9 @@ import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.util.Objects;
 
 @Entity
 @Table(name = "approved_answers")
@@ -74,61 +73,76 @@ public class ApprovedAnswer {
 
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
-    @Column(name="removed_at") private OffsetDateTime removedAt;
-    @Column(name="first_found_on",length=200,updatable=false) private String firstFoundOn;
 
-    protected ApprovedAnswer() {
-    }
+    @Column(name = "removed_at")
+    private OffsetDateTime removedAt;
+
+    @Column(name = "first_found_on", length = 200, updatable = false)
+    private String firstFoundOn;
+
+    protected ApprovedAnswer() {}
 
     public ApprovedAnswer(
-        String canonicalKey,
-        String representativeQuestion,
-        AnswerType answerType,
-        String textValue,
-        Boolean booleanValue,
-        BigDecimal numberValue,
-        AnswerClassification classification,
-        boolean reusable,
-        AnswerSource answerSource,
-        ProfileAnswerField profileField,
-        String notes
-    ) {
+            String canonicalKey,
+            String representativeQuestion,
+            AnswerType answerType,
+            String textValue,
+            Boolean booleanValue,
+            BigDecimal numberValue,
+            AnswerClassification classification,
+            boolean reusable,
+            AnswerSource answerSource,
+            ProfileAnswerField profileField,
+            String notes) {
         apply(
-            canonicalKey, representativeQuestion, answerType, textValue,
-            booleanValue, numberValue, classification, reusable,
-            answerSource, profileField, notes
-        );
+                canonicalKey,
+                representativeQuestion,
+                answerType,
+                textValue,
+                booleanValue,
+                numberValue,
+                classification,
+                reusable,
+                answerSource,
+                profileField,
+                notes);
     }
 
     public void update(
-        String canonicalKey,
-        String representativeQuestion,
-        AnswerType answerType,
-        String textValue,
-        Boolean booleanValue,
-        BigDecimal numberValue,
-        AnswerClassification classification,
-        boolean reusable,
-        AnswerSource answerSource,
-        ProfileAnswerField profileField,
-        String notes
-    ) {
+            String canonicalKey,
+            String representativeQuestion,
+            AnswerType answerType,
+            String textValue,
+            Boolean booleanValue,
+            BigDecimal numberValue,
+            AnswerClassification classification,
+            boolean reusable,
+            AnswerSource answerSource,
+            ProfileAnswerField profileField,
+            String notes) {
         boolean approvalMeaningChanged =
-            !Objects.equals(this.canonicalKey, canonicalKey)
-            || this.answerType != answerType
-            || !Objects.equals(this.textValue, textValue)
-            || !Objects.equals(this.booleanValue, booleanValue)
-            || !sameDecimal(this.numberValue, numberValue)
-            || this.classification != classification
-            || this.reusable != reusable
-            || this.answerSource != answerSource
-            || this.profileField != profileField;
+                !Objects.equals(this.canonicalKey, canonicalKey)
+                        || this.answerType != answerType
+                        || !Objects.equals(this.textValue, textValue)
+                        || !Objects.equals(this.booleanValue, booleanValue)
+                        || !sameDecimal(this.numberValue, numberValue)
+                        || this.classification != classification
+                        || this.reusable != reusable
+                        || this.answerSource != answerSource
+                        || this.profileField != profileField;
 
         apply(
-            canonicalKey, representativeQuestion, answerType, textValue,
-            booleanValue, numberValue, classification, reusable,
-            answerSource, profileField, notes
-        );
+                canonicalKey,
+                representativeQuestion,
+                answerType,
+                textValue,
+                booleanValue,
+                numberValue,
+                classification,
+                reusable,
+                answerSource,
+                profileField,
+                notes);
         if (approvalMeaningChanged) {
             revokeApproval();
         }
@@ -143,16 +157,31 @@ public class ApprovedAnswer {
         userApproved = false;
         approvedAt = null;
     }
-    public void removeAnswer(){revokeApproval();reusable=false;removedAt=OffsetDateTime.now();}
-    public void recordFirstOrigin(String origin){if(firstFoundOn==null&&origin!=null&&!origin.isBlank())firstFoundOn=origin.trim();}
+
+    public void removeAnswer() {
+        revokeApproval();
+        reusable = false;
+        removedAt = OffsetDateTime.now();
+    }
+
+    public void recordFirstOrigin(String origin) {
+        if (firstFoundOn == null && origin != null && !origin.isBlank()) {
+            firstFoundOn = origin.trim();
+        }
+    }
 
     private void apply(
-        String canonicalKey, String representativeQuestion,
-        AnswerType answerType, String textValue, Boolean booleanValue,
-        BigDecimal numberValue, AnswerClassification classification,
-        boolean reusable, AnswerSource answerSource,
-        ProfileAnswerField profileField, String notes
-    ) {
+            String canonicalKey,
+            String representativeQuestion,
+            AnswerType answerType,
+            String textValue,
+            Boolean booleanValue,
+            BigDecimal numberValue,
+            AnswerClassification classification,
+            boolean reusable,
+            AnswerSource answerSource,
+            ProfileAnswerField profileField,
+            String notes) {
         this.canonicalKey = canonicalKey;
         this.representativeQuestion = representativeQuestion;
         this.answerType = answerType;
@@ -185,23 +214,79 @@ public class ApprovedAnswer {
         updatedAt = OffsetDateTime.now();
     }
 
-    public Long getId() { return id; }
-    public String getCanonicalKey() { return canonicalKey; }
-    public String getRepresentativeQuestion() { return representativeQuestion; }
-    public AnswerType getAnswerType() { return answerType; }
-    public String getTextValue() { return textValue; }
-    public Boolean getBooleanValue() { return booleanValue; }
-    public BigDecimal getNumberValue() { return numberValue; }
-    public AnswerClassification getClassification() { return classification; }
-    public boolean isReusable() { return reusable; }
-    public boolean isUserApproved() { return userApproved; }
-    public OffsetDateTime getApprovedAt() { return approvedAt; }
-    public OffsetDateTime getLastUsedAt() { return lastUsedAt; }
-    public AnswerSource getAnswerSource() { return answerSource; }
-    public ProfileAnswerField getProfileField() { return profileField; }
-    public String getNotes() { return notes; }
-    public OffsetDateTime getCreatedAt() { return createdAt; }
-    public OffsetDateTime getUpdatedAt() { return updatedAt; }
-    public OffsetDateTime getRemovedAt(){return removedAt;}
-    public String getFirstFoundOn(){return firstFoundOn;}
+    public Long getId() {
+        return id;
+    }
+
+    public String getCanonicalKey() {
+        return canonicalKey;
+    }
+
+    public String getRepresentativeQuestion() {
+        return representativeQuestion;
+    }
+
+    public AnswerType getAnswerType() {
+        return answerType;
+    }
+
+    public String getTextValue() {
+        return textValue;
+    }
+
+    public Boolean getBooleanValue() {
+        return booleanValue;
+    }
+
+    public BigDecimal getNumberValue() {
+        return numberValue;
+    }
+
+    public AnswerClassification getClassification() {
+        return classification;
+    }
+
+    public boolean isReusable() {
+        return reusable;
+    }
+
+    public boolean isUserApproved() {
+        return userApproved;
+    }
+
+    public OffsetDateTime getApprovedAt() {
+        return approvedAt;
+    }
+
+    public OffsetDateTime getLastUsedAt() {
+        return lastUsedAt;
+    }
+
+    public AnswerSource getAnswerSource() {
+        return answerSource;
+    }
+
+    public ProfileAnswerField getProfileField() {
+        return profileField;
+    }
+
+    public String getNotes() {
+        return notes;
+    }
+
+    public OffsetDateTime getCreatedAt() {
+        return createdAt;
+    }
+
+    public OffsetDateTime getUpdatedAt() {
+        return updatedAt;
+    }
+
+    public OffsetDateTime getRemovedAt() {
+        return removedAt;
+    }
+
+    public String getFirstFoundOn() {
+        return firstFoundOn;
+    }
 }

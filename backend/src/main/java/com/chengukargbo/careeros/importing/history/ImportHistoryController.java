@@ -17,18 +17,16 @@ public class ImportHistoryController {
 
     @GetMapping
     public ImportHistoryPage<ImportBatchSummaryResponse> findHistory(
-        @RequestParam(defaultValue = "0") int page,
-        @RequestParam(defaultValue = "25") int size
-    ) {
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size) {
         return historyService.findHistory(page, size);
     }
 
     @GetMapping("/{batchId}")
     public ImportBatchDetailResponse findBatch(
-        @PathVariable Long batchId,
-        @RequestParam(defaultValue = "0") int page,
-        @RequestParam(defaultValue = "25") int size
-    ) {
+            @PathVariable Long batchId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size) {
         return historyService.findBatch(batchId, page, size);
     }
 }

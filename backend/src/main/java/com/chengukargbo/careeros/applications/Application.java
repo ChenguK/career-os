@@ -1,11 +1,7 @@
 package com.chengukargbo.careeros.applications;
 
-import java.time.LocalDate;
-import java.time.OffsetDateTime;
-
 import com.chengukargbo.careeros.jobs.JobOpportunity;
 import com.chengukargbo.careeros.materials.CareerMaterial;
-
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -15,11 +11,13 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
-import jakarta.persistence.OneToOne;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
 
 @Entity
 @Table(name = "applications")
@@ -30,11 +28,7 @@ public class Application {
     private Long id;
 
     @OneToOne(fetch = FetchType.LAZY)
-    @JoinColumn(
-        name = "job_opportunity_id",
-        nullable = false,
-        unique = true
-    )
+    @JoinColumn(name = "job_opportunity_id", nullable = false, unique = true)
     private JobOpportunity jobOpportunity;
 
     @Enumerated(EnumType.STRING)
@@ -102,44 +96,72 @@ public class Application {
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
 
-    protected Application() {
-    }
+    protected Application() {}
 
-    public Application(JobOpportunity jobOpportunity, ApplicationStatus status,
-        String resumeVersion, boolean coverLetterNeeded, String portfolioLink,
-        String githubLink, String projectsToHighlight, String skillsToEmphasize,
-        String interviewTopics, String recruiterName, String recruiterEmail,
-        LocalDate applicationDate, LocalDate followUpDate, OffsetDateTime phoneScreenAt,
-        OffsetDateTime interviewOneAt, OffsetDateTime interviewTwoAt, OffsetDateTime offerAt,
-        OffsetDateTime rejectedAt, String notes) {
-        this(jobOpportunity,status,resumeVersion,null,coverLetterNeeded,portfolioLink,
-            githubLink,projectsToHighlight,skillsToEmphasize,interviewTopics,recruiterName,
-            recruiterEmail,applicationDate,followUpDate,phoneScreenAt,interviewOneAt,
-            interviewTwoAt,offerAt,rejectedAt,notes);
+    public Application(
+            JobOpportunity jobOpportunity,
+            ApplicationStatus status,
+            String resumeVersion,
+            boolean coverLetterNeeded,
+            String portfolioLink,
+            String githubLink,
+            String projectsToHighlight,
+            String skillsToEmphasize,
+            String interviewTopics,
+            String recruiterName,
+            String recruiterEmail,
+            LocalDate applicationDate,
+            LocalDate followUpDate,
+            OffsetDateTime phoneScreenAt,
+            OffsetDateTime interviewOneAt,
+            OffsetDateTime interviewTwoAt,
+            OffsetDateTime offerAt,
+            OffsetDateTime rejectedAt,
+            String notes) {
+        this(
+                jobOpportunity,
+                status,
+                resumeVersion,
+                null,
+                coverLetterNeeded,
+                portfolioLink,
+                githubLink,
+                projectsToHighlight,
+                skillsToEmphasize,
+                interviewTopics,
+                recruiterName,
+                recruiterEmail,
+                applicationDate,
+                followUpDate,
+                phoneScreenAt,
+                interviewOneAt,
+                interviewTwoAt,
+                offerAt,
+                rejectedAt,
+                notes);
     }
 
     public Application(
-        JobOpportunity jobOpportunity,
-        ApplicationStatus status,
-        String resumeVersion,
-        CareerMaterial resumeMaterial,
-        boolean coverLetterNeeded,
-        String portfolioLink,
-        String githubLink,
-        String projectsToHighlight,
-        String skillsToEmphasize,
-        String interviewTopics,
-        String recruiterName,
-        String recruiterEmail,
-        LocalDate applicationDate,
-        LocalDate followUpDate,
-        OffsetDateTime phoneScreenAt,
-        OffsetDateTime interviewOneAt,
-        OffsetDateTime interviewTwoAt,
-        OffsetDateTime offerAt,
-        OffsetDateTime rejectedAt,
-        String notes
-    ) {
+            JobOpportunity jobOpportunity,
+            ApplicationStatus status,
+            String resumeVersion,
+            CareerMaterial resumeMaterial,
+            boolean coverLetterNeeded,
+            String portfolioLink,
+            String githubLink,
+            String projectsToHighlight,
+            String skillsToEmphasize,
+            String interviewTopics,
+            String recruiterName,
+            String recruiterEmail,
+            LocalDate applicationDate,
+            LocalDate followUpDate,
+            OffsetDateTime phoneScreenAt,
+            OffsetDateTime interviewOneAt,
+            OffsetDateTime interviewTwoAt,
+            OffsetDateTime offerAt,
+            OffsetDateTime rejectedAt,
+            String notes) {
         this.jobOpportunity = jobOpportunity;
         this.status = status;
         this.resumeVersion = resumeVersion;
@@ -163,26 +185,25 @@ public class Application {
     }
 
     public void update(
-        ApplicationStatus status,
-        String resumeVersion,
-        CareerMaterial resumeMaterial,
-        boolean coverLetterNeeded,
-        String portfolioLink,
-        String githubLink,
-        String projectsToHighlight,
-        String skillsToEmphasize,
-        String interviewTopics,
-        String recruiterName,
-        String recruiterEmail,
-        LocalDate applicationDate,
-        LocalDate followUpDate,
-        OffsetDateTime phoneScreenAt,
-        OffsetDateTime interviewOneAt,
-        OffsetDateTime interviewTwoAt,
-        OffsetDateTime offerAt,
-        OffsetDateTime rejectedAt,
-        String notes
-    ) {
+            ApplicationStatus status,
+            String resumeVersion,
+            CareerMaterial resumeMaterial,
+            boolean coverLetterNeeded,
+            String portfolioLink,
+            String githubLink,
+            String projectsToHighlight,
+            String skillsToEmphasize,
+            String interviewTopics,
+            String recruiterName,
+            String recruiterEmail,
+            LocalDate applicationDate,
+            LocalDate followUpDate,
+            OffsetDateTime phoneScreenAt,
+            OffsetDateTime interviewOneAt,
+            OffsetDateTime interviewTwoAt,
+            OffsetDateTime offerAt,
+            OffsetDateTime rejectedAt,
+            String notes) {
         this.status = status;
         this.resumeVersion = resumeVersion;
         this.resumeMaterial = resumeMaterial;
@@ -204,14 +225,45 @@ public class Application {
         this.notes = notes;
     }
 
-    public void update(ApplicationStatus status,String resumeVersion,boolean coverLetterNeeded,
-        String portfolioLink,String githubLink,String projectsToHighlight,String skillsToEmphasize,
-        String interviewTopics,String recruiterName,String recruiterEmail,LocalDate applicationDate,
-        LocalDate followUpDate,OffsetDateTime phoneScreenAt,OffsetDateTime interviewOneAt,
-        OffsetDateTime interviewTwoAt,OffsetDateTime offerAt,OffsetDateTime rejectedAt,String notes){
-        update(status,resumeVersion,resumeMaterial,coverLetterNeeded,portfolioLink,githubLink,
-            projectsToHighlight,skillsToEmphasize,interviewTopics,recruiterName,recruiterEmail,
-            applicationDate,followUpDate,phoneScreenAt,interviewOneAt,interviewTwoAt,offerAt,rejectedAt,notes);
+    public void update(
+            ApplicationStatus status,
+            String resumeVersion,
+            boolean coverLetterNeeded,
+            String portfolioLink,
+            String githubLink,
+            String projectsToHighlight,
+            String skillsToEmphasize,
+            String interviewTopics,
+            String recruiterName,
+            String recruiterEmail,
+            LocalDate applicationDate,
+            LocalDate followUpDate,
+            OffsetDateTime phoneScreenAt,
+            OffsetDateTime interviewOneAt,
+            OffsetDateTime interviewTwoAt,
+            OffsetDateTime offerAt,
+            OffsetDateTime rejectedAt,
+            String notes) {
+        update(
+                status,
+                resumeVersion,
+                resumeMaterial,
+                coverLetterNeeded,
+                portfolioLink,
+                githubLink,
+                projectsToHighlight,
+                skillsToEmphasize,
+                interviewTopics,
+                recruiterName,
+                recruiterEmail,
+                applicationDate,
+                followUpDate,
+                phoneScreenAt,
+                interviewOneAt,
+                interviewTwoAt,
+                offerAt,
+                rejectedAt,
+                notes);
     }
 
     @PrePersist
@@ -242,8 +294,13 @@ public class Application {
         return resumeVersion;
     }
 
-    public CareerMaterial getResumeMaterial() { return resumeMaterial; }
-    public void selectResumeMaterial(CareerMaterial material) { resumeMaterial=material; }
+    public CareerMaterial getResumeMaterial() {
+        return resumeMaterial;
+    }
+
+    public void selectResumeMaterial(CareerMaterial material) {
+        resumeMaterial = material;
+    }
 
     public boolean isCoverLetterNeeded() {
         return coverLetterNeeded;
@@ -281,10 +338,14 @@ public class Application {
         return applicationDate;
     }
 
-    void appendManualSubmissionNotes(String detail){
-        if(notes==null||notes.isBlank())notes=detail;
-        else if(!notes.equals(detail)&&!notes.endsWith("\n"+detail))notes=notes+"\n"+detail;
+    void appendManualSubmissionNotes(String detail) {
+        if (notes == null || notes.isBlank()) {
+            notes = detail;
+        } else if (!notes.equals(detail) && !notes.endsWith("\n" + detail)) {
+            notes = notes + "\n" + detail;
+        }
     }
+
     void recordManualSubmission(LocalDate confirmedApplicationDate) {
         this.status = ApplicationStatus.APPLIED;
         this.applicationDate = confirmedApplicationDate;
@@ -292,7 +353,8 @@ public class Application {
 
     public void recordVerifiedAutomatedSubmission(LocalDate confirmedApplicationDate) {
         if (status != ApplicationStatus.SAVED || applicationDate != null) {
-            throw new IllegalStateException("Only an unsubmitted saved application can record verified submission");
+            throw new IllegalStateException(
+                    "Only an unsubmitted saved application can record verified submission");
         }
         status = ApplicationStatus.APPLIED;
         applicationDate = confirmedApplicationDate;

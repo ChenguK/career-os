@@ -1,8 +1,10 @@
 package com.chengukargbo.careeros.answers;
 
+import com.chengukargbo.careeros.answers.dto.ApprovedAnswerRequest;
+import com.chengukargbo.careeros.answers.dto.ApprovedAnswerResponse;
+import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.List;
-
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -15,11 +17,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
-
-import com.chengukargbo.careeros.answers.dto.ApprovedAnswerRequest;
-import com.chengukargbo.careeros.answers.dto.ApprovedAnswerResponse;
-
-import jakarta.validation.Valid;
 
 @RestController
 @RequestMapping("/api/approved-answers")
@@ -38,21 +35,19 @@ public class ApprovedAnswerController {
 
     @PostMapping
     public ResponseEntity<ApprovedAnswerResponse> create(
-        @Valid @RequestBody ApprovedAnswerRequest request
-    ) {
+            @Valid @RequestBody ApprovedAnswerRequest request) {
         ApprovedAnswerResponse response = answerService.create(request);
-        URI location = ServletUriComponentsBuilder.fromCurrentRequest()
-            .path("/{id}")
-            .buildAndExpand(response.id())
-            .toUri();
+        URI location =
+                ServletUriComponentsBuilder.fromCurrentRequest()
+                        .path("/{id}")
+                        .buildAndExpand(response.id())
+                        .toUri();
         return ResponseEntity.created(location).body(response);
     }
 
     @PutMapping("/{id}")
     public ApprovedAnswerResponse update(
-        @PathVariable Long id,
-        @Valid @RequestBody ApprovedAnswerRequest request
-    ) {
+            @PathVariable Long id, @Valid @RequestBody ApprovedAnswerRequest request) {
         return answerService.update(id, request);
     }
 
