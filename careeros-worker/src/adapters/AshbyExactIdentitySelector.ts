@@ -8,7 +8,7 @@ export function buildAshbyExactIdentitySelector(externalId: string): string {
     `textarea[id="${identity}"]`,
     `select[id="${identity}"]`,
   ];
-  const wrapped = ["data-field-id", "data-question-id"].flatMap(attribute => [
+  const wrapped = ["data-field-id", "data-question-id"].flatMap((attribute) => [
     `[${attribute}="${identity}"] input:not([type='file'])`,
     `[${attribute}="${identity}"] textarea`,
     `[${attribute}="${identity}"] select`,
