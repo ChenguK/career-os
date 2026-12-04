@@ -131,6 +131,15 @@ public record ApplicantFieldEvidence(
     }
 
     public void validate() {
+        if ("ACCESSIBLE_COMBOBOX".equals(interactionKind)
+                && (accessibleLabel == null
+                        || accessibleLabel.isBlank()
+                        || (inputId == null || inputId.isBlank())
+                                && (inputName == null || inputName.isBlank())
+                        || constraints == null
+                        || !constraints.observed())) {
+            throw new IllegalArgumentException("Accessible selection evidence is incomplete");
+        }
         if (constraints != null) {
             for (String value :
                     new String[] {

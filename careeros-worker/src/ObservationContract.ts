@@ -67,7 +67,7 @@ export interface FormInspectionEvidence {
   complete: false;
   stage: "SHARED_CONTROLS" | "PROVIDER_AUGMENTATION";
   issues: {
-    cause: "MISSING_IDENTITY" | "DUPLICATE_IDENTITY" | "UPLOAD_IDENTITY";
+    cause: "MISSING_IDENTITY" | "DUPLICATE_IDENTITY" | "UPLOAD_IDENTITY" | "OPTIONS_UNAVAILABLE";
     tag: string;
     inputType: string;
     role: string | null;

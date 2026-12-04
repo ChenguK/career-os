@@ -364,6 +364,20 @@ public class AtsPreparationPlanService {
                         : required
                                 ? "Required upload has no approved internal artifact."
                                 : "Optional upload has no approved internal artifact.";
+        if (!auth.available()) {
+            explanation =
+                    auth.materialId() != null
+                            ? "The selected document is saved, but its current approval, integrity or employer-format requirements need review."
+                            : "NO_APPLICATION_SELECTION".equals(auth.source())
+                                    ? "Choose a résumé from your saved CareerOS library. A stored file does not need to be uploaded to CareerOS again."
+                                    : "BLOCKED_MATERIAL_CAPABILITY".equals(auth.source())
+                                            ? "This employer's file restrictions require a compatible document. Review application materials."
+                                            : m.getMaterialType()
+                                                            == PreparationEnums.MaterialType
+                                                                    .COVER_LETTER
+                                                    ? "No approved cover-letter document is selected for this application. Review or prepare it in the existing writing workspace."
+                                                    : "No approved document is assigned to this requirement. Review the available saved materials.";
+        }
         return new Item(
                 ItemKind.UPLOAD,
                 m.getExternalFieldId(),

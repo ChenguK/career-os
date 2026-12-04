@@ -249,7 +249,7 @@ export default function ApplicationProgress({
     progress.label === "Failed";
   const eligibilityConflict = progress.label === "Not a match";
   const retryAvailable =
-    !["EDIT_LINK", "EDIT_MATERIALS", "REVIEW", "CHECK_STATUS"].includes(
+    !["EDIT_LINK", "EDIT_MATERIALS", "REVIEW", "REVIEW_PREPARATION", "CHECK_STATUS"].includes(
       current.nextBoundary?.action?.kind ?? "",
     ) &&
     ready &&
@@ -263,7 +263,9 @@ export default function ApplicationProgress({
     !activity.browser?.active;
   const action = current.nextBoundary?.action;
   const hasReview = action
-    ? ["REVIEW", "CHECK_STATUS", "EDIT_LINK", "EDIT_MATERIALS"].includes(action.kind)
+    ? ["REVIEW", "REVIEW_PREPARATION", "CHECK_STATUS", "EDIT_LINK", "EDIT_MATERIALS"].includes(
+        action.kind,
+      )
     : !!(
         activity.execution ||
         activity.upload ||
@@ -425,8 +427,8 @@ export default function ApplicationProgress({
             current.nextBoundary?.kind ?? "",
           )) && (
           <button type="button" disabled={reviewing || busy} onClick={() => void review()}>
-            {action?.kind === "CHECK_STATUS"
-              ? action.label
+            {["CHECK_STATUS", "REVIEW_PREPARATION"].includes(action?.kind ?? "")
+              ? action?.label
               : uncertain
                 ? activity.execution
                   ? "Check Submission Status"

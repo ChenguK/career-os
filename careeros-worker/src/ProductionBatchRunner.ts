@@ -226,6 +226,9 @@ export class ProductionApplicationWorkflow {
               "Authorized execution is processing; employer confirmation is still required",
           };
         }
+        if (execution.state === "PREPARATION_REQUIREMENTS_PENDING") {
+          return this.local(applicationId, claim, steps);
+        }
         // Use the authoritative boundary for missing facts, writing and materials.
         if (execution.state === "MATERIAL_SCOPE_EMPTY") {
           return {

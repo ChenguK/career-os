@@ -120,3 +120,14 @@ test('an unchanged backend blocker never offers Start or creates an equivalent b
  }
  expect(createApplicationBatch).not.toHaveBeenCalled();
 });
+
+ test('authoritative preparation blockers offer one canonical review without another continuation',async()=>{
+ const row={applicationId:215,jobOpportunityId:216,status:'PREPARING',applicationUrl:'https://fixture.example/application',nextBoundary:{kind:'PREPARATION',owner:'USER',actionableUserWork:true,compactStatus:'Needs You — Finish application preparation',action:{kind:'REVIEW_PREPARATION',label:'Review remaining requirements',batchId:240,reason:'2 required answers need review; 2 documents need selection or approval.',freshAuthorization:false}}} as ApplicationTrackerRow;
+ vi.mocked(getApplicationTrackerRow).mockResolvedValue(row);const review=vi.fn();
+ render(<ApplicationProgress row={row} dirty={false} revision={0} onReview={review} onEditLink={vi.fn()} onRemove={vi.fn()}/>);
+ expect(await screen.findByText('Needs You — Finish application preparation')).toBeVisible();
+ await userEvent.click(screen.getByRole('button',{name:'Review remaining requirements'}));
+ expect(review).toHaveBeenCalledExactlyOnceWith('PREPARATION');
+ expect(screen.queryByRole('button',{name:'Continue Application'})).toBeNull();
+ expect(screen.queryByRole('button',{name:'Start This Application'})).toBeNull();
+ });

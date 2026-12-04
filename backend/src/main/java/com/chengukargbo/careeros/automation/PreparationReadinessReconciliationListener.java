@@ -17,6 +17,29 @@ public class PreparationReadinessReconciliationListener {
         this.applications = applications;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    @org.springframework.context.annotation.Lazy
+    private com.chengukargbo.careeros.batch.LocalAnswerBatchContinuationService continuation;
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @org.springframework.transaction.annotation.Transactional(
+            propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    public void continueAuthorizedWork(PreparationReadinessChanged event) {
+        if (event.applicationId() == null || continuation == null) {
+            return;
+        }
+        try {
+            continuation.resumeForApplication(event.applicationId(), java.util.List.of());
+        } catch (RuntimeException failure) {
+            // The applicant's change is already durable. Existing progress/recovery remains
+            // authoritative.
+            org.slf4j.LoggerFactory.getLogger(getClass())
+                    .warn(
+                            "Saved preparation could not automatically continue for application {}",
+                            event.applicationId());
+        }
+    }
+
     @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT, fallbackExecution = true)
     public void reconcile(PreparationReadinessChanged event) {
         try {

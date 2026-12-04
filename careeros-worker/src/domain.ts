@@ -29,7 +29,8 @@ export interface ApplicantFieldEvidence {
   conditionalControlId?: string | null;
   placeholder?: string | null;
   instructions?: string | null;
-  interactionKind?: "PLAIN" | "NATIVE_SELECT" | "AUTOCOMPLETE" | "CUSTOM_SELECTION" | null;
+  interactionKind?:
+    "PLAIN" | "NATIVE_SELECT" | "AUTOCOMPLETE" | "CUSTOM_SELECTION" | "ACCESSIBLE_COMBOBOX" | null;
   scopeLabel?: string | null;
   accessibleLabel: string | null;
   inputName: string | null;

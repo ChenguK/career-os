@@ -256,7 +256,11 @@ export class GreenhouseAdapter implements AtsAdapter {
         if (!option) {
           throw new Error("Approved Greenhouse option identity changed");
         }
-        field = { ...f, textValue: option.value };
+        // Native selects use the existing value contract. Accessible widgets need
+        // the complete approved identity/value pair for shared selection readback.
+        if (q.fieldEvidence?.interactionKind !== "ACCESSIBLE_COMBOBOX") {
+          field = { ...f, textValue: option.value };
+        }
       }
       const value = await this.html.prepareFields(page, [field]);
       results.push(...value);

@@ -147,6 +147,13 @@ export function applicationProgress(activity: ApplicationActivity) {
       start: false,
     };
   }
+  if (action?.kind === "REVIEW_PREPARATION") {
+    return {
+      label: "Needs You — Finish application preparation",
+      message: action.reason,
+      start: false,
+    };
+  }
   if (action?.kind === "RETRY") {
     return { label: "Preparation stopped", message: action.reason, start: false };
   }

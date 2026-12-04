@@ -38,7 +38,7 @@ public class LocalAnswerBatchContinuationService {
         boolean resumed = false;
         for (Long id : ids.stream().distinct().toList()) {
             var batch = batches.get(id);
-            if (batch.pauseRequested()) {
+            if (batch.pauseRequested() || !batches.hasCurrentContinuationScope(id)) {
                 continue;
             }
             if ("RUNNING".equals(batch.state())) {
@@ -50,12 +50,14 @@ public class LocalAnswerBatchContinuationService {
             if (!"PAUSED".equals(batch.state())) {
                 continue;
             }
-            batches.resume(id);
-            processors.launch(id);
-            resumed = true;
+            var continued = batches.resume(id);
+            if ("RUNNING".equals(continued.state())) {
+                processors.launch(id);
+                resumed = true;
+            }
         }
         return resumed
                 ? "Required questions complete. CareerOS resumed your batch and is checking the next preparation boundary. Nothing was submitted."
-                : "Required questions complete. CareerOS is checking preparation readiness; any explicit user pause is preserved. Nothing was submitted.";
+                : "Your saved progress was checked. Remaining requirements are available in Needs You; any explicit pause or expired authority is preserved. Nothing was submitted.";
     }
 }

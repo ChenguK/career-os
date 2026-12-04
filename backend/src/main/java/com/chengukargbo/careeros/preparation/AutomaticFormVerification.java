@@ -68,6 +68,74 @@ public class AutomaticFormVerification {
             return false;
         }
         Work work = transaction.execute(tx -> claim(app));
+        return perform(app, work);
+    }
+
+    /** One read-only option discovery under an existing batch scope, not renewed consent. */
+    public boolean discoverAuthorizedOptions(Long app) {
+        Work work =
+                transaction.execute(
+                        tx -> {
+                            var scope = eligibleScope(app);
+                            if (scope == null) {
+                                return null;
+                            }
+                            var owners =
+                                    jdbc.queryForList(
+                                            """
+                select distinct b.id from automation_batches b join application_batch_items i on i.batch_id=b.id
+                where i.application_id=? and i.state='WAITING_FOR_HUMAN' and b.status='PAUSED' and not b.pause_requested
+                  and exists(select 1 from application_batch_events e where e.batch_id=b.id
+                    and e.event_type in ('BATCH_PREPARATION_AUTHORIZED','BATCH_SUBMISSION_AUTHORIZED') and e.occurred_at>now()-interval '24 hours')
+                  and not exists(select 1 from human_intervention_events e join application_human_review_tasks t on t.id=e.human_review_task_id
+                    where t.application_id=i.application_id and e.event_type='FORM_OPTIONS_DISCOVERY_REQUESTED'
+                      and e.safe_metadata_json->>'batchId'=cast(b.id as text))
+                """,
+                                            Long.class,
+                                            app);
+                            if (owners.size() != 1
+                                    || !Boolean.TRUE.equals(
+                                            jdbc.queryForObject(
+                                                    """
+                select exists(select 1 from observed_questions q join observed_question_field_evidence f on f.observed_question_id=q.id
+                  where q.snapshot_id=? and q.required and f.evidence_json::jsonb->>'interactionKind'='AUTOCOMPLETE'
+                    and not exists(select 1 from observed_options o where o.observed_question_id=q.id))
+                and not exists(select 1 from application_execution_operations where application_id=?)
+                and not exists(select 1 from provider_upload_operations where application_id=?)
+                and not exists(select 1 from supervised_browser_sessions where application_id=? and ended_at is null)
+                """,
+                                                    Boolean.class,
+                                                    scope.snapshotId(),
+                                                    app,
+                                                    app,
+                                                    app))) {
+                                return null;
+                            }
+                            var task =
+                                    tasks.queue(
+                                            app,
+                                            owners.getFirst(),
+                                            Category.REVIEW_REQUIRED_FIELDS,
+                                            "Read-only employer option discovery",
+                                            PREFIX + scope.sessionId() + ":" + scope.snapshotId(),
+                                            scope.sessionId());
+                            jdbc.update(
+                                    """
+                insert into human_intervention_events(human_review_task_id,event_type,resulting_intervention_state,reason_code,safe_metadata_json,created_at)
+                values(?,'FORM_OPTIONS_DISCOVERY_REQUESTED','COMPLETED','AUTHORIZED_OPTION_DISCOVERY',jsonb_build_object('batchId',cast(? as bigint),'snapshotId',cast(? as bigint),'capability','ACCESSIBLE_OPTIONS_V1'),now())
+                """,
+                                    task.id(),
+                                    owners.getFirst(),
+                                    scope.snapshotId());
+                            return new Work(
+                                    task.id(),
+                                    record(task.id(), "FORM_VERIFICATION_STARTED", null),
+                                    scope);
+                        });
+        return perform(app, work);
+    }
+
+    private boolean perform(Long app, Work work) {
         if (work == null) {
             return false;
         }

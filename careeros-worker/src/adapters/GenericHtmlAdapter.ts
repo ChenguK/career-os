@@ -1,4 +1,8 @@
-import { collectSharedFormObservation } from "../SharedFormObservation.js";
+import {
+  collectSharedFormObservation,
+  openAccessibleOptions,
+  closeAccessibleOptions,
+} from "../SharedFormObservation.js";
 import { observeBrowser, inspectSharedHumanChallenge } from "../BrowserObservation.js";
 import { verifyJobPageIdentity } from "../JobPageIdentity.js";
 import type { Locator, Page, Response } from "playwright";
@@ -643,14 +647,111 @@ export class GenericHtmlAdapter implements AtsAdapter {
         }
         if (
           await locator.evaluate(
-            (element) =>
-              element.getAttribute("role") === "combobox" ||
+            (e) => !(e instanceof HTMLSelectElement) && e.getAttribute("role") === "combobox",
+          )
+        ) {
+          if (field.answerType !== "SINGLE_SELECT" || field.textValue === null) {
+            throw new Error("No approved option authority");
+          }
+          const selection = JSON.parse(field.textValue) as {
+            externalOptionId?: string;
+            value?: string;
+          };
+          if (
+            typeof selection.externalOptionId !== "string" ||
+            typeof selection.value !== "string"
+          ) {
+            throw new Error("Invalid approved option");
+          }
+          const structure = await nativeStructure(locator);
+          try {
+            const opened = await openAccessibleOptions(locator);
+            const matches = opened.options.filter(
+              (o) =>
+                o.externalOptionId === selection.externalOptionId && o.value === selection.value,
+            );
+            if (matches.length !== 1) {
+              throw new Error("Approved option is absent or changed");
+            }
+            const option = opened.listbox.locator(
+              `[role="option"][id="${matches[0].externalOptionId.slice(3)}"]`,
+            );
+            if ((await option.count()) !== 1) {
+              throw new Error("Ambiguous approved option");
+            }
+            await option.click();
+            await closeAccessibleOptions(locator);
+            const readback = await openAccessibleOptions(locator);
+            const selected = readback.options.filter((o) => o.selected);
+            if (
+              selected.length !== 1 ||
+              selected[0].externalOptionId !== selection.externalOptionId ||
+              selected[0].value !== selection.value
+            ) {
+              throw new Error("Selected option could not be verified");
+            }
+          } finally {
+            await closeAccessibleOptions(locator);
+          }
+          const valid = await locator.evaluate((element) => {
+            if (
+              element.getAttribute("aria-invalid") === "true" ||
+              ("validity" in element && !(element as HTMLInputElement).validity.valid)
+            ) {
+              return false;
+            }
+            let widget = element.parentElement;
+            for (
+              let depth = 0;
+              widget && widget.tagName !== "FORM" && depth < 6;
+              depth++, widget = widget.parentElement
+            ) {
+              if (
+                widget.querySelectorAll('[role="combobox"]').length !== 1 ||
+                widget.querySelectorAll('input:not([type="hidden"]),textarea,select').length > 2
+              ) {
+                continue;
+              }
+              const proxies = [
+                ...widget.querySelectorAll<HTMLInputElement>(
+                  'input[aria-hidden="true"][tabindex="-1"]',
+                ),
+              ].filter(
+                (input) => !input.id && !input.name && getComputedStyle(input).opacity === "0",
+              );
+              if (proxies.some((input) => !input.validity.valid)) {
+                return false;
+              }
+            }
+            return true;
+          });
+          if (!valid) {
+            throw new Error("Employer validation did not accept the selection");
+          }
+          if (structure !== (await nativeStructure(locator))) {
+            throw new Error("Conditional form structure changed");
+          }
+          results.push(fieldResult(field.id, "PREPARED", null, new Date().toISOString()));
+          continue;
+        }
+        if (
+          await locator.evaluate((element) => {
+            const widget = element.closest(".application-field") ?? element.parentElement;
+            return (
+              (!(element instanceof HTMLSelectElement) &&
+                element.getAttribute("role") === "combobox") ||
               element.hasAttribute("list") ||
               element.hasAttribute("aria-autocomplete") ||
-              !!(element.closest(".application-field") ?? element.parentElement)?.querySelector(
-                '[role=listbox],.dropdown-results,input[type=hidden][name*="location" i]',
-              ),
-          )
+              (element instanceof HTMLInputElement &&
+                ["text", "search"].includes(element.type) &&
+                !!widget &&
+                !["FORM", "FIELDSET"].includes(widget.tagName) &&
+                widget.querySelectorAll("input:not([type=hidden]),textarea,select").length <= 2 &&
+                !!widget.querySelector(
+                  '[role=listbox],.dropdown-results,input[type=hidden][name*="location" i]',
+                ))
+            );
+          })
         ) {
           throw new Error("Structured option selection requires verified support");
         }

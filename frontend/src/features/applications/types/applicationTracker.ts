@@ -7,6 +7,7 @@ export interface ApplicationAction {
     | "CONTINUE"
     | "PROGRESS"
     | "REVIEW"
+    | "REVIEW_PREPARATION"
     | "CHECK_STATUS"
     | "NOT_ELIGIBLE"
     | "NONE";

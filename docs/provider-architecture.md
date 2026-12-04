@@ -241,6 +241,21 @@ Greenhouse augments that snapshot with its verified upload-widget identities and
 existing native-option identifiers. Reading a grouped selection does not grant interaction
 support: current planning still blocks selections without verified execution/readback.
 A missing stable control identity stops inspection explicitly rather than omitting a question.
+Accessible single-choice comboboxes can use the shared path when one visible control owns
+one identifiable listbox with observed option identities. Observation opens and closes the
+menu without choosing an answer. Authorized preparation matches the exact observed option
+identity and value, selects it, reopens the menu to verify its selected state, and checks
+employer validation and conditional form changes. Opaque or unverifiable controls retain
+the existing targeted-assistance boundary. This does not grant selection authority.
+
+For an owned paused application, the current preparation plan determines the next action.
+Unresolved requirements expose one preparation review action rather than a continuation
+that would immediately pause again. Unchanged resume requests do not restart the batch.
+Application-specific readiness changes can continue the existing owner after commit when
+its existing consent remains current and it was not explicitly paused. No consent is renewed;
+material, execution, uncertainty and final-submission safeguards remain authoritative.
+Opening that preparation review may perform one bounded read-only option discovery under
+the existing valid batch scope, using the existing form-verification worker and journals.
 
 Visible employer launches pass through the shared controller-readiness boundary. Background
 inspection and full automatic execution need no companion until assistance is necessary.
@@ -1760,8 +1775,8 @@ interaction. Optional approved skips require an empty group and never clear an e
 Optional and required radio answers use the existing approved-field, restoration, upload,
 and submission path under current full-application authorization. Application confirmation
 uses the existing visible receipt rules; separate survey transport receipts are not certified.
-Searchable dropdowns, multiselects, conditional widgets and
-unverified radio structures remain unsupported. Legacy native-select fixture primitives stay
+Within this Ashby survey contract, searchable dropdowns, multiselects, conditional widgets
+and unverified radio structures remain unsupported. Legacy native-select fixture primitives stay
 UNVERIFIED and are not a production dropdown capability. Historical records and the locally
 approved answers in snapshot 10469 are unchanged.
 

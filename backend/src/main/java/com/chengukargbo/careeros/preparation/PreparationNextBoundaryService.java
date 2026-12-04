@@ -61,18 +61,25 @@ public class PreparationNextBoundaryService {
             return boundary;
         }
         var action = batches.applicantAction(app, boundary);
+        boolean remaining = "REVIEW_PREPARATION".equals(action.kind());
         return new Boundary(
-                boundary.kind(),
-                boundary.compactReason(),
-                boundary.resultCode(),
-                "RETRY".equals(action.kind()) ? action.reason() : boundary.safeReason(),
-                boundary.owner(),
-                boundary.actionableUserWork()
+                remaining ? "PREPARATION" : boundary.kind(),
+                remaining ? "REVIEW" : boundary.compactReason(),
+                remaining ? "PREPARATION_REQUIREMENTS_PENDING" : boundary.resultCode(),
+                ("RETRY".equals(action.kind()) || remaining)
+                        ? action.reason()
+                        : boundary.safeReason(),
+                remaining ? "USER" : boundary.owner(),
+                (remaining || boundary.actionableUserWork())
                         && !"START".equals(action.kind())
                         && !"CONTINUE".equals(action.kind())
                         && !"RETRY".equals(action.kind()),
-                "RETRY".equals(action.kind()) ? "Preparation stopped" : boundary.compactStatus(),
-                boundary.controllerType(),
+                remaining
+                        ? "Needs You — Finish application preparation"
+                        : "RETRY".equals(action.kind())
+                                ? "Preparation stopped"
+                                : boundary.compactStatus(),
+                remaining ? "LOCAL_MATERIAL" : boundary.controllerType(),
                 boundary.batchPolicy(),
                 action);
     }

@@ -411,6 +411,12 @@ public class ApplicationBatchService {
                         "The previous execution needs a saved status check before another attempt.",
                         false);
             }
+            if (owner.getStatus() == AutomationBatch.Status.PAUSED) {
+                var remaining = remainingPreparation(app, owner.getId(), boundary);
+                if (remaining != null) {
+                    return remaining;
+                }
+            }
             if (boundary.actionableUserWork()
                     && !Set.of(
                                     "PREPARATION_AUTHORITY",
@@ -523,6 +529,65 @@ public class ApplicationBatchService {
                 null,
                 "Start with fresh scoped application authorization.",
                 true);
+    }
+
+    /** Uses the execution plan, not batch history, to expose actionable preparation work. */
+    private ApplicantAction remainingPreparation(
+            Long app, Long batchId, PreparationNextBoundaryService.Boundary boundary) {
+        if (preparationPlans == null || trackingJdbc == null) {
+            return null;
+        }
+        if (boundary != null
+                && "WRITING_GENERATION".equals(boundary.kind())
+                && "CAREEROS".equals(boundary.owner())
+                && writingScope(batchId)) {
+            return null;
+        }
+        if (!Boolean.TRUE.equals(
+                trackingJdbc.queryForObject(
+                        "select exists(select 1 from application_preparation_sessions s join form_observation_snapshots f on f.preparation_session_id=s.id where s.application_id=? and s.state in ('WAITING_FOR_USER','READY_FOR_REVIEW') and s.id=(select max(id) from application_preparation_sessions where application_id=s.application_id))",
+                        Boolean.class,
+                        app))) {
+            return null;
+        }
+        var plan = preparationPlans.get(app);
+        if (plan.summary().automationReady() && plan.summary().blockedRequired() == 0) {
+            return null;
+        }
+        var pending =
+                plan.items().stream()
+                        .filter(
+                                i ->
+                                        i.required()
+                                                && i.status()
+                                                        != AtsPreparationPlanDtos.ItemStatus.READY)
+                        .toList();
+        long documents =
+                pending.stream()
+                        .filter(i -> i.kind() == AtsPreparationPlanDtos.ItemKind.UPLOAD)
+                        .count();
+        long controls =
+                pending.stream()
+                        .filter(
+                                i ->
+                                        i.kind() == AtsPreparationPlanDtos.ItemKind.QUESTION
+                                                && i.status()
+                                                        == AtsPreparationPlanDtos.ItemStatus
+                                                                .UNSUPPORTED)
+                        .count();
+        long answers = pending.size() - documents - controls;
+        return new ApplicantAction(
+                "REVIEW_PREPARATION",
+                "Review remaining requirements",
+                batchId,
+                "The employer form was read successfully. Finish application preparation: "
+                        + controls
+                        + " questions need browser assistance; "
+                        + answers
+                        + " required answers need review; "
+                        + documents
+                        + " documents need selection or approval.",
+                false);
     }
 
     /** Re-evaluate local facts, never error-text equality or a stale terminal-state label. */
@@ -736,6 +801,20 @@ public class ApplicationBatchService {
         }
     }
 
+    @Transactional(readOnly = true)
+    public boolean hasCurrentContinuationScope(Long id) {
+        return events.findByBatchIdOrderByOccurredAtAscIdAsc(id).stream()
+                .anyMatch(
+                        e ->
+                                Set.of(
+                                                        "BATCH_PREPARATION_AUTHORIZED",
+                                                        "BATCH_SUBMISSION_AUTHORIZED")
+                                                .contains(e.getEventType())
+                                        && e.getOccurredAt()
+                                                .plusHours(24)
+                                                .isAfter(OffsetDateTime.now()));
+    }
+
     private boolean submissionScope(Long id) {
         return events.findByBatchIdOrderByOccurredAtAscIdAsc(id).stream()
                 .anyMatch(
@@ -860,6 +939,13 @@ public class ApplicationBatchService {
             throw new BusinessValidationException(
                     "This batch cannot be started from its current state");
         }
+        if (batch.getStatus() == AutomationBatch.Status.PAUSED) {
+            reconcileInFlight(id);
+            if (items.lockBatch(id).stream()
+                    .noneMatch(i -> i.getState() == ApplicationBatchItem.State.QUEUED)) {
+                return view(batch);
+            }
+        }
         boolean firstStart = batch.getStatus() == AutomationBatch.Status.CREATED;
         batch.start();
         event(
@@ -947,9 +1033,22 @@ public class ApplicationBatchService {
     }
 
     public Batch resume(Long id) {
-        AutomationBatch b = batch(id);
+        AutomationBatch b =
+                batches.lockById(id)
+                        .orElseThrow(
+                                () ->
+                                        new BusinessValidationException(
+                                                "Application batch not found"));
+        if (b.getStatus() == AutomationBatch.Status.RUNNING) {
+            return view(b);
+        }
         if (b.getStatus() != AutomationBatch.Status.PAUSED) {
             throw new BusinessValidationException("Only a paused batch can resume");
+        }
+        reconcileInFlight(id);
+        if (items.lockBatch(id).stream()
+                .noneMatch(i -> i.getState() == ApplicationBatchItem.State.QUEUED)) {
+            return view(b);
         }
         b.start();
         event(id, null, "BATCH_RESUMED", "Batch resumed from durable state");
@@ -1318,6 +1417,13 @@ public class ApplicationBatchService {
                         "IN_FLIGHT_RECONCILIATION_REQUIRED",
                         "Prior process ended mid-application; durable evidence must be reviewed and no irreversible action was replayed");
             } else if (item.getState() == ApplicationBatchItem.State.WAITING_FOR_HUMAN) {
+                if (Set.of(
+                                "APPLICATION_SAFETY_BLOCKED",
+                                "PREPARATION_REQUIREMENTS_PENDING",
+                                "RESUME_SELECTION_REQUIRED")
+                        .contains(Objects.toString(item.getResultCode(), ""))) {
+                    humans.reconcileQueue(item.getApplicationId(), id);
+                }
                 if (eligibility != null
                         && eligibility.constraint(item.getApplicationId()).blocked()) {
                     continue;
@@ -1346,6 +1452,13 @@ public class ApplicationBatchService {
                 if (nextBoundaries != null
                         && "SUBMISSION_HOLD"
                                 .equals(nextBoundaries.get(item.getApplicationId()).kind())) {
+                    continue;
+                }
+                var boundary =
+                        nextBoundaries == null
+                                ? null
+                                : nextBoundaries.currentWork(item.getApplicationId());
+                if (remainingPreparation(item.getApplicationId(), id, boundary) != null) {
                     continue;
                 }
                 if ((submissionScope(id)
@@ -1583,7 +1696,7 @@ public class ApplicationBatchService {
             return new ExecutionDispatch(
                     true,
                     null,
-                    null,
+                    "PREPARATION_REQUIREMENTS_PENDING",
                     List.of(
                             "Required answers or selected materials are not ready for supported execution."));
         }
@@ -1725,7 +1838,9 @@ public class ApplicationBatchService {
                 && (code.contains("WRITING")
                         || code.contains("MATERIAL_SELECTION")
                         || code.contains("MATERIAL_UPLOAD_AUTHORITY")
-                        || code.equals("QUESTION_HUMAN_REVIEW_REQUIRED"))) {
+                        || code.equals("QUESTION_HUMAN_REVIEW_REQUIRED")
+                        || code.equals("PREPARATION_REQUIREMENTS_PENDING")
+                        || code.equals("RESUME_SELECTION_REQUIRED"))) {
             humans.reconcileQueue(item.getApplicationId(), item.getBatchId());
             finish(item, ApplicationBatchItem.State.WAITING_FOR_HUMAN, reason, code, safe);
             return;
@@ -1800,7 +1915,7 @@ public class ApplicationBatchService {
                     b.getId(),
                     null,
                     "BATCH_PAUSED",
-                    "Outstanding Human Review or submission readiness requires separate authority");
+                    "Remaining preparation or applicant assistance must be resolved before this batch can continue");
         }
     }
 

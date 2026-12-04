@@ -109,7 +109,8 @@ public final class ObservationDiagnosticDtos {
     public enum IssueCause {
         MISSING_IDENTITY,
         DUPLICATE_IDENTITY,
-        UPLOAD_IDENTITY
+        UPLOAD_IDENTITY,
+        OPTIONS_UNAVAILABLE
     }
 
     public record ControlIssue(

@@ -447,3 +447,44 @@ it('does not activate either of two visible application controls',async()=>{
   expect(page.url()).toBe('https://listing.example/jobs/42');
  }finally{await page.close();}
 });
+
+async function accessibleFixture(mode='normal') {
+ const page=await browser.newPage();
+ await page.setContent(`<form><label for=country>Country *</label><div><input id=country role=combobox aria-expanded=false aria-controls=country-options><input required aria-hidden=true tabindex=-1 style="opacity:0"></div><div id=country-options role=listbox hidden><div id=country-us role=option aria-selected=false data-value="United States">United States</div><div id=country-ca role=option aria-selected=false data-value=Canada>Canada</div></div><label>Email<input id=email></label><button type=submit>Submit</button></form><script>
+ const input=document.getElementById('country'), menu=document.getElementById('country-options');
+ input.onclick=()=>{input.setAttribute('aria-expanded','true');menu.hidden=false;};
+ input.onkeydown=e=>{if(e.key==='Escape'){input.setAttribute('aria-expanded','false');menu.hidden=true;}};
+ for(const option of menu.children)option.onclick=()=>{if('${mode}'!=='no-readback'){for(const other of menu.children)other.setAttribute('aria-selected',String(other===option));}input.setAttribute('aria-expanded','false');menu.hidden=true;if('${mode}'!=='invalid-validation')document.querySelector('input[aria-hidden]').value=option.dataset.value;if('${mode}'==='conditional')document.querySelector('form').insertAdjacentHTML('beforeend','<input id=new-question required>');};
+ window.submissions=0;document.querySelector('form').onsubmit=e=>{e.preventDefault();window.submissions++;};
+ </script>`);
+ return page;
+}
+const accessibleField=(externalOptionId='id:country-us',value='United States')=>({id:1,externalId:'id:country',canonicalKey:'country',answerType:'SINGLE_SELECT' as const,textValue:JSON.stringify({externalOptionId,value}),booleanValue:null,numberValue:null,source:'PREPARATION_APPROVAL',sourceRecordId:4,sourceVerifiedAt:'2026-12-04T00:00:00Z'});
+it('discovers employer-owned options without selecting, then executes only the approved option and verifies selection',async()=>{
+ const page=await accessibleFixture();try{
+ const adapter=new GenericHtmlAdapter();const observation=await adapter.collectObservation(page);
+ expect(observation.questions.find(q=>q.externalQuestionId==='id:country')).toMatchObject({required:true,options:[{externalOptionId:'id:country-us',value:'United States'},{externalOptionId:'id:country-ca',value:'Canada'}],fieldEvidence:{interactionKind:'ACCESSIBLE_COMBOBOX'}});
+ expect(await page.locator('[aria-selected=true]').count()).toBe(0);expect(await page.locator('#country').getAttribute('aria-expanded')).toBe('false');
+ expect((await adapter.prepareFields(page,[accessibleField()]))[0].outcome).toBe('PREPARED');
+ expect(await page.locator('#country-us').getAttribute('aria-selected')).toBe('true');expect(await page.locator('#email').inputValue()).toBe('');
+ expect(await page.evaluate(()=>(window as unknown as {submissions:number}).submissions)).toBe(0);
+ }finally{await page.close();}
+});
+it.each(['no-readback','conditional','invalid-validation'])('stops when accessible selection %s cannot be safely verified',async mode=>{
+ const page=await accessibleFixture(mode);try{expect((await new GenericHtmlAdapter().prepareFields(page,[accessibleField()]))[0].outcome).toBe('FAILED');expect(await page.evaluate(()=>(window as unknown as {submissions:number}).submissions)).toBe(0);}finally{await page.close();}
+});
+it('does not select a guessed or identity-mismatched accessible option',async()=>{
+ const page=await accessibleFixture();try{expect((await new GenericHtmlAdapter().prepareFields(page,[accessibleField('id:country-ca','United States')]))[0].outcome).toBe('FAILED');expect(await page.locator('[aria-selected=true]').count()).toBe(0);}finally{await page.close();}
+});
+it('retains a specific read-only blocker when required options cannot be identified',async()=>{
+ const page=await browser.newPage();try{await page.setContent('<form><label for=opaque>Employment preference *</label><input id=opaque role=combobox aria-expanded=false></form>');await expect(new GenericHtmlAdapter().collectObservation(page)).rejects.toMatchObject({inspection:{complete:false,issues:[{cause:'OPTIONS_UNAVAILABLE',label:'Employment preference'}]}});}finally{await page.close();}
+});
+
+it('keeps a telephone input distinct from its adjacent country-dialing list',async()=>{
+ const page=await browser.newPage();try{
+ await page.setContent('<form><label for="phone">Phone</label><div class="application-field"><input id="phone" type="tel" required><div role="listbox" hidden><div role="option">United States +1</div></div></div></form>');
+ const adapter=new GenericHtmlAdapter();const observation=await adapter.collectObservation(page);expect(observation.questions[0].fieldEvidence?.interactionKind).toBe('PLAIN');
+ const results=await adapter.prepareFields(page,[{id:215,externalId:'id:phone',canonicalKey:'phone',answerType:'TEXT',textValue:'+1 202 555 0100',booleanValue:null,numberValue:null,source:'PREPARATION_APPROVAL',sourceRecordId:215,sourceVerifiedAt:'2026-12-04T00:00:00Z'}]);
+ expect(results[0].outcome).toBe('PREPARED');expect(await page.locator('#phone').inputValue()).toBe('+1 202 555 0100');
+ }finally{await page.close();}
+});

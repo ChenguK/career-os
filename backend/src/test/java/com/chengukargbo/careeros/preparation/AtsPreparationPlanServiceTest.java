@@ -34,4 +34,14 @@ class AtsPreparationPlanServiceTest {
     private ObservedQuestion q(String id,String text,boolean required,int order){return q(id,text,required,order,true);}private ObservedQuestion q(String id,String text,boolean required,int order,boolean active){return new ObservedQuestion(latest,id,text,AnswerType.TEXT,required,active,order,id+"-fp");}
     private ObservedQuestionMapping mapping(String external,String key,MappingState state){var m=new ObservedQuestionMapping(target,external);if(state==MappingState.CONFIRMED)m.confirm(key,MappingSource.USER,BigDecimal.ONE,true);else if(state==MappingState.INTENTIONALLY_UNMAPPED)m.intentionallyUnmap();return m;}
     private PreparationAuthorityService.Authority none(){return new PreparationAuthorityService.Authority(PreparationAuthorityService.Source.NO_TRUSTED_ANSWER,false,null);}
+    @Test void savedButUnselectedMaterialsAndSelectedUnapprovedMaterialsHaveDifferentActions() {
+        var upload=new ObservedMaterialRequirement(latest,"resume",PreparationEnums.MaterialType.RESUME,"Resume",true,".pdf",0,"application");
+        when(observed.findBySnapshotIdOrderByDisplayOrderAscExternalQuestionIdAsc(7L)).thenReturn(List.of());when(materials.findBySnapshotIdOrderByDisplayOrderAscExternalFieldIdAsc(7L)).thenReturn(List.of(upload));
+        when(materialAuthority.authority(9L,upload)).thenReturn(new ObservedMaterialReadinessService.MaterialAuthority(false,null,null,"NO_APPLICATION_SELECTION"));
+        assertThat(service.get(9L).items().getFirst().explanation()).contains("saved CareerOS library").contains("does not need to be uploaded");
+        when(materialAuthority.authority(9L,upload)).thenReturn(new ObservedMaterialReadinessService.MaterialAuthority(false,11L,"Stored document","APPROVAL_REQUIRED"));
+        var blocked=service.get(9L).items().getFirst();assertThat(blocked.status()).isEqualTo(ItemStatus.BLOCKED_AUTHORITY);assertThat(blocked.explanation()).contains("selected document is saved").contains("approval");
+        when(materialAuthority.authority(9L,upload)).thenReturn(new ObservedMaterialReadinessService.MaterialAuthority(true,11L,"Stored document","APPLICATION_SELECTION"));
+        assertThat(service.get(9L).items().getFirst().status()).isEqualTo(ItemStatus.READY);
+    }
 }

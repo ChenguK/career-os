@@ -19,7 +19,7 @@ it('preserves explicit visible required markers without inventing optionality',a
 
 it('recognizes inaccessible validation proxies only beside one identified labelled combobox',async()=>{
  const page=await browser.newPage();try{
- await page.setContent(`<form><label id=country-label for=country>Country *</label><div><input id=country role=combobox aria-labelledby=country-label><input required aria-hidden=true tabindex=-1 style="position:absolute;opacity:0"></div><label>Email<input id=email></label></form>`);
+ await page.setContent(`<form><label id=country-label for=country>Country *</label><div><input id=country role=combobox aria-labelledby=country-label aria-controls=country-menu><input required aria-hidden=true tabindex=-1 style="position:absolute;opacity:0"></div><div id=country-menu role=listbox><div id=country-us role=option>United States</div></div><label>Email<input id=email></label></form>`);
  const result=await collectSharedFormObservation(page,'form');
  expect(result.questions.map(q=>q.externalQuestionId)).toEqual(['id:country','id:email']);
  expect(result.questions[0]).toMatchObject({questionText:'Country',required:true,answerType:'SINGLE_SELECT'});

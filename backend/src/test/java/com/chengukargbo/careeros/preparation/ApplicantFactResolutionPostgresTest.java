@@ -475,4 +475,103 @@ class ApplicantFactResolutionPostgresTest {
         public AtsPreparationPlanDtos.Response record(@org.springframework.web.bind.annotation.PathVariable Long id,@org.springframework.web.bind.annotation.RequestBody SnapshotInput input){assertThat(id).isEqualTo(app);observe(input.questions());return plans.get(app);}
     }
     void assertNoExecution(){for(String table:List.of("application_execution_operations","provider_upload_operations","submission_authorizations","preparation_execution_authorizations"))assertThat(jdbc.queryForObject("select count(*) from "+table+" where application_id=?",Integer.class,app)).as(table).isZero();}
+    @Autowired com.chengukargbo.careeros.batch.ApplicationBatchService applicationBatches;
+    @Autowired PreparationNextBoundaryService boundaries;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean com.chengukargbo.careeros.batch.ApplicationBatchProcessorService fixtureProcessors;
+    Long pausedPreparationOwner() {
+        jdbc.update("insert into application_locks(application_id,lock_state,changed_at,reason,created_at,updated_at) values(?,'NOT_SUBMITTED',now(),'fixture',now(),now()) on conflict(application_id) do nothing",app);
+        jdbc.update("insert into application_automation(application_id,state,submission_mode,ats_type,approved_for_prep_at,created_at,updated_at) values(?,'APPROVED_FOR_PREP','PREPARE_ONLY','UNKNOWN',now(),now(),now()) on conflict(application_id) do update set state='APPROVED_FOR_PREP'",app);
+        Long batch=jdbc.queryForObject("insert into automation_batches(status,human_availability_mode,created_at,updated_at) values('PAUSED','ASK_EACH_TIME',now(),now()) returning id",Long.class);
+        jdbc.update("insert into application_batch_items(batch_id,application_id,queue_order,state,compact_reason,result_code,safe_reason,updated_at) values(?,?,1,'WAITING_FOR_HUMAN','MANUAL','APPLICATION_SAFETY_BLOCKED','Fixture readiness blocked',now())",batch,app);
+        jdbc.update("insert into application_batch_events(batch_id,event_type,safe_message,occurred_at) values(?,'BATCH_SUBMISSION_AUTHORIZED','Explicit fixture full execution consent',now())",batch);
+        entities.clear();return batch;
+    }
+    @Test void knownReadinessBlockersProjectOneReviewActionAndCannotResumePauseAgain() {
+        observe(List.of(field("relationship","Are you related to an employee?",0),field("start","What is your desired start date?",1)));
+        Long batch=pausedPreparationOwner();
+        var stale=tasks.queue(app,batch,com.chengukargbo.careeros.handoff.HumanActionRequest.Category.PROVIDER_MANUAL_ACTION,"Old preparation fallback",null,null);
+        var action=boundaries.get(app).action();
+        assertThat(action.kind()).isEqualTo("REVIEW_PREPARATION");assertThat(action.label()).isEqualTo("Review remaining requirements");
+        assertThat(action.reason()).contains("2 required answers");
+        assertThat(applicationBatches.resume(batch).state()).isEqualTo("PAUSED");
+        assertThat(applicationBatches.start(batch).state()).isEqualTo("PAUSED");
+        assertThat(jdbc.queryForObject("select count(*) from application_batch_events where batch_id=? and event_type='BATCH_RESUMED'",Integer.class,batch)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from application_batch_events where batch_id=? and event_type='BATCH_SUBMISSION_AUTHORIZED'",Integer.class,batch)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select state from application_human_review_tasks where id=?",String.class,stale.id())).isEqualTo("RESOLVED");
+        assertNoExecution();
+    }
+    QuestionInput accessibleCountry(String interaction, boolean options) {
+        return new QuestionInput("id:country","Country",AnswerType.SINGLE_SELECT,true,"application",0,
+            options?List.of(new OptionInput("id:country-us","United States","United States",0),new OptionInput("id:country-ca","Canada","Canada",1)):List.of(),null,null,
+            new ApplicantFieldEvidence("Country",null,"country","text",null,null,null,null,interaction,null,null,null,
+                new ApplicantFieldEvidence.Constraints(true,null,null,null,null,null,false)));
+    }
+    @Test void accessibleProviderOptionsReuseConfirmedCountryWithoutNewAnswerApproval() {
+        observe(List.of(accessibleCountry("ACCESSIBLE_COMBOBOX",true),field("relationship","Are you related to an employee?",1)));
+        assertThat(plans.get(app).items()).anySatisfy(item->{assertThat(item.externalId()).isEqualTo("id:country");assertThat(item.status()).isEqualTo(AtsPreparationPlanDtos.ItemStatus.READY);assertThat(item.safeValue()).contains("United States").contains("country-us");});
+        assertThat(review.get(app).items()).extracting(QuestionReviewService.Item::externalId).doesNotContain("id:country").contains("relationship");
+        assertNoExecution();
+    }
+    @Test void optionDiscoveryUsesExistingScopeOnceAndKeepsPriorSnapshot() {
+        observe(List.of(accessibleCountry("AUTOCOMPLETE",false),field("relationship","Are you related to an employee?",1)));
+        Long batch=pausedPreparationOwner();var scope=observations.reinspectionContext(app);
+        var worker=org.mockito.Mockito.mock(ObservationWorkerLaunchService.class);
+        var verification=new AutomaticFormVerification(jdbc,transactionManager,applications,observations,worker,tasks,review,plans,authority,false,0);
+        org.mockito.Mockito.when(worker.reinspect(app,scope.url(),true)).thenReturn(new SnapshotInput(new FormIdentityInput(scope.url(),null,null),List.of(accessibleCountry("ACCESSIBLE_COMBOBOX",true),field("relationship","Are you related to an employee?",1))));
+        assertThat(verification.discoverAuthorizedOptions(app)).isTrue();
+        assertThat(verification.discoverAuthorizedOptions(app)).isFalse();
+        org.mockito.Mockito.verify(worker,org.mockito.Mockito.times(1)).reinspect(app,scope.url(),true);
+        assertThat(jdbc.queryForObject("select count(*) from form_observation_snapshots where form_target_id=?",Integer.class,target)).isEqualTo(2);
+        assertThat(plans.get(app).items().getFirst().status()).isEqualTo(AtsPreparationPlanDtos.ItemStatus.READY);
+        assertThat(applicationBatches.get(batch).state()).isEqualTo("PAUSED");assertNoExecution();
+    }
+    @ParameterizedTest @ValueSource(strings={"expired","user-pause","no-scope"})
+    void optionDiscoveryDoesNotRenewOrInventAuthority(String condition) {
+        observe(List.of(accessibleCountry("AUTOCOMPLETE",false)));Long batch=pausedPreparationOwner();
+        if(condition.equals("expired"))jdbc.update("update application_batch_events set occurred_at=now()-interval '2 days' where batch_id=?",batch);
+        if(condition.equals("user-pause"))jdbc.update("update automation_batches set pause_requested=true where id=?",batch);
+        if(condition.equals("no-scope"))jdbc.update("delete from application_batch_events where batch_id=?",batch);
+        var worker=org.mockito.Mockito.mock(ObservationWorkerLaunchService.class);
+        var verification=new AutomaticFormVerification(jdbc,transactionManager,applications,observations,worker,tasks,review,plans,authority,false,0);
+        assertThat(verification.discoverAuthorizedOptions(app)).isFalse();org.mockito.Mockito.verifyNoInteractions(worker);assertNoExecution();
+    }
+
+    @Test void completedAnswersMakeExistingOwnerRunnableWithoutNewConsentOrExecution() {
+        observe(List.of(field("relationship","Are you related to an employee?",0),field("start","What is your desired start date?",1)));
+        Long batch=pausedPreparationOwner();tasks.reconcileQueue(app,batch);
+        assertThat(boundaries.get(app).action().kind()).isEqualTo("REVIEW_PREPARATION");
+        for(var question:review.get(app).items()) {
+            var answer=new QuestionReviewService.Write(question.externalId(),question.fingerprint(),"Explicit synthetic applicant response");
+            review.save(app,answer);review.approve(app,answer);
+        }
+        assertThat(plans.get(app).summary().blockedRequired()).isZero();
+        var processor=org.mockito.Mockito.mock(com.chengukargbo.careeros.batch.ApplicationBatchProcessorService.class);
+        var continuation=new com.chengukargbo.careeros.batch.LocalAnswerBatchContinuationService(applicationBatches,processor);
+        continuation.resume(List.of(batch));
+        assertThat(applicationBatches.get(batch).state()).isEqualTo("RUNNING");
+        org.mockito.Mockito.verify(processor).launch(batch);
+        assertThat(jdbc.queryForObject("select count(*) from application_batch_events where batch_id=? and event_type='BATCH_SUBMISSION_AUTHORIZED'",Integer.class,batch)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from application_batch_items where application_id=?",Integer.class,app)).isEqualTo(1);
+        assertNoExecution();
+    }
+    @Test void committedApplicantHelpAutomaticallyContinuesExistingScopeAfterCommit() {
+        observe(List.of(field("relationship","Are you related to an employee?",0),field("start","What is your desired start date?",1)));
+        Long batch=pausedPreparationOwner();tasks.reconcileQueue(app,batch);
+        for(var question:review.get(app).items()) {
+            var answer=new QuestionReviewService.Write(question.externalId(),question.fingerprint(),"Explicit synthetic applicant response");
+            review.save(app,answer);review.approve(app,answer);
+        }
+        org.springframework.test.context.transaction.TestTransaction.flagForCommit();
+        org.springframework.test.context.transaction.TestTransaction.end();
+        assertThat(applicationBatches.get(batch).state()).isEqualTo("RUNNING");
+        org.mockito.Mockito.verify(fixtureProcessors).launch(batch);
+        assertThat(jdbc.queryForObject("select count(*) from application_batch_events where batch_id=? and event_type='BATCH_SUBMISSION_AUTHORIZED'",Integer.class,batch)).isEqualTo(1);
+        assertNoExecution();
+    }
+    @Test void genericProviderBlockerIsNotSupersededWhenRequiredPreparationIsAlreadyReady() {
+        observe(List.of(field("first_name","First name",0)));Long batch=pausedPreparationOwner();
+        var task=tasks.queue(app,batch,com.chengukargbo.careeros.handoff.HumanActionRequest.Category.PROVIDER_MANUAL_ACTION,"Provider verification still needs assistance",null,null);
+        assertThat(plans.get(app).summary().blockedRequired()).isZero();tasks.reconcileQueue(app,batch);
+        assertThat(jdbc.queryForObject("select state from application_human_review_tasks where id=?",String.class,task.id())).isEqualTo("PENDING");assertNoExecution();
+    }
 }

@@ -561,6 +561,46 @@ public class HumanReviewService {
                                         "A",
                                         "Application has left active preparation; task cannot authorize or reopen it.");
                             }
+                            if (task.getExternalControlId() == null
+                                    && task.getBatchId() != null
+                                    && task.getSupervisedBrowserSession() == null
+                                    && Set.of(
+                                                    Category.PROVIDER_MANUAL_ACTION,
+                                                    Category.FINAL_APPLICATION_REVIEW)
+                                            .contains(task.getCategory())
+                                    && jdbc != null
+                                    && Boolean.TRUE.equals(
+                                            jdbc.queryForObject(
+                                                    """
+                                        select exists(select 1 from application_batch_items i where i.batch_id=? and i.application_id=?
+                                          and i.state='WAITING_FOR_HUMAN' and i.result_code in ('APPLICATION_SAFETY_BLOCKED','RESUME_SELECTION_REQUIRED','PREPARATION_REQUIREMENTS_PENDING')
+                                          and exists(select 1 from application_preparation_sessions s join form_observation_snapshots f on f.preparation_session_id=s.id where s.application_id=i.application_id and s.state='WAITING_FOR_USER' and s.id=(select max(id) from application_preparation_sessions where application_id=i.application_id)))
+                                        and not exists(select 1 from application_execution_operations where application_id=?)
+                                        and not exists(select 1 from provider_upload_operations where application_id=?)
+                                        and not exists(select 1 from preparation_execution_authorizations where application_id=? and (begun_at is not null or legacy_execution_evidence))
+                                        and not exists(select 1 from supervised_browser_sessions where application_id=? and ended_at is null)
+                                        and not exists(select 1 from material_upload_authorizations where application_id=? and consumed_at is not null)
+                                        and not exists(select 1 from submission_authorizations where application_id=? and consumed_at is not null)
+                                        and not exists(select 1 from text_restoration_authorizations where application_id=? and consumed_at is not null)
+                                        """,
+                                                    Boolean.class,
+                                                    task.getBatchId(),
+                                                    app,
+                                                    app,
+                                                    app,
+                                                    app,
+                                                    app,
+                                                    app,
+                                                    app,
+                                                    app))
+                                    && preparationPlans != null
+                                    && preparationPlans.get(app).summary().blockedRequired() > 0) {
+                                return new LegacyTaskClassification(
+                                        task.getId(),
+                                        app,
+                                        "A",
+                                        "Generic pre-execution preparation fallback is superseded by current question and material requirements; history is retained.");
+                            }
                             if (PREPARATION_APPROVAL_CONTROL.equals(task.getExternalControlId())
                                     && task.getBatchId() != null
                                     && batches.findById(task.getBatchId())

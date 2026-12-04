@@ -16,8 +16,12 @@ public class NeedsYouPacketController {
         return service.current(applicationId);
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.chengukargbo.careeros.preparation.AutomaticFormVerification formVerification;
+
     @PostMapping("/open")
     public NeedsYouPacketService.Packet open(@PathVariable Long applicationId) {
+        formVerification.discoverAuthorizedOptions(applicationId);
         return service.open(applicationId);
     }
 
