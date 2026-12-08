@@ -18,6 +18,7 @@ import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.Objects;
 
@@ -54,6 +55,9 @@ public class ApplicantProfile {
 
     @Column(nullable = false, length = 320)
     private String email;
+
+    @Column(name = "date_of_birth")
+    private LocalDate dateOfBirth;
 
     @Column(length = 50)
     private String phone;
@@ -320,6 +324,18 @@ public class ApplicantProfile {
                 willingToTravel,
                 coverLetterInstructions,
                 narrativePolicy);
+    }
+
+    public LocalDate getDateOfBirth() {
+        return dateOfBirth;
+    }
+
+    public void setDateOfBirth(LocalDate value) {
+        if (!Objects.equals(dateOfBirth, value)) {
+            dateOfBirth = value;
+            verified = false;
+            lastVerifiedAt = null;
+        }
     }
 
     public void verify() {

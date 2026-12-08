@@ -32,6 +32,16 @@ public class QuestionReviewService {
             String reason,
             boolean employerSelectionRequired,
             String referenceAnswer) {
+        @com.fasterxml.jackson.annotation.JsonProperty
+        public String factualAnswerType() {
+            return (context == null
+                                    || context.classification()
+                                            == QuestionContext.FormClassification.APPLICATION)
+                            && ApplicantFactSemanticResolver.ageThreshold(questionText).isPresent()
+                    ? "BOOLEAN"
+                    : answerType.name();
+        }
+
         public Item(
                 String externalId,
                 String fingerprint,
@@ -71,6 +81,12 @@ public class QuestionReviewService {
             int unresolved,
             boolean historicalUncertain,
             int automaticallyResolved) {
+        @com.fasterxml.jackson.annotation.JsonProperty
+        public int interactionRequired() {
+            return (int)
+                    items.stream().filter(i -> "INTERACTION_REQUIRED".equals(i.state())).count();
+        }
+
         public Packet(
                 Long applicationId,
                 String company,
@@ -176,10 +192,9 @@ public class QuestionReviewService {
                             .findFirst()
                             .orElse(null);
             boolean survey = q.getContext() != null && q.getContext().survey();
-            if (facts != null && facts.knownAnswerAwaitingControl(app, q.getExternalQuestionId())) {
-                automaticallyResolved++;
-                continue;
-            }
+            boolean knownControlPending =
+                    facts != null
+                            && facts.knownAnswerAwaitingControl(app, q.getExternalQuestionId());
             // An unresolved queue row is not a reason to ask for an unchanged verified
             // profile fact again. Preserve explicit answers, drafts, sensitive items and blocks.
             if (!survey
@@ -251,6 +266,19 @@ public class QuestionReviewService {
             if (q.getQuestionText().matches("(?:name|id):.*") && state.equals("UNANSWERED")) {
                 state = "BLOCKED";
             }
+            boolean structured =
+                    q.getFieldEvidence() != null
+                            && q.getFieldEvidence().requiresStructuredSelection();
+            boolean pendingControl =
+                    knownControlPending
+                            || structured
+                                    && ("APPROVED".equals(state)
+                                            || "UNANSWERED".equals(state)
+                                                    && facts != null
+                                                    && facts.referenceValue(q) != null);
+            if (pendingControl) {
+                state = "INTERACTION_REQUIRED";
+            }
             items.add(
                     new Item(
                             q.getExternalQuestionId(),
@@ -269,10 +297,12 @@ public class QuestionReviewService {
                             planned == null
                                     ? "Review the current employer question."
                                     : planned.explanation(),
-                            q.getFieldEvidence() != null
-                                    && q.getFieldEvidence().requiresStructuredSelection(),
-                            facts == null ? null : facts.referenceValue(q)));
+                            pendingControl,
+                            pendingControl && answer != null
+                                    ? answer
+                                    : facts == null ? null : facts.referenceValue(q)));
         }
+        items.sort(Comparator.comparing(i -> "INTERACTION_REQUIRED".equals(i.state())));
         var job = snapshot.getFormTarget().getApplication().getJobOpportunity();
         int approved = (int) items.stream().filter(i -> i.state().equals("APPROVED")).count(),
                 skipped = (int) items.stream().filter(i -> i.state().equals("SKIPPED")).count();
@@ -289,7 +319,16 @@ public class QuestionReviewService {
                 List.copyOf(items),
                 approved,
                 skipped,
-                items.size() - approved - skipped,
+                (int)
+                        items.stream()
+                                .filter(
+                                        i ->
+                                                !Set.of(
+                                                                "APPROVED",
+                                                                "SKIPPED",
+                                                                "INTERACTION_REQUIRED")
+                                                        .contains(i.state()))
+                                .count(),
                 uncertain,
                 automaticallyResolved);
     }

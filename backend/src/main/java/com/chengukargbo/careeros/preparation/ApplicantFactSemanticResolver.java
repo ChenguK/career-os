@@ -10,6 +10,7 @@ import java.util.*;
 @Service
 public class ApplicantFactSemanticResolver {
     public enum Identity {
+        AGE_THRESHOLD,
         FIRST_NAME,
         LAST_NAME,
         FULL_NAME,
@@ -213,6 +214,7 @@ public class ApplicantFactSemanticResolver {
             String type = Objects.toString(evidence.inputType(), "text");
             boolean conditionalChoice =
                     Set.of(
+                                            Identity.AGE_THRESHOLD,
                                             Identity.WORK_AUTHORIZATION,
                                             Identity.SPONSORSHIP_REQUIRED,
                                             Identity.EXPERIENCE_DURATION)
@@ -245,8 +247,64 @@ public class ApplicantFactSemanticResolver {
                 false);
     }
 
+    /** Plain factual thresholds only. Future dates, legal eligibility and occupational rules need context. */
+    public record AgeThreshold(int years, boolean under) {
+        public String canonicalKey() {
+            return "age_" + (under ? "under_" : "at_least_") + years;
+        }
+
+        public boolean answer(java.time.LocalDate birth, java.time.LocalDate date) {
+            var anniversary = birth.plusYears(years);
+            // Conservative calendar convention: Feb 29 reaches a threshold on Mar 1 in a non-leap
+            // year.
+            if (birth.getMonthValue() == 2
+                    && birth.getDayOfMonth() == 29
+                    && !anniversary.isLeapYear()) {
+                anniversary = anniversary.plusDays(1);
+            }
+            boolean reached = !date.isBefore(anniversary);
+            return under ? !reached : reached;
+        }
+    }
+
+    public static Optional<AgeThreshold> ageThreshold(String wording) {
+        String text = normalize(wording);
+        var below =
+                java.util.regex.Pattern.compile(
+                                "^are you (?:currently )?under (\\d{1,3})(?: years(?: of age| old)?)?$")
+                        .matcher(text);
+        var least =
+                java.util.regex.Pattern.compile(
+                                "^are you (?:currently )?at least (\\d{1,3})(?: years(?: of age| old)?)?$")
+                        .matcher(text);
+        var older =
+                java.util.regex.Pattern.compile(
+                                "^are you (?:currently )?(\\d{1,3})(?: years(?: of age| old)?)? (?:or older|and older)$")
+                        .matcher(text);
+        boolean under = below.matches();
+        var match = under ? below : least.matches() ? least : older.matches() ? older : null;
+        if (match == null) {
+            return Optional.empty();
+        }
+        int years = Integer.parseInt(match.group(1));
+        return years >= 1 && years <= 125
+                ? Optional.of(new AgeThreshold(years, under))
+                : Optional.empty();
+    }
+
     private Mapping grammar(String label, AnswerType type) {
         String normalized = normalize(label);
+        var age = ageThreshold(label);
+        if (age.isPresent()
+                && Set.of(AnswerType.BOOLEAN, AnswerType.SINGLE_SELECT, AnswerType.TEXT)
+                        .contains(type)) {
+            return new Mapping(
+                    Identity.AGE_THRESHOLD,
+                    age.get().canonicalKey(),
+                    1.0,
+                    "Explicit age threshold; derived only from verified DOB on the decision date",
+                    false);
+        }
         var experience = ExperienceQuestion.parse(label, type);
         if (experience.isPresent() && !experience.get().narrative()) {
             return new Mapping(

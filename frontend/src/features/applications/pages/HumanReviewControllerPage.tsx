@@ -407,6 +407,7 @@ function NeedsYouWork({
       window.clearInterval(timer);
     };
   }, [applicationId]);
+  const [checkingQuestions, setCheckingQuestions] = useState(false);
   const [companionSession, setCompanionSession] = useState<SupervisedBrowserSession | null>(null),
     [companionPaused, setCompanionPaused] = useState(false),
     [companionError, setCompanionError] = useState("");
@@ -663,17 +664,19 @@ function NeedsYouWork({
       "FINAL_FORM_VALIDATED",
       "SUBMISSION_INITIATED",
     ].includes(executionState);
-  const status = inspectionTask
-    ? inspectionTask.externalControlId?.includes(":INITIAL_OBSERVATION_")
-      ? "Needs You"
-      : "Read-only review"
-    : submitted
-      ? "Submitted"
-      : processing
-        ? "In progress"
-        : packet?.nextBoundary?.actionableUserWork || tasks.length
-          ? "Needs attention"
-          : "Checking";
+  const status = checkingQuestions
+    ? "Checking application requirements"
+    : inspectionTask
+      ? inspectionTask.externalControlId?.includes(":INITIAL_OBSERVATION_")
+        ? "Needs You"
+        : "Read-only review"
+      : submitted
+        ? "Submitted"
+        : processing
+          ? "In progress"
+          : packet?.nextBoundary?.actionableUserWork || tasks.length
+            ? "Needs attention"
+            : "Checking";
   // Routing precedence is intentional: link and eligibility decisions precede all browser work.
   function renderCurrentStep() {
     if (tasks.some((task) => task.externalControlId === "CAREEROS_APPLICATION_LINK")) {
@@ -768,6 +771,7 @@ function NeedsYouWork({
           onClose={() => void closeActivity()}
           onResolved={(message) => void finishActivity(message)}
           onQuestionReviewChange={setQuestionReview}
+          onInvestigationChange={setCheckingQuestions}
           preparationReview={preparationReview}
         />
       );

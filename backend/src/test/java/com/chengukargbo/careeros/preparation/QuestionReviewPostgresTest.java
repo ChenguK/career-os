@@ -84,17 +84,28 @@ class QuestionReviewPostgresTest {
   var before=queue.all(app).stream().map(q->q.approvedAnswer()+q.observedFingerprint()).toList();var decision=applicationContinuation.get(app);assertThat(decision.preparationComplete()).isTrue();assertThat(decision.approvedQuestions()).isEqualTo(2);
   assertThat(applicationContinuation.saveForLater(app).saved()).isTrue();entities.flush();entities.clear();assertThat(queue.all(app).stream().map(q->q.approvedAnswer()+q.observedFingerprint()).toList()).isEqualTo(before);assertThat(jdbc.queryForObject("select state from application_human_review_tasks where application_id=? and external_control_id='fixture-defer'",String.class,app)).isEqualTo("PENDING");assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Long.class,app)).isZero();assertThat(jdbc.queryForObject("select count(*) from application_execution_operations where application_id=?",Long.class,app)).isZero();
  }
- @Test void controlledBrowserPersistsApprovesAndAdvances()throws Exception{
-  var mvc=MockMvcBuilders.standaloneSetup(new QuestionReviewController(review)).build();
+ @Autowired com.chengukargbo.careeros.profile.ApplicantProfileService profileService;
+ @Autowired ApplicantClarificationService clarification;
+ @Test void controlledBrowserPersistsApprovesAndAdvances()throws Exception{ browserJourney("ordinary"); }
+ @Test void controlledCogAgeAndProfileUseExistingContracts()throws Exception{
+  jdbc.update("update observed_questions set active=false where snapshot_id=?",snapshot);
+  Long question=jdbc.queryForObject("insert into observed_questions(snapshot_id,external_question_id,question_text,answer_type,required,page_key,active,display_order,question_fingerprint) values(?,'id:question_7359940009','Are you 18 years of age or older?','SINGLE_SELECT',true,'application',true,0,repeat('e',64)) returning id",Long.class,snapshot);
+  jdbc.update("insert into observed_question_field_evidence(observed_question_id,evidence_json) values(?,?)",question,"{\"accessibleLabel\":\"Are you 18 years of age or older?\",\"inputId\":\"question_7359940009\",\"inputType\":\"text\",\"autocomplete\":\"off\",\"instructions\":\"Select...\",\"interactionKind\":\"AUTOCOMPLETE\"}");
+  entities.clear();browserJourney("age");assertThat(profileService.findCurrent().dateOfBirth()).isEqualTo(java.time.LocalDate.of(2000,2,29));assertThat(review.get(app).unresolved()).isZero();assertThat(review.get(app).interactionRequired()).isEqualTo(1);
+ }
+ void browserJourney(String mode)throws Exception{
+  var controller=new QuestionReviewController(review);org.springframework.test.util.ReflectionTestUtils.setField(controller,"clarification",clarification);
+  var mvc=MockMvcBuilders.standaloneSetup(controller,new com.chengukargbo.careeros.profile.ApplicantProfileController(profileService)).build();
   record Call(String method,String uri,byte[] body,CompletableFuture<org.springframework.mock.web.MockHttpServletResponse> response){}
   var calls=new LinkedBlockingQueue<Call>();var server=HttpServer.create(new java.net.InetSocketAddress("127.0.0.1",0),0);
   server.createContext("/api",exchange->{try{var result=new CompletableFuture<org.springframework.mock.web.MockHttpServletResponse>();calls.put(new Call(exchange.getRequestMethod(),exchange.getRequestURI().toString(),exchange.getRequestBody().readAllBytes(),result));var response=result.get(45,TimeUnit.SECONDS);byte[] body=response.getContentAsByteArray();exchange.getResponseHeaders().set("Content-Type","application/json");exchange.sendResponseHeaders(response.getStatus(),body.length);exchange.getResponseBody().write(body);}catch(Exception failure){exchange.sendResponseHeaders(500,-1);}finally{exchange.close();}});server.start();
   Path root=Path.of(System.getProperty("user.dir")).toAbsolutePath();if(root.endsWith("backend"))root=root.getParent();
   String node=System.getenv("CAREEROS_WORKER_NODE");assertThat(node).isNotBlank();
-  var process=new ProcessBuilder(node,root.resolve("scripts/question-review-e2e.mjs").toString(),"http://127.0.0.1:"+server.getAddress().getPort(),app.toString()).redirectErrorStream(true).redirectOutput(Path.of("/private/tmp/careeros-172-e2e.log").toFile()).start();
+  var process=new ProcessBuilder(node,root.resolve("scripts/question-review-e2e.mjs").toString(),"http://127.0.0.1:"+server.getAddress().getPort(),app.toString(),mode).redirectErrorStream(true).redirectOutput(Path.of("/private/tmp/careeros-172-e2e.log").toFile()).start();
   try{long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(75);while(process.isAlive()&&System.nanoTime()<end){var call=calls.poll(100,TimeUnit.MILLISECONDS);if(call!=null)try{var result=mvc.perform(MockMvcRequestBuilders.request(HttpMethod.valueOf(call.method()),call.uri()).contentType("application/json").content(call.body())).andReturn().getResponse();call.response().complete(result);}catch(Exception failure){call.response().completeExceptionally(failure);}}
    assertThat(process.waitFor(1,TimeUnit.SECONDS)).as("Browser fixture finished; see /private/tmp/careeros-172-e2e.log").isTrue();assertThat(process.exitValue()).isZero();
-   assertThat(review.get(app).approved()).isEqualTo(2);assertThat(queue.all(app)).extracting(QuestionDtos.QuestionResponse::approvedAnswer).containsExactly("true","false");
+   if(mode.equals("ordinary")){assertThat(review.get(app).approved()).isEqualTo(2);assertThat(queue.all(app)).extracting(QuestionDtos.QuestionResponse::approvedAnswer).containsExactly("true","false");}
+   else {assertThat(queue.all(app)).extracting(QuestionDtos.QuestionResponse::approvedAnswer).containsExactly("true");}
    assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Long.class,app)).isZero();
   }finally{process.destroyForcibly();server.stop(0);}
  }

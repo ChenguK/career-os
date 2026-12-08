@@ -40,12 +40,14 @@ export default function LocalNeedsYouPanel({
   onResolved,
   onQuestionReviewChange,
   preparationReview = false,
+  onInvestigationChange,
 }: {
   applicationId: number;
   onClose: () => void;
   onResolved?: (message?: string) => void;
   onQuestionReviewChange?: (active: boolean) => void;
   preparationReview?: boolean;
+  onInvestigationChange?: (checking: boolean) => void;
 }) {
   const [review, setReview] = useState<ReviewPacket | null>(null),
     [reviewActive, setReviewActive] = useState<boolean | null>(null);
@@ -68,25 +70,35 @@ export default function LocalNeedsYouPanel({
   const closingAllowed = closingIn !== null && !packet?.nextBoundary?.actionableUserWork && !error;
   const load = useCallback(
     async (initial = false) => {
-      const [value, questionReview] = await Promise.all([
-        initial ? reconcileNeedsYouPacket(applicationId, true) : getNeedsYouPacket(applicationId),
-        getQuestionReview(applicationId),
-      ]);
-      setReview(questionReview);
-      setReviewActive((current) => current ?? questionReview.unresolved > 0);
-      setPacket(value);
-      setDrafts((current) =>
-        Object.fromEntries(
-          value.items.map((item) => [
-            item.requirementId,
-            current[item.requirementId] ?? emptyDraft(item),
-          ]),
-        ),
-      );
-      setRefreshError("");
-      setLoadError("");
+      onInvestigationChange?.(true);
+      try {
+        // Existing bounded discovery must finish before projecting factual questions.
+        const value = await (initial
+          ? reconcileNeedsYouPacket(applicationId, true)
+          : getNeedsYouPacket(applicationId));
+        const questionReview = await getQuestionReview(applicationId);
+        setReview(questionReview);
+        setReviewActive(
+          (current) =>
+            current ??
+            (questionReview.unresolved > 0 || (questionReview.interactionRequired ?? 0) > 0),
+        );
+        setPacket(value);
+        setDrafts((current) =>
+          Object.fromEntries(
+            value.items.map((item) => [
+              item.requirementId,
+              current[item.requirementId] ?? emptyDraft(item),
+            ]),
+          ),
+        );
+        setRefreshError("");
+        setLoadError("");
+      } finally {
+        onInvestigationChange?.(false);
+      }
     },
-    [applicationId],
+    [applicationId, onInvestigationChange],
   );
   useEffect(() => {
     let active = true;
@@ -143,13 +155,14 @@ export default function LocalNeedsYouPanel({
     }
   }, [closingAllowed, onResolved]);
   async function reviewChanged(value: ReviewPacket) {
-    const finished = (review?.unresolved ?? 0) > 0 && value.unresolved === 0;
+    const finished =
+      (review?.unresolved ?? 0) > 0 && value.unresolved === 0 && !value.interactionRequired;
     setReview(value);
     if (finished) {
       try {
         await reconcileNeedsYouPacket(applicationId);
         const confirmed = await getQuestionReview(applicationId);
-        if (confirmed.unresolved !== 0) {
+        if (confirmed.unresolved !== 0 || confirmed.interactionRequired) {
           throw new Error("The current questions still need review.");
         }
         setReview(confirmed);
@@ -162,7 +175,7 @@ export default function LocalNeedsYouPanel({
       }
       return;
     }
-    if (value.unresolved === 0 && packet?.continuation) {
+    if (value.unresolved === 0 && !value.interactionRequired && packet?.continuation) {
       void load()
         .then(() => setReviewActive(false))
         .catch(() =>

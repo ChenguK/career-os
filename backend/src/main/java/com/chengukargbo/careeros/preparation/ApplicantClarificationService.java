@@ -623,14 +623,6 @@ public class ApplicantClarificationService {
                     ai,
                     q);
         }
-        if (q.getFieldEvidence() != null && q.getFieldEvidence().requiresStructuredSelection()) {
-            return decision(
-                    Kind.BROWSER_INTERACTION,
-                    null,
-                    "The saved answer requires a verified employer selection, not another factual answer.",
-                    false,
-                    q);
-        }
         var parsed = ExperienceQuestion.parse(q.getQuestionText(), q.getAnswerType());
         if (parsed.isPresent()) {
             var question = parsed.get();
@@ -832,6 +824,9 @@ public class ApplicantClarificationService {
         }
         if (decision.kind() == Kind.UNCLEAR) {
             return "UNKNOWN";
+        }
+        if (ApplicantFactSemanticResolver.ageThreshold(q.getQuestionText()).isPresent()) {
+            return "BOOLEAN";
         }
         if (q.getAnswerType() != AnswerType.TEXT) {
             return q.getAnswerType().name();

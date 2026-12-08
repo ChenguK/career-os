@@ -1,3 +1,6 @@
+import { lazy, Suspense } from "react";
+const HumanReviewPanel = lazy(() => import("../applications/components/HumanReviewPanel"));
+import { getActiveSupervisedBrowserSession } from "../applications/api/applicationsApi";
 import type { ClarificationDecision } from "./applicantClarificationApi";
 import ApplicantClarification, {
   type ClarificationHandle,
@@ -32,6 +35,10 @@ export default function ApplicationQuestionWizard({
   onExit?: () => void;
   evidence?: (externalId: string) => ReactNode;
 }) {
+  const [browserHelp, setBrowserHelp] = useState(false);
+  const [browserAvailability, setBrowserAvailability] = useState<
+    "CHECKING" | "AVAILABLE" | "UNAVAILABLE"
+  >("CHECKING");
   const [packet, setPacket] = useState<ReviewPacket | null>(initial ?? null),
     [index, setIndex] = useState<number | null>(() =>
       initial
@@ -82,6 +89,31 @@ export default function ApplicationQuestionWizard({
     setDrafts((previous) => ({ ...previous, [id]: text }));
     setAnswerVersions((previous) => ({ ...previous, [id]: (previous[id] ?? 0) + 1 }));
   }
+  useEffect(() => {
+    if (!current?.employerSelectionRequired) {
+      return;
+    }
+    let live = true;
+    Promise.resolve()
+      .then(() => getActiveSupervisedBrowserSession(applicationId))
+      .then((session) => {
+        if (live) {
+          setBrowserAvailability(
+            session?.active && session.applicationId === applicationId
+              ? "AVAILABLE"
+              : "UNAVAILABLE",
+          );
+        }
+      })
+      .catch(() => {
+        if (live) {
+          setBrowserAvailability("UNAVAILABLE");
+        }
+      });
+    return () => {
+      live = false;
+    };
+  }, [applicationId, current?.externalId, current?.employerSelectionRequired]);
   const format = current
     ? (guidance[key(current)]?.handling?.format ??
       (guidance[key(current)]?.topic
@@ -211,7 +243,7 @@ export default function ApplicationQuestionWizard({
       if (
         !confirmed ||
         confirmed.fingerprint !== current.fingerprint ||
-        confirmed.state !== "APPROVED"
+        !["APPROVED", "INTERACTION_REQUIRED"].includes(confirmed.state)
       ) {
         throw new Error("Approval could not be confirmed in the current review. Reload and retry.");
       }
@@ -380,11 +412,36 @@ export default function ApplicationQuestionWizard({
       </section>
     );
   }
+  if (browserHelp) {
+    return (
+      <section aria-label="Connected browser assistance">
+        <button type="button" onClick={() => setBrowserHelp(false)}>
+          Back to application questions
+        </button>
+        <Suspense fallback={<p role="status">Checking application requirements…</p>}>
+          <HumanReviewPanel
+            companion
+            applicationId={applicationId}
+            onClose={() => setBrowserHelp(false)}
+            onResolved={() => {
+              setBrowserHelp(false);
+              void getQuestionReview(applicationId).then((next) => {
+                setPacket(next);
+                onChanged?.(next);
+              });
+            }}
+          />
+        </Suspense>
+      </section>
+    );
+  }
   const summary = (
     <p role="status">
-      {packet.approved} of {packet.items.length} approved
-      {packet.skipped ? ` · ${packet.skipped} optional skipped` : ""} · {packet.unresolved} need
-      review
+      {packet.approved + (packet.automaticallyResolved ?? 0) + (packet.interactionRequired ?? 0)}{" "}
+      answers available · {packet.unresolved} answers need review
+      {!!packet.interactionRequired &&
+        ` · ${packet.interactionRequired} employer interactions need assistance`}
+      {packet.skipped ? ` · ${packet.skipped} optional skipped` : ""}
     </p>
   );
   return (
@@ -431,38 +488,60 @@ export default function ApplicationQuestionWizard({
           <p>
             {current.state === "APPROVED"
               ? "Approved for this question version"
-              : current.state === "DRAFT"
-                ? "Draft saved; approval needed"
-                : current.state === "CHANGED"
-                  ? "Question or answer changed; renewed approval needed"
-                  : current.state === "SKIPPED"
-                    ? "Optional question deliberately skipped"
-                    : "Your answer is required only when marked required."}
+              : current.state === "INTERACTION_REQUIRED"
+                ? "Answer available; employer selection has not been verified"
+                : current.state === "DRAFT"
+                  ? "Draft saved; approval needed"
+                  : current.state === "CHANGED"
+                    ? "Question or answer changed; renewed approval needed"
+                    : current.state === "SKIPPED"
+                      ? "Optional question deliberately skipped"
+                      : "Your answer is required only when marked required."}
           </p>
           {current.employerSelectionRequired && (
             <>
-              <p>
-                This employer field requires choosing and verifying an option in its browser. Typing
-                saved text alone does not complete it.
-              </p>
-              {current.referenceAnswer && <p>Saved information: {current.referenceAnswer}</p>}
-              <p>Return to preparation for browser assistance.</p>
+              <p>Your answer is ready, but this employer field needs browser assistance.</p>
+              {current.referenceAnswer && (
+                <p>
+                  Saved information:{" "}
+                  {current.referenceAnswer === "true"
+                    ? "Yes"
+                    : current.referenceAnswer === "false"
+                      ? "No"
+                      : current.referenceAnswer}
+                </p>
+              )}
+              <p>{current.reason}</p>
+              {browserAvailability === "CHECKING" ? (
+                <p role="status">Checking application requirements…</p>
+              ) : browserAvailability === "AVAILABLE" ? (
+                <button type="button" onClick={() => setBrowserHelp(true)}>
+                  Open employer browser assistance
+                </button>
+              ) : (
+                <p>
+                  Employer browser unavailable. Use Refresh Employer Form below to establish a
+                  current form. Your answer is retained; no employer selection has been verified.
+                </p>
+              )}
             </>
           )}
           <fieldset disabled={refreshing} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-            <ApplicantClarification
-              restored={restored?.key === key(current) ? restored.edits : undefined}
-              ref={clarification}
-              key={key(current) + ":" + observationRevision}
-              applicationId={applicationId}
-              item={current}
-              answer={value}
-              answerVersion={answerVersions[key(current)] ?? 0}
-              onHandling={receivedGuidance}
-              onPending={pendingClarification}
-              onUnsaved={unsavedClarification}
-              onDraft={(text) => setDrafts((d) => ({ ...d, [key(current)]: text }))}
-            />
+            {!current.employerSelectionRequired && (
+              <ApplicantClarification
+                restored={restored?.key === key(current) ? restored.edits : undefined}
+                ref={clarification}
+                key={key(current) + ":" + observationRevision}
+                applicationId={applicationId}
+                item={current}
+                answer={value}
+                answerVersion={answerVersions[key(current)] ?? 0}
+                onHandling={receivedGuidance}
+                onPending={pendingClarification}
+                onUnsaved={unsavedClarification}
+                onDraft={(text) => setDrafts((d) => ({ ...d, [key(current)]: text }))}
+              />
+            )}
           </fieldset>
           {(legacyNumeric || (guidanceBlocked && value)) && (
             <section
@@ -490,7 +569,9 @@ export default function ApplicationQuestionWizard({
               current.context?.classification === "UNKNOWN"
             }
           >
-            {current.answerType === "BOOLEAN" ? (
+            {current.factualAnswerType === "BOOLEAN" ||
+            current.answerType === "BOOLEAN" ||
+            format === "BOOLEAN" ? (
               <fieldset>
                 <legend>Your answer</legend>
                 {["true", "false"].map((choice) => (
@@ -629,12 +710,16 @@ export default function ApplicationQuestionWizard({
         </article>
       ) : (
         <section aria-label="Question review summary">
-          <h3>{packet.unresolved ? "Question review paused" : "Local question review complete"}</h3>
+          <h3>
+            {packet.unresolved || packet.interactionRequired
+              ? "Question review paused"
+              : "Local question review complete"}
+          </h3>
           <p>
             Your answers are saved. CareerOS will check current permissions and any remaining
             requirements before continuing.
           </p>
-          {packet.unresolved > 0 && (
+          {(packet.unresolved > 0 || (packet.interactionRequired ?? 0) > 0) && (
             <button type="button" onClick={() => setIndex(packet.items.findIndex(unresolved))}>
               Resume unresolved questions
             </button>
@@ -700,7 +785,7 @@ export default function ApplicationQuestionWizard({
       </p>
       {onExit && (
         <button type="button" disabled={busy} onClick={exit}>
-          Return to preparation
+          Back to application
         </button>
       )}
       {pending !== undefined && (

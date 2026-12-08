@@ -2157,3 +2157,56 @@ applicant information with a new extraction. Controlled headed tracker tests use
 real canonical services with isolated public-source responses for all three
 providers; they do not establish compatibility with every hosted, embedded or
 authentication-protected job source.
+
+## Applicant information and question readiness
+
+Applicant Profile is the reusable-information workspace. Its collapsible sections
+present the existing profile form, approved-answer CRUD, applicant knowledge and
+material summary without merging their storage. General `/questions` and
+`/approved-answers` navigation redirects to `/profile#answers`; application-specific
+question links retain the existing question review. Profile fields own personal
+information, Approved Answers owns reusable approved wording, Applicant Knowledge
+owns structured experience, and application question versions retain employer-specific
+responses and approval history.
+
+The optional profile `date_of_birth` is a PostgreSQL DATE and Java LocalDate, transported
+as an ISO calendar date. Existing profiles remain valid with null DOB; null DOB is
+omitted from the profile response to preserve existing authority serialization.
+Profile save validates calendar dates, rejects future dates and dates more than 130
+years before the current UTC date, and uses existing verification/versioning. There
+is no minimum age for maintaining a profile. DOB is not inferred from other fields.
+
+Plain age-threshold questions resolve dynamically from a verified profile version
+and the current UTC decision date. Threshold anniversaries use calendar arithmetic;
+a February 29 birthday reaches a non-leap-year anniversary on March 1. This is an
+arithmetic convention, not a universal legal-adulthood rule. Ambiguous legal questions
+and future-start-date wording without verified date context require clarification.
+Derived authority contains the Boolean result, threshold, profile version and decision
+date, not the DOB. It does not create a separately stored authoritative age or rewrite
+historical answers. Conflicting approved values remain reviewable. Saving a DOB does
+not authorize sending it to an employer.
+
+Factual readiness is distinct from control readiness. A raw custom selection control
+cannot itself establish that the factual answer is unknown. Question review first
+resolves valid profile, derived, reusable and application-specific information, then
+uses existing observed options and selection contracts to evaluate execution. Plain
+Boolean results match only unique observed Yes/No or True/False choices; no option
+identifiers are invented. Missing age facts can be approved locally through Yes/No
+controls even when employer options have not been observed. That approval does not
+prove employer selection, grant mutation authority, or mark the field entered.
+
+Opening Needs You waits for the existing bounded, authorized option-discovery/open
+operation before loading question review. Existing snapshot freshness, expiration,
+uncertainty and active-session guards still apply; opening a controller grants no new
+employer permissions. While investigation runs the controller reports that it is
+checking requirements. Known answers with unverified controls remain interaction
+items rather than repeated factual questions. Counts distinguish available answers,
+factual review and pending employer interactions, and local approval alone does not
+close a controller that still needs interaction assistance.
+
+An available application-owned supervised session delegates assistance in place to
+the existing HumanReviewPanel. Its ownership, task, authorization, focus and verified
+handback checks remain authoritative. No alternate browser/controller is created.
+Without an available owned session, question review explains the browser limitation
+and exposes existing form refresh instead of promising a handback. Control discovery
+and a passing synthetic selection fixture do not establish live-provider compatibility.

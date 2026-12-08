@@ -52,6 +52,13 @@ public class ApplicantProfileService {
     }
 
     public ApplicantProfileResponse save(ApplicantProfileRequest request) {
+        var today = java.time.LocalDate.now(java.time.ZoneOffset.UTC);
+        if (request.dateOfBirth() != null
+                && (request.dateOfBirth().isAfter(today)
+                        || request.dateOfBirth().isBefore(today.minusYears(130)))) {
+            throw new BusinessValidationException(
+                    "Date of birth must be a valid date within the past 130 years.");
+        }
         ApplicantProfile profile =
                 profileRepository
                         .findByProfileKey(ApplicantProfile.PRIMARY_PROFILE_KEY)
@@ -63,6 +70,7 @@ public class ApplicantProfileService {
             update(profile, request);
         }
 
+        profile.setDateOfBirth(request.dateOfBirth());
         ApplicantProfile saved = verifyAndPersist(profile);
         ApplicantProfileResponse response = ApplicantProfileResponse.from(saved);
         preserveAuthorityVersion(saved, response);

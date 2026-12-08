@@ -40,6 +40,7 @@ class ApplicantClarificationPostgresTest {
  @Autowired FixtureProvider provider;
  @Autowired WritingIntelligenceService writerService;
  @Autowired com.chengukargbo.careeros.humanreview.NeedsYouPacketService needsYou;
+ @Autowired AutomaticFormVerification automaticFormVerification;
  @MockitoBean WritingIntelligenceStepService steps;
  @org.springframework.test.context.bean.override.mockito.MockitoSpyBean com.chengukargbo.careeros.generation.ApplicantResumeContextResolver resumeContexts;
  @org.springframework.test.context.bean.override.mockito.MockitoSpyBean com.chengukargbo.careeros.resume.ResumeExtractionService resumeExtractions;
@@ -394,7 +395,8 @@ class ApplicantClarificationPostgresTest {
   writerService.setSteps(new WritingIntelligenceStepService(jdbc,new tools.jackson.databind.ObjectMapper()));
   observe(question("javascript",durationQuestion(),AnswerType.NUMBER));tasks.reconcileQueue(app);Long original=app;
   var controller=new QuestionReviewController(review);controller.clarification(clarification);controller.writingContinuation(writingContinuation);
-  var mvc=org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller,new com.chengukargbo.careeros.humanreview.NeedsYouPacketController(needsYou),new FixtureController()).build();
+  var needsController=new com.chengukargbo.careeros.humanreview.NeedsYouPacketController(needsYou);org.springframework.test.util.ReflectionTestUtils.setField(needsController,"formVerification",automaticFormVerification);
+  var mvc=org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller,needsController,new FixtureController()).build();
   record Call(String method,String uri,byte[] body,java.util.concurrent.CompletableFuture<org.springframework.mock.web.MockHttpServletResponse> response){}
   var calls=new java.util.concurrent.LinkedBlockingQueue<Call>();
   var server=com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1",0),0);

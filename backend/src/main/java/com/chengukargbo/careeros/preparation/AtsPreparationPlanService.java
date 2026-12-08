@@ -252,7 +252,10 @@ public class AtsPreparationPlanService {
             status = ItemStatus.NEEDS_ANSWER;
             executableValue = null;
             explanation =
-                    "The experience facts supporting this answer were corrected. Review the answer before continuing.";
+                    ApplicantFactSemanticResolver.ageThreshold(observed.getQuestionText())
+                                    .isPresent()
+                            ? "The verified age facts or decision date supporting this answer changed. Review the answer; historical evidence is preserved."
+                            : "The experience facts supporting this answer were corrected. Review the answer before continuing.";
         }
         if (status == ItemStatus.READY && observed.getAnswerType() == AnswerType.BOOLEAN) {
             executableValue = QuestionReviewValues.valid(observed, executableValue, true);
@@ -314,11 +317,12 @@ public class AtsPreparationPlanService {
             explanation = "Deterministic multi-select execution authority is not supported.";
         }
         if (observed.getFieldEvidence() != null
-                && observed.getFieldEvidence().requiresStructuredSelection()) {
+                && observed.getFieldEvidence().requiresStructuredSelection()
+                && auth.available()) {
             status = ItemStatus.UNSUPPORTED;
             executableValue = null;
             explanation =
-                    "This control requires selecting and verifying an employer option. Saved text alone cannot establish completion; applicant assistance is needed.";
+                    "This control requires selecting and verifying an employer option. The factual answer is available; current option discovery or verified interaction evidence is still required.";
         }
         if (!observed.isRequired()
                 && status != ItemStatus.READY

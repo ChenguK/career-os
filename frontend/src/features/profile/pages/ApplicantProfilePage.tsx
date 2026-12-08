@@ -1,3 +1,5 @@
+import ApprovedAnswersPage from "../../answers/pages/ApprovedAnswersPage";
+import type { ApprovedAnswer } from "../../answers/types/approvedAnswer";
 import { useEffect, useMemo, useState } from "react";
 
 import { getApplicantProfile, saveApplicantProfile } from "../api/applicantProfileApi";
@@ -17,6 +19,7 @@ function formatDateTime(value: string): string {
 }
 
 export default function ApplicantProfilePage() {
+  const [answers, setAnswers] = useState<ApprovedAnswer[]>([]);
   const [profile, setProfile] = useState<ApplicantProfile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
@@ -82,8 +85,8 @@ export default function ApplicantProfilePage() {
         <p>Career OS</p>
         <h1>Applicant Profile</h1>
         <p>
-          Maintain the information CareerOS may use as verified application defaults. Profile
-          changes do not alter existing applications.
+          Maintain the information CareerOS may use as verified application defaults. Previously
+          submitted answers and historical records stay unchanged.
         </p>
       </header>
 
@@ -113,11 +116,43 @@ export default function ApplicantProfilePage() {
           key={`${profile?.id ?? "new"}-${profile?.updatedAt ?? "empty"}`}
           initialValues={initialValues}
           onSubmit={save}
+          materials={profile?.exists ? <CareerMaterialsSummary materials={materials} /> : undefined}
         />
       )}
 
-      {profile?.exists && <CareerMaterialsSummary materials={materials} />}
-      {profile?.exists && <ApplicantKnowledgePanel />}
+      <details id="eligibility">
+        <summary>Work Eligibility &amp; Application Facts — approved factual responses</summary>
+        <p>
+          Only facts you have supplied and approved are reusable. Edit them in Reusable Questions
+          &amp; Answers.
+        </p>
+        {answers
+          .filter((a) => a.userApproved && /authoriz|sponsor|eligib/i.test(a.canonicalKey))
+          .map((a) => (
+            <p key={a.id}>
+              {a.representativeQuestion}:{" "}
+              {a.resolvedBooleanValue == null
+                ? (a.resolvedTextValue ?? a.textValue ?? "Unknown")
+                : a.resolvedBooleanValue
+                  ? "Yes"
+                  : "No"}
+            </p>
+          ))}
+      </details>
+      {profile?.exists && (
+        <details id="experience">
+          <summary>
+            Experience, Education &amp; Skills — existing applicant knowledge and evidence
+          </summary>
+          <ApplicantKnowledgePanel />
+        </details>
+      )}
+      <details id="answers" open={window.location.hash === "#answers"}>
+        <summary>
+          Reusable Questions &amp; Answers — drafts, source-linked answers and approvals
+        </summary>
+        <ApprovedAnswersPage embedded onAnswersChange={setAnswers} />
+      </details>
 
       {message && (
         <p className="status-message" role="status">

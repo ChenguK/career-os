@@ -66,6 +66,31 @@ public class ProviderOptionSelectionResolver {
         if (byValue != null) {
             return byValue;
         }
+        if (java.util.Set.of("true", "false").contains(approvedAnswer)
+                && (question.getAnswerType()
+                                == com.chengukargbo.careeros.questions.QuestionEnums.AnswerType
+                                        .BOOLEAN
+                        || ApplicantFactSemanticResolver.ageThreshold(question.getQuestionText())
+                                .isPresent())) {
+            String label = "true".equals(approvedAnswer) ? "yes" : "no";
+            var match =
+                    unique(
+                            options.stream()
+                                    .filter(
+                                            o ->
+                                                    o.getOptionLabel()
+                                                                    .strip()
+                                                                    .equalsIgnoreCase(label)
+                                                            || o.getOptionLabel()
+                                                                    .strip()
+                                                                    .equalsIgnoreCase(
+                                                                            approvedAnswer))
+                                    .toList(),
+                            "BOOLEAN_OPTION_AMBIGUOUS");
+            if (match != null) {
+                return match;
+            }
+        }
         Resolution byLabel =
                 unique(
                         options.stream()

@@ -24,8 +24,7 @@ describe("AppLayout", () => {
     fireEvent.keyDown(trigger, { key: "Escape" });
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("link", { name: "Approved Answers" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Questions & Answers" }))
-      .toHaveAttribute("href", "/questions");
+    expect(screen.queryByRole("link", { name: "Questions & Answers" })).not.toBeInTheDocument();
   });
 
   it("opens for hover and keyboard focus without making hover mandatory", async () => {

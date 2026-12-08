@@ -120,6 +120,7 @@ it('sends only one handback command for overlapping clicks and stops polling on 
  vi.mocked(getActiveSupervisedBrowserSession).mockResolvedValue(current);
  vi.mocked(getLatestSupervisedBrowserSession).mockResolvedValue(current);
  vi.mocked(commandSupervisedBrowserSession).mockResolvedValue({...current,commandVersion:1});
+ vi.mocked(getSupervisedBrowserSession).mockResolvedValue(current);
  const view=render(<HumanReviewPanel applicationId={7} taskId={1} onClose={vi.fn()}/>);
  const control=await screen.findByRole('button',{name:'Return Control'});
  fireEvent.click(control);fireEvent.click(control);

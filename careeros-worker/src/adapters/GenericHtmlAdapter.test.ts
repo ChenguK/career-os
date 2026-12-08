@@ -488,3 +488,12 @@ it('keeps a telephone input distinct from its adjacent country-dialing list',asy
  expect(results[0].outcome).toBe('PREPARED');expect(await page.locator('#phone').inputValue()).toBe('+1 202 555 0100');
  }finally{await page.close();}
 });
+
+it('uses the existing accessible selection path for an approved age answer without exposing DOB or submitting',async()=>{
+ const page=await accessibleFixture();try{
+  await page.locator('label[for=country]').evaluate(e=>{e.textContent='Are you 18 years of age or older?';});
+  await page.locator('#country-us').evaluate(e=>{e.textContent='Yes';(e as HTMLElement).dataset.value='Yes';});await page.locator('#country-ca').evaluate(e=>{e.textContent='No';(e as HTMLElement).dataset.value='No';});
+  const adapter=new GenericHtmlAdapter();const before=await adapter.collectObservation(page);expect(before.questions.find(q=>q.externalQuestionId==='id:country')?.options.map(o=>o.label)).toEqual(['Yes','No']);expect(await page.locator('[aria-selected=true]').count()).toBe(0);
+  const approved={...accessibleField('id:country-us','Yes'),canonicalKey:'age_at_least_18'};const result=await adapter.prepareFields(page,[approved]);expect(result[0].outcome).toBe('PREPARED');expect(await page.locator('#country-us').getAttribute('aria-selected')).toBe('true');expect(await page.content()).not.toContain('2000-02-29');expect(await page.evaluate(()=>(window as unknown as {submissions:number}).submissions)).toBe(0);
+ }finally{await page.close();}
+});

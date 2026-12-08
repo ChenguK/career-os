@@ -11,6 +11,10 @@ uploads, surveys or submission confirmation are supported. A submission click is
 confirmed application. The target of 50–100 eligible applications per day is a product
 goal, not a measured throughput claim.
 
+Applicant Profile brings personal information, reusable answers, experience and materials
+into collapsible sections. General answer-library links reach Profile; employer-specific
+questions remain in Needs You. See [applicant information and readiness](docs/provider-architecture.md#applicant-information-and-question-readiness).
+
 ## Repository and execution flow
 
 | Directory | Responsibility |

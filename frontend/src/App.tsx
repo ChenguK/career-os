@@ -34,7 +34,7 @@ export default function App() {
 
           <Route path="materials" element={<CareerMaterialsPage />} />
 
-          <Route path="approved-answers" element={<Navigate to="/questions" replace />} />
+          <Route path="approved-answers" element={<Navigate to="/profile#answers" replace />} />
           <Route path="questions" element={<QuestionsPage />} />
 
           <Route path="*" element={<NotFoundPage />} />

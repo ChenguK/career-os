@@ -6,12 +6,20 @@ export interface ReviewItem {
   questionId: number | null;
   questionText: string;
   answerType: string;
+  factualAnswerType?: string;
   required: boolean;
   employerSelectionRequired?: boolean;
   referenceAnswer?: string | null;
   context: QuestionContext | null;
   options: { value: string; label: string }[];
-  state: "UNANSWERED" | "DRAFT" | "APPROVED" | "CHANGED" | "SKIPPED" | "BLOCKED";
+  state:
+    | "UNANSWERED"
+    | "DRAFT"
+    | "APPROVED"
+    | "CHANGED"
+    | "SKIPPED"
+    | "BLOCKED"
+    | "INTERACTION_REQUIRED";
   answer: string | null;
   reason: string;
 }
@@ -25,6 +33,7 @@ export interface ReviewPacket {
   unresolved: number;
   historicalUncertain: boolean;
   automaticallyResolved?: number;
+  interactionRequired?: number;
 }
 const base = (app: number) => `/api/applications/${app}/question-review`;
 export const getQuestionReview = (app: number) =>

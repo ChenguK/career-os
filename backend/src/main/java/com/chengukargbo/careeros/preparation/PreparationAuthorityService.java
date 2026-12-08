@@ -899,7 +899,64 @@ public class PreparationAuthorityService {
     }
 
     /** Conditional answers require full question equivalence, not just a reusable key. */
+    private java.time.Clock decisionClock = java.time.Clock.systemUTC();
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void decisionClock(java.time.Clock clock) {
+        decisionClock = clock;
+    }
+
+    public Authority ageAnswer(String wording, java.time.LocalDate date) {
+        var parsed = ApplicantFactSemanticResolver.ageThreshold(wording);
+        if (parsed.isEmpty()) {
+            return none();
+        }
+        var profile = profiles.findByProfileKey(ApplicantProfile.PRIMARY_PROFILE_KEY).orElse(null);
+        if (profile == null
+                || !profile.isVerified()
+                || profile.getLastVerifiedAt() == null
+                || profile.getDateOfBirth() == null
+                || profile.getDateOfBirth().isAfter(date)) {
+            return none();
+        }
+        String answer = Boolean.toString(parsed.get().answer(profile.getDateOfBirth(), date));
+        boolean conflict =
+                answers.findAll().stream()
+                        .filter(
+                                a ->
+                                        a.effectiveReusable()
+                                                && a.canonicalKey()
+                                                        .equals(parsed.get().canonicalKey()))
+                        .anyMatch(
+                                a ->
+                                        !Objects.equals(
+                                                answer,
+                                                a.resolvedBooleanValue() == null
+                                                        ? Objects.toString(
+                                                                        a.resolvedTextValue(), "")
+                                                                .toLowerCase(Locale.ROOT)
+                                                                .replace("yes", "true")
+                                                                .replace("no", "false")
+                                                        : a.resolvedBooleanValue().toString()));
+        if (conflict) {
+            return new Authority(Source.CONFLICTING_VERIFIED_VALUES, false, null);
+        }
+        return new Authority(
+                Source.DERIVED_VERIFIED_VALUE,
+                true,
+                answer,
+                List.of(
+                        new FactComponent(
+                                parsed.get().canonicalKey(),
+                                answer,
+                                Source.DERIVED_VERIFIED_VALUE.name(),
+                                profileVersion() + ":decision:" + date)));
+    }
+
     public Authority resolve(String key, String questionText) {
+        if (key != null && key.startsWith("age_")) {
+            return ageAnswer(questionText, java.time.LocalDate.now(decisionClock));
+        }
         if (key == null) {
             return none();
         }

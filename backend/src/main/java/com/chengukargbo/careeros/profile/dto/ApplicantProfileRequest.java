@@ -60,7 +60,53 @@ public record ApplicantProfileRequest(
         Boolean willingToTravel,
         @Size(max = 12000, message = "Cover Letter Instructions must not exceed 12000 characters")
                 String coverLetterInstructions,
-        NarrativePolicy narrativePolicy) {
+        NarrativePolicy narrativePolicy,
+        java.time.LocalDate dateOfBirth) {
+    public ApplicantProfileRequest(
+            String firstName,
+            String lastName,
+            String preferredName,
+            String email,
+            String phone,
+            String city,
+            String stateRegion,
+            String country,
+            String postalCode,
+            String portfolioUrl,
+            String githubUrl,
+            String linkedinUrl,
+            String defaultResumeVersion,
+            RemoteType preferredWorkArrangement,
+            BigDecimal minimumSalary,
+            String salaryCurrency,
+            Boolean willingToRelocate,
+            Boolean willingToTravel,
+            String coverLetterInstructions,
+            NarrativePolicy narrativePolicy) {
+        this(
+                firstName,
+                lastName,
+                preferredName,
+                email,
+                phone,
+                city,
+                stateRegion,
+                country,
+                postalCode,
+                portfolioUrl,
+                githubUrl,
+                linkedinUrl,
+                defaultResumeVersion,
+                preferredWorkArrangement,
+                minimumSalary,
+                salaryCurrency,
+                willingToRelocate,
+                willingToTravel,
+                coverLetterInstructions,
+                narrativePolicy,
+                null);
+    }
+
     public ApplicantProfileRequest(
             String firstName,
             String lastName,

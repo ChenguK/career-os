@@ -36,4 +36,14 @@ public class ApplicantProfileController {
     public ApplicantProfileResponse verifyCurrent() {
         return profileService.verifyCurrent();
     }
+
+    @org.springframework.web.bind.annotation.ExceptionHandler(
+            org.springframework.http.converter.HttpMessageNotReadableException.class)
+    public org.springframework.http.ResponseEntity<java.util.Map<String, String>> invalidInput() {
+        return org.springframework.http.ResponseEntity.badRequest()
+                .body(
+                        java.util.Map.of(
+                                "message",
+                                "The profile contains an invalid value. Date of birth must be a real calendar date in YYYY-MM-DD format."));
+    }
 }

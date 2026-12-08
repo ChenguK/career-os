@@ -20,6 +20,7 @@ vi.mock("../api/applicantProfileApi", () => ({
 }));
 vi.mock("../api/careerMaterialsApi",()=>({getCareerMaterials:vi.fn(),uploadCareerMaterial:vi.fn(),setDefaultCareerMaterial:vi.fn(),deactivateCareerMaterial:vi.fn(),deleteCareerMaterial:vi.fn(),careerMaterialDownloadUrl:(id:number)=>`/api/applicant-profile/materials/${id}/download`}));
 
+vi.mock("../../answers/api/approvedAnswersApi",()=>({getApprovedAnswers:vi.fn(async()=>[]),approveAnswer:vi.fn(),createApprovedAnswer:vi.fn(),deleteApprovedAnswer:vi.fn(),revokeAnswer:vi.fn(),updateApprovedAnswer:vi.fn()}));
 const emptyProfile: ApplicantProfile = {
   exists: false, id: null, firstName: null, lastName: null,
   preferredName: null, email: null, phone: null, city: null,
@@ -179,4 +180,8 @@ describe("ApplicantProfilePage", () => {
     expect(screen.getByRole("link", { name: "View all materials" })).toHaveAttribute("href", "/materials");
     expect(screen.getByRole("link", { name: "Manage Materials" })).toHaveAttribute("href", "/materials");
   });
+});
+
+it('keeps DOB and existing profile edits when collapsing sections and saves a calendar date only',async()=>{
+ vi.mocked(getApplicantProfile).mockResolvedValue({...savedProfile,dateOfBirth:null});vi.mocked(saveApplicantProfile).mockResolvedValue({...savedProfile,dateOfBirth:'2008-02-29',verified:true});vi.mocked(getCareerMaterials).mockResolvedValue([]);render(<MemoryRouter><ApplicantProfilePage /></MemoryRouter>);const personal=await screen.findByText(/Personal & Contact Information/);await userEvent.click(personal);const birth=screen.getByLabelText('Date of birth (optional)');await userEvent.type(birth,'2008-02-29');await userEvent.click(personal);await userEvent.click(screen.getByText(/Employment Preferences —/));expect(birth).toHaveValue('2008-02-29');await userEvent.click(screen.getByRole('button',{name:'Save profile'}));await waitFor(()=>expect(saveApplicantProfile).toHaveBeenCalledWith(expect.objectContaining({dateOfBirth:'2008-02-29',firstName:savedProfile.firstName,email:savedProfile.email})));
 });

@@ -122,9 +122,7 @@ public class ApplicantFactResolutionService {
     }
 
     public PreparationAuthorityService.Authority resolve(ObservedQuestion q, String key) {
-        if (!ordinary(q)
-                || q.getFieldEvidence() != null
-                        && q.getFieldEvidence().requiresStructuredSelection()) {
+        if (!ordinary(q)) {
             return authority.resolve((String) null);
         }
         if (key != null
@@ -338,6 +336,26 @@ public class ApplicantFactResolutionService {
     }
 
     public boolean staleExperienceAnswer(Long app, ObservedQuestion question, String answer) {
+        if (answer == null || answer.isBlank()) {
+            return false;
+        }
+        if (ApplicantFactSemanticResolver.ageThreshold(question.getQuestionText()).isPresent()) {
+            var current = resolve(question, identify(question).canonicalKey());
+            if (current.source()
+                    == PreparationAuthorityService.Source.CONFLICTING_VERIFIED_VALUES) {
+                return true;
+            }
+            if (current.available()) {
+                if (Objects.equals(current.safeValue(), answer)) {
+                    return false;
+                }
+                var before = options.resolve(question, answer);
+                var now = options.resolve(question, current.safeValue());
+                return !(before.available()
+                        && now.available()
+                        && Objects.equals(before.executableValue(), now.executableValue()));
+            }
+        }
         return authority.staleExperienceAnswer(
                 app, question.getExternalQuestionId(), question.getQuestionText(), answer);
     }

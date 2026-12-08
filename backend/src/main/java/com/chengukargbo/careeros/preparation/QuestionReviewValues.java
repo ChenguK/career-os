@@ -47,13 +47,24 @@ final class QuestionReviewValues {
                     yield value;
                 }
                 case SINGLE_SELECT ->
-                        q.getOptions().stream()
-                                        .anyMatch(
-                                                o ->
-                                                        o.isActive()
-                                                                && o.getOptionValue().equals(value))
+                        (q.getContext() == null
+                                                || q.getContext().classification()
+                                                        == com.chengukargbo.careeros.questions
+                                                                .QuestionContext.FormClassification
+                                                                .APPLICATION)
+                                        && ApplicantFactSemanticResolver.ageThreshold(
+                                                        q.getQuestionText())
+                                                .isPresent()
+                                        && Set.of("true", "false").contains(value)
                                 ? value
-                                : null;
+                                : q.getOptions().stream()
+                                                .anyMatch(
+                                                        o ->
+                                                                o.isActive()
+                                                                        && o.getOptionValue()
+                                                                                .equals(value))
+                                        ? value
+                                        : null;
                 case MULTI_SELECT -> {
                     String[] values = JSON.readValue(value, String[].class);
                     yield values.length > 0

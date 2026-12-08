@@ -33,7 +33,11 @@ function displayValue(answer: ApprovedAnswer): string {
   return "Unknown / unanswered";
 }
 
-export default function ApprovedAnswersPage() {
+export default function ApprovedAnswersPage({
+  embedded = false,
+  onAnswersChange,
+}: { embedded?: boolean; onAnswersChange?: (answers: ApprovedAnswer[]) => void } = {}) {
+  const Container = embedded ? "section" : "main";
   const [answers, setAnswers] = useState<ApprovedAnswer[]>([]);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -41,6 +45,9 @@ export default function ApprovedAnswersPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
+  useEffect(() => {
+    onAnswersChange?.(answers);
+  }, [answers, onAnswersChange]);
   useEffect(() => {
     let cancelled = false;
     getApprovedAnswers()
@@ -127,17 +134,17 @@ export default function ApprovedAnswersPage() {
 
   if (isLoading) {
     return (
-      <main className="approved-answers-page">
+      <Container className="approved-answers-page">
         <p>Loading approved answers...</p>
-      </main>
+      </Container>
     );
   }
 
   return (
-    <main className="approved-answers-page">
+    <Container className="approved-answers-page">
       <header>
         <p>Career OS</p>
-        <h1>Approved Answers</h1>
+        {embedded ? <h2>Reusable Questions &amp; Answers</h2> : <h1>Approved Answers</h1>}
         <p>
           Remember answers you have explicitly reviewed. CareerOS does not use these answers in
           applications automatically.
@@ -230,6 +237,6 @@ export default function ApprovedAnswersPage() {
           </div>
         )}
       </section>
-    </main>
+    </Container>
   );
 }

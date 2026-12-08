@@ -73,10 +73,6 @@ export default function AppLayout() {
             </div>
           )}
         </div>
-
-        <NavLink to="/questions" className={({ isActive }) => (isActive ? "active" : undefined)}>
-          Questions &amp; Answers
-        </NavLink>
       </nav>
 
       <Outlet />

@@ -182,4 +182,17 @@ class ApplicantProfileServiceTest {
         }
         return profile;
     }
+    @Test void dobValidationAndPrivateSerializationUseDateOnlyAndPreserveNullCompatibility() throws Exception {
+        var json = new tools.jackson.databind.ObjectMapper();
+        var original = ApplicantProfileResponse.empty();
+        assertThat(json.writeValueAsString(original)).doesNotContain("dateOfBirth");
+        var values=(tools.jackson.databind.node.ObjectNode)json.readTree("{\"firstName\":\"Synthetic\",\"lastName\":\"Applicant\",\"email\":\"fixture@example.invalid\",\"salaryCurrency\":\"USD\"}");
+        for(String invalid:java.util.List.of(java.time.LocalDate.now(java.time.ZoneOffset.UTC).plusDays(1).toString(),"1800-01-01")) {
+            values.put("dateOfBirth",invalid);
+            var request=json.treeToValue(values,ApplicantProfileRequest.class);
+            assertThatThrownBy(()->profileService.save(request)).isInstanceOf(BusinessValidationException.class).hasMessageContaining("Date of birth");
+        }
+        values.put("dateOfBirth","2008-02-30");assertThatThrownBy(()->json.treeToValue(values,ApplicantProfileRequest.class)).isInstanceOf(Exception.class);
+    }
+
 }

@@ -34,7 +34,69 @@ public record ApplicantProfileResponse(
         boolean verified,
         OffsetDateTime lastVerifiedAt,
         OffsetDateTime createdAt,
-        OffsetDateTime updatedAt) {
+        OffsetDateTime updatedAt,
+        @com.fasterxml.jackson.annotation.JsonInclude(
+                        com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                java.time.LocalDate dateOfBirth) {
+    public ApplicantProfileResponse(
+            boolean exists,
+            Long id,
+            String firstName,
+            String lastName,
+            String preferredName,
+            String email,
+            String phone,
+            String city,
+            String stateRegion,
+            String country,
+            String postalCode,
+            String portfolioUrl,
+            String githubUrl,
+            String linkedinUrl,
+            String defaultResumeVersion,
+            Long defaultResumeMaterialId,
+            RemoteType preferredWorkArrangement,
+            BigDecimal minimumSalary,
+            String salaryCurrency,
+            Boolean willingToRelocate,
+            Boolean willingToTravel,
+            String coverLetterInstructions,
+            NarrativePolicy narrativePolicy,
+            boolean verified,
+            OffsetDateTime lastVerifiedAt,
+            OffsetDateTime createdAt,
+            OffsetDateTime updatedAt) {
+        this(
+                exists,
+                id,
+                firstName,
+                lastName,
+                preferredName,
+                email,
+                phone,
+                city,
+                stateRegion,
+                country,
+                postalCode,
+                portfolioUrl,
+                githubUrl,
+                linkedinUrl,
+                defaultResumeVersion,
+                defaultResumeMaterialId,
+                preferredWorkArrangement,
+                minimumSalary,
+                salaryCurrency,
+                willingToRelocate,
+                willingToTravel,
+                coverLetterInstructions,
+                narrativePolicy,
+                verified,
+                lastVerifiedAt,
+                createdAt,
+                updatedAt,
+                null);
+    }
+
     public ApplicantProfileResponse(
             boolean exists,
             Long id,
@@ -151,6 +213,7 @@ public record ApplicantProfileResponse(
                 profile.isVerified(),
                 profile.getLastVerifiedAt(),
                 profile.getCreatedAt(),
-                profile.getUpdatedAt());
+                profile.getUpdatedAt(),
+                profile.getDateOfBirth());
     }
 }

@@ -415,7 +415,7 @@ class ApplicantFactResolutionPostgresTest {
     }
     @Test void structuredAutocompleteCannotBecomeReadyFromTypedProfileText(){
         observe(List.of(new QuestionInput("id:location-input","Current location",AnswerType.TEXT,true,"application",0,List.of(),null,null,new ApplicantFieldEvidence("Current location","location","location-input","text",null,null,null,null,"AUTOCOMPLETE"))));
-        assertThat(plans.get(app).items().getFirst().status()).isEqualTo(AtsPreparationPlanDtos.ItemStatus.UNSUPPORTED);assertThat(review.get(app).items()).isEmpty();assertThat(review.get(app).automaticallyResolved()).isEqualTo(1);
+        assertThat(plans.get(app).items().getFirst().status()).isEqualTo(AtsPreparationPlanDtos.ItemStatus.UNSUPPORTED);assertThat(review.get(app).interactionRequired()).isEqualTo(1);assertThat(review.get(app).unresolved()).isZero();
         assertThat(facts.get(app).getFirst().requiresHumanConfirmation()).isTrue();
         assertThat(facts.referenceValue(facts.currentQuestion(app,"id:location-input").orElseThrow())).isEqualTo("Reading, Pennsylvania");
         assertThat(workflow.get(app).humanRequests()).isEmpty();
@@ -431,7 +431,7 @@ class ApplicantFactResolutionPostgresTest {
         tasks.reconcileQueue(app);entities.flush();
         assertThat(jdbc.queryForObject("select state from application_human_review_tasks where application_id=? and external_control_id=?",String.class,app,locationId)).isEqualTo("RESOLVED");
         assertThat(jdbc.queryForObject("select e.safe_metadata_json->>'browserControlStillRequiresAssistance' from human_intervention_events e join application_human_review_tasks t on t.id=e.human_review_task_id where t.application_id=? and t.external_control_id=? and e.event_type='SYSTEM_FACT_RESOLVED'",String.class,app,locationId)).isEqualTo("true");
-        assertThat(review.get(app).items()).extracting(QuestionReviewService.Item::externalId).containsExactly("motivation");
+        assertThat(review.get(app).items().stream().filter(i->!i.employerSelectionRequired()).toList()).extracting(QuestionReviewService.Item::externalId).containsExactly("motivation");
         assertThat(workflow.get(app).humanRequests()).extracting(PreparationWorkflowDtos.HumanRequest::requirementId).containsExactly("motivation");
         assertThat(workflow.get(app).state()).isEqualTo(PreparationWorkflowDtos.WorkflowState.WAITING_FOR_USER_INPUT);
         assertThat(plans.get(app).items().getFirst().status()).isEqualTo(AtsPreparationPlanDtos.ItemStatus.UNSUPPORTED);
@@ -574,4 +574,29 @@ class ApplicantFactResolutionPostgresTest {
         assertThat(plans.get(app).summary().blockedRequired()).isZero();tasks.reconcileQueue(app,batch);
         assertThat(jdbc.queryForObject("select state from application_human_review_tasks where id=?",String.class,task.id())).isEqualTo("PENDING");assertNoExecution();
     }
+    QuestionInput ageControl(String interaction, boolean observedOptions) {
+        String label="Are you 18 years of age or older?";
+        return new QuestionInput("id:question_7359940009",label,AnswerType.SINGLE_SELECT,true,"application",0,observedOptions?List.of(new OptionInput("yes-id","yes-value","Yes",0),new OptionInput("no-id","no-value","No",1)):List.of(),null,null,new ApplicantFieldEvidence(label,null,"question_7359940009","text","off",null,null,"Select...",interaction,null,null,null,new ApplicantFieldEvidence.Constraints(true,null,null,null,null,null,false)));
+    }
+    @Test void cogAgeMissingDobCanBeAnsweredLocallyBeforeEmployerSelection(){
+        observe(List.of(ageControl("AUTOCOMPLETE",false)));var packet=review.get(app);assertThat(packet.unresolved()).isEqualTo(1);var item=packet.items().getFirst();assertThat(item.employerSelectionRequired()).isFalse();assertThat(item.factualAnswerType()).isEqualTo("BOOLEAN");var write=new QuestionReviewService.Write(item.externalId(),item.fingerprint(),"true");review.save(app,write);review.approve(app,write);assertThat(queue.all(app).getFirst().approvedAnswer()).isEqualTo("true");assertThat(review.get(app).interactionRequired()).isEqualTo(1);assertThat(review.get(app).unresolved()).isZero();assertThat(plans.get(app).items().getFirst().status()).isEqualTo(AtsPreparationPlanDtos.ItemStatus.UNSUPPORTED);assertNoExecution();
+    }
+    @Test void verifiedDobResolvesCogFactButDoesNotPretendAnUnobservedOptionWasSelected(){
+        jdbc.update("update applicant_profiles set date_of_birth=date '2000-01-01' where profile_key='PRIMARY'");entities.clear();observe(List.of(ageControl("AUTOCOMPLETE",false)));var packet=review.get(app);assertThat(packet.unresolved()).isZero();assertThat(packet.interactionRequired()).isEqualTo(1);assertThat(packet.items().getFirst().referenceAnswer()).isEqualTo("true");assertThat(packet.items().getFirst().state()).isEqualTo("INTERACTION_REQUIRED");assertThat(queue.all(app)).noneMatch(q->q.approvedAnswer()!=null);assertNoExecution();
+        observe(List.of(ageControl("ACCESSIBLE_COMBOBOX",true)));assertThat(plans.get(app).items().getFirst().status()).as(plans.get(app).items().getFirst().toString()+" facts="+facts.get(app)).isEqualTo(AtsPreparationPlanDtos.ItemStatus.READY);assertThat(plans.get(app).items().getFirst().safeValue()).contains("yes-id","yes-value").doesNotContain("2000-01-01");assertThat(review.get(app).items()).isEmpty();assertNoExecution();
+    }
+    @Test void correctingDobDoesNotRewriteAnEarlierApprovedAnswer(){
+        observe(List.of(ageControl("AUTOCOMPLETE",false)));var item=review.get(app).items().getFirst();var write=new QuestionReviewService.Write(item.externalId(),item.fingerprint(),"false");review.save(app,write);review.approve(app,write);String before=jdbc.queryForObject("select md5(coalesce(string_agg(to_jsonb(h)::text, '' order by id),'')) from application_question_answer_history h where application_id=?",String.class,app);jdbc.update("update applicant_profiles set date_of_birth=date '2000-01-01' where profile_key='PRIMARY'");entities.clear();assertThat(review.get(app).items().getFirst().state()).isEqualTo("CHANGED");assertThat(queue.all(app).getFirst().approvedAnswer()).isEqualTo("false");assertThat(jdbc.queryForObject("select md5(coalesce(string_agg(to_jsonb(h)::text, '' order by id),'')) from application_question_answer_history h where application_id=?",String.class,app)).isEqualTo(before);assertNoExecution();
+    }
+
+    @Autowired com.chengukargbo.careeros.profile.ApplicantProfileService profileService;
+    @Test void profileDobPersistsVersionsAndClearsWithoutChangingEmployerHistory()throws Exception {
+        var json=new tools.jackson.databind.ObjectMapper();
+        var input=(tools.jackson.databind.node.ObjectNode)json.valueToTree(profileService.findCurrent());input.put("dateOfBirth","2008-02-29");
+        // Request uses the existing editable fields only; response-only fields are not update inputs.
+        var request=new com.chengukargbo.careeros.profile.dto.ApplicantProfileRequest("Synthetic","Applicant",null,"fixture218@example.invalid",null,null,null,null,null,null,null,null,null,com.chengukargbo.careeros.jobs.RemoteType.UNKNOWN,null,"USD",null,null,null,com.chengukargbo.careeros.profile.ApplicantProfile.NarrativePolicy.ASK_ME,java.time.LocalDate.of(2008,2,29));
+        long versions=jdbc.queryForObject("select count(*) from applicant_profile_versions",Long.class);var saved=profileService.save(request);entities.flush();entities.clear();assertThat(saved.dateOfBirth()).isEqualTo(java.time.LocalDate.of(2008,2,29));assertThat(profileService.findCurrent().dateOfBirth()).isEqualTo(saved.dateOfBirth());assertThat(saved.verified()).isTrue();assertThat(jdbc.queryForObject("select count(*) from applicant_profile_versions",Long.class)).isEqualTo(versions+1);
+        var person=entities.find(com.chengukargbo.careeros.profile.ApplicantProfile.class,saved.id());person.setDateOfBirth(java.time.LocalDate.of(2009,2,28));assertThat(person.isVerified()).isFalse();entities.clear();assertNoExecution();
+    }
+
 }

@@ -56,6 +56,20 @@ public class CanonicalQuestionKeyService {
 
     public CanonicalKey require(String raw) {
         String key = normalize(raw);
+        var age =
+                java.util.regex.Pattern.compile("^age_(at_least|under)_([1-9][0-9]{0,2})$")
+                        .matcher(key);
+        if (age.matches() && Integer.parseInt(age.group(2)) <= 125) {
+            return new CanonicalKey(
+                    key,
+                    "Are you "
+                            + (age.group(1).equals("under") ? "under " : "at least ")
+                            + age.group(2)
+                            + "?",
+                    AnswerType.BOOLEAN,
+                    Classification.VERIFIED_REUSABLE,
+                    Set.of("DERIVED_PROFILE"));
+        }
         return all().stream()
                 .filter(x -> x.key().equals(key))
                 .findFirst()

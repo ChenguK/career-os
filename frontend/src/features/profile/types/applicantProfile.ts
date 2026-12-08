@@ -3,6 +3,7 @@ import type { RemoteType } from "../../jobs/types/job";
 export interface ApplicantProfile {
   exists: boolean;
   id: number | null;
+  dateOfBirth?: string | null;
   firstName: string | null;
   lastName: string | null;
   preferredName: string | null;
@@ -34,6 +35,7 @@ export type NarrativePolicy =
   "ALWAYS_WHEN_AVAILABLE" | "ONLY_WHEN_PROVIDER_REQUIRED" | "ASK_ME" | "NEVER";
 
 export interface ApplicantProfileInput {
+  dateOfBirth?: string | null;
   firstName: string;
   lastName: string;
   preferredName: string;
@@ -57,6 +59,7 @@ export interface ApplicantProfileInput {
 }
 
 export const emptyApplicantProfileInput: ApplicantProfileInput = {
+  dateOfBirth: null,
   firstName: "",
   lastName: "",
   preferredName: "",
@@ -81,6 +84,7 @@ export const emptyApplicantProfileInput: ApplicantProfileInput = {
 
 export function profileToInput(profile: ApplicantProfile): ApplicantProfileInput {
   return {
+    dateOfBirth: profile.dateOfBirth ?? null,
     firstName: profile.firstName ?? "",
     lastName: profile.lastName ?? "",
     preferredName: profile.preferredName ?? "",
