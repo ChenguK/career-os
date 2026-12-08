@@ -1239,3 +1239,4 @@ ul.resume-routing-chips > li {
 .add-application-drawer label { display: grid; gap: .4rem; margin-block: 1rem; }
 .add-application-drawer input, .add-application-drawer textarea, .add-application-drawer select { max-width: 100%; box-sizing: border-box; }
 .add-application-drawer textarea { width: 100%; min-height: 10rem; }
+.add-application-drawer .intake-inputs { border: 0; padding: 0; margin: 0; min-width: 0; }

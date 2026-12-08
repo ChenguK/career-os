@@ -44,7 +44,11 @@ export default function AddApplicationDrawer({
     );
   const [text, setText] = useState(""),
     [url, setUrl] = useState(""),
+    [pastedUrl, setPastedUrl] = useState(""),
     [manualCompany, setManualCompany] = useState("");
+  const sourceRevision = useRef(0),
+    pastedCaptureUrl = useRef<string | null>(null);
+  const [observedStatus, setObservedStatus] = useState<IntakeStatus | null>(null);
   const [manualMounted, setManualMounted] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -61,8 +65,18 @@ export default function AddApplicationDrawer({
       [method]: typeof value === "function" ? value(current[method] ?? []) : value,
     }));
   }
-  const [candidates, setCandidates] = useState<NonNullable<UrlIntakeResult["candidates"]>>([]),
-    [selectedCandidate, setSelectedCandidate] = useState("");
+  const [candidateSets, setCandidateSets] = useState<
+    Partial<Record<Method, NonNullable<UrlIntakeResult["candidates"]>>>
+  >({});
+  const [candidateChoices, setCandidateChoices] = useState<Partial<Record<Method, string>>>({});
+  const candidates = candidateSets[method] ?? [],
+    selectedCandidate = candidateChoices[method] ?? "";
+  function setCandidates(value: NonNullable<UrlIntakeResult["candidates"]>) {
+    setCandidateSets((current) => ({ ...current, [method]: value }));
+  }
+  function setSelectedCandidate(value: string) {
+    setCandidateChoices((current) => ({ ...current, [method]: value }));
+  }
   const [capturedSessionId, setCapturedSessionId] = useState<string | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(() => {
       const id = recovery.get("intakeId");
@@ -83,6 +97,7 @@ export default function AddApplicationDrawer({
   }, [open]);
   function close() {
     if (!saving.current) {
+      sourceRevision.current++;
       dialog.current?.close?.();
       setOpen(false);
       trigger.current?.focus();
@@ -102,12 +117,16 @@ export default function AddApplicationDrawer({
     setOpen(false);
     setText("");
     setUrl("");
+    setPastedUrl("");
+    pastedCaptureUrl.current = null;
+    sourceRevision.current++;
     setDrafts({});
     setMissing({});
     setSessionId(null);
     setCapturedSessionId(null);
-    setCandidates([]);
-    setSelectedCandidate("");
+    setCandidateSets({});
+    setCandidateChoices({});
+    setObservedStatus(null);
     setRestriction("");
     setManualMounted(false);
     setManualCompany("");
@@ -122,7 +141,7 @@ export default function AddApplicationDrawer({
       ...(distinctOpportunity ? { distinctOpportunity: true } : {}),
     };
     const result =
-      capturedSessionId && method !== "Enter Manually" && value.input.applicationUrl
+      capturedSessionId && method === "Paste URL" && value.input.applicationUrl
         ? (
             await apiRequest<IntakeStatus>(
               `/api/jobs/url-intake/sessions/${capturedSessionId}/approve`,
@@ -168,16 +187,19 @@ export default function AddApplicationDrawer({
       return;
     }
     saving.current = true;
+    const revision = sourceRevision.current;
     setBusy(true);
     setError("");
     try {
       await work();
     } catch (e) {
-      setError(
-        e instanceof Error
-          ? e.message
-          : "The application could not be saved. Your input is preserved.",
-      );
+      if (revision === sourceRevision.current) {
+        setError(
+          e instanceof Error
+            ? e.message
+            : "The application could not be saved. Your input is preserved.",
+        );
+      }
     } finally {
       saving.current = false;
       setBusy(false);
@@ -209,6 +231,7 @@ export default function AddApplicationDrawer({
     }
   }
   const receiveSession = useEffectEvent(async (status: IntakeStatus) => {
+    setObservedStatus(status);
     if (!url) {
       setUrl(status.url);
     }
@@ -223,6 +246,8 @@ export default function AddApplicationDrawer({
       const value = status.result ? observedDraft(status.result, status.url) : null;
       setMethod("Paste Details");
       setSessionId(null);
+      setPastedUrl(status.url);
+      pastedCaptureUrl.current = status.url;
       setText(value?.input.jobDescription ?? "");
       if (value) {
         setDrafts((current) => ({ ...current, "Paste Details": value }));
@@ -258,9 +283,10 @@ export default function AddApplicationDrawer({
         return;
       }
       pending = true;
+      const revision = sourceRevision.current;
       try {
         const status = await apiRequest<IntakeStatus>(`/api/jobs/url-intake/sessions/${sessionId}`);
-        if (!live) {
+        if (!live || revision !== sourceRevision.current) {
           return;
         }
         await receiveSession(status);
@@ -280,9 +306,15 @@ export default function AddApplicationDrawer({
     };
   }, [open, sessionId, method]);
   function pasteFallback() {
-    if (draft) {
+    sourceRevision.current++;
+    if (draft && !text) {
       setDrafts((current) => ({ ...current, "Paste Details": current["Paste Details"] ?? draft }));
     }
+    if (!text && !pastedUrl) {
+      setPastedUrl(url);
+      pastedCaptureUrl.current = url;
+    }
+    setSessionId(null);
     setMethod("Paste Details");
     setRestriction("");
     if (draft?.input.jobDescription && !text) {
@@ -335,277 +367,315 @@ export default function AddApplicationDrawer({
             Close
           </button>
         </header>
-        <div role="group" aria-label="Application entry method">
-          {methods.map((name) => (
-            <button
-              type="button"
-              key={name}
-              aria-pressed={method === name}
-              disabled={busy}
-              onClick={() => {
-                setMethod(name);
-                if (name === "Enter Manually") {
-                  setManualMounted(true);
-                }
-              }}
-            >
-              {name}
-            </button>
-          ))}
-        </div>
-        <div
-          hidden={
-            method !== "Paste Details" || (!!draft && questions.length > 0) || candidates.length > 0
-          }
-        >
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void run(async () => {
-                const value = extractApplication(text, url);
-                const sameOpportunity =
-                  draft &&
-                  (!!value.company ||
-                    !!value.input.positionTitle ||
-                    draft.input.source === "Applicant-reviewed URL intake") &&
-                  (!value.company ||
-                    !draft.company ||
-                    value.company.toLowerCase() === draft.company.toLowerCase()) &&
-                  (!value.input.positionTitle ||
-                    !draft.input.positionTitle ||
-                    value.input.positionTitle.toLowerCase() ===
-                      draft.input.positionTitle.toLowerCase());
-                if (sameOpportunity) {
-                  if (draft?.company && !value.company) {
-                    value.company = draft.company;
+        <fieldset disabled={busy} className="intake-inputs">
+          <div role="group" aria-label="Application entry method">
+            {methods.map((name) => (
+              <button
+                type="button"
+                key={name}
+                aria-pressed={method === name}
+                disabled={busy}
+                onClick={() => {
+                  sourceRevision.current++;
+                  recoverPasted.current = false;
+                  setError("");
+                  setMethod(name);
+                  if (name === "Enter Manually") {
+                    setManualMounted(true);
                   }
-                  if (draft && !value.input.positionTitle) {
-                    value.input.positionTitle = draft.input.positionTitle;
-                  }
-                  if (draft && !value.input.location) {
-                    value.input.location = draft.input.location;
-                  }
-                  if (draft?.salaryAnswered && !value.salaryAnswered) {
-                    value.salary = draft.salary;
-                    value.salaryAnswered = true;
-                    Object.assign(value.input, salaryFields(draft.salary));
-                  }
-                  if (draft?.arrangementAnswered && !value.arrangementAnswered) {
-                    value.arrangementAnswered = true;
-                    value.input.remoteType = draft.input.remoteType;
-                  }
-                }
-                await resolve(value);
-              });
-            }}
-          >
-            <label>
-              Paste the job description
-              <textarea
-                required
-                maxLength={200000}
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-              />
-            </label>
-            <label>
-              Original posting URL (optional)
-              <input
-                type="url"
-                maxLength={1000}
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-              />
-            </label>
-            {!draft || !questions.length ? (
-              <button disabled={busy} type="submit">
-                Extract Application Details
-              </button>
-            ) : null}
-          </form>
-        </div>
-        <div
-          hidden={
-            method !== "Paste URL" || (!!draft && questions.length > 0) || candidates.length > 0
-          }
-        >
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void run(async () => {
-                setRestriction("");
-                const result = await apiRequest<UrlIntakeResult | IntakeStatus>(
-                  "/api/jobs/url-intake",
-                  {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ url, collectOnly: true }),
-                  },
-                );
-                if ("sessionId" in result) {
-                  setSessionId(result.sessionId);
-                } else {
-                  await acceptResult(result);
-                }
-              });
-            }}
-          >
-            <label>
-              Job posting or application URL
-              <input
-                required
-                type="url"
-                maxLength={1000}
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-              />
-            </label>
-            {!draft || !questions.length ? (
-              <button type="submit" disabled={busy || !!sessionId}>
-                Extract Application Details
-              </button>
-            ) : null}
-          </form>
-          {restriction && (
-            <section>
-              <h3>We couldn't read this page.</h3>
-              <p>{restriction}</p>
-              <p>You can paste the job description instead. Your original link is saved.</p>
-              <button type="button" onClick={pasteFallback}>
-                Paste Details
-              </button>
-            </section>
-          )}
-          {sessionId && <JobIntakePanel id={sessionId} onFallback={pasteFallback} collectionOnly />}
-        </div>
-        {candidates.length > 0 && (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (selectedCandidate === "new") {
-                setCandidates([]);
-                if (draft && !draft.input.applicationUrl) {
-                  void run(async () => {
-                    await persist(draft, true);
-                  });
-                } else {
-                  if (draft) {
-                    setQuestions(["url"]);
-                  }
-                  setError("Provide the unique posting URL for the different opportunity.");
-                }
-                return;
-              }
-              const candidate = candidates.find((c) => String(c.job.id) === selectedCandidate);
-              if (!candidate) {
-                setError("Choose the matching application or a different opportunity.");
-                return;
-              }
-              void run(() =>
-                saved({
-                  state: "EXISTING_JOB_FOUND",
-                  message: "Already in Tracker.",
-                  job: candidate.job,
-                  applicationId: candidate.applicationId,
-                  provider: null,
-                  postingUrl: candidate.job.applicationUrl,
-                  sourceUrl: url,
-                  observedAt: null,
-                  missing: [],
-                  eligibility: null,
-                }),
-              );
-            }}
-          >
-            <label>
-              Which application is already in Tracker?
-              <select
-                required
-                value={selectedCandidate}
-                onChange={(e) => setSelectedCandidate(e.target.value)}
+                }}
               >
-                <option value="">Choose</option>
-                {candidates.map((c) => (
-                  <option key={c.job.id} value={c.job.id}>
-                    {c.job.companyName} — {c.job.positionTitle} — {c.status} —{" "}
-                    {new Date(c.job.createdAt).toLocaleString()}
-                  </option>
-                ))}
-                <option value="new">This is a different opportunity</option>
-              </select>
-            </label>
-            <button type="submit" disabled={busy}>
-              Continue
-            </button>
-          </form>
-        )}
-        {method !== "Enter Manually" && !candidates.length && draft && questions.length > 0 && (
-          <>
-            <MissingApplicationDetails
-              draft={draft}
-              questions={questions}
-              busy={busy}
-              setDraft={setDraft}
+                {name}
+              </button>
+            ))}
+          </div>
+          <div
+            hidden={
+              method !== "Paste Details" ||
+              (!!draft && questions.length > 0) ||
+              candidates.length > 0
+            }
+          >
+            <form
               onSubmit={(e) => {
                 e.preventDefault();
                 void run(async () => {
-                  if (missingDetails(draft).length) {
-                    throw new Error(
-                      "Answer the remaining questions, or choose Not listed / Not specified.",
-                    );
+                  const value = extractApplication(text, pastedUrl);
+                  const sameOpportunity =
+                    draft &&
+                    (text === draft.input.jobDescription ||
+                      pastedCaptureUrl.current === pastedUrl) &&
+                    (!!value.company ||
+                      !!value.input.positionTitle ||
+                      draft.input.source === "Applicant-reviewed URL intake") &&
+                    (!value.company ||
+                      !draft.company ||
+                      value.company.toLowerCase() === draft.company.toLowerCase()) &&
+                    (!value.input.positionTitle ||
+                      !draft.input.positionTitle ||
+                      value.input.positionTitle.toLowerCase() ===
+                        draft.input.positionTitle.toLowerCase());
+                  if (sameOpportunity) {
+                    if (draft?.company && !value.company) {
+                      value.company = draft.company;
+                    }
+                    if (draft && !value.input.positionTitle) {
+                      value.input.positionTitle = draft.input.positionTitle;
+                    }
+                    if (draft && !value.input.location) {
+                      value.input.location = draft.input.location;
+                    }
+                    if (draft?.salaryAnswered && !value.salaryAnswered) {
+                      value.salary = draft.salary;
+                      value.salaryAnswered = true;
+                      Object.assign(value.input, salaryFields(draft.salary));
+                    }
+                    if (draft?.arrangementAnswered && !value.arrangementAnswered) {
+                      value.arrangementAnswered = true;
+                      value.input.remoteType = draft.input.remoteType;
+                    }
                   }
-                  await persist(draft);
+                  await resolve(value);
                 });
               }}
-            />
-            {method === "Paste Details" && (
-              <button type="button" disabled={busy} onClick={() => setQuestions([])}>
-                Edit pasted text
-              </button>
+            >
+              <label>
+                Paste the job description
+                <textarea
+                  required
+                  maxLength={200000}
+                  value={text}
+                  onChange={(e) => {
+                    sourceRevision.current++;
+                    setText(e.target.value);
+                  }}
+                />
+              </label>
+              <label>
+                Original posting URL (optional)
+                <input
+                  type="url"
+                  maxLength={1000}
+                  value={pastedUrl}
+                  onChange={(e) => {
+                    sourceRevision.current++;
+                    pastedCaptureUrl.current = null;
+                    setPastedUrl(e.target.value);
+                  }}
+                />
+              </label>
+              {!draft || !questions.length ? (
+                <button disabled={busy} type="submit">
+                  Extract Application Details
+                </button>
+              ) : null}
+            </form>
+          </div>
+          <div
+            hidden={
+              method !== "Paste URL" || (!!draft && questions.length > 0) || candidates.length > 0
+            }
+          >
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void run(async () => {
+                  const revision = sourceRevision.current;
+                  setRestriction("");
+                  const result = await apiRequest<UrlIntakeResult | IntakeStatus>(
+                    "/api/jobs/url-intake",
+                    {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ url, collectOnly: true }),
+                    },
+                  );
+                  if (revision !== sourceRevision.current) {
+                    return;
+                  }
+                  if ("sessionId" in result) {
+                    setObservedStatus(result);
+                    setSessionId(result.sessionId);
+                  } else {
+                    await acceptResult(result);
+                  }
+                });
+              }}
+            >
+              <label>
+                Job posting or application URL
+                <input
+                  required
+                  type="url"
+                  maxLength={1000}
+                  value={url}
+                  onChange={(e) => {
+                    sourceRevision.current++;
+                    setUrl(e.target.value);
+                    setSessionId(null);
+                    setCapturedSessionId(null);
+                    setObservedStatus(null);
+                    setDraft(null);
+                    setQuestions([]);
+                    setCandidates([]);
+                    setRestriction("");
+                  }}
+                />
+              </label>
+              {!draft || !questions.length ? (
+                <button type="submit" disabled={busy || !!sessionId}>
+                  Extract Application Details
+                </button>
+              ) : null}
+            </form>
+            {restriction && (
+              <section>
+                <h3>We couldn't read this page.</h3>
+                <p>{restriction}</p>
+                <p>You can paste the job description instead. Your original link is saved.</p>
+                <button type="button" onClick={pasteFallback}>
+                  Paste Details
+                </button>
+              </section>
             )}
-          </>
-        )}
-        <div hidden={method !== "Enter Manually" || candidates.length > 0}>
-          {manualContent ??
-            (manualMounted && (
-              <JobForm
-                heading="Application details"
-                submitLabel="Save to Tracker"
-                companies={[]}
-                companyName={manualCompany}
-                onCompanyNameChange={setManualCompany}
-                onCancel={close}
-                onSubmit={async (input) => {
-                  if (saving.current) {
-                    throw new Error("Saving is already in progress.");
-                  }
-                  saving.current = true;
-                  setBusy(true);
-                  try {
-                    return await persist({
-                      company: manualCompany,
-                      input: {
-                        ...input,
-                        source: "Applicant-entered details",
-                        notes: [
-                          input.notes,
-                          input.source ? `Applicant-entered source: ${input.source}` : "",
-                        ]
-                          .filter(Boolean)
-                          .join("\n"),
-                      },
-                      salary: input.salaryNotes,
-                      salaryAnswered: true,
-                      arrangementAnswered: true,
+            {sessionId && (
+              <JobIntakePanel
+                id={sessionId}
+                onFallback={pasteFallback}
+                observedStatus={observedStatus}
+                collectionOnly
+              />
+            )}
+          </div>
+          {candidates.length > 0 && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (selectedCandidate === "new") {
+                  setCandidates([]);
+                  if (draft && !draft.input.applicationUrl) {
+                    void run(async () => {
+                      await persist(draft, true);
                     });
-                  } finally {
-                    saving.current = false;
-                    setBusy(false);
+                  } else {
+                    if (draft) {
+                      setQuestions(["url"]);
+                    }
+                    setError("Provide the unique posting URL for the different opportunity.");
                   }
+                  return;
+                }
+                const candidate = candidates.find((c) => String(c.job.id) === selectedCandidate);
+                if (!candidate) {
+                  setError("Choose the matching application or a different opportunity.");
+                  return;
+                }
+                void run(() =>
+                  saved({
+                    state: "EXISTING_JOB_FOUND",
+                    message: "Already in Tracker.",
+                    job: candidate.job,
+                    applicationId: candidate.applicationId,
+                    provider: null,
+                    postingUrl: candidate.job.applicationUrl,
+                    sourceUrl: method === "Paste Details" ? pastedUrl : url,
+                    observedAt: null,
+                    missing: [],
+                    eligibility: null,
+                  }),
+                );
+              }}
+            >
+              <label>
+                Which application is already in Tracker?
+                <select
+                  required
+                  value={selectedCandidate}
+                  onChange={(e) => setSelectedCandidate(e.target.value)}
+                >
+                  <option value="">Choose</option>
+                  {candidates.map((c) => (
+                    <option key={c.job.id} value={c.job.id}>
+                      {c.job.companyName} — {c.job.positionTitle} — {c.status} —{" "}
+                      {new Date(c.job.createdAt).toLocaleString()}
+                    </option>
+                  ))}
+                  <option value="new">This is a different opportunity</option>
+                </select>
+              </label>
+              <button type="submit" disabled={busy}>
+                Continue
+              </button>
+            </form>
+          )}
+          {method !== "Enter Manually" && !candidates.length && draft && questions.length > 0 && (
+            <>
+              <MissingApplicationDetails
+                draft={draft}
+                questions={questions}
+                busy={busy}
+                setDraft={setDraft}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void run(async () => {
+                    if (missingDetails(draft).length) {
+                      throw new Error(
+                        "Answer the remaining questions, or choose Not listed / Not specified.",
+                      );
+                    }
+                    await persist(draft);
+                  });
                 }}
               />
-            ))}
-        </div>
+              {method === "Paste Details" && (
+                <button type="button" disabled={busy} onClick={() => setQuestions([])}>
+                  Edit pasted text
+                </button>
+              )}
+            </>
+          )}
+          <div hidden={method !== "Enter Manually" || candidates.length > 0}>
+            {manualContent ??
+              (manualMounted && (
+                <JobForm
+                  heading="Application details"
+                  submitLabel="Save to Tracker"
+                  companies={[]}
+                  companyName={manualCompany}
+                  onCompanyNameChange={setManualCompany}
+                  onCancel={close}
+                  onSubmit={async (input) => {
+                    if (saving.current) {
+                      throw new Error("Saving is already in progress.");
+                    }
+                    saving.current = true;
+                    setBusy(true);
+                    try {
+                      return await persist({
+                        company: manualCompany,
+                        input: {
+                          ...input,
+                          source: "Applicant-entered details",
+                          notes: [
+                            input.notes,
+                            input.source ? `Applicant-entered source: ${input.source}` : "",
+                          ]
+                            .filter(Boolean)
+                            .join("\n"),
+                        },
+                        salary: input.salaryNotes,
+                        salaryAnswered: true,
+                        arrangementAnswered: true,
+                      });
+                    } finally {
+                      saving.current = false;
+                      setBusy(false);
+                    }
+                  }}
+                />
+              ))}
+          </div>
+        </fieldset>
         {busy && <p role="status">Extracting and saving application details…</p>}
         {error && <p role="alert">{error}</p>}
       </dialog>

@@ -26,9 +26,15 @@ export default function MissingApplicationDetails({
             <input
               required
               maxLength={200}
+              list="intake-employer-alternatives"
               value={draft.company}
               onChange={(e) => setDraft({ ...draft, company: e.target.value })}
             />
+            <datalist id="intake-employer-alternatives">
+              {draft.alternatives?.company?.map((value) => (
+                <option key={value} value={value} />
+              ))}
+            </datalist>
           </label>
         )}
         {questions.includes("title") && (
@@ -37,6 +43,7 @@ export default function MissingApplicationDetails({
             <input
               required
               maxLength={200}
+              list="intake-title-alternatives"
               value={draft.input.positionTitle}
               onChange={(e) =>
                 setDraft({
@@ -45,6 +52,11 @@ export default function MissingApplicationDetails({
                 })
               }
             />
+            <datalist id="intake-title-alternatives">
+              {draft.alternatives?.title?.map((value) => (
+                <option key={value} value={value} />
+              ))}
+            </datalist>
           </label>
         )}
         {questions.includes("description") && (
@@ -66,6 +78,31 @@ export default function MissingApplicationDetails({
         {questions.includes("salary") && (
           <fieldset>
             <legend>What salary is listed for this job?</legend>
+            {draft.alternatives?.salary && (
+              <label>
+                Different compensation wording was found. Choose the applicable wording, or enter it
+                below.
+                <select
+                  aria-label="Compensation wording found in this posting"
+                  value={draft.alternatives.salary.includes(draft.salary) ? draft.salary : ""}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      salary: e.target.value,
+                      salaryAnswered: !!e.target.value,
+                      input: { ...draft.input, ...salaryFields(e.target.value) },
+                    })
+                  }
+                >
+                  <option value="">Choose compensation wording</option>
+                  {draft.alternatives.salary.map((value) => (
+                    <option key={value} value={value}>
+                      {value}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <input
               aria-label="Listed salary"
               value={draft.salary}

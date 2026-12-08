@@ -56,7 +56,7 @@ class JobUrlIntakePostgresTest {
   try{
    var root=Path.of(System.getProperty("user.dir")).toAbsolutePath().getParent();
    var process=new ProcessBuilder(System.getenv().getOrDefault("CAREEROS_WORKER_NODE","node"),root.resolve("scripts/url-intake-journey.mjs").toString(),Integer.toString(port),board,id).directory(root.toFile()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
-   assertThat(process.waitFor(180,java.util.concurrent.TimeUnit.SECONDS)).isTrue();var output=new String(process.getInputStream().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);assertThat(process.exitValue()).as(output).isZero();assertThat(output).contains("VERIFIED_URL_INTAKE_UI");System.out.println(output);
+   assertThat(process.waitFor(180,java.util.concurrent.TimeUnit.SECONDS)).isTrue();var output=new String(process.getInputStream().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);assertThat(process.exitValue()).as(output).isZero();assertThat(output).contains("VERIFIED_URL_INTAKE_UI","VERIFIED_217_COMPLETE_MISSING_MIXED_DUPLICATE_RESTRICTED_MANUAL");System.out.println(output);var marker=output.lines().filter(line->line.startsWith("VERIFIED_217_CORPUS_SAVED_IDS=")).findFirst().orElseThrow();for(Long app:json.readValue(marker.substring(marker.indexOf('=')+1),Long[].class))assertNoExecution(app);
    var owned=jdbc.queryForList("select a.id from applications a join job_opportunities j on j.id=a.job_opportunity_id join companies c on c.id=j.company_id where c.name=?",Long.class,"Synthetic 193 "+board);assertThat(owned).hasSize(3);owned.forEach(this::assertNoExecution);
   }finally{
    // Only this fixture's exact employer is eligible for cleanup; never delete shared test or user records.
@@ -103,6 +103,13 @@ class JobUrlIntakePostgresTest {
    assertThat(first.applicationId()).isEqualTo(second.applicationId());assertThat(jdbc.queryForObject("select count(*) from job_opportunities where application_url in (?,?)",Integer.class,lever(),lever()+"/apply")).isEqualTo(1);assertNoExecution(first.applicationId());
   } finally { org.springframework.test.context.transaction.TestTransaction.start(); }
  }
+ @Test void oneSidedCompensationAndUnspecifiedCurrencyStayTruthful()throws Exception{
+  for(boolean minimum:List.of(true,false)){
+   var request=pasted("One-sided compensation from applicant source", "https://fixture.example/"+board+"/"+minimum);var tree=(tools.jackson.databind.node.ObjectNode)json.valueToTree(request);var input=(tools.jackson.databind.node.ObjectNode)tree.get("input");input.put("salaryCurrency","XXX");input.put(minimum?"salaryMin":"salaryMax",85000);input.put("salaryNotes",minimum?"Starting at $85,000":"Up to $85,000");
+   var result=intake.saveDetails(json.treeToValue(tree,JobUrlIntakeService.DetailsRequest.class));assertThat(result.job().salaryCurrency()).isEqualTo("XXX");assertThat(minimum?result.job().salaryMin():result.job().salaryMax()).isEqualByComparingTo("85000");assertThat(minimum?result.job().salaryMax():result.job().salaryMin()).isNull();assertNoExecution(result.applicationId());
+  }
+ }
+ @Test void distinctUrlsWithIdenticalTitlesDoNotMerge(){var first=intake.saveDetails(pasted("Same public role title, first opportunity","https://fixture.example/"+board+"/first"));var second=intake.saveDetails(pasted("Same public role title, different opportunity","https://fixture.example/"+board+"/second"));assertThat(second.applicationId()).isNotEqualTo(first.applicationId());assertNoExecution(first.applicationId());assertNoExecution(second.applicationId());}
  @Test void explicitDistinctPostingNeedsNoInventedUrlAndIsIdempotent(){
   var original=intake.saveDetails(pasted("Original opportunity",null));var different=pasted("Different opportunity with a different description",null);
   assertThat(intake.saveDetails(different).state()).isEqualTo("AMBIGUOUS_DUPLICATE");

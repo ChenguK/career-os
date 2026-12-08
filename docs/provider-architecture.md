@@ -2096,6 +2096,21 @@ Job form; contextual entry for an existing job reuses the Application form in th
 same drawer. Both save through the existing canonical intake/application services.
 No additional persistence model or browser engine is involved.
 
+The parser recognizes labeled and employer/title-first headers, contextual workplace
+statements and geographic restrictions. References to remote skills, hybrid job duties,
+stipends or project budgets do not establish work arrangement or base compensation.
+It retains exact, one-sided and ranged compensation without annualizing it. Missing
+bounds stay null; unspecified currency uses XXX in the existing non-null currency
+field instead of assuming USD. Original units and wording remain in salary notes.
+Different compensation statements or explicit identity alternatives produce focused
+questions rather than a general review screen. The original description is unchanged.
+
+Pasted and URL-discovery drafts retain separate source links and per-method duplicate
+choices. Source revisions invalidate obsolete asynchronous results. Inputs are disabled
+while saving, failed saves retain drafts, and successful saves clear completed intake
+state. The drawer owns embedded session polling; the standalone companion retains
+its existing polling and controller-presence responsibilities.
+
 Complete extraction saves without another review screen. Missing employer, title,
 description, salary or work arrangement produces only the unresolved questions.
 Not listed compensation remains null; its units remain in compensation notes when

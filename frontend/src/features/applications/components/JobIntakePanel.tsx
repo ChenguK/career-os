@@ -22,6 +22,7 @@ export default function JobIntakePanel({
   onFallback,
   onCaptured,
   collectionOnly = false,
+  observedStatus,
 }: {
   id: string;
   companion?: boolean;
@@ -29,14 +30,20 @@ export default function JobIntakePanel({
   onFallback?: () => void;
   onCaptured?: (result: UrlIntakeResult) => void;
   collectionOnly?: boolean;
+  observedStatus?: IntakeStatus | null;
 }) {
-  const [session, setSession] = useState<IntakeStatus | null>(null),
+  const [localSession, setSession] = useState<IntakeStatus | null>(null),
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
   const saved = useRef(false);
   const captured = useRef("");
   const path = `/api/jobs/url-intake/sessions/${id}`;
+  const session = observedStatus ?? localSession;
   useEffect(() => {
+    // The drawer owns observation while embedded; the standalone companion owns its own polling/presence.
+    if (observedStatus !== undefined) {
+      return;
+    }
     let live = true,
       pending = false;
     const load = async () => {
@@ -80,7 +87,7 @@ export default function JobIntakePanel({
       live = false;
       clearInterval(timer);
     };
-  }, [path, companion, onSaved, onCaptured]);
+  }, [path, companion, onSaved, onCaptured, observedStatus]);
   async function command(value: string) {
     try {
       setSession(await apiRequest<IntakeStatus>(`${path}/commands/${value}`, { method: "POST" }));
