@@ -7,6 +7,17 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 
 class ProviderOptionSelectionResolverTest {
+    @Test void localBooleanBecomesExecutableOnlyAfterOneActualEmployerOptionMatches(){
+        var q=question();when(q.getAnswerType()).thenReturn(com.chengukargbo.careeros.questions.QuestionEnums.AnswerType.SINGLE_SELECT);when(q.getQuestionText()).thenReturn("Have you ever been employed by Example Foundation?");
+        assertThat(resolver.resolve(q,"false").available()).isFalse();
+        doReturn(List.of(option("yes-id","Y","Yes"),option("no-id","N","No"))).when(q).getOptions();
+        assertThat(resolver.resolve(q,"false").executableValue()).isEqualTo("{\"externalOptionId\":\"no-id\",\"value\":\"N\"}");
+        doReturn(List.of(option("no-1","N1","No"),option("no-2","N2","No"))).when(q).getOptions();
+        assertThat(resolver.resolve(q,"false").available()).isFalse();
+        var context=mock(com.chengukargbo.careeros.questions.QuestionContext.class);when(context.classification()).thenReturn(com.chengukargbo.careeros.questions.QuestionContext.FormClassification.SURVEY);when(q.getContext()).thenReturn(context);
+        doReturn(List.of(option("no-id","N","No"))).when(q).getOptions();
+        assertThat(resolver.resolve(q,"false").available()).isFalse();
+    }
     private final ProviderOptionSelectionResolver resolver=new ProviderOptionSelectionResolver(new ObjectMapper());
 
     @Test void resolvesTwoStructurallyDifferentProvidersThroughTheSameContract(){

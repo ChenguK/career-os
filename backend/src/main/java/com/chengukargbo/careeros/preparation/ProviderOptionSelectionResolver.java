@@ -70,8 +70,13 @@ public class ProviderOptionSelectionResolver {
                 && (question.getAnswerType()
                                 == com.chengukargbo.careeros.questions.QuestionEnums.AnswerType
                                         .BOOLEAN
-                        || ApplicantFactSemanticResolver.ageThreshold(question.getQuestionText())
-                                .isPresent())) {
+                        || (question.getContext() == null
+                                        || question.getContext().classification()
+                                                == com.chengukargbo.careeros.questions
+                                                        .QuestionContext.FormClassification
+                                                        .APPLICATION)
+                                && ApplicantFactSemanticResolver.factualBoolean(
+                                        question.getQuestionText()))) {
             String label = "true".equals(approvedAnswer) ? "yes" : "no";
             var match =
                     unique(

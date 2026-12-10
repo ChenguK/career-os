@@ -483,6 +483,25 @@ public class ApplicantFactSemanticResolver {
         return normalized;
     }
 
+    /** Local factual input only. This does not establish the employer's choices or control support. */
+    static boolean factualBoolean(String text) {
+        String normalized = normalize(text);
+        if (ageThreshold(text).isPresent() || ResumeWritingQualification.years(text).isPresent()) {
+            return true;
+        }
+        var meaning = new ApplicantFactSemanticResolver().resolve(text, AnswerType.BOOLEAN);
+        if (Set.of("work_authorization", "sponsorship_required")
+                .contains(Objects.toString(meaning.canonicalKey(), ""))) {
+            return true;
+        }
+        // Bounded Yes/No propositions, not arbitrary questions beginning with “do/have you”.
+        return normalized.matches("have you ever been employed by [a-z0-9 ]+")
+                        && !normalized.matches(
+                                ".*\\b(describe|explain|specify|select|choose|provide|when|where|how|why|list|details|date)\\b.*")
+                || normalized.matches(
+                        "do you have a bachelor(?: s|s)? degree in [a-z0-9 ]+ or can substitute with [0-9]+ additional years of technical writing experience");
+    }
+
     public static String normalize(String text) {
         return java.text.Normalizer.normalize(
                         Objects.toString(text, ""), java.text.Normalizer.Form.NFKC)

@@ -4,6 +4,10 @@ import org.junit.jupiter.api.Test;
 import java.util.Map;
 import com.chengukargbo.careeros.questions.QuestionEnums.AnswerType;
 class ApplicantFactSemanticResolverTest {
+ @Test void boundedFactualBooleansAreIndependentOfEmployerAndProvider(){
+  for(String text:new String[]{"Have you ever been employed by Example Foundation or a member organization?","Do you have a Bachelor’s degree in English, Computer Science or related field, or can substitute with 4 additional years of technical writing experience?"})assertThat(ApplicantFactSemanticResolver.factualBoolean(text)).as(text).isTrue();
+  for(String text:new String[]{"Choose your highest degree","Have you ever been employed by Example? If yes, provide dates.","Which organization employed you?"})assertThat(ApplicantFactSemanticResolver.factualBoolean(text)).as(text).isFalse();
+ }
  @Test void ordinaryEligibilityExplanationDoesNotHideTheUnderlyingQuestion(){
   String label="Are you legally authorized to work in the United States?\nYou will be required to provide proof of your identity and employment eligibility if you are hired.";
   assertThat(resolver.resolve(label,AnswerType.SINGLE_SELECT).canonicalKey()).isEqualTo("work_authorization");

@@ -124,6 +124,16 @@ export default function ApplicationQuestionWizard({
           ? null
           : current.answerType))
     : null;
+  const missingChoices =
+    !!current &&
+    !current.employerSelectionRequired &&
+    ["SINGLE_SELECT", "MULTI_SELECT"].includes(current.answerType) &&
+    current.factualAnswerType !== "BOOLEAN" &&
+    current.options.length === 0;
+  const localBoolean =
+    current?.answerType === "SINGLE_SELECT" &&
+    current.factualAnswerType === "BOOLEAN" &&
+    current.options.length === 0;
   const invalidNumeric = format === "NUMBER" && (!value.trim() || !Number.isFinite(Number(value)));
   const legacyNumeric =
     !!current?.answer && format === "NUMBER" && !Number.isFinite(Number(current.answer));
@@ -190,12 +200,14 @@ export default function ApplicationQuestionWizard({
     setError("");
   }
   function advance(p: ReviewPacket, from: number) {
-    const next = p.items.findIndex((q, i) => i > from && unresolved(q));
-    const earlier = p.items.findIndex(unresolved);
-    setIndex(next >= 0 ? next : earlier >= 0 ? earlier : null);
+    const needsAnswer = (q: ReviewItem) => unresolved(q) && q.state !== "INTERACTION_REQUIRED";
+    const next = p.items.findIndex((q, i) => i > from && needsAnswer(q));
+    const earlier = p.items.findIndex(needsAnswer);
+    const assistance = p.items.findIndex(unresolved);
+    setIndex(next >= 0 ? next : earlier >= 0 ? earlier : assistance >= 0 ? assistance : null);
   }
   async function save(destination?: number | null) {
-    if (!packet || !current || sending.current || refreshConflict) {
+    if (!packet || !current || sending.current || refreshConflict || missingChoices) {
       return;
     }
     sending.current = true;
@@ -527,7 +539,7 @@ export default function ApplicationQuestionWizard({
             </>
           )}
           <fieldset disabled={refreshing} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-            {!current.employerSelectionRequired && (
+            {!current.employerSelectionRequired && !localBoolean && (
               <ApplicantClarification
                 restored={restored?.key === key(current) ? restored.edits : undefined}
                 ref={clarification}
@@ -543,6 +555,12 @@ export default function ApplicationQuestionWizard({
               />
             )}
           </fieldset>
+          {localBoolean && !current.employerSelectionRequired && (
+            <p>
+              Choose Yes or No for CareerOS. CareerOS will verify the employer’s matching option
+              before entering it.
+            </p>
+          )}
           {(legacyNumeric || (guidanceBlocked && value)) && (
             <section
               aria-label={value === current.answer ? "Previously saved answer" : "Retained answer"}
@@ -560,7 +578,7 @@ export default function ApplicationQuestionWizard({
           )}
           <fieldset
             aria-label="Application answer"
-            hidden={current.employerSelectionRequired || guidanceBlocked}
+            hidden={current.employerSelectionRequired || guidanceBlocked || missingChoices}
             disabled={
               busy ||
               unidentified ||
@@ -646,6 +664,22 @@ export default function ApplicationQuestionWizard({
               </label>
             )}
           </fieldset>
+          {missingChoices && (
+            <section aria-label="Employer choices unavailable">
+              <p>
+                CareerOS has not captured this question’s choices yet. Read the employer’s current
+                choices before answering.
+              </p>
+              <button
+                type="button"
+                disabled={busy || clarificationPending || !!refreshConflict}
+                onClick={() => void refreshForm()}
+              >
+                {refreshing ? "Reading employer choices…" : "Load employer choices"}
+              </button>
+              <p>This reads the form without choosing answers, uploading files or submitting.</p>
+            </section>
+          )}
           {evidence && (
             <details>
               <summary>Evidence and help</summary>
@@ -668,6 +702,7 @@ export default function ApplicationQuestionWizard({
                 busy ||
                 !!refreshConflict ||
                 guidanceBlocked ||
+                missingChoices ||
                 clarificationPending ||
                 invalidNumeric ||
                 unidentified ||
@@ -772,17 +807,21 @@ export default function ApplicationQuestionWizard({
         </section>
       )}
       {refreshMessage && <p role="status">{refreshMessage}</p>}
-      <button
-        type="button"
-        disabled={busy || clarificationPending || !!refreshConflict}
-        onClick={() => void refreshForm()}
-      >
-        {refreshing ? "Reading employer form…" : "Refresh Employer Form"}
-      </button>
-      <p>
-        This reads the employer’s current form without filling answers, uploading files, or
-        submitting.
-      </p>
+      {!missingChoices && (
+        <>
+          <button
+            type="button"
+            disabled={busy || clarificationPending || !!refreshConflict}
+            onClick={() => void refreshForm()}
+          >
+            {refreshing ? "Reading employer form…" : "Refresh Employer Form"}
+          </button>
+          <p>
+            This reads the employer’s current form without filling answers, uploading files, or
+            submitting.
+          </p>
+        </>
+      )}
       {onExit && (
         <button type="button" disabled={busy} onClick={exit}>
           Back to application

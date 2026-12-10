@@ -16,6 +16,31 @@ let saved:ReviewPacket;
 const response=(item:ReviewItem,status='ANSWERED')=>({id:item.questionId,observedFingerprint:item.fingerprint,status,proposedAnswer:item.answer,approvedAnswer:status==='APPROVED'?item.answer:null} as Question);
 beforeEach(()=>{vi.resetAllMocks();saved=structuredClone(packet);vi.mocked(getQuestionReview).mockImplementation(async()=>saved);vi.mocked(saveReviewAnswer).mockImplementation(async(_app,q,answer)=>{saved={...saved,items:saved.items.map(i=>i.externalId===q.externalId?{...i,state:'DRAFT',answer}:i)};return response({...q,answer});});vi.mocked(approveReviewAnswer).mockImplementation(async(_app,q)=>{const item=saved.items.find(i=>i.externalId===q.externalId)!;saved={...saved,approved:saved.approved+(item.state==='APPROVED'?0:1),unresolved:saved.unresolved-(item.state==='APPROVED'?0:1),items:saved.items.map(i=>i.externalId===q.externalId?{...i,state:'APPROVED'}:i)};return response(item,'APPROVED');});});
 const open=async()=>{render(<ApplicationQuestionWizard applicationId={9354}/>);await screen.findByRole('heading',{name:first.questionText});};
+it.each(['Have you ever been employed by Example Foundation?','Do you have a Bachelor’s degree in Computer Science or related field, or can substitute with 4 additional years of technical writing experience?'])('uses existing Boolean input for a local fact without employer options: %s',async questionText=>{
+ const item={...first,answerType:'SINGLE_SELECT' as const,factualAnswerType:'BOOLEAN',questionText,options:[]};saved={...packet,items:[item],unresolved:1};
+ render(<ApplicationQuestionWizard applicationId={9354}/>);const user=userEvent.setup();await user.click(await screen.findByRole('radio',{name:/^No$/}));
+ expect(screen.queryByRole('combobox')).toBeNull();await user.click(screen.getByRole('button',{name:'Save & Continue'}));
+ await waitFor(()=>expect(saveReviewAnswer).toHaveBeenCalledWith(9354,item,'false'));expect(apiRequest).not.toHaveBeenCalledWith(expect.stringContaining('/reinspect'),expect.anything());
+});
+it('replaces an empty dropdown with the existing read-only discovery action and renders returned choices',async()=>{
+ const item={...first,answerType:'SINGLE_SELECT' as const,questionText:'Choose your highest degree',options:[]};saved={...packet,items:[item],unresolved:1};
+ render(<ApplicationQuestionWizard applicationId={9354}/>);await screen.findByRole('heading',{name:item.questionText});expect(screen.queryByRole('combobox')).toBeNull();expect(screen.getByRole('button',{name:'Save & Continue'})).toBeDisabled();
+ vi.mocked(apiRequest).mockImplementation(async()=>{saved={...saved,items:[{...item,options:[{value:'bsc',label:'Bachelor of Science'}]}]};return {} as never;});
+ await userEvent.click(screen.getByRole('button',{name:'Load employer choices'}));expect(await screen.findByRole('combobox',{name:'Your answer'})).toBeVisible();
+ expect(screen.getByRole('option',{name:'Bachelor of Science'})).toBeVisible();expect(apiRequest).toHaveBeenCalledWith('/api/applications/9354/preparation/observations/reinspect',{method:'POST'});expect(saveReviewAnswer).not.toHaveBeenCalled();expect(approveReviewAnswer).not.toHaveBeenCalled();
+});
+it('retains an actionable missing-options state when read-only discovery fails',async()=>{
+ saved={...packet,items:[{...first,answerType:'SINGLE_SELECT',questionText:'Choose your highest degree',options:[]}],unresolved:1};
+ vi.mocked(apiRequest).mockRejectedValue(new Error('Read-only inspection unavailable.'));
+ render(<ApplicationQuestionWizard applicationId={9354}/>);await userEvent.click(await screen.findByRole('button',{name:'Load employer choices'}));
+ expect(await screen.findByRole('alert')).toHaveTextContent('Read-only inspection unavailable');expect(screen.getByRole('button',{name:'Load employer choices'})).toBeEnabled();expect(screen.queryByRole('combobox')).toBeNull();expect(approveReviewAnswer).not.toHaveBeenCalled();
+});
+it('advances to missing factual input before an answer that just moved to browser assistance',async()=>{
+ const item={...first,answerType:'SINGLE_SELECT' as const,factualAnswerType:'BOOLEAN',questionText:'Have you ever been employed by Example Foundation?'};
+ saved={...packet,items:[item,second]};vi.mocked(approveReviewAnswer).mockImplementation(async()=>{const approved={...saved.items[0],answer:'false',state:'INTERACTION_REQUIRED' as const,employerSelectionRequired:true};saved={...saved,items:[second,approved],unresolved:1,interactionRequired:1};return response(approved,'APPROVED');});
+ render(<ApplicationQuestionWizard applicationId={9354}/>);await userEvent.click(await screen.findByRole('radio',{name:/^No$/}));await userEvent.click(screen.getByRole('button',{name:'Save & Continue'}));
+ expect(await screen.findByRole('heading',{name:second.questionText})).toBeVisible();
+});
 describe('authoritative one-question review',()=>{
  it.each(['Yes','No'])('saves %s then approves and refreshes before advancing',async choice=>{const user=userEvent.setup();await open();expect(screen.getByRole('radio',{name:choice})).not.toBeChecked();await user.click(screen.getByRole('radio',{name:choice}));await user.click(screen.getByRole('button',{name:'Save & Continue'}));expect(await screen.findByRole('heading',{name:second.questionText})).toBeVisible();expect(screen.getByRole('status')).toHaveTextContent('1 answers available');expect(saveReviewAnswer).toHaveBeenCalledWith(9354,first,choice==='Yes'?'true':'false');expect(vi.mocked(saveReviewAnswer).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(approveReviewAnswer).mock.invocationCallOrder[0]);expect(getQuestionReview).toHaveBeenCalledTimes(2);});
  it('keeps a saved draft and selection if approval fails',async()=>{vi.mocked(approveReviewAnswer).mockRejectedValue(new Error('Approval unavailable; retry'));const user=userEvent.setup();await open();await user.click(screen.getByRole('radio',{name:'No'}));await user.click(screen.getByRole('button',{name:'Save & Continue'}));expect(await screen.findByRole('alert')).toHaveTextContent('Answer saved. Approval still needs confirmation');expect(screen.getByRole('radio',{name:'No'})).toBeChecked();expect(screen.getByText('Draft saved; approval needed')).toBeVisible();expect(screen.getByRole('status')).toHaveTextContent('0 answers available');});

@@ -52,9 +52,8 @@ final class QuestionReviewValues {
                                                         == com.chengukargbo.careeros.questions
                                                                 .QuestionContext.FormClassification
                                                                 .APPLICATION)
-                                        && ApplicantFactSemanticResolver.ageThreshold(
-                                                        q.getQuestionText())
-                                                .isPresent()
+                                        && ApplicantFactSemanticResolver.factualBoolean(
+                                                q.getQuestionText())
                                         && Set.of("true", "false").contains(value)
                                 ? value
                                 : q.getOptions().stream()

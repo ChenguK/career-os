@@ -37,7 +37,9 @@ public class QuestionReviewService {
             return (context == null
                                     || context.classification()
                                             == QuestionContext.FormClassification.APPLICATION)
-                            && ApplicantFactSemanticResolver.ageThreshold(questionText).isPresent()
+                            && Set.of(AnswerType.BOOLEAN, AnswerType.SINGLE_SELECT)
+                                    .contains(answerType)
+                            && ApplicantFactSemanticResolver.factualBoolean(questionText)
                     ? "BOOLEAN"
                     : answerType.name();
         }

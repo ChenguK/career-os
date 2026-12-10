@@ -26,6 +26,23 @@ class ApplicantFactResolutionPostgresTest {
     @Autowired jakarta.persistence.EntityManager entities;
     @Autowired com.chengukargbo.careeros.answers.ApprovedAnswerService approvedAnswers;
     Long app,target,session;
+    @ParameterizedTest @ValueSource(strings={"LEVER","ASHBY","GREENHOUSE","GENERIC_HTML","FUTURE_PROVIDER"})
+    void localBooleanReviewDoesNotRequireOrInventEmployerChoices(String provider){
+        var evidence=new ApplicantFieldEvidence(null,null,null,"text",null,null,null,null,"AUTOCOMPLETE",null,null,null);
+        observe(List.of(new QuestionInput(provider+":employment","Have you ever been employed by Example Foundation or a member organization?",AnswerType.SINGLE_SELECT,true,"application",0,List.of(),null,null,evidence),new QuestionInput(provider+":degree","Do you have a Bachelor’s degree in English, Computer Science or related field, or can substitute with 4 additional years of technical writing experience?",AnswerType.SINGLE_SELECT,true,"application",1,List.of(),null,null,evidence)));
+        var packet=review.get(app);assertThat(packet.items()).allSatisfy(i->{assertThat(i.factualAnswerType()).isEqualTo("BOOLEAN");assertThat(i.options()).isEmpty();});
+        for(var item:packet.items()){
+            var write=new QuestionReviewService.Write(item.externalId(),item.fingerprint(),item.externalId().endsWith("employment")?"true":"false");
+            review.save(app,write);review.approve(app,write);
+        }
+        assertThat(review.get(app).unresolved()).isZero();assertThat(review.get(app).interactionRequired()).isEqualTo(2);
+        assertThat(plans.get(app).summary().automationReady()).isFalse();
+        assertThat(jdbc.queryForObject("select count(*) from observed_options o join observed_questions q on q.id=o.observed_question_id where q.snapshot_id=(select max(id) from form_observation_snapshots where form_target_id=?)",Integer.class,target)).isZero();
+        assertNoExecution();
+        observe(List.of(new QuestionInput(provider+":unknown","Choose your highest degree",AnswerType.SINGLE_SELECT,true,"application",0,List.of())));
+        var unknown=review.get(app).items().getFirst();assertThat(unknown.factualAnswerType()).isEqualTo("SINGLE_SELECT");
+        assertThatThrownBy(()->review.save(app,new QuestionReviewService.Write(unknown.externalId(),unknown.fingerprint(),"true"))).hasMessageContaining("current employer control");
+    }
     @Autowired com.chengukargbo.careeros.materials.CareerMaterialService savedMaterialLibrary;
     @Test void selectedResumeResolvesRelatedWritingThresholdWithoutApprovingOrExecuting()throws Exception{
         byte[] bytes;
