@@ -4,6 +4,12 @@ import org.junit.jupiter.api.Test;
 import java.util.Map;
 import com.chengukargbo.careeros.questions.QuestionEnums.AnswerType;
 class ApplicantFactSemanticResolverTest {
+ @Test void ordinaryEligibilityExplanationDoesNotHideTheUnderlyingQuestion(){
+  String label="Are you legally authorized to work in the United States?\nYou will be required to provide proof of your identity and employment eligibility if you are hired.";
+  assertThat(resolver.resolve(label,AnswerType.SINGLE_SELECT).canonicalKey()).isEqualTo("work_authorization");
+  for(String extra:new String[]{"Do you certify this answer?","Without employer sponsorship.","You must be a United States citizen."})
+   assertThat(resolver.resolve(label+" "+extra,AnswerType.SINGLE_SELECT).requiresHumanConfirmation()).isTrue();
+ }
  private final ApplicantFactSemanticResolver resolver=new ApplicantFactSemanticResolver();
  @Test void canonicalizesEquivalentProviderNeutralContactWording(){
   for(String label:new String[]{"LinkedIn","LinkedIn Profile","Your LinkedIn URL","Please provide your LinkedIn profile link","LinkedIn website address"})assertThat(resolver.resolve(label,AnswerType.TEXT).canonicalKey()).isEqualTo("linkedin_url");

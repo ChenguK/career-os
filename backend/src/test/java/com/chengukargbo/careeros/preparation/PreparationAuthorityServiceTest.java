@@ -10,6 +10,23 @@ import com.chengukargbo.careeros.profile.*;
 import com.chengukargbo.careeros.jobs.RemoteType;
 
 class PreparationAuthorityServiceTest {
+    @Test void equivalentEligibilityExplanationReusesOnlyExplicitReusableAuthority(){
+        var answer=mock(ApprovedAnswerResponse.class);when(answer.canonicalKey()).thenReturn("work_authorization");when(answer.effectiveReusable()).thenReturn(true);when(answer.representativeQuestion()).thenReturn("Are you authorized to work in the United States?");when(answer.resolvedBooleanValue()).thenReturn(true);when(answers.findAll()).thenReturn(List.of(answer));
+        String wording="Are you legally authorized to work in the United States? You will be required to provide proof of your identity and employment eligibility if you are hired.";
+        assertThat(service.resolve("work_authorization",wording).safeValue()).isEqualTo("Yes");
+        assertThat(service.resolve("work_authorization",wording+" Do you certify this answer?").available()).isFalse();
+        assertThat(service.resolve("work_authorization",wording.replace("United States","Canada")).available()).isFalse();
+        when(answer.effectiveReusable()).thenReturn(false);
+        assertThat(service.resolve("work_authorization",wording).available()).isFalse();
+    }
+    @Test void equivalentEligibilityStillRejectsConflictingReusableFacts(){
+        var yes=mock(ApprovedAnswerResponse.class);var no=mock(ApprovedAnswerResponse.class);
+        for(var answer:List.of(yes,no)){when(answer.canonicalKey()).thenReturn("work_authorization");when(answer.effectiveReusable()).thenReturn(true);}
+        when(yes.representativeQuestion()).thenReturn("Are you authorized to work in the United States?");when(yes.resolvedBooleanValue()).thenReturn(true);
+        when(no.representativeQuestion()).thenReturn("Are you legally authorized to work in the United States?");when(no.resolvedBooleanValue()).thenReturn(false);
+        when(answers.findAll()).thenReturn(List.of(yes,no));
+        assertThat(service.resolve("work_authorization","Are you authorized to work in the United States?").source()).isEqualTo(PreparationAuthorityService.Source.CONFLICTING_VERIFIED_VALUES);
+    }
     private final ApplicantProfileRepository profiles=mock(ApplicantProfileRepository.class);private final ApprovedAnswerService answers=mock(ApprovedAnswerService.class);private final PreparationAuthorityService service=new PreparationAuthorityService(profiles,answers);
     @Test void fullNameRequiresBothPartsAndCurrentProfileVerification(){ApplicantProfile profile=profile(" Ada "," Lovelace ");profile.verify();when(profiles.findByProfileKey(ApplicantProfile.PRIMARY_PROFILE_KEY)).thenReturn(Optional.of(profile));assertThat(service.resolve("full_name")).satisfies(a->{assertThat(a.available()).isTrue();assertThat(a.source()).isEqualTo(PreparationAuthorityService.Source.DERIVED_VERIFIED_VALUE);assertThat(a.safeValue()).isEqualTo("Ada Lovelace");});profile.update("Ada","Lovelace",null,"changed@example.com",null,null,null,null,null,null,null,null,null,RemoteType.UNKNOWN,null,"USD",null,null);assertThat(service.resolve("full_name").available()).isFalse();}
     @Test void missingNamePartIsNeverAuthority(){ApplicantProfile profile=profile("Ada"," ");profile.verify();when(profiles.findByProfileKey(ApplicantProfile.PRIMARY_PROFILE_KEY)).thenReturn(Optional.of(profile));assertThat(service.resolve("full_name").available()).isFalse();}

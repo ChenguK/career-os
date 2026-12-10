@@ -272,7 +272,7 @@ public class ApplicantFactResolutionService {
         if (meaning.requiresHumanConfirmation()) {
             return authority.resolve((String) null);
         }
-        var value = authority.resolve(meaning.canonicalKey(), question.getQuestionText());
+        var value = resolve(question, meaning.canonicalKey());
         return value.available() && valid(meaning.canonicalKey(), value.safeValue())
                 ? value
                 : authority.resolve((String) null);
@@ -284,13 +284,14 @@ public class ApplicantFactResolutionService {
         return currentQuestion(app, externalId)
                 .map(
                         q -> {
-                            if (!ordinary(q)
-                                    || q.getFieldEvidence() == null
-                                    || !q.getFieldEvidence().requiresStructuredSelection()) {
+                            if (!ordinary(q)) {
                                 return false;
                             }
                             var meaning = identify(q);
-                            if (meaning.requiresHumanConfirmation() || referenceValue(q) == null) {
+                            var value = referenceAuthority(q);
+                            if (meaning.requiresHumanConfirmation()
+                                    || !value.available()
+                                    || controlReady(q, value)) {
                                 return false;
                             }
                             if (mappingRecords != null) {

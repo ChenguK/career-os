@@ -293,7 +293,7 @@ public class ApplicantFactSemanticResolver {
     }
 
     private Mapping grammar(String label, AnswerType type) {
-        String normalized = normalize(label);
+        String normalized = conditionalWording(label);
         var age = ageThreshold(label);
         if (age.isPresent()
                 && Set.of(AnswerType.BOOLEAN, AnswerType.SINGLE_SELECT, AnswerType.TEXT)
@@ -460,6 +460,21 @@ public class ApplicantFactSemanticResolver {
                 1.0,
                 "Deterministic applicant-fact grammar: " + evidence,
                 false);
+    }
+
+    /** Ignore only a recognized proof-at-hire notice, never an additional eligibility condition. */
+    static String conditionalWording(String text) {
+        String normalized = normalize(text);
+        String question =
+                "are you (?:legally )?authorized to work in (?:the )?(?:united states|canada|united kingdom|us|usa|uk)";
+        String notice =
+                " you will be required to provide proof of your identity and employment eligibility if you are hired";
+        if (normalized.matches(question + "(?:" + notice + ")?")) {
+            return normalized
+                    .replaceFirst(notice + "$", "")
+                    .replaceFirst("^are you legally authorized", "are you authorized");
+        }
+        return normalized;
     }
 
     public static String normalize(String text) {

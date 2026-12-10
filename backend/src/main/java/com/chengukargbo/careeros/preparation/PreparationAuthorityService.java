@@ -1017,11 +1017,11 @@ public class PreparationAuthorityService {
                         .filter(a -> key.equals(a.canonicalKey()) && a.effectiveReusable())
                         .filter(
                                 a ->
-                                        ApplicantFactSemanticResolver.normalize(
+                                        ApplicantFactSemanticResolver.conditionalWording(
                                                         a.representativeQuestion())
                                                 .equals(
-                                                        ApplicantFactSemanticResolver.normalize(
-                                                                questionText)))
+                                                        ApplicantFactSemanticResolver
+                                                                .conditionalWording(questionText)))
                         .map(
                                 a ->
                                         display(

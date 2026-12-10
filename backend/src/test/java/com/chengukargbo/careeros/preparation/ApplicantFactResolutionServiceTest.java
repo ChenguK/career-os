@@ -6,6 +6,14 @@ import org.junit.jupiter.api.*;
 import com.chengukargbo.careeros.questions.QuestionEnums.AnswerType;
 import com.chengukargbo.careeros.resume.*;
 class ApplicantFactResolutionServiceTest {
+ @Test void browserReferenceChecksTheExistingResumeAuthorityToo(){
+  when(q.getQuestionText()).thenReturn("Degree");when(q.getAnswerType()).thenReturn(AnswerType.SINGLE_SELECT);
+  var credential=new StructuredResume.Education("Fixture School","Bachelor of Science in Computer Science",null,null,null,null,new StructuredResume.Provenance(1,2,"Education"));
+  when(resumes.requireStructure(2L)).thenReturn(structure(List.of(credential),List.of()));
+  assertThat(facts.referenceValue(q)).isEqualTo(credential.credential());
+  when(resumes.requireStructure(2L)).thenThrow(new com.chengukargbo.careeros.common.exception.BusinessValidationException("stale"));
+  assertThat(facts.referenceValue(q)).isNull();
+ }
  final PreparationAuthorityService authority=mock(PreparationAuthorityService.class);
  final ApplicantFactResolutionService facts=new ApplicantFactResolutionService(new ApplicantFactSemanticResolver(),authority,mock(FormObservationSnapshotRepository.class),mock(ObservedQuestionRepository.class));
  final com.chengukargbo.careeros.generation.ApplicantResumeContextResolver contexts=mock(com.chengukargbo.careeros.generation.ApplicantResumeContextResolver.class);

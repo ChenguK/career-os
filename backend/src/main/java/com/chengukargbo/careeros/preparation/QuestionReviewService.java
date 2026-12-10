@@ -294,9 +294,11 @@ public class QuestionReviewService {
                                     .toList(),
                             state,
                             answer,
-                            planned == null
-                                    ? "Review the current employer question."
-                                    : planned.explanation(),
+                            pendingControl
+                                    ? "Your saved information answers this question. CareerOS still needs to discover or verify the employer's selection control."
+                                    : planned == null
+                                            ? "Review the current employer question."
+                                            : planned.explanation(),
                             pendingControl,
                             pendingControl && answer != null
                                     ? answer

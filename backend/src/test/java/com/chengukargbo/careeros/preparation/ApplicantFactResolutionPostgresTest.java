@@ -88,6 +88,31 @@ class ApplicantFactResolutionPostgresTest {
         observe(List.of(new QuestionInput("country","Country",AnswerType.SINGLE_SELECT,true,"application",0,List.of(new OptionInput("us","US","United States",0),new OptionInput("ca","CA","Canada",1)),null,null,new ApplicantFieldEvidence("Country","country","country","select","country-name"))));
         assertThat(plans.get(app).items()).singleElement().satisfies(i->{assertThat(i.status()).isEqualTo(AtsPreparationPlanDtos.ItemStatus.READY);assertThat(i.safeValue()).contains("us","US");});assertThat(review.get(app).unresolved()).isZero();assertNoExecution();
     }
+    @ParameterizedTest @ValueSource(strings={"LEVER","ASHBY","GREENHOUSE","GENERIC_HTML","FUTURE_PROVIDER"})
+    void knownFactWithoutDropdownOptionsNeedsControlAssistanceNotANewAnswer(String provider){
+        String id=provider+":country";
+        observe(List.of(new QuestionInput(id,"Country",AnswerType.SINGLE_SELECT,true,"application",0,List.of(),null,null,new ApplicantFieldEvidence("Country","country","country","select","country-name"))));
+        var packet=review.get(app);
+        assertThat(packet.unresolved()).isZero();
+        assertThat(packet.interactionRequired()).isEqualTo(1);
+        assertThat(packet.items()).singleElement().satisfies(i->{assertThat(i.state()).isEqualTo("INTERACTION_REQUIRED");assertThat(i.referenceAnswer()).isEqualTo("United States");});
+        assertThat(plans.get(app).items().getFirst().status()).isNotEqualTo(AtsPreparationPlanDtos.ItemStatus.READY);
+        assertNoExecution();
+        jdbc.update("update applicant_profiles set country=null where profile_key='PRIMARY'");entities.clear();
+        assertThat(review.get(app).unresolved()).isEqualTo(1);
+        assertThat(review.get(app).interactionRequired()).isZero();
+        assertNoExecution();
+    }
+    @Test void eligibilityRecognitionDoesNotPromoteApplicationApprovalOrCreateGenericAuthority(){
+        String wording="Are you legally authorized to work in the United States? You will be required to provide proof of your identity and employment eligibility if you are hired.";
+        jdbc.update("insert into application_questions(application_id,external_question_key,question_text,answer_type,required,classification,status,proposed_answer,approved_answer,source,created_at,updated_at) values(?,'previous-eligibility','Are you authorized to work in the United States?','BOOLEAN',true,'CONTEXTUAL','APPROVED','true','true','MANUAL',now(),now())",app);
+        observe(List.of(new QuestionInput("eligibility",wording,AnswerType.SINGLE_SELECT,true,"application",0,List.of(new OptionInput("yes","yes","Yes",0),new OptionInput("no","no","No",1)))));
+        assertThat(facts.identify(entities.find(ObservedQuestion.class,jdbc.queryForObject("select id from observed_questions where snapshot_id=(select max(id) from form_observation_snapshots where form_target_id=?) and external_question_id='eligibility'",Long.class,target))).canonicalKey()).isEqualTo("work_authorization");
+        assertThat(review.get(app).unresolved()).isEqualTo(1);
+        assertThat(plans.get(app).items().getFirst().status()).isNotEqualTo(AtsPreparationPlanDtos.ItemStatus.READY);
+        assertThatThrownBy(()->approvedAnswers.create(new com.chengukargbo.careeros.answers.dto.ApprovedAnswerRequest("work_authorization",wording,com.chengukargbo.careeros.answers.AnswerType.BOOLEAN,null,true,null,com.chengukargbo.careeros.answers.AnswerClassification.VERIFIED_REUSABLE,true,com.chengukargbo.careeros.answers.AnswerSource.MANUAL,null,null))).hasMessageContaining("intentionally unsupported");
+        assertNoExecution();
+    }
     @Test void anExistingApprovedNumberResolvesItsExactExperienceQuestionWithoutAnotherApproval(){
         String wording="How many years of fixture React experience do you have?";
         var answer=approvedAnswers.create(new com.chengukargbo.careeros.answers.dto.ApprovedAnswerRequest("fixture_react_years",wording,com.chengukargbo.careeros.answers.AnswerType.NUMBER,null,null,new java.math.BigDecimal("4"),com.chengukargbo.careeros.answers.AnswerClassification.VERIFIED_REUSABLE,true,com.chengukargbo.careeros.answers.AnswerSource.MANUAL,null,null));approvedAnswers.approve(answer.id());
