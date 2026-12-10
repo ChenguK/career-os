@@ -137,7 +137,7 @@ public class ResumeExtractionService {
                                         "Trusted resume extraction is missing or stale"));
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, noRollbackFor = BusinessValidationException.class)
     public StructuredResume requireStructure(Long materialId) {
         try {
             return json.readValue(current(materialId).structuredJson(), StructuredResume.class);

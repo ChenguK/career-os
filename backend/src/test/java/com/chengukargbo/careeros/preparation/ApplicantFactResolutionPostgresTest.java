@@ -42,6 +42,10 @@ class ApplicantFactResolutionPostgresTest {
         assertThat(review.get(app).items().getFirst().referenceAnswer()).isEqualTo("Yes");
         assertThat(facts.get(app).getFirst().components()).singleElement().satisfies(c->assertThat(c.authoritySource()).contains("VERIFIED_RESUME:"+material.id()));
         assertNoExecution();
+        savedMaterialLibrary.rename(material.id(),"Renamed fixture writing");entities.flush();entities.clear();
+        assertThat(review.get(app).unresolved()).isEqualTo(1);
+        assertThat(((org.springframework.jdbc.datasource.ConnectionHolder)org.springframework.transaction.support.TransactionSynchronizationManager.getResource(jdbc.getDataSource())).isRollbackOnly()).isFalse();
+        assertNoExecution();
     }
     void savedEligibility(String id,String question,String answer){jdbc.update("insert into application_questions(application_id,external_question_key,question_text,answer_type,required,classification,status,proposed_answer,approved_answer,source,reviewed_at,observed_active,observed_fingerprint,created_at,updated_at) values(?,?,?,'BOOLEAN',true,'CONTEXTUAL','APPROVED',?,?,'MANUAL',now(),true,repeat('b',64),now(),now())",app,id,question,answer,answer);}
     @ParameterizedTest @ValueSource(strings={"LEVER","ASHBY","GREENHOUSE","GENERIC_HTML","FUTURE_PROVIDER"})
