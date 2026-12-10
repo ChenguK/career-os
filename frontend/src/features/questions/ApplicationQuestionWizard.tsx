@@ -20,6 +20,15 @@ import {
 
 const unresolved = (q: ReviewItem) => !["APPROVED", "SKIPPED"].includes(q.state);
 const key = (q: ReviewItem) => q.externalId + "@" + q.fingerprint;
+const reviewStart = (p: ReviewPacket, deferred: boolean) => {
+  const missing = deferred
+    ? p.items.findIndex(
+        (q) => unresolved(q) && !["DRAFT", "INTERACTION_REQUIRED"].includes(q.state),
+      )
+    : -1;
+  const remaining = missing >= 0 ? missing : p.items.findIndex(unresolved);
+  return remaining >= 0 ? remaining : null;
+};
 export default function ApplicationQuestionWizard({
   applicationId,
   initial,
@@ -27,25 +36,27 @@ export default function ApplicationQuestionWizard({
   onExit,
   evidence,
   showEmployer = true,
+  deferHandback = false,
+  onHandback,
 }: {
   applicationId: number;
   initial?: ReviewPacket;
   showEmployer?: boolean;
+  deferHandback?: boolean;
+  onHandback?: (packet: ReviewPacket) => Promise<void>;
   onChanged?: (packet: ReviewPacket) => void;
   onExit?: () => void;
   evidence?: (externalId: string) => ReactNode;
 }) {
   const [browserHelp, setBrowserHelp] = useState(false);
+  const [handedBack, setHandedBack] = useState(false);
+  const [deferredSkips, setDeferredSkips] = useState<ReviewItem[]>([]);
   const [browserAvailability, setBrowserAvailability] = useState<
     "CHECKING" | "AVAILABLE" | "UNAVAILABLE"
   >("CHECKING");
   const [packet, setPacket] = useState<ReviewPacket | null>(initial ?? null),
     [index, setIndex] = useState<number | null>(() =>
-      initial
-        ? initial.items.findIndex(unresolved) < 0
-          ? null
-          : initial.items.findIndex(unresolved)
-        : 0,
+      initial ? reviewStart(initial, deferHandback) : 0,
     );
   const [answerVersions, setAnswerVersions] = useState<Record<string, number>>({});
   const [drafts, setDrafts] = useState<Record<string, string>>({}),
@@ -83,6 +94,14 @@ export default function ApplicationQuestionWizard({
   } | null>(null);
   const [refreshMessage, setRefreshMessage] = useState("");
   const current = index === null ? null : (packet?.items[index] ?? null);
+  const [editingAnswer, setEditingAnswer] = useState<string | null>(null);
+  const canEditSaved =
+    !!current &&
+    current.employerSelectionRequired &&
+    current.factualAnswerType === "BOOLEAN" &&
+    ["true", "false"].includes(current.answer ?? "");
+  const selectionOnly =
+    !!current?.employerSelectionRequired && !(canEditSaved && editingAnswer === key(current!));
   const value = current ? (drafts[key(current)] ?? current.answer ?? "") : "";
   function editAnswer(question: ReviewItem, text: string) {
     const id = key(question);
@@ -158,7 +177,7 @@ export default function ApplicationQuestionWizard({
       .then((p) => {
         if (active) {
           setPacket(p);
-          setIndex(p.items.findIndex(unresolved) < 0 ? null : p.items.findIndex(unresolved));
+          setIndex(reviewStart(p, deferHandback));
         }
       })
       .catch((e) => {
@@ -169,9 +188,9 @@ export default function ApplicationQuestionWizard({
     return () => {
       active = false;
     };
-  }, [applicationId, initial]);
+  }, [applicationId, initial, deferHandback]);
   useEffect(() => {
-    if (!dirty) {
+    if (!dirty && deferredSkips.length === 0) {
       return;
     }
     const guard = (e: BeforeUnloadEvent) => {
@@ -180,7 +199,7 @@ export default function ApplicationQuestionWizard({
     };
     window.addEventListener("beforeunload", guard);
     return () => window.removeEventListener("beforeunload", guard);
-  }, [dirty]);
+  }, [dirty, deferredSkips.length]);
   useEffect(() => {
     heading.current?.focus();
   }, [index]);
@@ -200,11 +219,22 @@ export default function ApplicationQuestionWizard({
     setError("");
   }
   function advance(p: ReviewPacket, from: number) {
-    const needsAnswer = (q: ReviewItem) => unresolved(q) && q.state !== "INTERACTION_REQUIRED";
+    const needsAnswer = (q: ReviewItem) =>
+      unresolved(q) &&
+      q.state !== "INTERACTION_REQUIRED" &&
+      (!deferHandback || q.state !== "DRAFT");
     const next = p.items.findIndex((q, i) => i > from && needsAnswer(q));
     const earlier = p.items.findIndex(needsAnswer);
     const assistance = p.items.findIndex(unresolved);
-    setIndex(next >= 0 ? next : earlier >= 0 ? earlier : assistance >= 0 ? assistance : null);
+    setIndex(
+      next >= 0
+        ? next
+        : earlier >= 0
+          ? earlier
+          : !deferHandback && assistance >= 0
+            ? assistance
+            : null,
+    );
   }
   async function save(destination?: number | null) {
     if (!packet || !current || sending.current || refreshConflict || missingChoices) {
@@ -215,7 +245,7 @@ export default function ApplicationQuestionWizard({
     setError("");
     let persisted = false;
     try {
-      const clarified = await clarification.current?.save();
+      const clarified = await clarification.current?.save(deferHandback);
       if (!clarified && (current.state !== "APPROVED" || dirty)) {
         const saved = await saveReviewAnswer(applicationId, current, value);
         if (
@@ -242,9 +272,13 @@ export default function ApplicationQuestionWizard({
               }
             : p,
         );
-        const approved = await approveReviewAnswer(applicationId, current, value);
+        const approved = deferHandback
+          ? saved
+          : await approveReviewAnswer(applicationId, current, value);
         if (
-          approved.status !== "APPROVED" ||
+          (deferHandback
+            ? !["ANSWERED", "APPROVED"].includes(approved.status)
+            : approved.status !== "APPROVED") ||
           approved.observedFingerprint !== current.fingerprint
         ) {
           throw new Error("CareerOS could not confirm approval.");
@@ -255,9 +289,17 @@ export default function ApplicationQuestionWizard({
       if (
         !confirmed ||
         confirmed.fingerprint !== current.fingerprint ||
-        !["APPROVED", "INTERACTION_REQUIRED"].includes(confirmed.state)
+        !(
+          deferHandback
+            ? ["DRAFT", "APPROVED", "INTERACTION_REQUIRED"]
+            : ["APPROVED", "INTERACTION_REQUIRED"]
+        ).includes(confirmed.state)
       ) {
-        throw new Error("Approval could not be confirmed in the current review. Reload and retry.");
+        throw new Error(
+          deferHandback
+            ? "The saved draft could not be confirmed. Reload and retry."
+            : "Approval could not be confirmed in the current review. Reload and retry.",
+        );
       }
       accept(fresh);
       setDrafts((d) => {
@@ -267,6 +309,8 @@ export default function ApplicationQuestionWizard({
       });
       setClarificationDirty(false);
       setRestored(null);
+      setEditingAnswer(null);
+      setDeferredSkips((items) => items.filter((item) => key(item) !== key(current)));
       setPending(undefined);
       if (destination !== undefined) {
         setIndex(destination);
@@ -276,7 +320,7 @@ export default function ApplicationQuestionWizard({
       return true;
     } catch (e) {
       setError(
-        `${persisted ? "Answer saved. Approval still needs confirmation. " : ""}${e instanceof Error ? e.message : "The answer could not be saved. Please retry."}`,
+        `${persisted ? (deferHandback ? "Draft saved. Its current state still needs confirmation. " : "Answer saved. Approval still needs confirmation. ") : ""}${e instanceof Error ? e.message : "The answer could not be saved. Please retry."}`,
       );
       return false;
     } finally {
@@ -290,6 +334,18 @@ export default function ApplicationQuestionWizard({
     }
     if (dirty) {
       setError("Save your edited answer or discard it before skipping.");
+      return;
+    }
+    if (deferHandback) {
+      setDeferredSkips((items) => [...items.filter((item) => key(item) !== key(current)), current]);
+      const fresh = {
+        ...packet,
+        items: packet.items.map((item) =>
+          key(item) === key(current) ? { ...item, state: "SKIPPED" as const } : item,
+        ),
+      };
+      accept(fresh);
+      advance(fresh, index ?? 0);
       return;
     }
     sending.current = true;
@@ -417,10 +473,68 @@ export default function ApplicationQuestionWizard({
     }
     onExit?.();
   }
+  async function handback() {
+    if (!packet || busy || clarificationPending || sending.current) {
+      return;
+    }
+    if (dirty) {
+      return;
+    }
+    sending.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      for (const item of deferredSkips) {
+        await skipReviewQuestion(applicationId, item);
+      }
+      for (const item of packet.items.filter((q) => q.state === "DRAFT")) {
+        await approveReviewAnswer(applicationId, item, item.answer ?? "");
+      }
+      const fresh = await getQuestionReview(applicationId);
+      if (
+        fresh.items.some(
+          (q) =>
+            q.state === "DRAFT" ||
+            q.state === "CHANGED" ||
+            q.state === "BLOCKED" ||
+            (q.required && q.state === "UNANSWERED"),
+        )
+      ) {
+        throw new Error("Some answers still need review. Your saved work is retained.");
+      }
+      accept(fresh);
+      if (onHandback) {
+        await onHandback(fresh);
+      } else {
+        onExit?.();
+      }
+      setHandedBack(true);
+      setDeferredSkips([]);
+    } catch (reason) {
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : "CareerOS could not confirm handback. Your saved answers are retained.",
+      );
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+  }
   if (!packet) {
     return (
       <section aria-label="Question review">
         {error ? <p role="alert">{error}</p> : <p role="status">Loading current questions…</p>}
+      </section>
+    );
+  }
+  if (handedBack) {
+    return (
+      <section aria-label="Question review handed back">
+        <p role="status">
+          Your review was handed back to CareerOS. CareerOS will check current permissions and
+          remaining requirements before continuing.
+        </p>
       </section>
     );
   }
@@ -456,6 +570,9 @@ export default function ApplicationQuestionWizard({
       {packet.skipped ? ` · ${packet.skipped} optional skipped` : ""}
     </p>
   );
+  const requiredInputMissing = packet.items.some(
+    (q) => q.required && ["UNANSWERED", "CHANGED", "BLOCKED"].includes(q.state),
+  );
   return (
     <section className="question-review-wizard" aria-label="Application question review">
       <header>
@@ -478,6 +595,15 @@ export default function ApplicationQuestionWizard({
           </span>{" "}
           These are separate from the questions under review.
         </p>
+      )}
+      {deferHandback && current && packet.items.some((item) => item.answer !== null) && (
+        <button
+          type="button"
+          disabled={busy || clarificationPending}
+          onClick={() => move(packet.items.findIndex((item) => item.answer !== null))}
+        >
+          Review saved answers
+        </button>
       )}
       {packet.historicalUncertain && (
         <p className="review-safety">
@@ -510,7 +636,7 @@ export default function ApplicationQuestionWizard({
                       ? "Optional question deliberately skipped"
                       : "Your answer is required only when marked required."}
           </p>
-          {current.employerSelectionRequired && (
+          {selectionOnly && (
             <>
               <p>Your answer is ready, but this employer field needs browser assistance.</p>
               {current.referenceAnswer && (
@@ -524,6 +650,11 @@ export default function ApplicationQuestionWizard({
                 </p>
               )}
               <p>{current.reason}</p>
+              {deferHandback && canEditSaved && (
+                <button type="button" onClick={() => setEditingAnswer(key(current))}>
+                  Edit saved answer
+                </button>
+              )}
               {browserAvailability === "CHECKING" ? (
                 <p role="status">Checking application requirements…</p>
               ) : browserAvailability === "AVAILABLE" ? (
@@ -539,7 +670,7 @@ export default function ApplicationQuestionWizard({
             </>
           )}
           <fieldset disabled={refreshing} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-            {!current.employerSelectionRequired && !localBoolean && (
+            {!selectionOnly && !localBoolean && (
               <ApplicantClarification
                 restored={restored?.key === key(current) ? restored.edits : undefined}
                 ref={clarification}
@@ -555,7 +686,7 @@ export default function ApplicationQuestionWizard({
               />
             )}
           </fieldset>
-          {localBoolean && !current.employerSelectionRequired && (
+          {localBoolean && !selectionOnly && (
             <p>
               Choose Yes or No for CareerOS. CareerOS will verify the employer’s matching option
               before entering it.
@@ -578,11 +709,11 @@ export default function ApplicationQuestionWizard({
           )}
           <fieldset
             aria-label="Application answer"
-            hidden={current.employerSelectionRequired || guidanceBlocked || missingChoices}
+            hidden={selectionOnly || guidanceBlocked || missingChoices}
             disabled={
               busy ||
               unidentified ||
-              current.employerSelectionRequired ||
+              selectionOnly ||
               current.state === "BLOCKED" ||
               current.context?.classification === "UNKNOWN"
             }
@@ -706,7 +837,7 @@ export default function ApplicationQuestionWizard({
                 clarificationPending ||
                 invalidNumeric ||
                 unidentified ||
-                current?.employerSelectionRequired ||
+                selectionOnly ||
                 !value.trim() ||
                 value === "[]" ||
                 current.state === "BLOCKED" ||
@@ -725,7 +856,9 @@ export default function ApplicationQuestionWizard({
             </button>
           </div>
           <p className="review-safety">
-            Save &amp; Continue saves and approves your selected answer in CareerOS only.
+            {deferHandback
+              ? "Save & Continue keeps an editable draft in CareerOS. Choose I’m done — hand back when your review is complete."
+              : "Save & Continue saves and approves your selected answer in CareerOS only."}
           </p>
           {!current.required && current.state !== "APPROVED" && (
             <button
@@ -746,13 +879,16 @@ export default function ApplicationQuestionWizard({
       ) : (
         <section aria-label="Question review summary">
           <h3>
-            {packet.unresolved || packet.interactionRequired
-              ? "Question review paused"
-              : "Local question review complete"}
+            {deferHandback && !requiredInputMissing
+              ? "Ready to hand back"
+              : packet.unresolved || packet.interactionRequired
+                ? "Question review paused"
+                : "Local question review complete"}
           </h3>
           <p>
-            Your answers are saved. CareerOS will check current permissions and any remaining
-            requirements before continuing.
+            {deferHandback
+              ? "Your drafts are saved and remain editable. Review saved answers or choose I’m done — hand back to let CareerOS check the next step."
+              : "Your answers are saved. CareerOS will check current permissions and any remaining requirements before continuing."}
           </p>
           {(packet.unresolved > 0 || (packet.interactionRequired ?? 0) > 0) && (
             <button type="button" onClick={() => setIndex(packet.items.findIndex(unresolved))}>
@@ -807,7 +943,7 @@ export default function ApplicationQuestionWizard({
         </section>
       )}
       {refreshMessage && <p role="status">{refreshMessage}</p>}
-      {!missingChoices && (
+      {!missingChoices && (!deferHandback || selectionOnly) && (
         <>
           <button
             type="button"
@@ -822,10 +958,29 @@ export default function ApplicationQuestionWizard({
           </p>
         </>
       )}
-      {onExit && (
-        <button type="button" disabled={busy} onClick={exit}>
-          Back to application
-        </button>
+      {deferHandback ? (
+        <>
+          <p>
+            Handback approves your saved answers and asks CareerOS to continue under existing
+            permissions. It completes this review, not an employer submission.
+          </p>
+          <button
+            type="button"
+            className="primary-action"
+            disabled={
+              busy || clarificationPending || dirty || !!refreshConflict || requiredInputMissing
+            }
+            onClick={() => void handback()}
+          >
+            I’m done — hand back
+          </button>
+        </>
+      ) : (
+        onExit && (
+          <button type="button" disabled={busy} onClick={exit}>
+            Back to application
+          </button>
+        )
       )}
       {pending !== undefined && (
         <section role="dialog" aria-label="Unsaved answer">
@@ -842,7 +997,7 @@ export default function ApplicationQuestionWizard({
               clarificationPending ||
               invalidNumeric ||
               unidentified ||
-              current?.employerSelectionRequired ||
+              selectionOnly ||
               !value.trim()
             }
             onClick={() =>
@@ -853,7 +1008,7 @@ export default function ApplicationQuestionWizard({
               })
             }
           >
-            Save &amp; approve
+            {deferHandback ? "Save draft" : "Save & approve"}
           </button>
           <button
             disabled={busy}

@@ -138,7 +138,7 @@ export interface ClarificationEdits {
   operation?: WritingStatus | null;
 }
 export interface ClarificationHandle {
-  save: () => Promise<ReviewPacket | null>;
+  save: (deferApproval?: boolean) => Promise<ReviewPacket | null>;
   snapshot: () => ClarificationEdits;
 }
 /** Save & Continue confirms local facts and the answer through the existing approval service. */
@@ -896,7 +896,7 @@ export default function ApplicantClarification({
       stylePending,
       previousAnswer,
     }),
-    save: async () => {
+    save: async (deferApproval = false) => {
       if (addingExperience) {
         throw new Error(
           "Confirm or cancel the experience entry before saving your application answer.",
@@ -951,6 +951,7 @@ export default function ApplicantClarification({
           prepared.knowledgeId,
           answer,
           prepared.requiresFactConfirmation !== false,
+          ...(deferApproval ? ([true] as const) : ([] as const)),
         );
       }
       if (!decision.topic) {
@@ -980,6 +981,7 @@ export default function ApplicantClarification({
           prepared.knowledgeId,
           answer,
           prepared.requiresFactConfirmation !== false,
+          ...(deferApproval ? ([true] as const) : ([] as const)),
         );
       }
       return null;

@@ -16,6 +16,31 @@ let saved:ReviewPacket;
 const response=(item:ReviewItem,status='ANSWERED')=>({id:item.questionId,observedFingerprint:item.fingerprint,status,proposedAnswer:item.answer,approvedAnswer:status==='APPROVED'?item.answer:null} as Question);
 beforeEach(()=>{vi.resetAllMocks();saved=structuredClone(packet);vi.mocked(getQuestionReview).mockImplementation(async()=>saved);vi.mocked(saveReviewAnswer).mockImplementation(async(_app,q,answer)=>{saved={...saved,items:saved.items.map(i=>i.externalId===q.externalId?{...i,state:'DRAFT',answer}:i)};return response({...q,answer});});vi.mocked(approveReviewAnswer).mockImplementation(async(_app,q)=>{const item=saved.items.find(i=>i.externalId===q.externalId)!;saved={...saved,approved:saved.approved+(item.state==='APPROVED'?0:1),unresolved:saved.unresolved-(item.state==='APPROVED'?0:1),items:saved.items.map(i=>i.externalId===q.externalId?{...i,state:'APPROVED'}:i)};return response(item,'APPROVED');});});
 const open=async()=>{render(<ApplicationQuestionWizard applicationId={9354}/>);await screen.findByRole('heading',{name:first.questionText});};
+it('keeps drafts editable through Previous and approves only on explicit handback',async()=>{
+ const handed=vi.fn(async()=>{});const user=userEvent.setup();render(<ApplicationQuestionWizard applicationId={9354} deferHandback onHandback={handed}/>);
+ await user.click(await screen.findByRole('radio',{name:'Yes'}));await user.click(screen.getByRole('button',{name:'Save & Continue'}));
+ await screen.findByRole('heading',{name:second.questionText});expect(approveReviewAnswer).not.toHaveBeenCalled();expect(handed).not.toHaveBeenCalled();
+ await user.click(screen.getByRole('button',{name:'Previous'}));expect(screen.getByRole('radio',{name:'Yes'})).toBeChecked();
+ await user.click(screen.getByRole('radio',{name:'No'}));await user.click(screen.getByRole('button',{name:'Save & Continue'}));
+ await screen.findByRole('heading',{name:second.questionText});await user.click(screen.getByRole('radio',{name:'Yes'}));await user.click(screen.getByRole('button',{name:'Save & Continue'}));
+ await screen.findByRole('heading',{name:'Ready to hand back'});expect(approveReviewAnswer).not.toHaveBeenCalled();expect(screen.queryByRole('button',{name:'Refresh Employer Form'})).toBeNull();
+ await user.click(screen.getByRole('button',{name:'I’m done — hand back'}));await waitFor(()=>expect(handed).toHaveBeenCalledOnce());
+ expect(approveReviewAnswer).toHaveBeenCalledTimes(2);expect(vi.mocked(approveReviewAnswer).mock.calls[0][2]).toBe('false');
+ expect(await screen.findByRole('status')).toHaveTextContent('handed back');
+});
+it('defers an optional skip until the explicit handback too',async()=>{
+ saved={...packet,items:[{...first,required:false}],unresolved:0};const handed=vi.fn(async()=>{});
+ vi.mocked(skipReviewQuestion).mockImplementation(async()=>{saved={...saved,items:[{...saved.items[0],state:'SKIPPED'}],skipped:1};return saved;});
+ render(<ApplicationQuestionWizard applicationId={9354} deferHandback onHandback={handed}/>);
+ await userEvent.click(await screen.findByRole('button',{name:'Skip optional question'}));expect(skipReviewQuestion).not.toHaveBeenCalled();
+ await userEvent.click(screen.getByRole('button',{name:'I’m done — hand back'}));await waitFor(()=>expect(handed).toHaveBeenCalledOnce());expect(skipReviewQuestion).toHaveBeenCalledOnce();expect(approveReviewAnswer).not.toHaveBeenCalled();
+});
+it('allows editing a previously approved local Boolean before handback without changing a derived profile answer',async()=>{
+ saved={...packet,items:[{...first,answerType:'SINGLE_SELECT',factualAnswerType:'BOOLEAN',state:'INTERACTION_REQUIRED',answer:'true',referenceAnswer:'true',employerSelectionRequired:true}],unresolved:0,interactionRequired:1};
+ render(<ApplicationQuestionWizard applicationId={9354} deferHandback/>);await userEvent.click(await screen.findByRole('button',{name:'Edit saved answer'}));
+ expect(screen.getByRole('radio',{name:'Yes'})).toBeChecked();expect(screen.getByRole('radio',{name:'No'})).toBeEnabled();
+ expect(approveReviewAnswer).not.toHaveBeenCalled();
+});
 it.each(['Have you ever been employed by Example Foundation?','Do you have a Bachelor’s degree in Computer Science or related field, or can substitute with 4 additional years of technical writing experience?'])('uses existing Boolean input for a local fact without employer options: %s',async questionText=>{
  const item={...first,answerType:'SINGLE_SELECT' as const,factualAnswerType:'BOOLEAN',questionText,options:[]};saved={...packet,items:[item],unresolved:1};
  render(<ApplicationQuestionWizard applicationId={9354}/>);const user=userEvent.setup();await user.click(await screen.findByRole('radio',{name:/^No$/}));

@@ -117,6 +117,16 @@ public class QuestionReviewService {
             @Size(max = 10000) String answer) {}
 
     private ApplicantFactResolutionService facts;
+    private com.chengukargbo.careeros.intelligence.ApplicantKnowledgeService knowledge;
+    private com.chengukargbo.careeros.questions.QuestionAnswerHistoryService answerHistory;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void clarificationHistory(
+            com.chengukargbo.careeros.intelligence.ApplicantKnowledgeService knowledge,
+            com.chengukargbo.careeros.questions.QuestionAnswerHistoryService history) {
+        this.knowledge = knowledge;
+        this.answerHistory = history;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired
     void facts(ApplicantFactResolutionService value) {
@@ -380,7 +390,30 @@ public class QuestionReviewService {
                         QuestionReviewValues.valid(q, request.answer(), false))) {
             throw error("The saved answer or question version changed. Reload this question.");
         }
-        return queue.approve(item.id(), q.getQuestionFingerprint());
+        var approved = queue.approve(item.id(), q.getQuestionFingerprint());
+        if (knowledge != null && answerHistory != null) {
+            for (var fact : knowledge.history()) {
+                var experience = fact.meaning().experience();
+                if (fact.disposition().equals("APPROVED")
+                        && experience != null
+                        && Objects.equals(experience.applicationId(), app)
+                        && Objects.equals(
+                                experience.externalQuestionId(), q.getExternalQuestionId())
+                        && Objects.equals(
+                                experience.questionFingerprint(), q.getQuestionFingerprint())
+                        && Objects.equals(
+                                experience.approvedAnswerHash(),
+                                PreparationAuthorityService.answerHash(request.answer()))) {
+                    answerHistory.bindKnowledge(
+                            app,
+                            request.externalId(),
+                            fact.id(),
+                            request.expectedFingerprint(),
+                            experience.approvedAnswerHash());
+                }
+            }
+        }
+        return approved;
     }
 
     public Packet skip(Long app, Write request) {

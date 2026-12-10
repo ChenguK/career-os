@@ -375,7 +375,17 @@ public class ApplicantClarificationService {
             String expectedFingerprint,
             Long knowledgeId,
             String answer,
-            boolean factsConfirmed) {}
+            boolean factsConfirmed,
+            Boolean deferApproval) {
+        public Confirmation(
+                String externalId,
+                String expectedFingerprint,
+                Long knowledgeId,
+                String answer,
+                boolean factsConfirmed) {
+            this(externalId, expectedFingerprint, knowledgeId, answer, factsConfirmed, false);
+        }
+    }
 
     public record TestimonyInput(
             String externalId,
@@ -1999,8 +2009,9 @@ public class ApplicantClarificationService {
         var write =
                 new QuestionReviewService.Write(
                         input.externalId(), input.expectedFingerprint(), input.answer());
-        review.save(app, write);
-        var approved = review.approve(app, write);
+        var saved = review.save(app, write);
+        var approved =
+                Boolean.TRUE.equals(input.deferApproval()) ? saved : review.approve(app, write);
         if (knowledge.history().stream()
                 .noneMatch(
                         v ->
@@ -2810,7 +2821,9 @@ public class ApplicantClarificationService {
                 new QuestionReviewService.Write(
                         input.externalId(), input.expectedFingerprint(), input.answer());
         review.save(app, write);
-        review.approve(app, write);
+        if (!Boolean.TRUE.equals(input.deferApproval())) {
+            review.approve(app, write);
+        }
         Long confirmedKnowledgeId =
                 knowledge.history().stream()
                         .filter(
@@ -2874,12 +2887,14 @@ public class ApplicantClarificationService {
                                             null))
                             .id();
         }
-        answerHistory.bindKnowledge(
-                app,
-                input.externalId(),
-                confirmedKnowledgeId,
-                input.expectedFingerprint(),
-                PreparationAuthorityService.answerHash(input.answer()));
+        if (!Boolean.TRUE.equals(input.deferApproval())) {
+            answerHistory.bindKnowledge(
+                    app,
+                    input.externalId(),
+                    confirmedKnowledgeId,
+                    input.expectedFingerprint(),
+                    PreparationAuthorityService.answerHash(input.answer()));
+        }
         // Existing controller reconciliation/handback resumes the original owning operation.
         return review.get(app);
     }

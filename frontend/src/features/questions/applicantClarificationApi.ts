@@ -153,6 +153,7 @@ export const confirmClarification = (
   knowledgeId: number,
   answer: string,
   factsConfirmed = true,
+  deferApproval = false,
 ) =>
   apiRequest<ReviewPacket>(`${base(app)}/confirm`, {
     method: "POST",
@@ -163,6 +164,7 @@ export const confirmClarification = (
       knowledgeId,
       answer,
       factsConfirmed,
+      ...(deferApproval ? { deferApproval: true } : {}),
     }),
   });
 

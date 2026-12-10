@@ -154,33 +154,22 @@ export default function LocalNeedsYouPanel({
       onResolved?.("Answer saved. CareerOS can continue this application.");
     }
   }, [closingAllowed, onResolved]);
-  async function reviewChanged(value: ReviewPacket) {
-    const finished =
-      (review?.unresolved ?? 0) > 0 && value.unresolved === 0 && !value.interactionRequired;
+  function reviewChanged(value: ReviewPacket) {
     setReview(value);
-    if (finished) {
-      try {
-        await reconcileNeedsYouPacket(applicationId);
-        const confirmed = await getQuestionReview(applicationId);
-        if (confirmed.unresolved !== 0 || confirmed.interactionRequired) {
-          throw new Error("The current questions still need review.");
-        }
-        setReview(confirmed);
-        setAcceptedReviewComplete(true);
-        onResolved?.("Answers saved. Your application is ready for its next step.");
-      } catch {
-        setRefreshError(
-          "Your answers are saved, but CareerOS couldn't confirm the completed review. Check the current step before continuing.",
-        );
-      }
-      return;
+  }
+  async function reviewHandback(value: ReviewPacket) {
+    setReview(value);
+    const next = await reconcileNeedsYouPacket(applicationId);
+    const confirmed = await getQuestionReview(applicationId);
+    if (confirmed.unresolved !== 0) {
+      throw new Error("Some questions still need review. Your answers are saved.");
     }
-    if (value.unresolved === 0 && !value.interactionRequired && packet?.continuation) {
-      void load()
-        .then(() => setReviewActive(false))
-        .catch(() =>
-          setRefreshError("CareerOS could not confirm the next step. Your approvals are saved."),
-        );
+    setReview(confirmed);
+    setPacket(next);
+    setReviewActive(false);
+    if (!next.nextBoundary?.actionableUserWork) {
+      setAcceptedReviewComplete(true);
+      onResolved?.("Answers saved. CareerOS can continue under current permissions.");
     }
   }
   function update(id: string, change: Partial<Draft>) {
@@ -420,6 +409,8 @@ export default function LocalNeedsYouPanel({
       <ApplicationQuestionWizard
         applicationId={applicationId}
         initial={review}
+        deferHandback
+        onHandback={reviewHandback}
         showEmployer={false}
         onChanged={(value) => void reviewChanged(value)}
         onExit={() => setReviewActive(false)}
