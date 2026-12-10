@@ -1236,6 +1236,68 @@ public class PreparationAuthorityService {
                 : new Authority(Source.APPLICATION_APPROVED_ANSWER, true, value);
     }
 
+    /** Reuse only the same ordinary eligibility fact, retaining every source approval and scope. */
+    public Authority savedEligibility(String key, String wording) {
+        if (jdbc == null
+                || !Set.of("work_authorization", "sponsorship_required")
+                        .contains(Objects.toString(key, ""))) {
+            return none();
+        }
+        String scope = eligibilityWording(wording);
+        var identity =
+                new ApplicantFactSemanticResolver()
+                        .resolve(
+                                scope,
+                                com.chengukargbo.careeros.questions.QuestionEnums.AnswerType
+                                        .BOOLEAN);
+        if (!Objects.equals(key, identity.canonicalKey()) || identity.requiresHumanConfirmation()) {
+            return none();
+        }
+        var rows =
+                jdbc.queryForList(
+                        "select id,question_text,approved_answer,observed_fingerprint from application_questions where status='APPROVED' and reviewed_at is not null and observed_active and observed_fingerprint is not null and classification='CONTEXTUAL' and answer_type in ('BOOLEAN','SINGLE_SELECT','TEXT')");
+        var components = new ArrayList<FactComponent>();
+        var values = new HashSet<String>();
+        for (var row : rows) {
+            if (!scope.equals(eligibilityWording((String) row.get("question_text")))) {
+                continue;
+            }
+            String raw =
+                    Objects.toString(row.get("approved_answer"), "")
+                            .strip()
+                            .toLowerCase(Locale.ROOT);
+            String answer =
+                    switch (raw) {
+                        case "true", "yes" -> "true";
+                        case "false", "no" -> "false";
+                        default -> null;
+                    };
+            if (answer == null) {
+                continue;
+            }
+            values.add(answer);
+            components.add(
+                    new FactComponent(
+                            key,
+                            answer,
+                            "APPLICATION_APPROVED_ANSWER:" + row.get("id"),
+                            Objects.toString(row.get("observed_fingerprint"))));
+        }
+        if (values.size() > 1) {
+            return new Authority(Source.CONFLICTING_VERIFIED_VALUES, false, null, components);
+        }
+        return values.size() == 1
+                ? new Authority(Source.APPROVED_ANSWER, true, values.iterator().next(), components)
+                : none();
+    }
+
+    private static String eligibilityWording(String text) {
+        return ApplicantFactSemanticResolver.conditionalWording(text)
+                .replaceFirst(
+                        "^will you now or in the future require sponsorship for an employment visa$",
+                        "will you now or in the future require visa sponsorship");
+    }
+
     private Authority none() {
         return new Authority(Source.NO_TRUSTED_ANSWER, false, null);
     }

@@ -6,6 +6,16 @@ import org.junit.jupiter.api.*;
 import com.chengukargbo.careeros.questions.QuestionEnums.AnswerType;
 import com.chengukargbo.careeros.resume.*;
 class ApplicantFactResolutionServiceTest {
+ @Test void writingThresholdUsesTheSelectedCurrentResumeAndKeepsItsEvidence(){
+  String text="Do you have three (3) years of professional experience as a technical writer or related writing experience?";
+  when(q.getQuestionText()).thenReturn(text);when(q.getAnswerType()).thenReturn(AnswerType.SINGLE_SELECT);
+  var role=new StructuredResume.Employment("Fixture employer","Assistant",null,"Nov. 2022","Present",true,List.of("Create procedural manuals."),List.of(),List.of(),new StructuredResume.Provenance(1,3,"EXPERIENCE"));
+  when(resumes.requireStructure(2L)).thenReturn(structure(List.of(),List.of(role)));
+  assertThat(facts.identify(q).canonicalKey()).isEqualTo("writing_qualification");
+  assertThat(facts.resolve(q,"writing_qualification")).satisfies(a->{assertThat(a.safeValue()).isEqualTo("Yes");assertThat(a.components()).hasSize(1);});
+  when(resumes.requireStructure(2L)).thenThrow(new com.chengukargbo.careeros.common.exception.BusinessValidationException("stale"));
+  assertThat(facts.resolve(q,"writing_qualification").available()).isFalse();
+ }
  @Test void browserReferenceChecksTheExistingResumeAuthorityToo(){
   when(q.getQuestionText()).thenReturn("Degree");when(q.getAnswerType()).thenReturn(AnswerType.SINGLE_SELECT);
   var credential=new StructuredResume.Education("Fixture School","Bachelor of Science in Computer Science",null,null,null,null,new StructuredResume.Provenance(1,2,"Education"));

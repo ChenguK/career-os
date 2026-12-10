@@ -151,6 +151,92 @@ public class ApplicantFactResolutionService {
             return authority.resolve((String) null);
         }
         var value = authority.resolve(key, q.getQuestionText());
+        if (Set.of("work_authorization", "sponsorship_required").contains(Objects.toString(key, ""))
+                && Objects.equals(key, identify(q).canonicalKey())
+                && value.source()
+                        != PreparationAuthorityService.Source.CONFLICTING_VERIFIED_VALUES) {
+            var saved = authority.savedEligibility(key, q.getQuestionText());
+            if (saved != null
+                    && saved.source()
+                            == PreparationAuthorityService.Source.CONFLICTING_VERIFIED_VALUES) {
+                return saved;
+            }
+            if (saved != null && saved.available()) {
+                String previous =
+                        value.safeValue() == null
+                                ? null
+                                : value.safeValue()
+                                        .toLowerCase(Locale.ROOT)
+                                        .replace("yes", "true")
+                                        .replace("no", "false");
+                if (value.available() && !Objects.equals(previous, saved.safeValue())) {
+                    return new PreparationAuthorityService.Authority(
+                            PreparationAuthorityService.Source.CONFLICTING_VERIFIED_VALUES,
+                            false,
+                            null);
+                }
+                value =
+                        new PreparationAuthorityService.Authority(
+                                saved.source(),
+                                true,
+                                q.getAnswerType() == AnswerType.SINGLE_SELECT
+                                        ? ("true".equals(saved.safeValue()) ? "Yes" : "No")
+                                        : saved.safeValue(),
+                                saved.components());
+            }
+        }
+        if ("writing_qualification".equals(key)
+                && Objects.equals(key, identify(q).canonicalKey())
+                && !value.available()
+                && value.source() != PreparationAuthorityService.Source.CONFLICTING_VERIFIED_VALUES
+                && resumeContexts != null) {
+            try {
+                var app =
+                        applications
+                                .findById(q.getSnapshot().getFormTarget().getApplication().getId())
+                                .orElseThrow();
+                var trusted = resumeContexts.resolve(app);
+                var material = app.getResumeMaterial() == null ? trusted : app.getResumeMaterial();
+                var structure = resumes.requireStructure(material.getId());
+                var supporting =
+                        ResumeWritingQualification.supporting(
+                                q.getQuestionText(),
+                                structure,
+                                java.time.LocalDate.now(java.time.Clock.systemUTC()));
+                if (!supporting.isEmpty()) {
+                    var evidence =
+                            supporting.stream()
+                                    .map(
+                                            r ->
+                                                    new PreparationAuthorityService.FactComponent(
+                                                            key,
+                                                            r.startDate()
+                                                                    + " — "
+                                                                    + r.endDate()
+                                                                    + ": "
+                                                                    + String.join(
+                                                                            "; ",
+                                                                            r.responsibilities()),
+                                                            "VERIFIED_RESUME:"
+                                                                    + material.getId()
+                                                                    + ":lines:"
+                                                                    + r.provenance().startLine()
+                                                                    + "-"
+                                                                    + r.provenance().endLine(),
+                                                            material.getContentSha256()))
+                                    .toList();
+                    return new PreparationAuthorityService.Authority(
+                            PreparationAuthorityService.Source.VERIFIED_RESUME,
+                            true,
+                            q.getAnswerType() == AnswerType.BOOLEAN ? "true" : "Yes",
+                            evidence);
+                }
+            } catch (
+                    com.chengukargbo.careeros.common.exception.BusinessValidationException
+                            unavailable) {
+                /* Ask only when trusted evidence cannot establish the qualification. */
+            }
+        }
         if ("experience_duration".equals(key)
                 && value.available()
                 && q.getAnswerType() == AnswerType.SINGLE_SELECT

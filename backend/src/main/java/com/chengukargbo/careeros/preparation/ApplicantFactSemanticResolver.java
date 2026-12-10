@@ -33,7 +33,8 @@ public class ApplicantFactSemanticResolver {
         WORK_AUTHORIZATION,
         SPONSORSHIP_REQUIRED,
         CONDITIONAL_APPROVED_FACT,
-        EXPERIENCE_DURATION
+        EXPERIENCE_DURATION,
+        WRITING_QUALIFICATION
     }
 
     public record Mapping(
@@ -217,6 +218,7 @@ public class ApplicantFactSemanticResolver {
                                             Identity.AGE_THRESHOLD,
                                             Identity.WORK_AUTHORIZATION,
                                             Identity.SPONSORSHIP_REQUIRED,
+                                            Identity.WRITING_QUALIFICATION,
                                             Identity.EXPERIENCE_DURATION)
                                     .contains(mapping.identity())
                             && (type.equals("checkbox") && answerType == AnswerType.BOOLEAN
@@ -294,6 +296,10 @@ public class ApplicantFactSemanticResolver {
 
     private Mapping grammar(String label, AnswerType type) {
         String normalized = conditionalWording(label);
+        if (Set.of(AnswerType.BOOLEAN, AnswerType.SINGLE_SELECT).contains(type)
+                && ResumeWritingQualification.years(label).isPresent()) {
+            return exact(Identity.WRITING_QUALIFICATION, "writing_qualification");
+        }
         var age = ageThreshold(label);
         if (age.isPresent()
                 && Set.of(AnswerType.BOOLEAN, AnswerType.SINGLE_SELECT, AnswerType.TEXT)

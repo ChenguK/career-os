@@ -26,6 +26,44 @@ class ApplicantFactResolutionPostgresTest {
     @Autowired jakarta.persistence.EntityManager entities;
     @Autowired com.chengukargbo.careeros.answers.ApprovedAnswerService approvedAnswers;
     Long app,target,session;
+    @Autowired com.chengukargbo.careeros.materials.CareerMaterialService savedMaterialLibrary;
+    @Test void selectedResumeResolvesRelatedWritingThresholdWithoutApprovingOrExecuting()throws Exception{
+        byte[] bytes;
+        try(var document=new org.apache.poi.xwpf.usermodel.XWPFDocument();var output=new java.io.ByteArrayOutputStream()){
+            for(String line:List.of("SYNTHETIC APPLICANT","PROFESSIONAL EXPERIENCE","EXAMPLE MEDICAL COLLEGE | Simulation Administrative Assistant | Nov. 2022 – Present","Documentation: Create procedural manuals and supporting materials for medical education programs.","EDUCATION","Example College","Associate of Science"))document.createParagraph().createRun().setText(line);
+            document.write(output);bytes=output.toByteArray();
+        }
+        var material=savedMaterialLibrary.upload(new org.springframework.mock.web.MockMultipartFile("file","fixture-writing.docx","application/vnd.openxmlformats-officedocument.wordprocessingml.document",bytes),"Fixture writing",null,null,null,null);
+        savedMaterialLibrary.setDefault(material.id());
+        resumeSelection.select(app,new ApplicationResumeSelectionService.Select(material.id(),null,true));entities.flush();entities.clear();
+        String text="Do you have three (3) years of professional experience as a technical writer or related writing experience?";
+        observe(List.of(new QuestionInput("writing",text,AnswerType.SINGLE_SELECT,true,"application",0,List.of(),null,null,new ApplicantFieldEvidence(text,"writing","writing","text",null,null,null,null,"AUTOCOMPLETE",null,null,null))));
+        assertThat(review.get(app).unresolved()).isZero();assertThat(review.get(app).interactionRequired()).isEqualTo(1);
+        assertThat(review.get(app).items().getFirst().referenceAnswer()).isEqualTo("Yes");
+        assertThat(facts.get(app).getFirst().components()).singleElement().satisfies(c->assertThat(c.authoritySource()).contains("VERIFIED_RESUME:"+material.id()));
+        assertNoExecution();
+    }
+    void savedEligibility(String id,String question,String answer){jdbc.update("insert into application_questions(application_id,external_question_key,question_text,answer_type,required,classification,status,proposed_answer,approved_answer,source,reviewed_at,observed_active,observed_fingerprint,created_at,updated_at) values(?,?,?,'BOOLEAN',true,'CONTEXTUAL','APPROVED',?,?,'MANUAL',now(),true,repeat('b',64),now(),now())",app,id,question,answer,answer);}
+    @ParameterizedTest @ValueSource(strings={"LEVER","ASHBY","GREENHOUSE","GENERIC_HTML","FUTURE_PROVIDER"})
+    void savedEligibilityFactsAreReusedButMissingOptionsStillNeedBrowserVerification(String provider){
+        savedEligibility("old-work","Are you legally authorized to work in the United States","true");
+        savedEligibility("old-sponsor","Will you now, or in the future, require sponsorship for an employment visa?","false");
+        var evidence=new ApplicantFieldEvidence(null,null,null,"text",null,null,null,null,"AUTOCOMPLETE",null,null,null);
+        observe(List.of(new QuestionInput(provider+":work","Are you legally authorized to work in the United States? You will be required to provide proof of your identity and employment eligibility if you are hired.",AnswerType.SINGLE_SELECT,true,"application",0,List.of(),null,null,evidence),new QuestionInput(provider+":sponsor","Will you now or in the future require visa sponsorship?",AnswerType.SINGLE_SELECT,true,"application",1,List.of(),null,null,evidence)));
+        assertThat(review.get(app).unresolved()).isZero();assertThat(review.get(app).interactionRequired()).isEqualTo(2);
+        assertThat(review.get(app).items()).extracting(QuestionReviewService.Item::referenceAnswer).containsExactly("Yes","No");
+        assertThat(facts.get(app)).allSatisfy(f->assertThat(f.components()).isNotEmpty());
+        assertThat(plans.get(app).summary().automationReady()).isFalse();assertNoExecution();
+        savedEligibility("conflict","Are you authorized to work in the United States?","false");entities.clear();
+        assertThat(review.get(app).unresolved()).isEqualTo(1);assertNoExecution();
+    }
+    @Test void legalAnswerReuseRejectsChangedJurisdictionAndTimeScope(){
+        savedEligibility("old-work","Are you authorized to work in Canada?","true");
+        savedEligibility("old-sponsor","Do you require visa sponsorship?","false");
+        assertThat(authority.savedEligibility("work_authorization","Are you authorized to work in the United States?").available()).isFalse();
+        assertThat(authority.savedEligibility("sponsorship_required","Will you now or in the future require visa sponsorship?").available()).isFalse();
+        assertThat(authority.savedEligibility("work_authorization","Do you certify that you are authorized to work in Canada?").available()).isFalse();assertNoExecution();
+    }
     @BeforeEach void fixture(){
         assertThat(jdbc.queryForObject("select current_database()",String.class)).startsWith("career_os_dry_run_");
         jdbc.update("insert into applicant_profiles(profile_key,first_name,last_name,email,phone,city,state_region,country,verified,last_verified_at) values('PRIMARY','Synthetic','Applicant','fixture194@example.invalid','+1 202 555 0100','Reading','PA','United States',true,now()) on conflict(profile_key) do update set first_name='Synthetic',last_name='Applicant',email='fixture194@example.invalid',phone='+1 202 555 0100',city='Reading',state_region='PA',country='United States',verified=true,last_verified_at=now()");
