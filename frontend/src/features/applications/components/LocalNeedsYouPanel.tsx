@@ -10,6 +10,7 @@ import {
   type NeedsYouItem,
   type NeedsYouPacket,
 } from "../api/applicationsApi";
+import { batchAction, getApplicationBatch } from "../api/applicationBatchesApi";
 import ApplicationQuestionWizard from "../../questions/ApplicationQuestionWizard";
 import { getQuestionReview, type ReviewPacket } from "../../questions/questionReviewApi";
 import { deferApplicationContinuation } from "../api/applicationContinuationApi";
@@ -167,9 +168,40 @@ export default function LocalNeedsYouPanel({
     setReview(confirmed);
     setPacket(next);
     setReviewActive(false);
-    if (!next.nextBoundary?.actionableUserWork) {
+    if (!next.nextBoundary?.actionableUserWork && next.nextBoundary?.action?.kind !== "CONTINUE") {
       setAcceptedReviewComplete(true);
       onResolved?.("Answers saved. CareerOS can continue under current permissions.");
+    }
+  }
+  async function continueOwnedPreparation() {
+    const action = packet?.nextBoundary?.action;
+    if (busy || action?.kind !== "CONTINUE" || action.batchId == null) {
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const owner = await getApplicationBatch(action.batchId);
+      const started = await batchAction(
+        owner.id,
+        owner.state === "CREATED" ? "start" : "resume",
+        action.freshAuthorization,
+      );
+      await load();
+      if (started.state === "RUNNING") {
+        setAcceptedReviewComplete(true);
+        onResolved?.(
+          "CareerOS resumed preparation under current authorization. Remaining requirements will be checked before employer actions.",
+        );
+      }
+    } catch (reason) {
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : "CareerOS could not continue. Your saved work is unchanged.",
+      );
+    } finally {
+      setBusy(false);
     }
   }
   function update(id: string, change: Partial<Draft>) {
@@ -481,6 +513,45 @@ export default function LocalNeedsYouPanel({
       {error && !editPreparation && <p role="alert">{error}</p>}
     </section>
   );
+  const continuationAction = packet.nextBoundary?.action;
+  if (
+    !editPreparation &&
+    packet.nextBoundary?.kind === "WRITING_GENERATION" &&
+    continuationAction?.kind === "CONTINUE" &&
+    continuationAction.batchId != null
+  ) {
+    return (
+      <section aria-label="Continue application preparation">
+        <h3>
+          {continuationAction.freshAuthorization
+            ? "Renew authorization to continue"
+            : "Continue application preparation"}
+        </h3>
+        <p>
+          Your answers are saved. CareerOS will prepare the required cover letter where permitted,
+          then check the employer’s remaining fields before continuing.
+        </p>
+        {continuationAction.freshAuthorization && (
+          <p>
+            Authorize CareerOS for 24 hours to prepare and submit eligible applications in this
+            existing batch using your approved information and documents, including permitted
+            evidence-supported writing. Anything requiring your attention goes to Needs You.
+          </p>
+        )}
+        <button type="button" disabled={busy} onClick={() => void continueOwnedPreparation()}>
+          {busy
+            ? "Continuing…"
+            : continuationAction.freshAuthorization
+              ? "Renew authorization and continue"
+              : "Continue Application"}
+        </button>
+        {error && <p role="alert">{error}</p>}
+        <button type="button" disabled={busy} onClick={() => void saveForLater()}>
+          Save for Later
+        </button>
+      </section>
+    );
+  }
   if (packet.continuation && !editPreparation) {
     return (
       <ApplicationContinuationPanel

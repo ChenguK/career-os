@@ -69,6 +69,17 @@ class NeedsYouPacketServiceTest {
   var approval=mock(PreparationApprovalDtos.Response.class);when(approval.status()).thenReturn(PreparationApprovalDtos.Status.NONE);when(approval.approvalId()).thenReturn(null);when(approvals.status(1L)).thenReturn(approval);
  }
  @Test void reconcilesOnePacketWithExplicitKindsExactOptionsAndLocalMaterial(){var packet=service.reconcile(1L);assertThat(packet.items()).extracting(NeedsYouPacketService.Item::kind).containsExactly("HUMAN_ONLY_NARRATIVE","APPLICANT_QUESTION","LOCAL_MATERIAL");assertThat(packet.items().get(1).options()).extracting(ObservedControlContractService.Option::externalOptionId).containsExactly("yes-id","no-id");verify(reviews).reconcileQueue(1L);}
+ @org.junit.jupiter.params.ParameterizedTest
+ @org.junit.jupiter.params.provider.ValueSource(ints={0,1})
+ void knownControlHandbackUsesExistingContinuationOnlyAfterAllFactsAreReviewed(int unresolved){
+  var questionReview=mock(QuestionReviewService.class);service.setQuestionReview(questionReview);
+  var packet=mock(QuestionReviewService.Packet.class);when(packet.unresolved()).thenReturn(unresolved);when(packet.interactionRequired()).thenReturn(1);when(questionReview.get(1L)).thenReturn(packet);
+  var continuation=mock(com.chengukargbo.careeros.batch.LocalAnswerBatchContinuationService.class);service.setContinuation(continuation);
+  when(continuation.resumeForApplication(1L,List.of())).thenReturn("Saved scope checked");
+  service.reconcile(1L);
+  if(unresolved==0){verify(continuation).resumeForApplication(1L,List.of());}else{verifyNoInteractions(continuation);}
+  verify(approvals,never()).approve(anyLong(),any());verify(workflow,never()).save(anyLong(),any());
+ }
  @Test void periodicSnapshotDoesNotReconcileAcquireResumeOrSave(){var contexts=mock(com.chengukargbo.careeros.generation.JobContextAcquisitionService.class);service.setJobContexts(contexts);var continuation=mock(com.chengukargbo.careeros.batch.LocalAnswerBatchContinuationService.class);service.setContinuation(continuation);assertThat(service.current(1L).items()).hasSize(3);verify(contexts).current(1L);verify(contexts,never()).ensure(anyLong());verify(reviews,never()).reconcileQueue(anyLong());verify(reviews,never()).resolveLocal(anyLong(),anyLong());verify(workflow,never()).save(anyLong(),any());verifyNoInteractions(continuation);}
  @Test void savesExactObservedOptionIdentityAndProviderValue() throws Exception {var plan=mock(AtsPreparationPlanDtos.Response.class);var summary=mock(AtsPreparationPlanDtos.Summary.class);when(plan.summary()).thenReturn(summary);when(summary.automationReady()).thenReturn(false);when(plans.get(1L)).thenReturn(plan);service.submit(1L,new NeedsYouPacketService.Submit(List.of(new NeedsYouPacketService.Answer(11L,essential,null,List.of("yes-id"),false))));var request=ArgumentCaptor.forClass(PreparationWorkflowDtos.SaveResponseRequest.class);verify(workflow).save(eq(1L),request.capture());var stored=new ObjectMapper().readTree(request.getValue().answer());assertThat(stored.path("externalOptionId").asText()).isEqualTo("yes-id");assertThat(stored.path("value").asText()).isEqualTo("Yes");verify(reviews).resolveLocal(1L,11L);}
  @Test void applicantBusinessHoursDecisionLoadsWithoutSupplementaryJobReferences(){

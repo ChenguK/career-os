@@ -562,6 +562,45 @@ class ApplicantFactResolutionPostgresTest {
     @Autowired com.chengukargbo.careeros.batch.ApplicationBatchService applicationBatches;
     @Autowired PreparationNextBoundaryService boundaries;
     @org.springframework.test.context.bean.override.mockito.MockitoBean com.chengukargbo.careeros.batch.ApplicationBatchProcessorService fixtureProcessors;
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+    com.chengukargbo.careeros.intelligence.WritingIntelligenceService fixtureWriting;
+    @Autowired com.chengukargbo.careeros.humanreview.NeedsYouPacketService packets;
+
+    @ParameterizedTest @ValueSource(strings={"CURRENT","EXPIRED","NO_WRITING_DELEGATION"})
+    void handbackWithKnownControlsRoutesRequiredWritingThroughExistingOwnerAndExplicitRenewal(String scope) {
+        boolean expired="EXPIRED".equals(scope);
+        boolean renewal=expired || "NO_WRITING_DELEGATION".equals(scope);
+        org.mockito.Mockito.doReturn(true).when(fixtureWriting).available();
+        var snapshot=observations.reconcile(app,entities.find(ApplicationPreparationSession.class,session),
+                new SnapshotInput(null,List.of(accessibleCountry("AUTOCOMPLETE",false)),
+                        List.of(new MaterialRequirementInput("cover",PreparationEnums.MaterialType.COVER_LETTER,"Cover letter",true,"application/pdf",1,"application"))));
+        jdbc.update("update application_preparation_sessions set checkpoint_snapshot_hash=? where id=?",snapshot.fingerprint(),session);
+        entities.flush();entities.clear();
+        Long batch=pausedPreparationOwner();tasks.reconcileQueue(app,batch);
+        if(!"NO_WRITING_DELEGATION".equals(scope)){jdbc.update("insert into application_batch_events(batch_id,event_type,safe_message,occurred_at) values(?,'BATCH_WRITING_DELEGATED','Explicit fixture writing consent',now())",batch);}
+        if(expired){jdbc.update("update application_batch_events set occurred_at=now()-interval '25 hours' where batch_id=?",batch);}
+        entities.clear();
+        assertThat(review.get(app).unresolved()).isZero();
+        assertThat(review.get(app).interactionRequired()).isEqualTo(1);
+        var boundary=boundaries.get(app);
+        assertThat(boundary.kind()).isEqualTo("WRITING_GENERATION");
+        assertThat(boundary.action().kind()).isEqualTo("CONTINUE");
+        assertThat(boundary.action().freshAuthorization()).isEqualTo(renewal);
+        long scopes=jdbc.queryForObject("select count(*) from application_batch_events where batch_id=? and event_type='BATCH_SUBMISSION_AUTHORIZED'",Long.class,batch);
+        packets.reconcile(app);
+        assertThat(jdbc.queryForObject("select count(*) from application_batch_events where batch_id=? and event_type='BATCH_SUBMISSION_AUTHORIZED'",Long.class,batch)).isEqualTo(scopes);
+        assertThat(applicationBatches.get(batch).state()).isEqualTo(renewal?"PAUSED":"RUNNING");
+        if(renewal){
+            // This is the existing explicit renewal endpoint's service sequence, not handback.
+            applicationBatches.acceptSubmissionScope(batch,true);
+            assertThat(applicationBatches.resume(batch).state()).isEqualTo("RUNNING");
+        }
+        assertThat(jdbc.queryForObject("select count(*) from application_batch_items where application_id=?",Integer.class,app)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from writing_contents where application_id=?",Integer.class,app)).isZero();
+        assertThat(review.get(app).interactionRequired()).isEqualTo(1);
+        assertNoExecution();
+    }
+
     Long pausedPreparationOwner() {
         jdbc.update("insert into application_locks(application_id,lock_state,changed_at,reason,created_at,updated_at) values(?,'NOT_SUBMITTED',now(),'fixture',now(),now()) on conflict(application_id) do nothing",app);
         jdbc.update("insert into application_automation(application_id,state,submission_mode,ats_type,approved_for_prep_at,created_at,updated_at) values(?,'APPROVED_FOR_PREP','PREPARE_ONLY','UNKNOWN',now(),now(),now()) on conflict(application_id) do update set state='APPROVED_FOR_PREP'",app);

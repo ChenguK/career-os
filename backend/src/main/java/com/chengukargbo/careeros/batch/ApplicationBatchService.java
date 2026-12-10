@@ -434,7 +434,9 @@ public class ApplicationBatchService {
                         "Continue Application",
                         owner.getId(),
                         "Continue the existing application without creating a duplicate batch.",
-                        !submissionScope(owner.getId()));
+                        !submissionScope(owner.getId())
+                                || "WRITING_GENERATION".equals(boundary.kind())
+                                        && !writingScope(owner.getId()));
             }
             if (owner.getStatus() == AutomationBatch.Status.PAUSED
                     && (untouchedPreparation(item)
@@ -452,7 +454,9 @@ public class ApplicationBatchService {
                         "Continue Application",
                         owner.getId(),
                         "Continue from the saved preparation checkpoint.",
-                        !submissionScope(owner.getId()));
+                        !submissionScope(owner.getId())
+                                || "WRITING_GENERATION".equals(boundary.kind())
+                                        && !writingScope(owner.getId()));
             }
             if (owner.getStatus() == AutomationBatch.Status.PAUSED) {
                 return new ApplicantAction(
@@ -539,8 +543,7 @@ public class ApplicationBatchService {
         }
         if (boundary != null
                 && "WRITING_GENERATION".equals(boundary.kind())
-                && "CAREEROS".equals(boundary.owner())
-                && writingScope(batchId)) {
+                && "CAREEROS".equals(boundary.owner())) {
             return null;
         }
         if (!Boolean.TRUE.equals(
@@ -1477,7 +1480,8 @@ public class ApplicationBatchService {
                 if (nextBoundaries != null
                         && "QUESTION_HUMAN_REVIEW_REQUIRED".equals(item.getResultCode())
                         && preparation.get(item.getApplicationId()).humanRequests().isEmpty()
-                        && preparation.get(item.getApplicationId()).waitingMaterialCount() > 0) {
+                        && preparation.get(item.getApplicationId()).waitingMaterialCount() > 0
+                        && !submissionScope(id)) {
                     humans.reconcileQueue(item.getApplicationId(), id);
                     var boundary =
                             ownedWork == null
@@ -1504,6 +1508,30 @@ public class ApplicationBatchService {
                         nextBoundaries == null
                                 ? null
                                 : nextBoundaries.currentWork(item.getApplicationId());
+                if (boundary != null
+                        && "WRITING_GENERATION".equals(boundary.kind())
+                        && "CAREEROS".equals(boundary.owner())
+                        && !writingScope(id)) {
+                    // The applicant action offers explicit renewal; handback cannot add delegation.
+                    continue;
+                }
+                // Re-enter the existing claimed worker for delegated local writing. Do not
+                // generate an unclaimed draft here or require known controls to be filled first.
+                if (boundary != null
+                        && "WRITING_GENERATION".equals(boundary.kind())
+                        && "CAREEROS".equals(boundary.owner())
+                        && writingScope(id)
+                        && !hasEmployerEvidence(item.getApplicationId())) {
+                    item.requeue(
+                            "Approved answers handed back; prepare required writing under current scope");
+                    items.save(item);
+                    event(
+                            id,
+                            item.getId(),
+                            "ITEM_REQUEUED",
+                            "Required local writing returned to the existing execution owner");
+                    continue;
+                }
                 if (remainingPreparation(item.getApplicationId(), id, boundary) != null) {
                     continue;
                 }

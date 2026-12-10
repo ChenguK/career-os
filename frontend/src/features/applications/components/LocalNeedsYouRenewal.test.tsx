@@ -1,0 +1,41 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, expect, it, vi } from "vitest";
+import LocalNeedsYouPanel from "./LocalNeedsYouPanel";
+import { getQuestionReview } from "../../questions/questionReviewApi";
+import { getNeedsYouPacket, reconcileNeedsYouPacket } from "../api/applicationsApi";
+import { batchAction, getApplicationBatch } from "../api/applicationBatchesApi";
+vi.mock("../../questions/questionReviewApi", () => ({ getQuestionReview: vi.fn() }));
+vi.mock("../../questions/ApplicationQuestionWizard", () => ({ default: ({ onHandback, initial }: { onHandback: (value: unknown) => void; initial: unknown }) => <button onClick={() => onHandback(initial)}>I’m done — hand back</button> }));
+vi.mock("../api/applicationBatchesApi", () => ({ batchAction: vi.fn(), getApplicationBatch: vi.fn() }));
+vi.mock("../api/applicationsApi", () => ({ getNeedsYouPacket: vi.fn(), reconcileNeedsYouPacket: vi.fn(), chooseOptionalCoverLetter: vi.fn(), saveHumanCoverLetter: vi.fn(), saveHumanReviewTask: vi.fn(), submitNeedsYouPacket: vi.fn(), writingArtifactDownloadUrl: vi.fn() }));
+const packet = { applicationId: 42, company: "Fixture employer", role: "Writer", items: [], errors: [], questionsComplete: true, nextBoundary: { kind: "WRITING_GENERATION", owner: "CAREEROS", actionableUserWork: false, action: { kind: "CONTINUE", label: "Continue Application", batchId: 9, freshAuthorization: true } } };
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(reconcileNeedsYouPacket).mockResolvedValue(packet as never);
+  vi.mocked(getNeedsYouPacket).mockResolvedValue(packet as never);
+  vi.mocked(getQuestionReview).mockResolvedValue({ applicationId: 42, items: [{ externalId: "country", state: "INTERACTION_REQUIRED" }], unresolved: 0, interactionRequired: 1 } as never);
+  vi.mocked(getApplicationBatch).mockResolvedValue({ id: 9, state: "PAUSED" } as never);
+  vi.mocked(batchAction).mockResolvedValue({ id: 9, state: "RUNNING" } as never);
+});
+it("handback retains explicit renewal and delegates it once to the existing batch without closing", async () => {
+  const user = userEvent.setup(), resolved = vi.fn();
+  render(<LocalNeedsYouPanel applicationId={42} onClose={vi.fn()} onResolved={resolved} />);
+  await user.click(await screen.findByRole("button", { name: "I’m done — hand back" }));
+  expect(await screen.findByRole("heading", { name: "Renew authorization to continue" })).toBeVisible();
+  expect(screen.getByText(/24 hours/)).toBeVisible();
+  expect(screen.getByText(/check the employer’s remaining fields/)).toBeVisible();
+  expect(batchAction).not.toHaveBeenCalled(); expect(resolved).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Renew authorization and continue" }));
+  await waitFor(() => expect(batchAction).toHaveBeenCalledExactlyOnceWith(9, "resume", true));
+});
+it("reports renewal failure without claiming preparation completed or retrying automatically", async () => {
+  vi.mocked(batchAction).mockRejectedValueOnce(new Error("Authorization could not be renewed."));
+  const user = userEvent.setup(), resolved = vi.fn();
+  render(<LocalNeedsYouPanel applicationId={42} onClose={vi.fn()} onResolved={resolved} />);
+  await user.click(await screen.findByRole("button", { name: "I’m done — hand back" }));
+  await user.click(await screen.findByRole("button", { name: "Renew authorization and continue" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Authorization could not be renewed.");
+  expect(resolved).not.toHaveBeenCalled(); expect(batchAction).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("button", { name: "Save for Later" })).toBeVisible();
+});

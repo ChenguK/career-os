@@ -9,6 +9,16 @@ function dependencies(client: Partial<CareerOsClient>): WorkerDependencies {
 }
 
 describe("production batch workflow", () => {
+  it("prepares required writing under the existing claim before retaining genuinely unverified controls", async () => {
+    const assistance={kind:"APPLICATION_QUESTIONS",owner:"USER",actionableUserWork:true,resultCode:"QUESTION_HUMAN_REVIEW_REQUIRED",safeReason:"Verify the employer selection"};
+    const client={getPreparation:vi.fn().mockResolvedValue({session:{state:"OBSERVED"}}),getAutomation:vi.fn().mockResolvedValue({state:"APPROVED_FOR_PREP"}),batchExecuteApproved:vi.fn().mockResolvedValue({covered:true,state:"PREPARATION_REQUIREMENTS_PENDING",operationId:null,blockers:["Required writing and control verification"]}),getPreparationNextBoundary:vi.fn().mockResolvedValueOnce({kind:"WRITING_GENERATION",owner:"CAREEROS"}).mockResolvedValue(assistance),prepareBatchWriting:vi.fn().mockResolvedValue(assistance)};
+    const deps=dependencies(client);
+    expect(await new ProductionApplicationWorkflow(deps).process(8,{batchId:300,item:{id:2,applicationId:8},claimToken:"current"})).toMatchObject({state:"WAITING_FOR_HUMAN",resultCode:"QUESTION_HUMAN_REVIEW_REQUIRED"});
+    expect(client.prepareBatchWriting).toHaveBeenCalledExactlyOnceWith(300,2,"current");
+    expect(client.batchExecuteApproved).toHaveBeenCalledTimes(2);
+    expect(deps.launchBrowser).not.toHaveBeenCalled();
+  });
+
   it('uses the canonical CAPTCHA reason for a retained inspection instead of generic manual assistance', async () => {
     const boundary = {kind:'INSPECTION_VERIFICATION',owner:'USER',actionableUserWork:true,compactReason:'CAPTCHA',resultCode:'INSPECTION_ASSISTANCE_REQUIRED',safeReason:'Complete employer verification'};
     const client = {

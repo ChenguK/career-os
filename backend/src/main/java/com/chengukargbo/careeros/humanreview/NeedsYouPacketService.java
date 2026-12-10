@@ -141,6 +141,22 @@ public class NeedsYouPacketService {
         var before = reviews.writingTasks(applicationId);
         reviews.reconcileQueue(applicationId);
         String message = completeReviewedQuestions(applicationId);
+        // A saved answer awaiting browser readback is not missing applicant information.
+        // The existing continuation service preserves explicit pauses and expired authority.
+        if (message == null && continuation != null && questionReview != null) {
+            var reviewed = questionReview.get(applicationId);
+            if (reviewed.unresolved() == 0 && reviewed.interactionRequired() > 0) {
+                message =
+                        continuation.resumeForApplication(
+                                applicationId,
+                                before.stream()
+                                        .map(HumanReviewService.TaskView::batchId)
+                                        .filter(Objects::nonNull)
+                                        .distinct()
+                                        .toList());
+            }
+        }
+
         if (message == null
                 && continuation != null
                 && workflow.get(applicationId).humanRequests().isEmpty()) {

@@ -84,6 +84,13 @@ public class PreparationNextBoundaryService {
                 action);
     }
 
+    private QuestionReviewService questionReview;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void questionReview(@org.springframework.context.annotation.Lazy QuestionReviewService value) {
+        questionReview = value;
+    }
+
     private final ApplicationPreparationWorkflowService workflow;
     private final AtsPreparationPlanService plans;
     private com.chengukargbo.careeros.generation.JobContextAcquisitionService jobContexts;
@@ -646,7 +653,16 @@ public class PreparationNextBoundaryService {
             }
         }
         var run = workflow.get(app);
-        if (!run.humanRequests().isEmpty()) {
+        // Known answers can still require employer control verification. That must not hide
+        // local material preparation; the execution path retains those control checks.
+        var reviewed =
+                questionReview == null || run.humanRequests().isEmpty()
+                        ? null
+                        : questionReview.get(app);
+        if (!run.humanRequests().isEmpty()
+                && (reviewed == null
+                        || reviewed.unresolved() > 0
+                        || reviewed.interactionRequired() == 0)) {
             return user(
                     "APPLICATION_QUESTIONS",
                     "QUESTION",
@@ -744,6 +760,14 @@ public class PreparationNextBoundaryService {
                             ? "Choose a résumé before CareerOS can prepare the employer application."
                             : "Review application materials",
                     "LOCAL_MATERIAL");
+        }
+        if (!run.humanRequests().isEmpty()) {
+            return user(
+                    "APPLICATION_QUESTIONS",
+                    "QUESTION",
+                    "QUESTION_HUMAN_REVIEW_REQUIRED",
+                    "Application Questions",
+                    "APPLICANT_QUESTIONS");
         }
         if (run.readyForSubmission()) {
             return user(
