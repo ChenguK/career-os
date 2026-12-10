@@ -82,12 +82,7 @@ export default function ApplicantProfilePage() {
   return (
     <main className="applicant-profile-page">
       <header>
-        <p>Career OS</p>
         <h1>Applicant Profile</h1>
-        <p>
-          Maintain the information CareerOS may use as verified application defaults. Previously
-          submitted answers and historical records stay unchanged.
-        </p>
       </header>
 
       {error && <p role="alert">{error}</p>}
@@ -95,20 +90,11 @@ export default function ApplicantProfilePage() {
       {!profile?.exists && !error && <p>No applicant profile has been saved yet.</p>}
 
       {profile?.exists && (
-        <section className="profile-verification" aria-labelledby="profile-verification-heading">
-          <h2 id="profile-verification-heading">Verification</h2>
-          {profile.verified && profile.lastVerifiedAt ? (
-            <p role="status">Verified {formatDateTime(profile.lastVerifiedAt)}</p>
-          ) : (
-            <p>
-              Not verified. Review every value before marking this profile safe for future autofill.
-            </p>
-          )}
-          <p>
-            Saving confirms these values are accurate and authorizes CareerOS to use the exact saved
-            version.
-          </p>
-        </section>
+        <p className="profile-verification-line" role="status">
+          {profile.verified && profile.lastVerifiedAt
+            ? `Verified ${formatDateTime(profile.lastVerifiedAt)}`
+            : "Not verified"}
+        </p>
       )}
 
       {!error && (

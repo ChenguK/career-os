@@ -15,6 +15,10 @@ Applicant Profile brings personal information, reusable answers, experience and 
 into collapsible sections. General answer-library links reach Profile; employer-specific
 questions remain in Needs You. See [applicant information and readiness](docs/provider-architecture.md#applicant-information-and-question-readiness).
 
+Application editing keeps saved details separate from the expandable **Application Workspace**,
+which presents current progress, materials and relevant assistance using the existing execution
+services. See [workspace and continuation](docs/provider-architecture.md#application-workspace-and-authorized-continuation).
+
 ## Repository and execution flow
 
 | Directory | Responsibility |

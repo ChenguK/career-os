@@ -271,6 +271,20 @@ public class ApplicationContinuationService {
                     List.of());
         }
 
+        if (boundary.action() != null
+                && "PROGRESS".equals(boundary.action().kind())
+                && !boundary.actionableUserWork()) {
+            return decide(
+                    context,
+                    State.EXECUTING,
+                    "Application in progress",
+                    boundary.action().reason(),
+                    null,
+                    null,
+                    null,
+                    false,
+                    List.of());
+        }
         if (complete && continuation != null && continuation.canRestoreLocalReview(app)) {
             return decide(
                     context,

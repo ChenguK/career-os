@@ -305,6 +305,10 @@ export default function ApplicantProfileForm({
         </fieldset>
       </details>
       {error && <p role="alert">{error}</p>}
+      <p>
+        Saving confirms these values are accurate and authorizes CareerOS to use the exact saved
+        version.
+      </p>
       <button type="submit" disabled={isSubmitting}>
         {isSubmitting ? "Saving…" : "Save profile"}
       </button>

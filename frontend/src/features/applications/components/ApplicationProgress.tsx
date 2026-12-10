@@ -1,3 +1,4 @@
+import CareerOSBrand from "../../../app/components/CareerOSBrand";
 import {
   applicationProgress,
   applicantReason,
@@ -17,7 +18,6 @@ import {
   getActiveSupervisedBrowserSession,
   getApplicationExecutionOperation,
   getApplicationPreparation,
-  preparationAction,
   getApplicationTrackerRow,
   getProviderUploadOperation,
 } from "../api/applicationsApi";
@@ -57,6 +57,8 @@ export default function ApplicationProgress({
     [notice, setNotice] = useState(""),
     [readError, setReadError] = useState("");
   const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
+  const [quiet, setQuiet] = useState(false);
+  const evidence = useRef({ key: "", changedAt: 0 });
   const statusRef = useRef<HTMLParagraphElement>(null);
   const pending = useRef(false),
     generation = useRef(0),
@@ -89,6 +91,21 @@ export default function ApplicationProgress({
       const latest = batches
         .filter((b) => b.items.some((i) => i.applicationId === row.applicationId))
         .sort((a, b) => b.id - a.id)[0];
+      const evidenceKey = JSON.stringify([
+        current.nextBoundary,
+        latest?.items.find((i) => i.applicationId === row.applicationId)?.state,
+        execution?.id,
+        execution?.state,
+        upload?.id,
+        upload?.state,
+        browser?.state,
+        browser?.commandVersion,
+        preparation?.session,
+      ]);
+      if (evidence.current.key !== evidenceKey) {
+        evidence.current = { key: evidenceKey, changedAt: Date.now() };
+      }
+      setQuiet(Date.now() - evidence.current.changedAt >= 30_000);
       setActivity({
         row: current,
         outcome: latest?.items.find((i) => i.applicationId === row.applicationId),
@@ -140,14 +157,16 @@ export default function ApplicationProgress({
     }
     starting.current = true;
     generation.current++;
+    setLoaded(false);
     setBusy(true);
     setError("");
     setNotice("");
     try {
-      if (retry) {
-        await preparationAction(row.applicationId!, "retry", true);
-      }
-      const batch = existing ? activity.batch! : await createApplicationBatch([row.applicationId!]);
+      const batch = existing
+        ? activity.batch!
+        : retry
+          ? await createApplicationBatch([row.applicationId!], true)
+          : await createApplicationBatch([row.applicationId!]);
       const started = await batchAction(
         batch.id,
         existing && batch.state === "PAUSED" ? "resume" : "start",
@@ -287,9 +306,26 @@ export default function ApplicationProgress({
     <section aria-labelledby="application-progress-heading">
       <h2 id="application-progress-heading">Application Progress</h2>
       <p role="status" ref={statusRef} tabIndex={-1}>
-        <strong>{ready ? progress.label : "Checking application progress…"}</strong>
+        <strong>
+          {busy
+            ? "Starting your authorized application…"
+            : ready
+              ? progress.label
+              : "Checking application progress…"}
+        </strong>
       </p>
-      {ready && <p>{progress.message}</p>}
+      {(busy || (ready && !readError && !quiet && progress.active)) && (
+        <div className="application-activity" aria-hidden="true">
+          <CareerOSBrand />
+        </div>
+      )}
+      {ready && !readError && (
+        <p aria-live="polite">
+          {quiet && progress.active
+            ? "No new progress has been reported. CareerOS is checking the current status."
+            : progress.message}
+        </p>
+      )}
       {ready && eligibilityConflict && (
         <ApplicationConstraint
           applicationId={row.applicationId!}
@@ -321,16 +357,16 @@ export default function ApplicationProgress({
         current.nextBoundary?.kind !== "JOB_CONTEXT_CAPTURE" && (
           <>
             <p>
-              CareerOS will complete and submit this application using your approved information and
-              selected documents, including permitted evidence-supported writing. Anything requiring
-              your attention will go to Needs You.
+              {action.freshAuthorization
+                ? "CareerOS will complete and submit this application using your approved information and selected documents, including permitted evidence-supported writing. Anything requiring your attention will go to Needs You."
+                : "Resume the saved application under your existing authorization."}
             </p>
             <button
               type="button"
               disabled={busy || dirty || !activity.batch}
               onClick={() => void start(true, false, action.freshAuthorization)}
             >
-              {busy ? "Starting…" : action.label}
+              {busy ? "Starting…" : action.freshAuthorization ? action.label : "Resume processing"}
             </button>
           </>
         )}
@@ -392,10 +428,6 @@ export default function ApplicationProgress({
         !current.applicationDate &&
         ["SAVED", "PREPARING"].includes(current.status ?? "") && (
           <>
-            <p>
-              Already applied outside CareerOS? Record your submission and its actual date. Previous
-              attempts will stay in history.
-            </p>
             <button type="button" disabled={busy || dirty} onClick={onMarkApplied}>
               Mark as Applied
             </button>

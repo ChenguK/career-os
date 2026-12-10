@@ -70,6 +70,10 @@ describe("ApplicantProfilePage", () => {
     });
   });
 
+  it("uses only a compact verification line and keeps confirmation with profile saving",async()=>{
+    vi.mocked(getApplicantProfile).mockResolvedValue({...savedProfile,verified:true,lastVerifiedAt:"2026-08-18T13:00:00Z"});renderPage();expect(await screen.findByText(/^Verified /)).toBeVisible();expect(screen.queryByText(/Maintain the information/)).toBeNull();expect(screen.queryByRole("heading",{name:"Verification"})).toBeNull();expect(screen.getByText(/Saving confirms these values are accurate/)).toBeVisible();expect(screen.getByRole("button",{name:"Save profile"})).toBeVisible();
+  });
+
   it("shows loading and then populates all profile sections", async () => {
     renderPage();
     expect(screen.getByText("Loading applicant profile...")).toBeInTheDocument();

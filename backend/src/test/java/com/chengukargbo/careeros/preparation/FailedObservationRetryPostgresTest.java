@@ -340,6 +340,22 @@ class FailedObservationRetryPostgresTest {
   assertThat(preparation.canRetryObservation(app)).isFalse();
  }
 
+ @Test void oneRetryTransactionPreservesOldInspectionAndCreatesFreshScopedOwner(){
+  var retained=browsers.createInspection(app,session,"INITIAL_OBSERVATION_PAGE_"+session);
+  browsers.terminal(retained.sessionId(),"FAILED","INSPECTION_ASSISTANCE_STOPPED","Fixture inspection ended without employer changes");entities.flush();
+  var batch=batches.create(java.util.List.of(app),true,true,true,true);
+  var fresh=preparation.get(app).session();assertThat(fresh.id()).isNotEqualTo(session);
+  assertThat(jdbc.queryForObject("select state from application_preparation_sessions where id=?",String.class,session)).isEqualTo("FAILED");
+  assertThat(jdbc.queryForObject("select count(*) from application_human_review_tasks where id=?",Integer.class,retained.taskId())).isEqualTo(1);
+  assertThat(humans.executionExceptions(app).pendingCount()).isZero();
+  assertThat(batches.hasCurrentContinuationScope(batch.id())).isTrue();batches.start(batch.id());
+  var claim=batches.claimNext(batch.id());assertThat(claim).isNotNull();assertThat(claim.item().applicationId()).isEqualTo(app);
+  assertThat(jdbc.queryForObject("select count(*) from application_batch_events where batch_id=? and event_type='BATCH_SUBMISSION_AUTHORIZED'",Integer.class,batch.id())).isEqualTo(1);
+  assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Integer.class,app)).isZero();
+ }
+ @Test void retryCannotConvertNarrowPreparationConsentIntoSubmissionConsent(){
+  assertThatThrownBy(()->batches.create(java.util.List.of(app),true,false,false,true)).hasMessageContaining("explicit single-application");
+ }
  @Test void endedReadOnlyBrowserDoesNotOwnFreshPreparation(){
   var browser=browsers.createInspection(app,session,"INITIAL_OBSERVATION_VERIFICATION_"+session);
   entities.flush();

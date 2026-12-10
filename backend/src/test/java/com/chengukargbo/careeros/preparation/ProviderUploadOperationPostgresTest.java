@@ -41,6 +41,8 @@ class ProviderUploadOperationPostgresTest {
  Long app,job,target,session,snapshot,resume,cover,approval;List<String> keys=new ArrayList<>();boolean committed;
  AtsPreparationPlanDtos.Response plan;
  @BeforeEach void fixture()throws Exception{
+  assertThat(jdbc.queryForObject("select current_database()",String.class)).startsWith("career_os_dry_run_");
+  jdbc.update("insert into applicant_profiles(profile_key,first_name,last_name,email,verified,last_verified_at) values('PRIMARY','Synthetic','Applicant','fixture219@example.invalid',true,now()) on conflict(profile_key) do nothing");
   committed=false;keys.clear(); // Subclasses may use a per-class lifecycle; each fixture owns only its own cleanup.
   doNothing().when(continuation).requireScopedRuntime();doNothing().when(continuation).launchScoped(anyLong(),any(),any());
   Long company=jdbc.queryForObject("insert into companies(name) values(?) returning id",Long.class,"Scoped fixture "+UUID.randomUUID());

@@ -1,5 +1,5 @@
 import userEvent from '@testing-library/user-event';
-import {render,screen} from '@testing-library/react';
+import {fireEvent,render,screen} from '@testing-library/react';
 import {expect,test,it,vi} from 'vitest';
 import ApplicationProgress from './ApplicationProgress';
 import {getApplicationBatches} from '../api/applicationBatchesApi';
@@ -131,3 +131,19 @@ test('an unchanged backend blocker never offers Start or creates an equivalent b
  expect(screen.queryByRole('button',{name:'Continue Application'})).toBeNull();
  expect(screen.queryByRole('button',{name:'Start This Application'})).toBeNull();
  });
+
+it('shows immediate activity during the one authorized request and stops when it fails',async()=>{
+ const row={applicationId:7,jobOpportunityId:8,status:'SAVED',applicationUrl:'https://fixture.example/application',nextBoundary:{kind:'INITIALIZE_PREPARATION',action:{kind:'START',label:'Start This Application',freshAuthorization:true}}} as ApplicationTrackerRow;
+ vi.mocked(getApplicationTrackerRow).mockResolvedValue(row);vi.mocked(getApplicationBatches).mockResolvedValue([]);vi.mocked(getApplicationPreparation).mockResolvedValue(null as never);
+ const {createApplicationBatch}=await import('../api/applicationBatchesApi');let fail!:(reason:Error)=>void;vi.mocked(createApplicationBatch).mockReturnValue(new Promise((_resolve,reject)=>{fail=reject;}));
+ const view=render(<ApplicationProgress row={row} dirty={false} revision={0} onReview={vi.fn()} onEditLink={vi.fn()} onRemove={vi.fn()}/>);await userEvent.click(await screen.findByRole('button',{name:'Start This Application'}));expect(view.container.querySelector('.application-activity')).not.toBeNull();expect(screen.getByRole('status')).toHaveTextContent('Starting your authorized application');fail(new Error('Controlled launch unavailable'));await screen.findByText('Controlled launch unavailable');expect(view.container.querySelector('.application-activity')).toBeNull();
+});
+
+it('resumes an explicitly paused existing scope without granting another authorization',async()=>{
+ const row={applicationId:7,jobOpportunityId:8,status:'SAVED',applicationUrl:'https://fixture.example/application',nextBoundary:{kind:'PREPARATION',action:{kind:'CONTINUE',batchId:9,label:'Continue Application',reason:'Previously paused application',freshAuthorization:false}}} as ApplicationTrackerRow;
+ const api=await import('../api/applicationBatchesApi');vi.mocked(api.createApplicationBatch).mockClear();vi.mocked(api.batchAction).mockClear();vi.mocked(api.getApplicationBatches).mockResolvedValue([{id:9,state:'PAUSED',pauseRequested:true,items:[{applicationId:7,state:'WAITING_FOR_HUMAN'}]}] as never);vi.mocked(api.batchAction).mockResolvedValue({id:9,state:'RUNNING',items:[{applicationId:7,state:'QUEUED'}]} as never);vi.mocked(getApplicationTrackerRow).mockResolvedValue(row);render(<ApplicationProgress row={row} dirty={false} revision={0} onReview={vi.fn()} onEditLink={vi.fn()} onRemove={vi.fn()}/>);await userEvent.click(await screen.findByRole('button',{name:'Resume processing'}));expect(api.batchAction).toHaveBeenCalledExactlyOnceWith(9,'resume',false);expect(api.createApplicationBatch).not.toHaveBeenCalled();expect(screen.queryByText(/CareerOS will complete and submit/)).toBeNull();
+});
+
+it('distinguishes unchanged progress evidence from confirmed ongoing activity without restarting work',async()=>{
+ const api=await import('../api/applicationBatchesApi');vi.mocked(api.createApplicationBatch).mockClear();const row={applicationId:7,jobOpportunityId:8,status:'SAVED',applicationUrl:'https://fixture.example/app',nextBoundary:{kind:'PROCESSING',action:{kind:'PROGRESS',batchId:9}}} as never;vi.mocked(getApplicationTrackerRow).mockResolvedValue(row);vi.mocked(getApplicationBatches).mockResolvedValue([{id:9,state:'RUNNING',items:[{applicationId:7,state:'RUNNING'}]}] as never);const view=render(<ApplicationProgress row={row} dirty={false} revision={0} onReview={vi.fn()} onEditLink={vi.fn()} onRemove={vi.fn()}/>);await screen.findByText('CareerOS is working on this application.');const now=Date.now();const time=vi.spyOn(Date,'now').mockReturnValue(now+31000);try{fireEvent(window,new Event('focus'));await screen.findByText('No new progress has been reported. CareerOS is checking the current status.');expect(view.container.querySelector('.application-activity')).toBeNull();expect(api.createApplicationBatch).not.toHaveBeenCalled();}finally{time.mockRestore();view.unmount();}
+});

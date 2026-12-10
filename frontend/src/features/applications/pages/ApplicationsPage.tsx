@@ -1039,6 +1039,7 @@ export default function ApplicationsPage() {
             onRemove={handleDelete}
             onReview={(row) => {
               handleEdit(row);
+              setEditorFocus("APPLICATION_WORKSPACE");
               if (row.nextBoundary?.action?.kind === "EDIT_MATERIALS") {
                 setEditorFocus("RESUME_SELECTION");
               }
@@ -1073,6 +1074,10 @@ export default function ApplicationsPage() {
             busyApplicationIds={busyApplicationIds}
             deletingId={deletingId}
             onEdit={handleEdit}
+            onProgress={(row) => {
+              handleEdit(row);
+              setEditorFocus("APPLICATION_WORKSPACE");
+            }}
             onDelete={handleDelete}
             onAddApplication={handleAddApplication}
             onMarkApplied={setManualSubmissionRow}

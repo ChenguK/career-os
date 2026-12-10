@@ -689,6 +689,28 @@ public class ApplicationBatchService {
         return create(ids, false);
     }
 
+    /** One existing batch transaction owns the safe retry checkpoint and its explicit scope. */
+    public Batch create(
+            List<Long> ids,
+            boolean preparationAuthorized,
+            boolean submissionAuthorized,
+            boolean writingAuthorized,
+            boolean retryPreparation) {
+        if (retryPreparation
+                && (!submissionAuthorized
+                        || !preparationAuthorized
+                        || ids == null
+                        || ids.size() != 1)) {
+            throw new BusinessValidationException(
+                    "A preparation retry requires explicit single-application execution scope");
+        }
+        if (retryPreparation) {
+            applications.lockForMaterialSelectionById(ids.getFirst());
+            observationRetries.retryObservation(ids.getFirst());
+        }
+        return create(ids, preparationAuthorized, submissionAuthorized, writingAuthorized);
+    }
+
     public Batch create(
             List<Long> ids,
             boolean preparationAuthorized,
@@ -1274,7 +1296,9 @@ public class ApplicationBatchService {
     public Batch report(Long batchId, Long itemId, ReportRequest request) {
         AutomationBatch b = batch(batchId);
         ApplicationBatchItem item =
-                items.findByIdAndBatchId(itemId, batchId)
+                items.lockBatch(batchId).stream()
+                        .filter(value -> Objects.equals(value.getId(), itemId))
+                        .findFirst()
                         .orElseThrow(() -> new BusinessValidationException("Batch item not found"));
         if (item.getState() == ApplicationBatchItem.State.SUBMITTED
                 && alreadyApplied(application(item.getApplicationId()))) {
@@ -1319,6 +1343,28 @@ public class ApplicationBatchService {
                     "BATCH_PAUSED",
                     "Paused after current application reached a safe boundary");
         } else {
+            if (request.state() == ApplicationBatchItem.State.WAITING_FOR_HUMAN
+                    && submissionScope(batchId)
+                    && Set.of("FINAL_REVIEW_REQUIRED", "PREPARATION_APPROVAL_REQUIRED")
+                            .contains(Objects.toString(request.resultCode(), ""))) {
+                // Internal preparation review is not a second consent. Existing reconciliation
+                // requeues only when requirements, exceptions and ownership permit it.
+                boolean checked =
+                        events.findByBatchIdOrderByOccurredAtAscIdAsc(batchId).stream()
+                                .anyMatch(
+                                        e ->
+                                                Objects.equals(e.getBatchItemId(), itemId)
+                                                        && "ITEM_ROUTINE_CONTINUATION_CHECKED"
+                                                                .equals(e.getEventType()));
+                if (!checked) {
+                    reconcileInFlight(batchId);
+                    event(
+                            batchId,
+                            itemId,
+                            "ITEM_ROUTINE_CONTINUATION_CHECKED",
+                            "Existing authorization checked at the internal preparation boundary; no new applicant consent or employer action granted");
+                }
+            }
             completeIfDone(b, items.findByBatchIdOrderByQueueOrder(batchId));
         }
         return view(b);

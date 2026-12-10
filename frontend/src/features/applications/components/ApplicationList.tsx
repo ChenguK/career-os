@@ -10,6 +10,7 @@ interface Props {
   onDelete: (row: ApplicationTrackerRow) => Promise<void>;
   onAddApplication: (id: number) => void;
   onMarkApplied: (row: ApplicationTrackerRow) => void;
+  onProgress?: (row: ApplicationTrackerRow) => void;
   onHumanReview?: (row: ApplicationTrackerRow) => void;
   selectedIds?: Set<number>;
   onSelectionChange?: (ids: Set<number>) => void;
@@ -26,6 +27,7 @@ export default function ApplicationList({
   onAddApplication,
   onMarkApplied,
   onHumanReview,
+  onProgress,
   selectedIds = new Set(),
   onSelectionChange,
   busyApplicationIds = new Set(),
@@ -169,7 +171,11 @@ export default function ApplicationList({
                     </td>
                     <td data-label="Status">
                       {status.action === "progress" ? (
-                        <button type="button" className="tracker-link" onClick={() => onEdit(row)}>
+                        <button
+                          type="button"
+                          className="tracker-link"
+                          onClick={() => (onProgress ?? onEdit)(row)}
+                        >
                           {status.label}
                         </button>
                       ) : (status.action === "controller" || status.action === "activity") &&

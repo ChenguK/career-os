@@ -167,7 +167,10 @@ public class ApplicationGenerationContextService {
                 String boundedJson = json.writeValueAsString(bounded);
                 var last =
                         observations.findFirstByApplicationIdOrderByObservedAtDesc(applicationId);
-                if (last.isEmpty() || !last.get().getSourceFingerprint().equals(fingerprint)) {
+                if (!org.springframework.transaction.support.TransactionSynchronizationManager
+                                .isCurrentTransactionReadOnly()
+                        && (last.isEmpty()
+                                || !last.get().getSourceFingerprint().equals(fingerprint))) {
                     observations.save(
                             new JobContextObservation(
                                     applicationId, fingerprint, "1.0", boundedJson));

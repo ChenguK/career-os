@@ -395,15 +395,37 @@ public class HumanReviewService {
                                 task.getId()));
     }
 
+    private boolean obsoleteObservationTask(HumanReviewTask task) {
+        if (jdbc == null
+                || task.getPreparationSessionId() == null
+                || task.getExternalControlId() == null
+                || !task.getExternalControlId()
+                        .startsWith("CAREEROS_READ_ONLY_INSPECTION:INITIAL_OBSERVATION_")) {
+            return false;
+        }
+        return Boolean.TRUE.equals(
+                jdbc.queryForObject(
+                        "select exists(select 1 from application_preparation_sessions where application_id=? and id>?)",
+                        Boolean.class,
+                        task.getApplicationId(),
+                        task.getPreparationSessionId()));
+    }
+
     private List<HumanReviewTask> visible(Long applicationId) {
         var current =
                 active(applicationId).stream()
                         .filter(t -> !internalPreparationTask(t) && !submissionHeld(t))
+                        .filter(t -> !obsoleteObservationTask(t))
                         .toList();
         if (boundaries == null || current.isEmpty()) {
             return current;
         }
-        var boundary = boundaries.get(applicationId);
+        // Applicant action labels can group questions/materials under "Preparation".
+        // Task visibility must use the underlying work, not that presentation decoration.
+        var boundary = boundaries.currentWork(applicationId);
+        if (boundary == null) {
+            return current;
+        }
         current =
                 current.stream()
                         .filter(

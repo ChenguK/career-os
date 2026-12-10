@@ -18,6 +18,10 @@ import java.util.*;
 public class FormObservationService {
     private final ApplicationRepository applications;
     private final ApplicationFormTargetRepository targets;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.context.ApplicationEventPublisher readinessEvents;
+
     private final FormObservationSnapshotRepository snapshots;
     private final ObservedQuestionRepository questions;
     private final ObservedMaterialRequirementRepository materialRequirements;
@@ -323,6 +327,11 @@ public class FormObservationService {
             }
             if (applicantFacts != null) {
                 applicantFacts.reconcile(applicationId);
+            }
+            if (readinessEvents != null) {
+                readinessEvents.publishEvent(
+                        com.chengukargbo.careeros.automation.PreparationReadinessChanged
+                                .application(applicationId));
             }
             return SnapshotResponse.from(saved);
         } catch (RuntimeException primary) {

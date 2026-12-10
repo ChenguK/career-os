@@ -126,7 +126,12 @@ export function applicantReason(message: string | undefined, fallback: string) {
     ? message
     : fallback;
 }
-export function applicationProgress(activity: ApplicationActivity) {
+export function applicationProgress(activity: ApplicationActivity): {
+  label: string;
+  message: string;
+  start: boolean;
+  active?: boolean;
+} {
   const { row, batch, execution, upload, browser, preparation, outcome } = activity;
   const action = row.nextBoundary?.action;
   const assistance = currentAssistance(row.nextBoundary?.kind, row.nextBoundary?.safeReason);
@@ -198,7 +203,11 @@ export function applicationProgress(activity: ApplicationActivity) {
     return { label: "Ready to start", message: AUTOMATED_APPLICATION_DESCRIPTION, start: true };
   }
   if (action?.kind === "CONTINUE") {
-    return { label: "Ready to continue", message: action.reason, start: false };
+    return {
+      label: action.freshAuthorization ? "Authorization required" : "Processing paused",
+      message: action.reason,
+      start: false,
+    };
   }
   if (
     (row.applicationDate && row.status !== "SAVED" && row.status !== "PREPARING") ||
@@ -284,9 +293,28 @@ export function applicationProgress(activity: ApplicationActivity) {
   };
   if (execution) {
     if (stages[execution.state]) {
+      if (execution.expiresAt && Date.parse(execution.expiresAt) <= Date.now()) {
+        return {
+          label: "Authorization expired",
+          message:
+            "The application authorization expired. Review the current scope before any further employer action.",
+          start: false,
+        };
+      }
+      const descriptions: Record<string, string> = {
+        AUTHORIZED: "Checking the approved application scope.",
+        PREPARING: "Preparing the approved application information.",
+        FORM_INSPECTED: "Checking the observed employer form against the approved application.",
+        RESTORING_ANSWERS: "Filling and checking supported approved answers.",
+        UPLOADING_DOCUMENTS: "Uploading selected documents and checking attachment completion.",
+        UPLOADS_VERIFIED: "Attachments were verified. Checking the completed application.",
+        FINAL_FORM_VALIDATED: "The final form was checked. Preparing the authorized submission.",
+        SUBMISSION_INITIATED: "Checking the employer’s submission outcome.",
+      };
       return {
         label: stages[execution.state],
-        message: "CareerOS is processing this application under its existing authorization.",
+        active: true,
+        message: descriptions[execution.state],
         start: false,
       };
     }
@@ -312,6 +340,7 @@ export function applicationProgress(activity: ApplicationActivity) {
   if (browser?.active) {
     return {
       label: "Preparing application",
+      active: true,
       message: "CareerOS is working in the existing application browser.",
       start: false,
     };
@@ -325,12 +354,26 @@ export function applicationProgress(activity: ApplicationActivity) {
         start: false,
       };
     }
+    if (batch.state === "RUNNING" && item?.state === "QUEUED") {
+      return {
+        label: "Queued for preparation",
+        message: "Waiting for the application worker.",
+        active: true,
+        start: false,
+      };
+    }
+    if (batch.state !== "RUNNING" || item?.state !== "RUNNING") {
+      return {
+        label: batch.state === "CREATED" ? "Ready to start" : "Processing paused",
+        message:
+          "CareerOS is not currently processing this application. Review its current requirements before continuing.",
+        start: false,
+      };
+    }
     return {
-      label: batch.state === "CREATED" ? "Ready to start" : "Preparing application",
-      message:
-        batch.state === "CREATED"
-          ? "This application's existing authorization is saved, but processing has not started."
-          : "CareerOS is working on this application.",
+      active: true,
+      label: "Preparing application",
+      message: "CareerOS is working on this application.",
       start: false,
     };
   }
@@ -372,6 +415,14 @@ export function applicationProgress(activity: ApplicationActivity) {
       label: "Unavailable",
       message:
         "Automatic processing is unavailable for this application. Review its current status for the next step.",
+      start: false,
+    };
+  }
+  if (action?.kind === "PROGRESS") {
+    return {
+      label: "Checking active application",
+      message: action.reason || "CareerOS is checking the existing application owner.",
+      active: true,
       start: false,
     };
   }

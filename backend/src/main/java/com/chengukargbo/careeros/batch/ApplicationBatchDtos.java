@@ -12,13 +12,19 @@ public final class ApplicationBatchDtos {
             List<Long> applicationIds,
             boolean preparationAuthorized,
             boolean submissionAuthorized,
-            boolean writingAuthorized) {
+            boolean writingAuthorized,
+            Boolean retryPreparation) {
+        public CreateRequest(
+                List<Long> ids, boolean preparation, boolean submission, boolean writing) {
+            this(ids, preparation, submission, writing, false);
+        }
+
         public CreateRequest(List<Long> ids, boolean preparation) {
-            this(ids, preparation, false, false);
+            this(ids, preparation, false, false, false);
         }
 
         public CreateRequest(List<Long> ids, boolean preparation, boolean submission) {
-            this(ids, preparation, submission, false);
+            this(ids, preparation, submission, false, false);
         }
     }
 

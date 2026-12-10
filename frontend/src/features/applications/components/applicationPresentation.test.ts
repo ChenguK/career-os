@@ -36,3 +36,8 @@ test('confirmed execution remains submitted without a second start action', () =
  expect(applicationProgress(activity({execution: {state: 'CONFIRMED'} as ApplicationActivity['execution']})))
   .toEqual({label: 'Submitted', message: 'Application submitted successfully.', start: false});
 });
+
+test('does not animate expired execution or a paused batch as active work',()=>{
+ const activity={row:{applicationId:7,status:'SAVED',applicationUrl:'https://fixture.example/app'},batch:null,execution:{state:'UPLOADING_DOCUMENTS',expiresAt:'2000-01-01T00:00:00Z'},upload:null,browser:null,preparation:null} as never;
+ expect(applicationProgress(activity)).toMatchObject({label:'Authorization expired',start:false});expect(applicationProgress(activity).active).toBeFalsy();
+});

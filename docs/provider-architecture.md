@@ -2210,3 +2210,55 @@ handback checks remain authoritative. No alternate browser/controller is created
 Without an available owned session, question review explains the browser limitation
 and exposes existing form refresh instead of promising a handback. Control discovery
 and a passing synthetic selection fixture do not establish live-provider compatibility.
+
+## Application workspace and authorized continuation
+
+The tracker editor retains canonical Job/Application editing and exposes one Application
+Workspace drawer for detailed progress, cover-letter work and résumé assistance. The
+drawer uses the existing Add Application dialog styling, expands without remounting its
+children, and preserves drafts when closed. Tracker progress links open the same drawer.
+Opening, resizing or closing it grants no authority and cancels no operation. Existing
+Needs You companion ownership and handback remain separate browser security boundaries.
+
+ApplicationProgress remains the execution-progress polling owner in that workspace.
+Its activity indicator uses the existing CareerOS mark and supports reduced motion.
+Labels and descriptions follow persisted batch queue/claim and execution-stage evidence;
+no percentage or elapsed-time stage is invented. Failed progress reads stop the activity
+indicator and report unavailable updates. Thirty seconds without changed evidence is
+reported as an unconfirmed progress update, without inferring a stopped worker or advancing
+a stage. Paused work and expired execution authority
+are not shown as active. Selected files remain distinct from verified employer attachments.
+Manual Applied recording stays a secondary action using the existing dated-submission
+contract. The Profile heading uses the actual last-verified timestamp in a compact line;
+the informed profile-save disclosure remains with the save action.
+
+An explicit single-application retry uses the existing batch-create contract with an
+optional retryPreparation flag. Under the existing transaction and application lock,
+it validates non-mutation evidence, initializes a fresh preparation checkpoint and records
+the current bounded full-execution/writing scope together. Failure rolls back the whole
+transaction. Ordinary batch-create requests retain their existing contract. Batch start
+and resume do not renew that consent unless explicitly requested. Existing competing-owner,
+claim, plan/version/hash, expiration, upload and single-use submission checks remain binding.
+
+Initial read-only inspection assistance is scoped to its preparation session. A task from
+an older session stays in history but is excluded from current assistance when a newer
+session exists; execution/upload uncertainty is never excluded by this rule. Persisted
+form observation publishes the existing preparation-readiness signal, which uses the
+existing continuation listener. Explicit pauses, absent/expired scope and genuine remaining
+requirements still prevent resumption. At an internal review result under current full
+scope, batch reporting permits one existing reconciliation check per item. An unchanged
+checkpoint cannot loop through repeated automatic requeues. Subsequent readiness changes
+still use the normal readiness listener and fresh claims.
+
+Question-task visibility uses the underlying preparation boundary, so the broader applicant
+action label “Review remaining requirements” cannot hide a specific unresolved question.
+
+The continuation presenter defers to an authoritative active-processing decision rather
+than offering another preparation-only authorization. Narrow supervised-preparation consent,
+changed documents/answers, restricted writing, expired or revoked scope and uncertain
+outcomes retain their existing consent/recovery boundaries. No drawer-side effect dispatches
+execution, and no new approval store, scheduler, browser engine or lifecycle is introduced.
+
+Read-only Needs You projections can construct existing job context without writing the
+context cache. Cache persistence remains in ordinary write transactions; rendering
+context grants no writing, upload or submission authority.

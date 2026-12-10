@@ -1,3 +1,4 @@
+import ApplicationWorkspace, { type ApplicationWorkspaceHandle } from "./ApplicationWorkspace";
 import ResumeSelection from "./ResumeSelection";
 import { apiRequest } from "../../../shared/api/apiClient";
 import type { ApplicationActionOutcome } from "./needsYouPresentation";
@@ -33,7 +34,11 @@ interface TrackerRecordEditorProps {
 }
 
 export type TrackerEditorFocus =
-  "RESUME_SELECTION" | "APPLICATION_DETAILS" | "FOLLOW_UP" | "INTERVIEW_PREPARATION";
+  | "RESUME_SELECTION"
+  | "APPLICATION_DETAILS"
+  | "FOLLOW_UP"
+  | "INTERVIEW_PREPARATION"
+  | "APPLICATION_WORKSPACE";
 
 function toLocalDateTimeInput(value: string | null): string {
   if (!value) {
@@ -218,6 +223,7 @@ export default function TrackerRecordEditor({
     };
   }
 
+  const workspace = useRef<ApplicationWorkspaceHandle>(null);
   const unanswered = questions.filter((q) =>
     ["UNANSWERED", "NEEDS_REVIEW", "BLOCKED"].includes(q.status),
   ).length;
@@ -284,6 +290,45 @@ export default function TrackerRecordEditor({
                 {unanswered > 0 && <p>{unanswered} questions need answers.</p>}
               </section>
             </ApplicationForm>
+            {applicationMessage && <p role="status">{applicationMessage}</p>}
+            {archiveError && <p role="alert">{archiveError}</p>}
+            <button type="button" onClick={() => void archive()}>
+              {archived ? "Restore Application" : "Archive Application"}
+            </button>
+          </div>
+          <ApplicationWorkspace
+            initialOpen={
+              initialFocus === "APPLICATION_WORKSPACE" || initialFocus === "RESUME_SELECTION"
+            }
+            ref={workspace}
+            title={`${row.companyName} — ${row.positionTitle}`}
+          >
+            <ApplicationProgress
+              onMarkApplied={() => {
+                workspace.current?.close();
+                onMarkApplied(row);
+              }}
+              row={row}
+              dirty={jobDirty || applicationDirty || materialDirty}
+              revision={revision}
+              onReview={review}
+              onEditLink={() => {
+                workspace.current?.close();
+                const input = editor.current?.querySelector<HTMLInputElement>(
+                  'input[name="applicationUrl"]',
+                );
+                input?.focus();
+                input?.scrollIntoView?.({ block: "center" });
+                return input && document.activeElement === input
+                  ? { kind: "INLINE_EDITOR", message: "Application link editor opened." }
+                  : {
+                      kind: "FAILED",
+                      message:
+                        "CareerOS could not focus the application link. Reopen this editor to try again.",
+                    };
+              }}
+              onRemove={(confirmed) => onRemove?.(confirmed)}
+            />
             {resumeOpen && (
               <section ref={resumeSection} tabIndex={-1} aria-label="Resolve résumé selection">
                 <fieldset
@@ -306,34 +351,7 @@ export default function TrackerRecordEditor({
               onChanged={() => setRevision((n) => n + 1)}
               onReview={() => review()}
             />
-            {applicationMessage && <p role="status">{applicationMessage}</p>}
-            {archiveError && <p role="alert">{archiveError}</p>}
-            <button type="button" onClick={() => void archive()}>
-              {archived ? "Restore Application" : "Archive Application"}
-            </button>
-          </div>
-          <ApplicationProgress
-            onMarkApplied={() => onMarkApplied(row)}
-            row={row}
-            dirty={jobDirty || applicationDirty || materialDirty}
-            revision={revision}
-            onReview={review}
-            onEditLink={() => {
-              const input = editor.current?.querySelector<HTMLInputElement>(
-                'input[name="applicationUrl"]',
-              );
-              input?.focus();
-              input?.scrollIntoView?.({ block: "center" });
-              return input && document.activeElement === input
-                ? { kind: "INLINE_EDITOR", message: "Application link editor opened." }
-                : {
-                    kind: "FAILED",
-                    message:
-                      "CareerOS could not focus the application link. Reopen this editor to try again.",
-                  };
-            }}
-            onRemove={(confirmed) => onRemove?.(confirmed)}
-          />
+          </ApplicationWorkspace>
         </>
       )}
     </section>

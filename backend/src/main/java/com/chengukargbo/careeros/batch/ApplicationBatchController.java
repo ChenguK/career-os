@@ -27,6 +27,14 @@ public class ApplicationBatchController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public Batch create(@RequestBody CreateRequest r) {
+        if (Boolean.TRUE.equals(r.retryPreparation())) {
+            return service.create(
+                    r.applicationIds(),
+                    r.preparationAuthorized(),
+                    r.submissionAuthorized(),
+                    r.writingAuthorized(),
+                    true);
+        }
         return service.create(
                 r.applicationIds(),
                 r.preparationAuthorized(),

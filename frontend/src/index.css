@@ -127,8 +127,7 @@ button {
   gap: 1.25rem;
 }
 
-.applicant-profile-form fieldset,
-.profile-verification {
+.applicant-profile-form fieldset {
   display: grid;
   gap: 1rem;
   padding: 1.5rem;
@@ -156,8 +155,7 @@ button {
   border-radius: 0.4rem;
 }
 
-.applicant-profile-form button,
-.profile-verification button {
+.applicant-profile-form button {
   justify-self: start;
   padding: 0.7rem 1rem;
 }
@@ -1240,3 +1238,16 @@ ul.resume-routing-chips > li {
 .add-application-drawer input, .add-application-drawer textarea, .add-application-drawer select { max-width: 100%; box-sizing: border-box; }
 .add-application-drawer textarea { width: 100%; min-height: 10rem; }
 .add-application-drawer .intake-inputs { border: 0; padding: 0; margin: 0; min-width: 0; }
+
+.profile-verification-line { margin-block: .25rem 1rem; font-size: .9rem; }
+.application-workspace.expanded { width: min(90vw, 90rem); }
+.application-workspace { overflow-wrap: anywhere; }
+.application-workspace > header { gap: .75rem; flex-wrap: wrap; }
+.application-workspace fieldset { min-width: 0; }
+.application-workspace textarea, .application-workspace iframe { max-width: 100%; box-sizing: border-box; }
+.application-activity { display: inline-flex; border-radius: 1rem; padding: .6rem; animation: application-pulse 1.5s ease-in-out infinite; }
+@keyframes application-pulse { 0%,100% { box-shadow: 0 0 0 0 rgb(30 130 145 / 15%); } 50% { box-shadow: 0 0 0 .4rem rgb(30 130 145 / 5%); } }
+@media (prefers-reduced-motion: reduce) { .application-activity { animation: none; border: 1px solid currentColor; } }
+@media (max-width: 45rem) { .application-workspace, .application-workspace.expanded { width: 100%; padding: 1rem; } }
+
+.application-workspace .writing-workspace { width: 100%; min-width: 0; }

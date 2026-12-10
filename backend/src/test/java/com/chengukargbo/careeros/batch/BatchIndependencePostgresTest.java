@@ -52,6 +52,16 @@ class BatchIndependencePostgresTest {
   if(!handbackBeforeReport)assertThat(batches.claimNext(batch.id()).item().applicationId()).isEqualTo(peer);
   assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Integer.class,app)).isZero();
  }
+ @Test void routineFinalReviewReusesCurrentConsentOnceWithoutAnotherApprovalOrDispatch(){
+  Long app=application("https://fixture.example/routine");var batch=batches.create(List.of(app),true,true,true);batches.start(batch.id());var claim=batches.claimNext(batch.id());assertThat(claim).isNotNull();
+  batches.report(batch.id(),claim.item().id(),new ApplicationBatchDtos.ReportRequest(claim.claimToken(),ApplicationBatchItem.State.WAITING_FOR_HUMAN,ApplicationBatchItem.CompactReason.REVIEW,"FINAL_REVIEW_REQUIRED","Internal preparation finished",null));
+  assertThat(jdbc.queryForObject("select state from application_batch_items where id=?",String.class,claim.item().id())).isEqualTo("QUEUED");
+  assertThat(jdbc.queryForObject("select count(*) from application_batch_events where batch_id=? and event_type='BATCH_SUBMISSION_AUTHORIZED'",Integer.class,batch.id())).isEqualTo(1);
+  var next=batches.claimNext(batch.id());assertThat(next).isNotNull();assertThat(next.item().id()).isEqualTo(claim.item().id());
+  batches.report(batch.id(),next.item().id(),new ApplicationBatchDtos.ReportRequest(next.claimToken(),ApplicationBatchItem.State.WAITING_FOR_HUMAN,ApplicationBatchItem.CompactReason.REVIEW,"FINAL_REVIEW_REQUIRED","Internal preparation made no further progress",null));
+  assertThat(jdbc.queryForObject("select state from application_batch_items where id=?",String.class,claim.item().id())).isEqualTo("WAITING_FOR_HUMAN");
+  assertThat(jdbc.queryForObject("select count(*) from submission_authorizations where application_id=?",Integer.class,app)).isZero();
+ }
  @Test void concurrentNewRunsForOneApplicationEstablishOnlyOneOwner() throws Exception {
   assertThat(jdbc.queryForObject("select current_database()",String.class)).startsWith("career_os_dry_run_");
   long app=application("https://fixture.example/concurrent-start");

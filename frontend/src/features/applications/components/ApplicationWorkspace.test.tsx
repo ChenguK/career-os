@@ -1,0 +1,7 @@
+import {fireEvent,render,screen} from '@testing-library/react';
+import {expect,it,vi} from 'vitest';
+import ApplicationWorkspace from './ApplicationWorkspace';
+it('keeps one workspace and unsaved content through resizing, close and reopen without employer authority',()=>{
+ const action=vi.fn();render(<ApplicationWorkspace title="Controlled employer"><label>Cover-letter draft<textarea defaultValue="Saved draft"/></label><button onClick={action}>Start fixture</button></ApplicationWorkspace>);
+ const open=screen.getByRole('button',{name:'Open Application Workspace'});expect(screen.queryByRole('dialog')).toBeNull();fireEvent.click(open);expect(screen.getByRole('dialog',{name:'Application Workspace'})).toBeVisible();const draft=screen.getByLabelText('Cover-letter draft');fireEvent.change(draft,{target:{value:'Unsaved draft'}});fireEvent.click(screen.getByRole('button',{name:'Expand'}));expect(screen.getByRole('button',{name:'Restore size'})).toHaveAttribute('aria-expanded','true');expect(draft).toHaveValue('Unsaved draft');fireEvent.click(screen.getByRole('button',{name:'Close workspace'}));expect(open).toHaveFocus();fireEvent.click(open);expect(screen.getByRole('button',{name:'Restore size'})).toBeVisible();expect(draft).toHaveValue('Unsaved draft');expect(action).not.toHaveBeenCalled();fireEvent(screen.getByRole('dialog'),new Event('cancel',{bubbles:true,cancelable:true}));expect(screen.queryByRole('dialog')).toBeNull();expect(open).toHaveFocus();
+});

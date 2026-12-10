@@ -53,12 +53,13 @@ const body = (applicationIds: number[]) => ({
 });
 export const previewApplicationBatch = (ids: number[]) =>
   apiRequest<BatchPreview>("/api/application-batches/preview", body(ids));
-export const createApplicationBatch = (ids: number[]) =>
+export const createApplicationBatch = (ids: number[], retryPreparation = false) =>
   apiRequest<ApplicationBatch>("/api/application-batches", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       applicationIds: ids,
+      ...(retryPreparation ? { retryPreparation: true } : {}),
       preparationAuthorized: true,
       submissionAuthorized: true,
       writingAuthorized: true,

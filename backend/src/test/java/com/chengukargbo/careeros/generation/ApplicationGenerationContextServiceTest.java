@@ -29,6 +29,9 @@ class ApplicationGenerationContextServiceTest {
   assertThat(context.generationRules()).anyMatch(v->v.contains("never invent"));
   ArgumentCaptor<JobContextObservation> saved=ArgumentCaptor.forClass(JobContextObservation.class);
   verify(observations).save(saved.capture());assertThat(saved.getValue().getBoundedContextJson()).doesNotContain("PRIVATE FULL BODY");
+  org.springframework.transaction.support.TransactionSynchronizationManager.setCurrentTransactionReadOnly(true);
+  try{var rendered=service.build(4L,raw,"Review question");assertThat(rendered.jobContext()).isNotNull();verify(observations,times(1)).save(any());}
+  finally{org.springframework.transaction.support.TransactionSynchronizationManager.setCurrentTransactionReadOnly(false);}
   var recovered=new JobContextObservation(4L,saved.getValue().getSourceFingerprint(),"1.1",saved.getValue().getBoundedContextJson());
   recovered.officialSource(new OfficialJobPostingSource.Posting(null,null,"Fixture Co","Responsibilities\nBuild APIs with Java\nRequirements\nPostgreSQL\nBenefits\nHealth coverage"));
   when(observations.findFirstByApplicationIdOrderByObservedAtDesc(4L)).thenReturn(Optional.of(recovered));
